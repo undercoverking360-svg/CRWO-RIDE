@@ -1,0 +1,263 @@
+@import "tailwindcss";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+:root {
+  --background: #020617;
+  --foreground: #f1f5f9;
+  --accent: #10b981;
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --font-sans: var(--font-geist-sans);
+  --font-mono: var(--font-geist-mono);
+}
+
+html,
+body {
+  background-color: #020617;
+  color: #f1f5f9;
+  color-scheme: dark;
+  scroll-behavior: smooth;
+}
+
+/* =====================================================================
+   LIGHT MODE — Clean crisp slate-white + deep emerald contrast
+   Applied globally across every page when <html class="light"> is set
+   ===================================================================== */
+html.light,
+html.light body {
+  background-color: #f8fafc !important;
+  color: #0f172a !important;
+  color-scheme: light;
+}
+
+html.light .bg-slate-950,
+html.light .bg-slate-950\/95,
+html.light .bg-slate-950\/90,
+html.light .bg-slate-950\/85,
+html.light .bg-slate-950\/80,
+html.light .bg-slate-950\/75,
+html.light .bg-slate-950\/70,
+html.light .bg-slate-950\/60 {
+  background-color: #ffffff !important;
+}
+
+html.light .bg-slate-900,
+html.light .bg-slate-900\/95,
+html.light .bg-slate-900\/90,
+html.light .bg-slate-900\/85,
+html.light .bg-slate-900\/80,
+html.light .bg-slate-900\/75,
+html.light .bg-slate-900\/70,
+html.light .bg-slate-900\/60,
+html.light .bg-slate-900\/50,
+html.light .bg-slate-900\/40 {
+  background-color: #f8fafc !important;
+}
+
+html.light .bg-slate-800,
+html.light .bg-slate-800\/90 {
+  background-color: #e2e8f0 !important;
+}
+
+html.light .bg-emerald-950\/40,
+html.light .bg-emerald-950\/30,
+html.light .bg-emerald-950\/25,
+html.light .bg-emerald-950\/20 {
+  background-color: #ecfdf5 !important;
+}
+
+html.light .bg-red-950\/20 {
+  background-color: #fef2f2 !important;
+}
+
+/* Keep hero overlay readable in light mode (dark translucent gradient over hero photo) */
+html.light .crwo-hero-section {
+  background-color: #020617 !important;
+}
+html.light .crwo-hero-section .text-white,
+html.light .crwo-hero-section .text-slate-100 {
+  color: #ffffff !important;
+}
+html.light .crwo-hero-section .text-slate-300,
+html.light .crwo-hero-section .text-slate-400 {
+  color: #cbd5e1 !important;
+}
+html.light .crwo-hero-section .text-emerald-400,
+html.light .crwo-hero-section .text-emerald-300 {
+  color: #34d399 !important;
+}
+html.light .crwo-hero-secondary-btn {
+  background-color: rgba(15, 23, 42, 0.72) !important;
+  color: #f8fafc !important;
+  border-color: rgba(148, 163, 184, 0.45) !important;
+}
+
+/* Text colors in light mode */
+html.light .text-white,
+html.light .text-slate-100,
+html.light .text-slate-200 {
+  color: #0f172a !important;
+}
+
+html.light .text-slate-300 {
+  color: #334155 !important;
+}
+
+html.light .text-slate-400 {
+  color: #475569 !important;
+}
+
+html.light .text-slate-500 {
+  color: #64748b !important;
+}
+
+html.light .text-emerald-300,
+html.light .text-emerald-400,
+html.light .text-emerald-200 {
+  color: #047857 !important;
+}
+
+html.light .text-amber-100,
+html.light .text-amber-200,
+html.light .text-amber-300 {
+  color: #92400e !important;
+}
+
+html.light .text-red-200,
+html.light .text-red-300 {
+  color: #b91c1c !important;
+}
+
+html.light .text-sky-300 {
+  color: #0369a1 !important;
+}
+
+/* Preserve crisp dark text on bright emerald primary buttons */
+html.light .bg-emerald-500,
+html.light .bg-emerald-400 {
+  color: #020617 !important;
+}
+html.light .bg-emerald-500 .text-slate-950,
+html.light .bg-amber-500 .text-slate-950 {
+  color: #020617 !important;
+}
+html.light .bg-red-500 {
+  color: #ffffff !important;
+}
+
+/* Borders in light mode */
+html.light .border-slate-800,
+html.light .border-slate-800\/90,
+html.light .border-slate-800\/80,
+html.light .border-slate-800\/70,
+html.light .border-slate-800\/60,
+html.light .border-slate-700 {
+  border-color: #cbd5e1 !important;
+}
+
+html.light .divide-slate-800\/70 > :not(:first-child) {
+  border-color: #e2e8f0 !important;
+}
+
+html.light input,
+html.light textarea,
+html.light select {
+  background-color: #ffffff !important;
+  color: #0f172a !important;
+  border-color: #cbd5e1 !important;
+}
+
+html.light .theme-toggle-btn {
+  background-color: #f1f5f9 !important;
+  color: #047857 !important;
+  border-color: #a7f3d0 !important;
+}
+
+html.light .leaflet-tile-pane {
+  filter: none !important;
+}
+
+/* =====================================================================
+   LEAFLET DARK THEME & CUSTOM PINS
+   ===================================================================== */
+.leaflet-container {
+  background: #0f172a;
+  font-family: inherit;
+}
+
+.leaflet-tile-pane {
+  filter: brightness(0.82) contrast(1.06) saturate(0.85) hue-rotate(15deg);
+}
+
+.leaflet-control-attribution {
+  background: rgba(2, 6, 23, 0.78) !important;
+  color: #94a3b8 !important;
+  font-size: 9px !important;
+}
+
+.leaflet-control-attribution a {
+  color: #34d399 !important;
+}
+
+.leaflet-control-zoom a {
+  background-color: rgba(2, 6, 23, 0.9) !important;
+  color: #e2e8f0 !important;
+  border-color: rgba(16, 185, 129, 0.25) !important;
+}
+
+.leaflet-control-zoom a:hover {
+  background-color: rgba(16, 185, 129, 0.2) !important;
+  color: #6ee7b7 !important;
+}
+
+.crwo-div-icon {
+  background: transparent;
+  border: none;
+}
+
+/* Custom sleek range slider for Fare Savings Calculator */
+input[type="range"].crwo-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 6px;
+  border-radius: 9999px;
+  background: #334155;
+  outline: none;
+}
+
+html.light input[type="range"].crwo-slider {
+  background: #cbd5e1;
+}
+
+input[type="range"].crwo-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 20px;
+  height: 20px;
+  border-radius: 9999px;
+  background: #10b981;
+  border: 3px solid #020617;
+  cursor: pointer;
+  box-shadow: 0 0 12px rgba(16, 185, 129, 0.5);
+}
+
+input[type="range"].crwo-slider::-moz-range-thumb {
+  width: 20px;
+  height: 20px;
+  border-radius: 9999px;
+  background: #10b981;
+  border: 3px solid #020617;
+  cursor: pointer;
+}
+
+@keyframes ping {
+  75%,
+  100% {
+    transform: scale(2);
+    opacity: 0;
+  }
+}

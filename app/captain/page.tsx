@@ -1,0 +1,1101 @@
+"use client";
+
+import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  AlertTriangle,
+  BadgeCheck,
+  Bell,
+  BellOff,
+  CheckCircle2,
+  Clock,
+  FileText,
+  IndianRupee,
+  KeyRound,
+  Loader2,
+  MapPin,
+  Navigation,
+  Phone,
+  Power,
+  ShieldCheck,
+  Upload,
+  Wallet,
+} from "lucide-react";
+import AppHeader from "@/components/AppHeader";
+import AuthPanel from "@/components/AuthPanel";
+import RideChat from "@/components/RideChat";
+import RiderKycForm from "@/components/RiderKycForm";
+import { useLanguage } from "@/components/LanguageProvider";
+import { getVehicleLabel } from "@/lib/i18n";
+import {
+  VEHICLE_META,
+  isSupabaseConfigured,
+  supabase,
+  type Profile,
+  type Ride,
+  type RiderKyc,
+} from "@/lib/supabase";
+import { formatIndianDate, getMissingOptionalDocs } from "@/lib/kyc";
+import { getGoogleMapsNavUrl } from "@/lib/maps";
+
+function playAlertBeep() {
+  try {
+    const AudioCtx =
+      window.AudioContext ||
+      (window as unknown as { webkitAudioContext: typeof AudioContext })
+        .webkitAudioContext;
+    if (!AudioCtx) return;
+    const ctx = new AudioCtx();
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = "triangle";
+    osc.frequency.setValueAtTime(880, ctx.currentTime);
+    osc.frequency.exponentialRampToValueAtTime(1180, ctx.currentTime + 0.14);
+    gain.gain.setValueAtTime(0.18, ctx.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.35);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start();
+    osc.stop(ctx.currentTime + 0.36);
+  } catch {
+    // Ignore autoplay restriction if user hasn't interacted yet
+  }
+}
+
+export default function CaptainPage() {
+  const { t } = useLanguage();
+  const [authLoading, setAuthLoading] = useState(true);
+  const [profile, setProfile] = useState<Profile | null>(null);
+  const [authInitialMode, setAuthInitialMode] = useState<"signin" | "signup">(
+    "signin"
+  );
+  const [riderKyc, setRiderKyc] = useState<RiderKyc | null>(null);
+  const [kycLoaded, setKycLoaded] = useState(false);
+  const [showOptionalDocsModal, setShowOptionalDocsModal] = useState(false);
+
+  const [soundEnabled, setSoundEnabled] = useState(true);
+  const [incomingRides, setIncomingRides] = useState<Ride[]>([]);
+  const [activeRide, setActiveRide] = useState<Ride | null>(null);
+  const [customerProfile, setCustomerProfile] = useState<Profile | null>(null);
+
+  const [stats, setStats] = useState({ totalRides: 0, totalEarned: 0 });
+  const [gpsStatus, setGpsStatus] = useState<string>("GPS Standby");
+  const [togglingOnline, setTogglingOnline] = useState(false);
+  const [acceptingId, setAcceptingId] = useState<string | null>(null);
+  const [otpInput, setOtpInput] = useState("");
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [actionBusy, setActionBusy] = useState(false);
+  const [kycNotice, setKycNotice] = useState<string | null>(null);
+
+  const soundRef = useRef(soundEnabled);
+  useEffect(() => {
+    soundRef.current = soundEnabled;
+  }, [soundEnabled]);
+
+  const loadStats = useCallback(async (riderId: string) => {
+    const { data } = await supabase
+      .from("rides")
+      .select("fare_amount, status")
+      .eq("rider_id", riderId)
+      .eq("status", "completed");
+
+    if (data) {
+      const totalEarned = data.reduce(
+        (sum, r) => sum + Number(r.fare_amount || 0),
+        0
+      );
+      setStats({ totalRides: data.length, totalEarned });
+    }
+  }, []);
+
+  const loadKyc = useCallback(async (riderId: string) => {
+    const { data } = await supabase
+      .from("rider_kyc")
+      .select("*")
+      .eq("rider_id", riderId)
+      .maybeSingle();
+    setRiderKyc((data as RiderKyc) ?? null);
+    setKycLoaded(true);
+  }, []);
+
+  const loadCustomer = useCallback(async (customerId: string) => {
+    const { data } = await supabase
+      .from("profiles")
+      .select("*")
+      .eq("id", customerId)
+      .maybeSingle();
+    if (data) setCustomerProfile(data as Profile);
+  }, []);
+
+  const loadIncomingRides = useCallback(async (vehicleType: string) => {
+    const { data } = await supabase
+      .from("rides")
+      .select("*")
+      .eq("status", "searching")
+      .eq("vehicle_type", vehicleType)
+      .order("created_at", { ascending: false });
+
+    if (data) setIncomingRides(data as Ride[]);
+  }, []);
+
+  // Init auth + profile + KYC + active ride + earnings
+  useEffect(() => {
+    let mounted = true;
+    async function init() {
+      if (!isSupabaseConfigured) {
+        if (mounted) {
+          setAuthLoading(false);
+          setKycLoaded(true);
+        }
+        return;
+      }
+
+      const { data: sessionData } = await supabase.auth.getSession();
+      const user = sessionData.session?.user;
+      if (!user) {
+        if (mounted) {
+          setAuthLoading(false);
+          setKycLoaded(true);
+        }
+        return;
+      }
+
+      const { data: prof } = await supabase
+        .from("profiles")
+        .select("*")
+        .eq("id", user.id)
+        .maybeSingle();
+
+      if (mounted && prof) {
+        const p = prof as Profile;
+        setProfile(p);
+        await Promise.all([loadStats(p.id), loadKyc(p.id)]);
+
+        const { data: rideData } = await supabase
+          .from("rides")
+          .select("*")
+          .eq("rider_id", p.id)
+          .in("status", ["accepted", "arrived", "started"])
+          .order("created_at", { ascending: false })
+          .limit(1)
+          .maybeSingle();
+
+        if (mounted && rideData) {
+          const r = rideData as Ride;
+          setActiveRide(r);
+          await loadCustomer(r.customer_id);
+        }
+
+        if (p.vehicle_type) {
+          await loadIncomingRides(p.vehicle_type);
+        }
+      } else if (mounted) {
+        setKycLoaded(true);
+      }
+      if (mounted) setAuthLoading(false);
+    }
+    init();
+    return () => {
+      mounted = false;
+    };
+  }, [loadCustomer, loadIncomingRides, loadKyc, loadStats]);
+
+  // Listen to profile & rider_kyc changes in real time
+  const profileId = profile?.id;
+  useEffect(() => {
+    if (!profileId || !isSupabaseConfigured) return;
+
+    const channel = supabase
+      .channel(`captain-profile-kyc-${profileId}`)
+      .on(
+        "postgres_changes",
+        {
+          event: "UPDATE",
+          schema: "public",
+          table: "profiles",
+          filter: `id=eq.${profileId}`,
+        },
+        (payload) => {
+          setProfile(payload.new as Profile);
+        }
+      )
+      .on(
+        "postgres_changes",
+        {
+          event: "*",
+          schema: "public",
+          table: "rider_kyc",
+          filter: `rider_id=eq.${profileId}`,
+        },
+        (payload) => {
+          if (payload.eventType === "DELETE") {
+            setRiderKyc(null);
+          } else {
+            setRiderKyc(payload.new as RiderKyc);
+          }
+        }
+      )
+      .subscribe();
+
+    return () => {
+      supabase.removeChannel(channel);
+    };
+  }, [profileId]);
+
+  // Strict GPS updater every 15s only for real online verified riders
+  const isOnline = Boolean(profile?.role === "rider" && profile?.is_online);
+  useEffect(() => {
+    if (!profileId || !isOnline || !isSupabaseConfigured) {
+      return;
+    }
+
+    const pushLocation = () => {
+      if (typeof navigator === "undefined" || !navigator.geolocation) {
+        setGpsStatus("GPS Unavailable");
+        return;
+      }
+
+      navigator.geolocation.getCurrentPosition(
+        async (pos) => {
+          const { latitude, longitude } = pos.coords;
+          const nowIso = new Date().toISOString();
+          await supabase
+            .from("profiles")
+            .update({
+              current_lat: latitude,
+              current_lng: longitude,
+              last_location_at: nowIso,
+            })
+            .eq("id", profileId);
+
+          setGpsStatus(
+            `Live GPS (${latitude.toFixed(4)}, ${longitude.toFixed(4)})`
+          );
+        },
+        () => {
+          setGpsStatus("GPS permission denied");
+        },
+        { enableHighAccuracy: true, timeout: 8000 }
+      );
+    };
+
+    pushLocation();
+    const timer = setInterval(pushLocation, 15000);
+    return () => clearInterval(timer);
+  }, [profileId, isOnline]);
+
+  // Real-time incoming searching rides matching vehicle_type
+  const vehicleType = profile?.vehicle_type;
+  const isVerified = Boolean(profile?.is_verified);
+
+  useEffect(() => {
+    if (!vehicleType || !isSupabaseConfigured) return;
+
+    const channel = supabase
+      .channel(`captain-rides-${vehicleType}`)
+      .on(
+        "postgres_changes",
+        {
+          event: "*",
+          schema: "public",
+          table: "rides",
+        },
+        (payload) => {
+          if (payload.eventType === "INSERT") {
+            const newRide = payload.new as Ride;
+            if (
+              newRide.status === "searching" &&
+              newRide.vehicle_type === vehicleType
+            ) {
+              setIncomingRides((prev) =>
+                prev.some((r) => r.id === newRide.id)
+                  ? prev
+                  : [newRide, ...prev]
+              );
+              if (soundRef.current && isOnline && isVerified) {
+                playAlertBeep();
+              }
+            }
+          } else if (payload.eventType === "UPDATE") {
+            const updated = payload.new as Ride;
+            if (updated.status !== "searching") {
+              setIncomingRides((prev) =>
+                prev.filter((r) => r.id !== updated.id)
+              );
+            }
+            setActiveRide((curr) =>
+              curr && curr.id === updated.id
+                ? updated.status === "cancelled"
+                  ? null
+                  : updated
+                : curr
+            );
+          }
+        }
+      )
+      .subscribe();
+
+    return () => {
+      supabase.removeChannel(channel);
+    };
+  }, [vehicleType, isOnline, isVerified]);
+
+  async function handleToggleOnline() {
+    if (!profile || togglingOnline) return;
+    setActionError(null);
+    setTogglingOnline(true);
+
+    const nextState = !profile.is_online;
+    const { data, error } = await supabase
+      .from("profiles")
+      .update({ is_online: nextState })
+      .eq("id", profile.id)
+      .select("*")
+      .single();
+
+    if (error) {
+      setActionError(error.message);
+    } else if (data) {
+      setProfile(data as Profile);
+      if (nextState && data.vehicle_type) {
+        await loadIncomingRides(data.vehicle_type);
+        if (soundEnabled) playAlertBeep();
+      } else {
+        setGpsStatus("Offline");
+      }
+    }
+    setTogglingOnline(false);
+  }
+
+  // Race-condition safe Accept (.eq('status', 'searching'))
+  async function handleAcceptRide(ride: Ride) {
+    if (!profile || acceptingId) return;
+    setActionError(null);
+    setAcceptingId(ride.id);
+
+    const { data, error } = await supabase
+      .from("rides")
+      .update({
+        rider_id: profile.id,
+        status: "accepted",
+        accepted_at: new Date().toISOString(),
+      })
+      .eq("id", ride.id)
+      .eq("status", "searching")
+      .select("*")
+      .maybeSingle();
+
+    if (error) {
+      setActionError(error.message);
+    } else if (!data) {
+      setActionError("Yeh ride pehle hi kisi dusre Owner ne accept kar li!");
+      setIncomingRides((prev) => prev.filter((r) => r.id !== ride.id));
+    } else {
+      const accepted = data as Ride;
+      setActiveRide(accepted);
+      setIncomingRides((prev) => prev.filter((r) => r.id !== ride.id));
+      await loadCustomer(accepted.customer_id);
+    }
+    setAcceptingId(null);
+  }
+
+  async function handleMarkArrived() {
+    if (!activeRide || actionBusy) return;
+    setActionBusy(true);
+    setActionError(null);
+    const { data, error } = await supabase
+      .from("rides")
+      .update({ status: "arrived" })
+      .eq("id", activeRide.id)
+      .select("*")
+      .single();
+    if (error) setActionError(error.message);
+    else if (data) setActiveRide(data as Ride);
+    setActionBusy(false);
+  }
+
+  async function handleStartRideWithOtp() {
+    if (!activeRide || actionBusy) return;
+    setActionError(null);
+    if (otpInput.trim() !== activeRide.otp_code) {
+      setActionError("Galat OTP! Customer se 4-digit OTP dobara puchein.");
+      return;
+    }
+
+    setActionBusy(true);
+    const { data, error } = await supabase
+      .from("rides")
+      .update({
+        status: "started",
+        started_at: new Date().toISOString(),
+      })
+      .eq("id", activeRide.id)
+      .select("*")
+      .single();
+
+    if (error) setActionError(error.message);
+    else if (data) {
+      setActiveRide(data as Ride);
+      setOtpInput("");
+    }
+    setActionBusy(false);
+  }
+
+  async function handleCompleteRide() {
+    if (!activeRide || !profile || actionBusy) return;
+    setActionBusy(true);
+    setActionError(null);
+
+    const { error } = await supabase
+      .from("rides")
+      .update({
+        status: "completed",
+        completed_at: new Date().toISOString(),
+      })
+      .eq("id", activeRide.id);
+
+    if (error) {
+      setActionError(error.message);
+    } else {
+      await loadStats(profile.id);
+      setActiveRide(null);
+      setCustomerProfile(null);
+      if (profile.vehicle_type) await loadIncomingRides(profile.vehicle_type);
+    }
+    setActionBusy(false);
+  }
+
+  async function handleSignOut(nextMode: "signin" | "signup" = "signin") {
+    if (profile?.is_online) {
+      await supabase
+        .from("profiles")
+        .update({ is_online: false })
+        .eq("id", profile.id);
+    }
+    await supabase.auth.signOut();
+    setAuthInitialMode(nextMode);
+    setProfile(null);
+    setRiderKyc(null);
+    setKycLoaded(false);
+    setActiveRide(null);
+    setIncomingRides([]);
+  }
+
+  const isRiderRole = profile?.role === "rider";
+  const missingOptionalDocs = getMissingOptionalDocs(riderKyc);
+  const needsKycForm =
+    isRiderRole &&
+    kycLoaded &&
+    (!riderKyc || riderKyc.kyc_status === "rejected");
+  const isKycPending =
+    isRiderRole && kycLoaded && riderKyc?.kyc_status === "pending";
+  const isKycApproved =
+    isRiderRole && kycLoaded && riderKyc?.kyc_status === "approved";
+  const canGoOnline = Boolean(
+    isRiderRole &&
+      isKycApproved &&
+      profile?.is_verified &&
+      profile?.vehicle_type
+  );
+
+  return (
+    <div className="min-h-screen bg-slate-950 text-slate-100">
+      <AppHeader
+        userName={profile?.full_name}
+        onSignOut={profile ? () => void handleSignOut("signin") : undefined}
+      />
+
+      <main className="mx-auto max-w-2xl px-4 pb-16 pt-6 space-y-4">
+        {authLoading ? (
+          <div className="flex flex-col items-center justify-center py-24 text-slate-400">
+            <Loader2 className="mb-3 h-7 w-7 animate-spin text-emerald-400" />
+            <p className="text-sm">{t.loading}</p>
+          </div>
+        ) : !profile ? (
+          <AuthPanel
+            key={authInitialMode}
+            defaultRole="rider"
+            initialMode={authInitialMode}
+            allowRoleSwitch={false}
+            title={t.authCaptainTitle}
+            subtitle={t.authCaptainSubtitle}
+            onAuthenticated={async (prof) => {
+              setProfile(prof);
+              setKycLoaded(false);
+              await Promise.all([loadStats(prof.id), loadKyc(prof.id)]);
+              if (prof.vehicle_type) await loadIncomingRides(prof.vehicle_type);
+            }}
+          />
+        ) : !isRiderRole ? (
+          <div className="mx-auto max-w-md rounded-3xl border border-emerald-500/30 bg-slate-900/90 p-6 text-center shadow-xl space-y-4">
+            <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-emerald-500/15 text-emerald-400">
+              <ShieldCheck className="h-6 w-6" />
+            </div>
+            <div>
+              <h2 className="text-lg font-black text-white">
+                {t.authCaptainTitle}
+              </h2>
+              <p className="mt-1.5 text-xs leading-relaxed text-slate-400">
+                You are currently signed in as{" "}
+                <strong className="text-white">{profile.full_name}</strong> (
+                <code className="text-amber-300">{profile.role}</code>). Please
+                sign out to log in or create a dedicated{" "}
+                <strong className="text-emerald-400">{t.authOwner}</strong>{" "}
+                account.
+              </p>
+            </div>
+            <div className="space-y-2.5 pt-1">
+              <button
+                type="button"
+                onClick={() => void handleSignOut("signup")}
+                className="w-full rounded-xl bg-emerald-500 py-3 text-sm font-black text-slate-950 shadow-lg shadow-emerald-500/20 transition hover:bg-emerald-400"
+              >
+                {t.authSubmitOwner}
+              </button>
+              <button
+                type="button"
+                onClick={() => void handleSignOut("signin")}
+                className="w-full rounded-xl border border-slate-700 bg-slate-950 py-2.5 text-xs font-bold text-slate-200 transition hover:border-emerald-500/40 hover:text-white"
+              >
+                {t.authSignIn}
+              </button>
+            </div>
+          </div>
+        ) : (
+          <>
+            {/* Captain Header + Earnings Dashboard */}
+            <div className="rounded-3xl border border-emerald-500/20 bg-slate-900/85 p-5 shadow-xl">
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div>
+                  <div className="flex items-center gap-2">
+                    <h1 className="text-xl font-black text-white">
+                      {profile.full_name}
+                    </h1>
+                    {profile.is_verified && (
+                      <BadgeCheck className="h-5 w-5 text-emerald-400" />
+                    )}
+                  </div>
+                  <p className="mt-0.5 text-xs text-slate-400">
+                    {profile.vehicle_type
+                      ? `${VEHICLE_META[profile.vehicle_type].emoji} ${getVehicleLabel(t, profile.vehicle_type)}`
+                      : "—"}{" "}
+                    •{" "}
+                    <span className="font-mono text-slate-200">
+                      {profile.vehicle_number ?? "—"}
+                    </span>
+                  </p>
+                  {profile.upi_id && (
+                    <p className="mt-1 inline-flex items-center gap-1 text-[11px] text-emerald-300">
+                      <Wallet className="h-3 w-3" /> UPI: {profile.upi_id}
+                    </p>
+                  )}
+                </div>
+
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const next = !soundEnabled;
+                      setSoundEnabled(next);
+                      if (next) playAlertBeep();
+                    }}
+                    title="Toggle Beep Alert"
+                    className={`flex h-10 w-10 items-center justify-center rounded-xl border transition ${
+                      soundEnabled
+                        ? "border-emerald-500/40 bg-emerald-500/15 text-emerald-300"
+                        : "border-slate-800 bg-slate-950 text-slate-500"
+                    }`}
+                  >
+                    {soundEnabled ? (
+                      <Bell className="h-4 w-4" />
+                    ) : (
+                      <BellOff className="h-4 w-4" />
+                    )}
+                  </button>
+
+                  <button
+                    type="button"
+                    disabled={togglingOnline || !canGoOnline}
+                    onClick={handleToggleOnline}
+                    className={`inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-xs font-extrabold transition disabled:opacity-50 ${
+                      profile.is_online && canGoOnline
+                        ? "bg-emerald-500 text-slate-950 shadow-lg shadow-emerald-500/25"
+                        : "border border-slate-700 bg-slate-950 text-slate-200 hover:border-emerald-500/40"
+                    }`}
+                  >
+                    {togglingOnline ? (
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                    ) : (
+                      <Power className="h-4 w-4" />
+                    )}
+                    {profile.is_online && canGoOnline
+                      ? t.capOnline
+                      : t.capGoOnline}
+                  </button>
+                </div>
+              </div>
+
+              <div className="mt-3 flex items-center justify-between rounded-xl bg-slate-950/70 px-3 py-2 text-[11px] text-slate-400">
+                <span className="inline-flex items-center gap-1.5">
+                  <span
+                    className={`h-2 w-2 rounded-full ${
+                      profile.is_online
+                        ? "bg-emerald-400 animate-pulse"
+                        : "bg-slate-600"
+                    }`}
+                  />
+                  {profile.is_online ? gpsStatus : t.capOfflineHint}
+                </span>
+                <span className="font-semibold text-emerald-400">
+                  {t.capGpsSync}
+                </span>
+              </div>
+
+              {/* Earnings Grid */}
+              <div className="mt-4 grid grid-cols-3 gap-2.5">
+                <div className="rounded-2xl border border-slate-800 bg-slate-950/80 p-3 text-center">
+                  <p className="text-xl font-black text-white">
+                    {stats.totalRides}
+                  </p>
+                  <p className="text-[10px] text-slate-400">{t.capTotalRides}</p>
+                </div>
+                <div className="rounded-2xl border border-emerald-500/25 bg-emerald-950/30 p-3 text-center">
+                  <p className="text-xl font-black text-emerald-400">
+                    ₹{stats.totalEarned}
+                  </p>
+                  <p className="text-[10px] text-emerald-300/80">
+                    {t.capTotalEarned}
+                  </p>
+                </div>
+                <div className="rounded-2xl border border-slate-800 bg-slate-950/80 p-3 text-center">
+                  <p className="text-xl font-black text-emerald-400">₹0</p>
+                  <p className="text-[10px] text-slate-400">{t.capCommPaid}</p>
+                </div>
+              </div>
+            </div>
+
+            {kycNotice && (
+              <div className="flex items-center gap-2 rounded-2xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-3 text-xs text-emerald-200">
+                <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-400" />
+                {kycNotice}
+              </div>
+            )}
+
+            {/* ================= KYC WORKFLOW ================= */}
+            {!kycLoaded ? (
+              <div className="flex items-center justify-center rounded-2xl border border-slate-800 bg-slate-900/50 py-8 text-xs text-slate-400">
+                <Loader2 className="mr-2 h-4 w-4 animate-spin text-emerald-400" />
+                KYC status check ho raha hai...
+              </div>
+            ) : needsKycForm ? (
+              <RiderKycForm
+                profile={profile}
+                existingKyc={riderKyc}
+                mode="full"
+                onSubmitted={(saved) => {
+                  setRiderKyc(saved);
+                  setKycNotice(
+                    "KYC successfully submit ho gaya! Admin review ke baad aap rides accept kar payenge."
+                  );
+                }}
+              />
+            ) : isKycPending && riderKyc ? (
+              <div className="rounded-3xl border border-amber-500/35 bg-amber-500/10 p-5 space-y-3">
+                <div className="flex items-start gap-3">
+                  <Clock className="mt-0.5 h-6 w-6 shrink-0 text-amber-400" />
+                  <div>
+                    <h2 className="text-base font-black text-amber-200">
+                      ⏳ {t.capKycPendingTitle}
+                    </h2>
+                    <p className="mt-1 text-xs text-amber-100/80">
+                      {t.capKycSubmittedOn}:{" "}
+                      {formatIndianDate(riderKyc.submitted_at)} •{" "}
+                      {t.capKycPendingDesc}
+                    </p>
+                  </div>
+                </div>
+
+                <div className="grid gap-2 rounded-2xl border border-amber-500/20 bg-slate-950/70 p-3.5 text-xs sm:grid-cols-2">
+                  <div>
+                    <span className="text-slate-400">{t.kycFullName}:</span>{" "}
+                    <span className="font-semibold text-white">
+                      {riderKyc.full_name}
+                    </span>
+                  </div>
+                  <div>
+                    <span className="text-slate-400">{t.kycFatherName}:</span>{" "}
+                    <span className="font-semibold text-white">
+                      {riderKyc.father_name}
+                    </span>
+                  </div>
+                  <div>
+                    <span className="text-slate-400">{t.kycDob}:</span>{" "}
+                    <span className="font-semibold text-white">
+                      {formatIndianDate(riderKyc.dob)}
+                    </span>
+                  </div>
+                  <div>
+                    <span className="text-slate-400">{t.kycAadhaar}:</span>{" "}
+                    <span className="font-mono text-emerald-300">
+                      XXXX-XXXX-{riderKyc.aadhaar_number.slice(-4)}
+                    </span>
+                  </div>
+                  <div>
+                    <span className="text-slate-400">{t.kycPan}:</span>{" "}
+                    <span className="font-mono text-emerald-300">
+                      {riderKyc.pan_number}
+                    </span>
+                  </div>
+                  <div>
+                    <span className="text-slate-400">{t.kycRc}:</span>{" "}
+                    <span className="font-mono text-emerald-300">
+                      {riderKyc.rc_number}
+                    </span>
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2 text-[11px]">
+                  <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 px-2.5 py-1 font-semibold text-emerald-300">
+                    <FileText className="h-3 w-3" /> {t.capKycCompUploaded}
+                  </span>
+                  {missingOptionalDocs.length > 0 && (
+                    <span className="rounded-full bg-amber-500/20 px-2.5 py-1 font-semibold text-amber-200">
+                      {t.optional}: {missingOptionalDocs.join(", ")}
+                    </span>
+                  )}
+                </div>
+              </div>
+            ) : isKycApproved && riderKyc ? (
+              <>
+                {/* 12-Month Optional Docs Reminder Banner */}
+                {missingOptionalDocs.length > 0 && (
+                  <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-500/35 bg-amber-500/10 p-4 text-xs text-amber-100">
+                    <div className="flex items-start gap-2.5">
+                      <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-amber-400" />
+                      <div>
+                        <p className="font-bold text-amber-200">
+                          ⚠️ {t.capKycOptPendingBanner} (
+                          {formatIndianDate(riderKyc.optional_docs_due_at)})
+                        </p>
+                        <p className="mt-1 text-[11px] text-amber-100/80">
+                          <strong>{missingOptionalDocs.join(", ")}</strong> •{" "}
+                          {t.capOptionalNote}
+                        </p>
+                      </div>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => setShowOptionalDocsModal(true)}
+                      className="inline-flex items-center gap-1.5 rounded-xl bg-amber-500 px-3.5 py-2 text-xs font-extrabold text-slate-950 transition hover:bg-amber-400"
+                    >
+                      <Upload className="h-3.5 w-3.5" />
+                      {t.capKycUpdateDocsBtn}
+                    </button>
+                  </div>
+                )}
+
+                {/* Blocked notice if KYC approved but Admin turned off is_verified */}
+                {!profile.is_verified && (
+                  <div className="flex items-start gap-3 rounded-2xl border border-red-500/35 bg-red-500/10 p-4 text-xs text-red-200">
+                    <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-red-400" />
+                    <div>
+                      <p className="font-bold text-red-300">
+                        {t.capAccountPausedTitle}
+                      </p>
+                      <p className="mt-1 text-red-100/80">
+                        {t.capAccountPausedDesc}
+                      </p>
+                    </div>
+                  </div>
+                )}
+              </>
+            ) : null}
+
+            {actionError && (
+              <div className="rounded-xl border border-red-500/30 bg-red-500/10 px-3 py-2.5 text-xs text-red-300">
+                {actionError}
+              </div>
+            )}
+
+            {/* ================= ACTIVE RIDE CONTROLS ================= */}
+            {activeRide ? (
+              <div className="space-y-4">
+                <div className="rounded-3xl border border-emerald-500/35 bg-slate-900/90 p-5 shadow-xl">
+                  <div className="flex items-center justify-between">
+                    <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-500/15 px-3 py-1 text-[11px] font-bold uppercase tracking-wider text-emerald-300">
+                      <ShieldCheck className="h-3.5 w-3.5" />
+                      {t.capActive} • {activeRide.status}
+                    </span>
+                    <span className="inline-flex items-center gap-1 text-lg font-black text-emerald-400">
+                      <IndianRupee className="h-4 w-4" />
+                      {activeRide.fare_amount}
+                    </span>
+                  </div>
+
+                  {/* Zero-Surprise Route Card */}
+                  <div className="mt-4 space-y-2.5 rounded-2xl bg-slate-950/80 p-3.5 text-xs">
+                    <div className="flex items-start gap-2">
+                      <MapPin className="mt-0.5 h-4 w-4 shrink-0 text-emerald-400" />
+                      <div>
+                        <p className="text-[10px] font-bold uppercase text-emerald-400">
+                          {t.capPickup}
+                        </p>
+                        <p className="text-slate-200">
+                          {activeRide.pickup_address}
+                        </p>
+                      </div>
+                    </div>
+                    <div className="flex items-start gap-2">
+                      <MapPin className="mt-0.5 h-4 w-4 shrink-0 text-red-400" />
+                      <div>
+                        <p className="text-[10px] font-bold uppercase text-red-400">
+                          {t.capDrop} ({activeRide.distance_km} km)
+                        </p>
+                        <p className="text-slate-200">
+                          {activeRide.drop_address}
+                        </p>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Customer Info & Call */}
+                  {customerProfile && (
+                    <div className="mt-3 flex items-center justify-between rounded-2xl border border-slate-800 bg-slate-950/60 px-3.5 py-2.5">
+                      <div>
+                        <p className="text-[10px] text-slate-400">
+                          {t.capCustomer}
+                        </p>
+                        <p className="text-sm font-bold text-white">
+                          {customerProfile.full_name}
+                        </p>
+                      </div>
+                      {customerProfile.phone && (
+                        <a
+                          href={`tel:${customerProfile.phone}`}
+                          className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-500/15 px-3 py-2 text-xs font-bold text-emerald-300 ring-1 ring-emerald-500/30 hover:bg-emerald-500 hover:text-slate-950"
+                        >
+                          <Phone className="h-3.5 w-3.5" />
+                          {t.rideCall}
+                        </a>
+                      )}
+                    </div>
+                  )}
+
+                  {/* Step Controls */}
+                  <div className="mt-4 space-y-2.5">
+                    {(activeRide.status === "accepted" ||
+                      activeRide.status === "arrived") && (
+                      <a
+                        href={getGoogleMapsNavUrl(
+                          activeRide.pickup_lat,
+                          activeRide.pickup_lng
+                        )}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="flex w-full items-center justify-center gap-2 rounded-xl border border-sky-500/40 bg-sky-500/15 py-3 text-xs font-bold text-sky-300 transition hover:bg-sky-500/25"
+                      >
+                        <Navigation className="h-4 w-4" />
+                        {t.capNavPickup}
+                      </a>
+                    )}
+
+                    {activeRide.status === "accepted" && (
+                      <button
+                        type="button"
+                        disabled={actionBusy}
+                        onClick={handleMarkArrived}
+                        className="flex w-full items-center justify-center gap-2 rounded-xl bg-amber-500 py-3 text-sm font-extrabold text-slate-950 transition hover:bg-amber-400 disabled:opacity-60"
+                      >
+                        {actionBusy && (
+                          <Loader2 className="h-4 w-4 animate-spin" />
+                        )}
+                        {t.capReachedPickup}
+                      </button>
+                    )}
+
+                    {activeRide.status === "arrived" && (
+                      <div className="space-y-2.5 rounded-2xl border border-emerald-500/30 bg-emerald-950/30 p-3.5">
+                        <label className="flex items-center gap-1.5 text-xs font-bold text-emerald-300">
+                          <KeyRound className="h-4 w-4" />
+                          {t.capEnterOtp}
+                        </label>
+                        <div className="flex gap-2">
+                          <input
+                            type="text"
+                            maxLength={4}
+                            inputMode="numeric"
+                            value={otpInput}
+                            onChange={(e) =>
+                              setOtpInput(e.target.value.replace(/\D/g, ""))
+                            }
+                            placeholder="1234"
+                            className="flex-1 rounded-xl border border-emerald-500/40 bg-slate-950 px-4 py-2.5 text-center font-mono text-lg font-black tracking-[0.35em] text-white focus:outline-none"
+                          />
+                          <button
+                            type="button"
+                            disabled={otpInput.length !== 4 || actionBusy}
+                            onClick={handleStartRideWithOtp}
+                            className="rounded-xl bg-emerald-500 px-5 text-xs font-black text-slate-950 transition hover:bg-emerald-400 disabled:opacity-50"
+                          >
+                            {t.capStartRide}
+                          </button>
+                        </div>
+                      </div>
+                    )}
+
+                    {activeRide.status === "started" && (
+                      <>
+                        <a
+                          href={getGoogleMapsNavUrl(
+                            activeRide.drop_lat,
+                            activeRide.drop_lng
+                          )}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="flex w-full items-center justify-center gap-2 rounded-xl border border-sky-500/40 bg-sky-500/15 py-3 text-xs font-bold text-sky-300 transition hover:bg-sky-500/25"
+                        >
+                          <Navigation className="h-4 w-4" />
+                          {t.capNavDrop}
+                        </a>
+
+                        <button
+                          type="button"
+                          disabled={actionBusy}
+                          onClick={handleCompleteRide}
+                          className="flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-500 py-3.5 text-sm font-black text-slate-950 shadow-lg shadow-emerald-500/25 transition hover:bg-emerald-400 disabled:opacity-60"
+                        >
+                          <CheckCircle2 className="h-5 w-5" />
+                          {t.capCompleteRide} ₹{activeRide.fare_amount} (
+                          {t.zeroComm})
+                        </button>
+                      </>
+                    )}
+                  </div>
+                </div>
+
+                {/* In-App Privacy Chat */}
+                <RideChat
+                  rideId={activeRide.id}
+                  currentUserId={profile.id}
+                  peerName={customerProfile?.full_name ?? "Customer"}
+                />
+              </div>
+            ) : !needsKycForm && !isKycPending ? (
+              /* ================= INCOMING REQUESTS ================= */
+              <div className="space-y-3">
+                <div className="flex items-center justify-between px-1">
+                  <h2 className="text-sm font-bold uppercase tracking-wider text-slate-300">
+                    {t.capIncomingRides} ({incomingRides.length})
+                  </h2>
+                  <span className="text-[11px] font-semibold text-emerald-400">
+                    {t.capZeroSurprise}
+                  </span>
+                </div>
+
+                {!profile.is_online ? (
+                  <div className="rounded-3xl border border-dashed border-slate-800 bg-slate-900/40 p-8 text-center">
+                    <Power className="mx-auto mb-2 h-8 w-8 text-slate-600" />
+                    <p className="text-sm font-semibold text-slate-300">
+                      {t.capOfflineTitle}
+                    </p>
+                    <p className="mt-1 text-xs text-slate-500">
+                      {t.capOfflineDesc}
+                    </p>
+                  </div>
+                ) : incomingRides.length === 0 ? (
+                  <div className="rounded-3xl border border-emerald-500/15 bg-slate-900/40 p-8 text-center">
+                    <Loader2 className="mx-auto mb-2 h-7 w-7 animate-spin text-emerald-400/70" />
+                    <p className="text-sm font-semibold text-slate-200">
+                      {t.capWaitingTitle}
+                    </p>
+                    <p className="mt-1 text-xs text-slate-500">
+                      {t.capWaitingDesc}
+                    </p>
+                  </div>
+                ) : (
+                  incomingRides.map((ride) => (
+                    <div
+                      key={ride.id}
+                      className="rounded-3xl border border-emerald-500/35 bg-slate-900/90 p-5 shadow-xl shadow-emerald-950/30"
+                    >
+                      <div className="flex items-start justify-between">
+                        <div>
+                          <span className="rounded-full bg-emerald-500/15 px-2.5 py-0.5 text-[10px] font-bold uppercase text-emerald-300">
+                            {VEHICLE_META[ride.vehicle_type].emoji}{" "}
+                            {ride.distance_km} km • {t.zeroComm}
+                          </span>
+                          <p className="mt-2 text-2xl font-black text-emerald-400">
+                            ₹{ride.fare_amount}
+                            <span className="ml-1.5 text-xs font-medium text-slate-400">
+                              {t.capFullYours}
+                            </span>
+                          </p>
+                        </div>
+                        <span className="text-[10px] text-slate-500">
+                          {new Date(ride.created_at).toLocaleTimeString([], {
+                            hour: "2-digit",
+                            minute: "2-digit",
+                          })}
+                        </span>
+                      </div>
+
+                      <div className="mt-3 space-y-2 rounded-2xl bg-slate-950/80 p-3 text-xs">
+                        <div className="flex items-start gap-2">
+                          <span className="mt-1 h-2 w-2 shrink-0 rounded-full bg-emerald-400" />
+                          <p className="text-slate-300">
+                            {ride.pickup_address}
+                          </p>
+                        </div>
+                        <div className="flex items-start gap-2">
+                          <span className="mt-1 h-2 w-2 shrink-0 rounded-full bg-red-400" />
+                          <p className="font-medium text-white">
+                            {ride.drop_address}
+                          </p>
+                        </div>
+                      </div>
+
+                      <button
+                        type="button"
+                        disabled={
+                          acceptingId === ride.id || !profile.is_verified
+                        }
+                        onClick={() => handleAcceptRide(ride)}
+                        className="mt-4 flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-500 py-3.5 text-sm font-black text-slate-950 shadow-lg shadow-emerald-500/20 transition hover:bg-emerald-400 disabled:opacity-50"
+                      >
+                        {acceptingId === ride.id && (
+                          <Loader2 className="h-4 w-4 animate-spin" />
+                        )}
+                        {t.capAcceptRide} (₹{ride.fare_amount})
+                      </button>
+                    </div>
+                  ))
+                )}
+              </div>
+            ) : null}
+          </>
+        )}
+      </main>
+
+      {/* Update Pending Optional Docs Modal */}
+      {showOptionalDocsModal && profile && riderKyc && (
+        <div className="fixed inset-0 z-50 flex items-end justify-center bg-slate-950/80 p-3 backdrop-blur-sm sm:items-center">
+          <div className="max-h-[90vh] w-full max-w-xl overflow-y-auto">
+            <RiderKycForm
+              profile={profile}
+              existingKyc={riderKyc}
+              mode="optional_only"
+              onCancel={() => setShowOptionalDocsModal(false)}
+              onSubmitted={(updated) => {
+                setRiderKyc(updated);
+                setShowOptionalDocsModal(false);
+                setKycNotice(
+                  "Pending documents successfully save ho gaye! Aapka verified status active hai."
+                );
+              }}
+            />
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

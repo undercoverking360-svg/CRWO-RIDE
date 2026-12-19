@@ -1,0 +1,268 @@
+import type { LangCode } from "./types";
+
+export interface LandingExtraCopy {
+  navSavings: string;
+  navHow: string;
+  calcEyebrow: string;
+  calcTitle: string;
+  calcSub: string;
+  calcExample: string;
+  calcTypicalLabel: string;
+  calcTypicalTitle: string;
+  calcCrwoTitle: string;
+  calcPassengerPays: string;
+  calcAppComm: string;
+  calcCrwoComm: string;
+  calcOwnerKeeps: string;
+  calcPerRide: string;
+  calcPerMonth: string;
+  howEyebrow: string;
+  howTitle: string;
+  s1Title: string;
+  s1Desc: string;
+  s2Title: string;
+  s2Desc: string;
+  s3Title: string;
+  s3Desc: string;
+  portalsTitle: string;
+  portalsSub: string;
+  baseLabel: string;
+}
+
+export const LANDING_EXTRA: Record<LangCode, LandingExtraCopy> = {
+  en: {
+    navSavings: "Savings",
+    navHow: "How it works",
+    calcEyebrow: "Transparent Fare Math",
+    calcTitle: "Other apps take 25%. CRWO takes ₹0.",
+    calcSub:
+      "Slide the trip fare below to see how much extra stays in the owner's pocket every single ride and over 200 monthly trips.",
+    calcExample: "Example Trip Fare",
+    calcTypicalLabel: "Typical Ride Apps",
+    calcTypicalTitle: "25% Commission Cut",
+    calcCrwoTitle: "₹0 Commission · Direct UPI",
+    calcPassengerPays: "Passenger pays",
+    calcAppComm: "App commission (25%)",
+    calcCrwoComm: "CRWO commission",
+    calcOwnerKeeps: "Owner keeps",
+    calcPerRide: "/ ride",
+    calcPerMonth: "/ month (200 rides)",
+    howEyebrow: "How CRWO Works",
+    howTitle: "Three simple steps from street to destination.",
+    s1Title: "Pick route & transparent fare",
+    s1Desc:
+      "Auto GPS pickup and instant route distance show the exact Bike, Auto, or Cab fare before you confirm.",
+    s2Title: "Match directly with a verified owner",
+    s2Desc:
+      "Every owner passes Aadhaar, PAN, and RC verification. Start the trip safely using your 4-digit OTP and free in-app privacy chat.",
+    s3Title: "Pay 100% directly via UPI or cash",
+    s3Desc:
+      "No wallet locks or gateway fees. Pay the owner directly at drop-off and keep a transparent receipt showing ₹0 CRWO commission.",
+    portalsTitle: "Open a CRWO Portal",
+    portalsSub:
+      "All three apps share real-time ride dispatch, live rate cards, and secure owner verification.",
+    baseLabel: "base",
+  },
+  hi: {
+    navSavings: "बचत",
+    navHow: "कार्यप्रणाली",
+    calcEyebrow: "पारदर्शी किराया गणित",
+    calcTitle: "अन्य ऐप 25% लेते हैं। CRWO ₹0 लेता है।",
+    calcSub:
+      "नीचे किराया स्लाइडर चलाकर देखें कि हर सवारी और 200 मासिक सवारियों पर मालिक की कितनी अतिरिक्त बचत होती है।",
+    calcExample: "उदाहरण यात्रा किराया",
+    calcTypicalLabel: "अन्य ऐप",
+    calcTypicalTitle: "25% कमीशन कटौती",
+    calcCrwoTitle: "₹0 कमीशन · सीधा यूपीआई",
+    calcPassengerPays: "यात्री भुगतान",
+    calcAppComm: "ऐप कमीशन (25%)",
+    calcCrwoComm: "CRWO कमीशन",
+    calcOwnerKeeps: "मालिक को मिलता है",
+    calcPerRide: "/ सवारी",
+    calcPerMonth: "/ माह (200 सवारियाँ)",
+    howEyebrow: "CRWO कैसे काम करता है",
+    howTitle: "सड़क से गंतव्य तक केवल तीन सरल चरण।",
+    s1Title: "मार्ग और पारदर्शी किराया चुनें",
+    s1Desc:
+      "स्वचालित जीपीएस पिकअप और ओपनस्ट्रीटमैप दूरी से पुष्टि से पहले ही बाइक, ऑटो या कार का सटीक किराया देखें।",
+    s2Title: "सत्यापित वाहन मालिक से सीधा मिलान",
+    s2Desc:
+      "हर मालिक का आधार, पैन और आरसी सत्यापन होता है। 4-अंकीय ओटीपी और निजी चैट के साथ सुरक्षित यात्रा शुरू करें।",
+    s3Title: "यूपीआई या नकद से 100% सीधा भुगतान",
+    s3Desc:
+      "कोई वॉलेट लॉक या गेटवे शुल्क नहीं। गंतव्य पर सीधे मालिक को भुगतान करें और ₹0 कमीशन की पारदर्शी रसीद प्राप्त करें।",
+    portalsTitle: "CRWO पोर्टल खोलें",
+    portalsSub:
+      "तीनों पोर्टल लाइव सवारी वितरण, वर्तमान दर सूची और सुरक्षित केवाईसी सत्यापन साझा करते हैं।",
+    baseLabel: "आधार",
+  },
+  or: {
+    navSavings: "ସଞ୍ଚୟ",
+    navHow: "କିପରି କାମ କରେ",
+    calcEyebrow: "ସ୍ୱଚ୍ଛ ଭଡ଼ା ହିସାବ",
+    calcTitle: "ଅନ୍ୟ ଆପ୍ 25% ନିଅନ୍ତି। CRWO ₹0 ନିଏ।",
+    calcSub:
+      "ପ୍ରତି ଯାତ୍ରା ଓ 200 ମାସିକ ଯାତ୍ରାରେ ମାଲିକଙ୍କ ଅତିରିକ୍ତ ସଞ୍ଚୟ ଦେଖିବା ପାଇଁ ସ୍ଲାଇଡର୍ ଘୁଞ୍ଚାନ୍ତୁ।",
+    calcExample: "ଉଦାହରଣ ଯାତ୍ରା ଭଡ଼ା",
+    calcTypicalLabel: "ଅନ୍ୟ ଯାତ୍ରା ଆପ୍",
+    calcTypicalTitle: "25% କମିଶନ କଟୌତି",
+    calcCrwoTitle: "₹0 କମିଶନ · ସିଧା ୟୁପିଆଇ",
+    calcPassengerPays: "ଯାତ୍ରୀ ଦିଅନ୍ତି",
+    calcAppComm: "ଆପ୍ କମିଶନ (25%)",
+    calcCrwoComm: "CRWO କମିଶନ",
+    calcOwnerKeeps: "ମାଲିକ ରଖନ୍ତି",
+    calcPerRide: "/ ଯାତ୍ରା",
+    calcPerMonth: "/ ମାସ (200 ଯାତ୍ରା)",
+    howEyebrow: "CRWO କିପରି କାମ କରେ",
+    howTitle: "ରାସ୍ତାରୁ ଗନ୍ତବ୍ୟ ପର୍ଯ୍ୟନ୍ତ ତିନୋଟି ସରଳ ପଦକ୍ଷେପ।",
+    s1Title: "ମାର୍ଗ ଓ ସ୍ୱଚ୍ଛ ଭଡ଼ା ବାଛନ୍ତୁ",
+    s1Desc: "ଜିପିଏସ୍ ପିକଅପ୍ ଓ ଓପନଷ୍ଟ୍ରିଟ୍‌ମ୍ୟାପ୍ ଦୂରତା ସହ ସଠିକ୍ ଭଡ଼ା ଆଗରୁ ଦେଖନ୍ତୁ।",
+    s2Title: "ଯାଞ୍ଚିତ ମାଲିକଙ୍କ ସହ ସିଧା ଯୋଗାଯୋଗ",
+    s2Desc: "ଆଧାର, ପ୍ୟାନ୍ ଓ ଆରସି ଯାଞ୍ଚିତ ମାଲିକଙ୍କ ସହ 4-ଅଙ୍କ ଓଟିପି ଦ୍ୱାରା ସୁରକ୍ଷିତ ଯାତ୍ରା।",
+    s3Title: "ୟୁପିଆଇ ବା ନଗଦରେ 100% ସିଧା ପେମେଣ୍ଟ",
+    s3Desc: "କୌଣସି ଗେଟୱେ ଶୁଳ୍କ ନାହିଁ। ସିଧା ମାଲିକଙ୍କୁ ଦିଅନ୍ତୁ ଏବଂ ₹0 କମିଶନ ରସିଦ ରଖନ୍ତୁ।",
+    portalsTitle: "CRWO ପୋର୍ଟାଲ୍ ଖୋଲନ୍ତୁ",
+    portalsSub: "ତିନୋଟି ପୋର୍ଟାଲ୍ ଲାଇଭ୍ ଯାତ୍ରା, ଦର ତାଲିକା ଓ ସୁରକ୍ଷିତ କେୱାଇସି ବ୍ୟବହାର କରନ୍ତି।",
+    baseLabel: "ମୂଳ",
+  },
+  bn: {
+    navSavings: "সঞ্চয়",
+    navHow: "কিভাবে কাজ করে",
+    calcEyebrow: "স্বচ্ছ ভাড়ার হিসাব",
+    calcTitle: "অন্যান্য অ্যাপ 25% নেয়। CRWO ₹0 নেয়।",
+    calcSub: "প্রতিটি যাত্রায় ও মাসে 200 যাত্রায় মালিকের অতিরিক্ত আয় দেখতে স্লাইডারটি সরান।",
+    calcExample: "উদাহরণ যাত্রা ভাড়া",
+    calcTypicalLabel: "অন্যান্য অ্যাপ",
+    calcTypicalTitle: "25% কমিশন কর্তন",
+    calcCrwoTitle: "₹0 কমিশন · সরাসরি ইউপিআই",
+    calcPassengerPays: "যাত্রী দেন",
+    calcAppComm: "অ্যাপ কমিশন (25%)",
+    calcCrwoComm: "CRWO কমিশন",
+    calcOwnerKeeps: "মালিক পান",
+    calcPerRide: "/ যাত্রা",
+    calcPerMonth: "/ মাস (200 যাত্রা)",
+    howEyebrow: "CRWO কিভাবে কাজ করে",
+    howTitle: "রাস্তা থেকে গন্তব্য পর্যন্ত তিনটি সহজ ধাপ।",
+    s1Title: "পথ ও স্বচ্ছ ভাড়া বেছে নিন",
+    s1Desc: "স্বয়ংক্রিয় জিপিএস ও ওপেনস্ট্রিটম্যাপের মাধ্যমে নিশ্চিত করার আগেই সঠিক ভাড়া জানুন।",
+    s2Title: "যাচাইকৃত মালিকের সাথে সরাসরি সংযোগ",
+    s2Desc: "প্রতিটি মালিকের আধার, প্যান ও আরসি যাচাই করা হয়। 4-অঙ্কের ওটিপি দিয়ে নিরাপদ যাত্রা শুরু করুন।",
+    s3Title: "ইউপিআই বা নগদে 100% সরাসরি পরিশোধ",
+    s3Desc: "কোনো গেটওয়ে ফি নেই। গন্তব্যে সরাসরি মালিককে অর্থ দিন এবং ₹0 কমিশন রসিদ পান।",
+    portalsTitle: "CRWO পোর্টাল খুলুন",
+    portalsSub: "তিনটি পোর্টাল একসাথে লাইভ যাত্রা, ভাড়ার তালিকা ও নিরাপদ কেওয়াইসি পরিচালনা করে।",
+    baseLabel: "মূল",
+  },
+  gu: {
+    navSavings: "બચત",
+    navHow: "કેવી રીતે કામ કરે",
+    calcEyebrow: "પારદર્શક ભાડા ગણતરી",
+    calcTitle: "અન્ય એપ 25% લે છે. CRWO ₹0 લે છે.",
+    calcSub: "દર સવારી અને 200 માસિક સવારીઓ પર માલિકની વધારાની બચત જોવા સ્લાઇડર ખસેડો.",
+    calcExample: "ઉદાહરણ મુસાફરી ભાડું",
+    calcTypicalLabel: "અન્ય એપ",
+    calcTypicalTitle: "25% કમિશન કપાત",
+    calcCrwoTitle: "₹0 કમિશન · સીધું યુપીઆઈ",
+    calcPassengerPays: "મુસાફર ચૂકવે",
+    calcAppComm: "એપ કમિશન (25%)",
+    calcCrwoComm: "CRWO કમિશન",
+    calcOwnerKeeps: "માલિક રાખે",
+    calcPerRide: "/ સવારી",
+    calcPerMonth: "/ મહિનો (200 સવારી)",
+    howEyebrow: "CRWO કેવી રીતે કામ કરે છે",
+    howTitle: "રસ્તાથી ગંતવ્ય સુધી ફક્ત ત્રણ સરળ પગલાં.",
+    s1Title: "માર્ગ અને પારદર્શક ભાડું પસંદ કરો",
+    s1Desc: "ઓટો જીપીએસ અને ઓપનસ્ટ્રીટમેપ અંતર દ્વારા પહેલેથી જ સચોટ ભાડું જુઓ.",
+    s2Title: "ચકાસાયેલા માલિક સાથે સીધું જોડાણ",
+    s2Desc: "દરેક માલિકનું આધાર, પાન અને આરસી ચકાસાય છે. 4-અંક ઓટીપીથી સુરક્ષિત મુસાફરી શરૂ કરો.",
+    s3Title: "યુપીઆઈ અથવા રોકડ દ્વારા 100% સીધી ચુકવણી",
+    s3Desc: "કોઈ ગેટવે ચાર્જ નહીં. સીધું માલિકને ચૂકવો અને ₹0 કમિશનની રસીદ મેળવો.",
+    portalsTitle: "CRWO પોર્ટલ ખોલો",
+    portalsSub: "ત્રણેય પોર્ટલ લાઇવ સવારી, દર યાદી અને સુરક્ષિત કેવાયસી ચકાસણી શેર કરે છે.",
+    baseLabel: "મૂળ",
+  },
+  ta: {
+    navSavings: "சேமிப்பு",
+    navHow: "எப்படி செயல்படுகிறது",
+    calcEyebrow: "வெளிப்படையான கட்டணக் கணக்கு",
+    calcTitle: "பிற செயலிகள் 25% எடுக்கின்றன. CRWO ₹0.",
+    calcSub: "ஒவ்வொரு பயணத்திலும் 200 மாதாந்திர பயணங்களிலும் உரிமையாளர் சேமிப்பதைக் காண்க.",
+    calcExample: "மாதிரி பயணக் கட்டணம்",
+    calcTypicalLabel: "பிற செயலிகள்",
+    calcTypicalTitle: "25% கமிஷன் பிடித்தம்",
+    calcCrwoTitle: "₹0 கமிஷன் · நேரடி யுபிஐ",
+    calcPassengerPays: "பயணி செலுத்துவது",
+    calcAppComm: "செயலி கமிஷன் (25%)",
+    calcCrwoComm: "CRWO கமிஷன்",
+    calcOwnerKeeps: "உரிமையாளர் பெறுவது",
+    calcPerRide: "/ பயணம்",
+    calcPerMonth: "/ மாதம் (200 பயணங்கள்)",
+    howEyebrow: "CRWO செயல்படும் விதம்",
+    howTitle: "மூன்று எளிய படிகளில் பாதுகாப்பான பயணம்.",
+    s1Title: "வழியும் கட்டணமும் தேர்ந்தெடு",
+    s1Desc: "ஜிபிஎஸ் மற்றும் ஓபன்ஸ்ட்ரீட்மேப் மூலம் முன்பதிவுக்கு முன்பே சரியான கட்டணத்தை அறிவீர்கள்.",
+    s2Title: "சரிபார்க்கப்பட்ட உரிமையாளருடன் இணை",
+    s2Desc: "ஆதார், பான், ஆர்சி சரிபார்ப்பு மற்றும் 4-இலக்க ஓடிபி பாதுகாப்புடன் பயணம் தொடங்குங்கள்.",
+    s3Title: "யுபிஐ அல்லது ரொக்கமாக 100% நேரடி செலுத்துகை",
+    s3Desc: "கூடுதல் கட்டணம் இல்லை. உரிமையாளரிடம் நேரடியாகச் செலுத்தி ₹0 கமிஷன் ரசீது பெறுங்கள்.",
+    portalsTitle: "CRWO தளத்தைத் திற",
+    portalsSub: "மூன்று தளங்களும் நேரலைப் பயணம், கட்டணப் பட்டியல் மற்றும் சரிபார்ப்பைப் பகிர்கின்றன.",
+    baseLabel: "அடிப்படை",
+  },
+  te: {
+    navSavings: "పొదుపు",
+    navHow: "ఎలా పని చేస్తుంది",
+    calcEyebrow: "పారదర్శక ఛార్జీ లెక్క",
+    calcTitle: "ఇతర యాప్‌లు 25% తీసుకుంటాయి. CRWO ₹0.",
+    calcSub: "ప్రతి ప్రయాణంలో మరియు నెలలో 200 ప్రయాణాల్లో యజమాని పొదుపు చూసేందుకు స్లైడర్ జరపండి.",
+    calcExample: "ఉదాహరణ ప్రయాణ ఛార్జీ",
+    calcTypicalLabel: "ఇతర యాప్‌లు",
+    calcTypicalTitle: "25% కమీషన్ కోత",
+    calcCrwoTitle: "₹0 కమీషన్ · నేరుగా యూపీఐ",
+    calcPassengerPays: "ప్రయాణికుడు చెల్లించేది",
+    calcAppComm: "యాప్ కమీషన్ (25%)",
+    calcCrwoComm: "CRWO కమీషన్",
+    calcOwnerKeeps: "యజమానికి మిగిలేది",
+    calcPerRide: "/ ప్రయాణం",
+    calcPerMonth: "/ నెల (200 ప్రయాణాలు)",
+    howEyebrow: "CRWO పని చేసే విధానం",
+    howTitle: "రోడ్డు నుండి గమ్యం వరకు మూడు సులభ దశలు.",
+    s1Title: "మార్గం & పారదర్శక ఛార్జీ ఎంచుకోండి",
+    s1Desc: "జీపీఎస్ పికప్ మరియు ఓపెన్‌స్ట్రీట్‌మ్యాప్ దూరంతో ముందే ఖచ్చితమైన ఛార్జీ చూడండి.",
+    s2Title: "ధృవీకరించిన యజమానితో నేరుగా కలవండి",
+    s2Desc: "ఆధార్, పాన్, ఆర్సీ ధృవీకరణ మరియు 4-అంకెల ఓటీపీతో సురక్షితంగా ప్రయాణం ప్రారంభించండి.",
+    s3Title: "యూపీఐ లేదా నగదుతో 100% నేరుగా చెల్లింపు",
+    s3Desc: "గేట్‌వే రుసుము లేదు. నేరుగా యజమానికి చెల్లించి ₹0 కమీషన్ రసీదు పొందండి.",
+    portalsTitle: "CRWO పోర్టల్ తెరవండి",
+    portalsSub: "మూడు పోర్టల్‌లు లైవ్ ప్రయాణాలు, ధరల కార్డులు మరియు ధృవీకరణను పంచుకుంటాయి.",
+    baseLabel: "ప్రాథమిక",
+  },
+  mr: {
+    navSavings: "बचत",
+    navHow: "कार्यपद्धती",
+    calcEyebrow: "पारदर्शक भाडे गणित",
+    calcTitle: "इतर अ‍ॅप 25% घेतात. CRWO ₹0 घेते.",
+    calcSub: "प्रत्येक प्रवासात व महिन्याच्या 200 प्रवासांत मालकाची अतिरिक्त बचत पाहण्यासाठी स्लायडर सरकवा.",
+    calcExample: "उदाहरण प्रवास भाडे",
+    calcTypicalLabel: "इतर अ‍ॅप",
+    calcTypicalTitle: "25% कमिशन कपात",
+    calcCrwoTitle: "₹0 कमिशन · थेट यूपीआय",
+    calcPassengerPays: "प्रवासी देतो",
+    calcAppComm: "अ‍ॅप कमिशन (25%)",
+    calcCrwoComm: "CRWO कमिशन",
+    calcOwnerKeeps: "मालकाला मिळते",
+    calcPerRide: "/ प्रवास",
+    calcPerMonth: "/ महिना (200 प्रवास)",
+    howEyebrow: "CRWO कसे कार्य करते",
+    howTitle: "रस्त्यावरून गंतव्यापर्यंत केवळ तीन सोप्या पायऱ्या.",
+    s1Title: "मार्ग व पारदर्शक भाडे निवडा",
+    s1Desc: "स्वयंचलित जीपीएस व ओपनस्ट्रीटमॅप अंतरासह आधीच अचूक भाडे पहा.",
+    s2Title: "पडताळलेल्या मालकाशी थेट जुळणी",
+    s2Desc: "प्रत्येक मालकाचे आधार, पॅन व आरसी पडताळले जाते. 4-अंकी ओटीपीने सुरक्षित प्रवास सुरू करा.",
+    s3Title: "यूपीआय किंवा रोखने 100% थेट पेमेंट",
+    s3Desc: "गेटवे शुल्क नाही. गंतव्यावर थेट मालकाला पैसे द्या आणि ₹0 कमिशन पावती ठेवा.",
+    portalsTitle: "CRWO पोर्टल उघडा",
+    portalsSub: "तिन्ही पोर्टल थेट प्रवास वितरण, दर पत्रक व सुरक्षित केवायसी शेअर करतात.",
+    baseLabel: "मूळ",
+  },
+};
