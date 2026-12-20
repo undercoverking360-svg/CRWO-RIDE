@@ -364,7 +364,23 @@ export default function RidePage() {
       )
       .subscribe();
 
+    const poll = setInterval(async () => {
+      const { data } = await supabase
+        .from("rides")
+        .select("*")
+        .eq("id", activeRideId)
+        .maybeSingle();
+      if (data) {
+        const latest = data as Ride;
+        setActiveRide(latest);
+        if (latest.rider_id) {
+          loadOwnerAndFavorite(latest.rider_id, currentUserId);
+        }
+      }
+    }, 2500);
+
     return () => {
+      clearInterval(poll);
       supabase.removeChannel(channel);
     };
   }, [activeRideId, currentUserId, loadOwnerAndFavorite]);
@@ -390,7 +406,17 @@ export default function RidePage() {
       )
       .subscribe();
 
+    const pollOwner = setInterval(async () => {
+      const { data } = await supabase
+        .from("profiles")
+        .select("*")
+        .eq("id", assignedOwnerId)
+        .maybeSingle();
+      if (data) setAssignedOwner(data as Profile);
+    }, 3000);
+
     return () => {
+      clearInterval(pollOwner);
       supabase.removeChannel(channel);
     };
   }, [assignedOwnerId]);

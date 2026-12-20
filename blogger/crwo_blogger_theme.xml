@@ -1812,18 +1812,23 @@
   function startGpsLoop() {
     clearInterval(state.gpsTimer);
     var push = function () {
-      if (!navigator.geolocation || !state.profile || !state.profile.is_online) return;
-      navigator.geolocation.getCurrentPosition(function (pos) {
+      if (!navigator.geolocation || !state.profile || (!state.profile.is_online && !state.activeRide)) return;
+      var savePos = function (pos) {
         sb.from("profiles").update({ current_lat: pos.coords.latitude, current_lng: pos.coords.longitude, last_location_at: new Date().toISOString() }).eq("id", state.profile.id);
-      });
+      };
+      navigator.geolocation.getCurrentPosition(savePos, function () {
+        navigator.geolocation.getCurrentPosition(savePos, function () {}, { enableHighAccuracy: false, timeout: 8000, maximumAge: 30000 });
+      }, { enableHighAccuracy: true, timeout: 6000, maximumAge: 4000 });
     };
-    push(); state.gpsTimer = setInterval(push, 15000);
+    push();
+    state.gpsTimer = setInterval(push, state.activeRide ? 4000 : 10000);
   }
 
   async function acceptRide(id) {
     var r = await sb.from("rides").update({ rider_id: state.profile.id, status: "accepted", accepted_at: new Date().toISOString() }).eq("id", id).eq("status", "searching").select("*").maybeSingle();
     if (!r.data) { toast("Ride already accepted by another owner."); await loadCaptainData(); render(); return; }
     state.activeRide = r.data;
+    startGpsLoop();
     var c = await sb.from("profiles").select("*").eq("id", r.data.customer_id).maybeSingle();
     state.captainCustomer = c.data;
     await loadChat(r.data.id);
@@ -1848,6 +1853,7 @@
   }
 
   function subscribeCustomerRide(rideId) {
+    clearInterval(state.ridePollTimer);
     var ch = sb.channel("cust-ride-" + rideId).on("postgres_changes", { event: "UPDATE", schema: "public", table: "rides", filter: "id=eq." + rideId }, async function (pl) {
       state.activeRide = pl.new;
       if (pl.new.rider_id) {
@@ -1859,6 +1865,38 @@
       render();
     }).subscribe();
     state.activeChannels.push(ch);
+
+    state.ridePollTimer = setInterval(async function () {
+      if (!state.activeRide || state.activeRide.id !== rideId || state.route !== "/ride") {
+        clearInterval(state.ridePollTimer);
+        return;
+      }
+      var prevStatus = state.activeRide.status;
+      var prevRider = state.activeRide.rider_id;
+      var rr = await sb.from("rides").select("*").eq("id", rideId).maybeSingle();
+      var changed = false;
+      if (rr.data) {
+        if (rr.data.status !== prevStatus || rr.data.rider_id !== prevRider) changed = true;
+        state.activeRide = rr.data;
+        if (rr.data.rider_id) {
+          var ow = await sb.from("profiles").select("*").eq("id", rr.data.rider_id).maybeSingle();
+          if (ow.data) {
+            state.assignedOwner = ow.data;
+            updateRiderMarkerOnly();
+          }
+          var ms = await sb.from("ride_messages").select("*").eq("ride_id", rideId).order("created_at", { ascending: true });
+          if (ms.data && ms.data.length !== state.chatMsgs.length) {
+            state.chatMsgs = ms.data;
+            changed = true;
+          }
+        }
+        if (rr.data.status === "completed" || rr.data.status === "cancelled") {
+          clearInterval(state.ridePollTimer);
+          changed = true;
+        }
+        if (changed) render();
+      }
+    }, 2500);
   }
 
   async function loadCustomerExtras() {
@@ -1943,6 +1981,7 @@
         if (act.data.rider_id) {
           var o = await sb.from("profiles").select("*").eq("id", act.data.rider_id).maybeSingle();
           state.assignedOwner = o.data;
+          subscribeOwnerLive(act.data.rider_id);
           await loadChat(act.data.id);
         }
         subscribeCustomerRide(act.data.id);

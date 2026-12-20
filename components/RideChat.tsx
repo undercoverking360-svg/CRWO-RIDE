@@ -58,8 +58,13 @@ export default function RideChat({
       )
       .subscribe();
 
+    const pollChat = setInterval(() => {
+      if (active) void loadMessages();
+    }, 2500);
+
     return () => {
       active = false;
+      clearInterval(pollChat);
       supabase.removeChannel(channel);
     };
   }, [rideId]);

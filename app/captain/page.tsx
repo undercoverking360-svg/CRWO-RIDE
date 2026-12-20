@@ -249,10 +249,26 @@ export default function CaptainPage() {
 
   // Strict GPS updater every 15s only for real online verified riders
   const isOnline = Boolean(profile?.role === "rider" && profile?.is_online);
+  const hasActiveRide = Boolean(activeRide);
   useEffect(() => {
-    if (!profileId || !isOnline || !isSupabaseConfigured) {
+    if (!profileId || (!isOnline && !hasActiveRide) || !isSupabaseConfigured) {
       return;
     }
+
+    const saveCoords = async (latitude: number, longitude: number) => {
+      await supabase
+        .from("profiles")
+        .update({
+          current_lat: latitude,
+          current_lng: longitude,
+          last_location_at: new Date().toISOString(),
+        })
+        .eq("id", profileId);
+
+      setGpsStatus(
+        `Live GPS (${latitude.toFixed(4)}, ${longitude.toFixed(4)})`
+      );
+    };
 
     const pushLocation = () => {
       if (typeof navigator === "undefined" || !navigator.geolocation) {
@@ -261,33 +277,22 @@ export default function CaptainPage() {
       }
 
       navigator.geolocation.getCurrentPosition(
-        async (pos) => {
-          const { latitude, longitude } = pos.coords;
-          const nowIso = new Date().toISOString();
-          await supabase
-            .from("profiles")
-            .update({
-              current_lat: latitude,
-              current_lng: longitude,
-              last_location_at: nowIso,
-            })
-            .eq("id", profileId);
-
-          setGpsStatus(
-            `Live GPS (${latitude.toFixed(4)}, ${longitude.toFixed(4)})`
+        (pos) => void saveCoords(pos.coords.latitude, pos.coords.longitude),
+        () => {
+          navigator.geolocation.getCurrentPosition(
+            (pos) => void saveCoords(pos.coords.latitude, pos.coords.longitude),
+            () => setGpsStatus("GPS permission denied"),
+            { enableHighAccuracy: false, timeout: 8000, maximumAge: 30000 }
           );
         },
-        () => {
-          setGpsStatus("GPS permission denied");
-        },
-        { enableHighAccuracy: true, timeout: 8000 }
+        { enableHighAccuracy: true, timeout: 6000, maximumAge: 4000 }
       );
     };
 
     pushLocation();
-    const timer = setInterval(pushLocation, 15000);
+    const timer = setInterval(pushLocation, hasActiveRide ? 4000 : 10000);
     return () => clearInterval(timer);
-  }, [profileId, isOnline]);
+  }, [profileId, isOnline, hasActiveRide]);
 
   // Real-time incoming searching rides matching vehicle_type
   const vehicleType = profile?.vehicle_type;
