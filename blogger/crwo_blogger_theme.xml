@@ -447,7 +447,7 @@
       if (!file.type.startsWith("image/")) { resolve(file); return; }
       var url = URL.createObjectURL(file), img = new Image();
       img.onload = function () {
-        var scale = img.naturalWidth > 1200 ? 1200 / img.naturalWidth : 1;
+        var scale = img.naturalWidth > 800 ? 800 / img.naturalWidth : 1;
         var w = Math.round(img.naturalWidth * scale), h = Math.round(img.naturalHeight * scale);
         var cv = document.createElement("canvas"); cv.width = w; cv.height = h;
         var cx = cv.getContext("2d"); cx.fillStyle = "#fff"; cx.fillRect(0, 0, w, h); cx.drawImage(img, 0, 0, w, h);
@@ -455,11 +455,42 @@
           URL.revokeObjectURL(url);
           if (!blob) { resolve(file); return; }
           resolve(new File([blob], file.name.replace(/\.[^/.]+$/, "") + ".jpg", { type: "image/jpeg" }));
-        }, "image/jpeg", 0.72);
+        }, "image/jpeg", 0.45);
       };
       img.onerror = function () { URL.revokeObjectURL(url); resolve(file); };
       img.src = url;
     });
+  }
+  async function autoDetectKyc(file, key) {
+    if (!file || !file.type.startsWith("image/")) return;
+    try {
+      if (!window.Tesseract) {
+        await new Promise(function (res, rej) {
+          var s = document.createElement("script");
+          s.src = "https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js";
+          s.async = true; s.onload = res; s.onerror = rej; document.head.appendChild(s);
+        });
+      }
+      var r = await window.Tesseract.recognize(file, "eng");
+      var txt = String((r && r.data && r.data.text) || "").toUpperCase();
+      var form = document.getElementById("kyc-form");
+      if (!form) return;
+      if (key === "aadhaar") {
+        var am = txt.match(/\b(\d{4}\s?\d{4}\s?\d{4})\b/);
+        if (am && form.aadhaar_number && !form.aadhaar_number.value) form.aadhaar_number.value = am[1].replace(/\s+/g, "");
+      }
+      if (key === "pan") {
+        var pm = txt.match(/\b([A-Z]{5}[0-9]{4}[A-Z])\b/);
+        if (pm && form.pan_number && !form.pan_number.value) form.pan_number.value = pm[1];
+      }
+      if (key === "dl") {
+        var dm = txt.match(/\b([A-Z]{2}\d{2}[\s\-]?(?:19|20)\d{2}\d{7})\b/);
+        if (dm && form.dl_number && !form.dl_number.value) form.dl_number.value = dm[1].replace(/\s+/g, "");
+      }
+      var dobm = txt.match(/\b(\d{2})[\/\-](\d{2})[\/\-](19\d{2}|20\d{2})\b/);
+      if (dobm && form.dob && !form.dob.value) form.dob.value = dobm[3] + "-" + dobm[2] + "-" + dobm[1];
+      toast("✨ Photo se details auto-detect ho gayi!");
+    } catch (e) {}
   }
   function fmtDate(iso) {
     if (!iso) return "—";
@@ -1047,15 +1078,21 @@
           (kyc && kyc.kyc_status === "rejected" ? '<div class="rounded-xl border border-red-500/40 bg-red-500/10 p-3 text-xs text-red-400">Rejected: <strong>' + esc(kyc.rejection_reason || "Please re-upload clear documents.") + '</strong></div>' : '') +
           '<div class="grid gap-2 sm:grid-cols-2"><input name="full_name" required="required" value="' + esc(p.full_name) + '" placeholder="Full Name *" class="rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white"/><input name="father_name" required="required" placeholder="Father\'s Name *" class="rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white"/></div>' +
           '<input name="dob" type="date" required="required" class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white"/>' +
-          '<div class="rounded-xl border border-emerald-500/20 p-3 space-y-2"><p class="txt-em text-[10px] font-bold uppercase text-emerald-400">Compulsory Documents</p>' +
-            '<input name="aadhaar_number" required="required" placeholder="Aadhaar No. (12 digits)" class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white"/><input name="aadhaar_file" type="file" accept="image/*,application/pdf" required="required" class="text-[11px] text-slate-400"/>' +
-            '<input name="pan_number" required="required" placeholder="PAN No. (ABCDE1234F)" class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs uppercase text-white"/><input name="pan_file" type="file" accept="image/*,application/pdf" required="required" class="text-[11px] text-slate-400"/>' +
-            '<input name="rc_number" required="required" value="' + esc(p.vehicle_number || "") + '" placeholder="Vehicle RC Number" class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs uppercase text-white"/><input name="rc_file" type="file" accept="image/*,application/pdf" required="required" class="text-[11px] text-slate-400"/>' +
+          '<div class="rounded-xl border border-emerald-500/20 p-3 space-y-2"><p class="txt-em text-[10px] font-bold uppercase text-emerald-400">Compulsory Documents (Front &amp; Back)</p>' +
+            '<input name="aadhaar_number" required="required" placeholder="Aadhaar No. (auto-detects from Front photo)" class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white"/>' +
+            '<div class="grid gap-2 sm:grid-cols-2"><label class="text-[10px] text-slate-400">Aadhaar Front *<input data-ocr="aadhaar" name="aadhaar_front" type="file" accept="image/*,application/pdf" required="required" class="mt-0.5 block w-full text-[11px] text-slate-300"/></label><label class="text-[10px] text-slate-400">Aadhaar Back<input name="aadhaar_back" type="file" accept="image/*,application/pdf" class="mt-0.5 block w-full text-[11px] text-slate-300"/></label></div>' +
+            '<input name="pan_number" required="required" placeholder="PAN No. (auto-detects from Front photo)" class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs uppercase text-white"/>' +
+            '<div class="grid gap-2 sm:grid-cols-2"><label class="text-[10px] text-slate-400">PAN Front *<input data-ocr="pan" name="pan_front" type="file" accept="image/*,application/pdf" required="required" class="mt-0.5 block w-full text-[11px] text-slate-300"/></label><label class="text-[10px] text-slate-400">PAN Back<input name="pan_back" type="file" accept="image/*,application/pdf" class="mt-0.5 block w-full text-[11px] text-slate-300"/></label></div>' +
+            '<p class="text-[11px] font-bold text-white pt-1">Vehicle RC *</p>' +
+            '<div class="grid gap-2 sm:grid-cols-2"><label class="text-[10px] text-slate-400">RC Front *<input name="rc_front" type="file" accept="image/*,application/pdf" required="required" class="mt-0.5 block w-full text-[11px] text-slate-300"/></label><label class="text-[10px] text-slate-400">RC Back<input name="rc_back" type="file" accept="image/*,application/pdf" class="mt-0.5 block w-full text-[11px] text-slate-300"/></label></div>' +
           '</div>' +
           '<div class="rounded-xl border border-amber-500/20 p-3 space-y-2"><p class="text-[10px] font-bold uppercase text-amber-400">Optional — Update within 12 months</p>' +
-            '<input name="dl_number" placeholder="DL Number (Optional)" class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs uppercase text-white"/><input name="dl_file" type="file" accept="image/*,application/pdf" class="text-[11px] text-slate-400"/>' +
-            '<input name="insurance_number" placeholder="Insurance No. (Optional)" class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs uppercase text-white"/><input name="insurance_file" type="file" accept="image/*,application/pdf" class="text-[11px] text-slate-400"/>' +
-            '<input name="puc_number" placeholder="PUC No. (Optional)" class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs uppercase text-white"/><input name="puc_file" type="file" accept="image/*,application/pdf" class="text-[11px] text-slate-400"/>' +
+            '<input name="dl_number" placeholder="DL Number (Optional)" class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs uppercase text-white"/>' +
+            '<div class="grid gap-2 sm:grid-cols-2"><label class="text-[10px] text-slate-400">DL Front<input data-ocr="dl" name="dl_front" type="file" accept="image/*,application/pdf" class="mt-0.5 block w-full text-[11px] text-slate-300"/></label><label class="text-[10px] text-slate-400">DL Back<input name="dl_back" type="file" accept="image/*,application/pdf" class="mt-0.5 block w-full text-[11px] text-slate-300"/></label></div>' +
+            '<input name="insurance_number" placeholder="Insurance No. (Optional)" class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs uppercase text-white"/>' +
+            '<div class="grid gap-2 sm:grid-cols-2"><label class="text-[10px] text-slate-400">Insurance Front<input name="insurance_front" type="file" accept="image/*,application/pdf" class="mt-0.5 block w-full text-[11px] text-slate-300"/></label><label class="text-[10px] text-slate-400">Insurance Back<input name="insurance_back" type="file" accept="image/*,application/pdf" class="mt-0.5 block w-full text-[11px] text-slate-300"/></label></div>' +
+            '<input name="puc_number" placeholder="PUC No. (Optional)" class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs uppercase text-white"/>' +
+            '<div class="grid gap-2 sm:grid-cols-2"><label class="text-[10px] text-slate-400">PUC Front<input name="puc_front" type="file" accept="image/*,application/pdf" class="mt-0.5 block w-full text-[11px] text-slate-300"/></label><label class="text-[10px] text-slate-400">PUC Back<input name="puc_back" type="file" accept="image/*,application/pdf" class="mt-0.5 block w-full text-[11px] text-slate-300"/></label></div>' +
           '</div>' +
           '<button type="submit" class="w-full rounded-xl bg-emerald-500 py-3 text-sm font-black text-slate-950">Submit KYC for Verification</button>' +
         '</form>';
@@ -1093,10 +1130,12 @@
         (!p.is_online ? '<div class="surface-card rounded-2xl border border-dashed border-slate-800 p-6 text-center text-xs txt-sub text-slate-400">Go Online to receive live ride requests.</div>' :
           (visRides.length === 0 ? '<div class="surface-card rounded-2xl border border-emerald-500/20 p-6 text-center text-xs txt-sub text-slate-400">Waiting for new ride requests...</div>' :
             visRides.map(function (ir) {
-              var pAway = (p.current_lat != null && p.current_lng != null) ? haversineKm(p.current_lat, p.current_lng, ir.pickup_lat, ir.pickup_lng) : null;
+              var cLat = state.capGps ? state.capGps.lat : p.current_lat;
+              var cLng = state.capGps ? state.capGps.lng : p.current_lng;
+              var pAway = (cLat != null && cLng != null) ? haversineKm(cLat, cLng, ir.pickup_lat, ir.pickup_lng) : null;
               return '<div class="surface-card rounded-2xl border border-emerald-500/35 bg-slate-900 p-4 space-y-2">' +
                 '<div class="flex flex-wrap items-center gap-1.5">' +
-                  (pAway != null ? '<span class="rounded-full border border-sky-500/30 bg-sky-500/15 px-2.5 py-0.5 text-[10px] font-bold text-sky-300">📍 Pickup: ' + pAway + ' km away</span>' : '') +
+                  '<span class="rounded-full border border-sky-500/30 bg-sky-500/15 px-2.5 py-0.5 text-[10px] font-bold text-sky-300">' + (pAway != null ? '📍 Pickup: ' + pAway + ' km away' : '📍 Pickup: Locating GPS...') + '</span>' +
                   '<span class="rounded-full bg-emerald-500/15 px-2.5 py-0.5 text-[10px] font-bold text-emerald-300">🏁 Drop Trip: ' + esc(ir.distance_km) + ' km · ₹0 Comm.</span>' +
                 '</div>' +
                 '<p class="txt-em text-xl font-black text-emerald-400">₹' + esc(ir.fare_amount) + '</p>' +
@@ -1173,6 +1212,9 @@
             '</div>' +
             '<button type="submit" class="rounded-xl bg-emerald-500 px-4 py-2 text-xs font-bold text-slate-950">Save Owner Profile</button>' +
           '</form>' +
+          (kyc && missing.length > 0
+            ? '<div class="surface-card rounded-2xl border border-amber-500/30 bg-amber-500/10 p-4 flex flex-wrap items-center justify-between gap-2 text-xs text-amber-200"><span>Pending Optional Docs: <strong>' + missing.join(", ") + '</strong></span><button id="btn-opt-docs" type="button" class="rounded-xl bg-amber-400 px-3 py-1.5 text-xs font-bold text-slate-950">Upload Pending Docs</button></div>'
+            : '') +
         '</div>'
       );
     }
@@ -1272,7 +1314,11 @@
                 '<div><h3 class="txt-main text-sm font-bold text-white">' + esc(k.full_name) + '</h3><p class="txt-sub text-xs text-slate-400">Father: ' + esc(k.father_name) + ' · DOB: ' + fmtDate(k.dob) + '</p></div>' +
                 '<div class="grid gap-2 sm:grid-cols-3">' + docs.map(function (d) {
                   if (!d.n || !d.p) return '<div class="surface-card rounded-xl border border-slate-800 p-2.5 text-[11px] txt-sub text-slate-500"><strong>' + d.l + '</strong><br/>Pending (12m)</div>';
-                  return '<div class="surface-card rounded-xl border border-emerald-500/20 p-2.5 text-[11px]"><strong class="txt-main text-white">' + d.l + '</strong><br/><span class="font-mono txt-sub text-slate-400">' + esc(d.n) + '</span><br/><button data-vdoc="' + esc(d.p) + '" data-vtitle="' + esc(k.full_name + ' - ' + d.l) + '" type="button" class="mt-1.5 rounded-lg bg-emerald-500/15 px-2.5 py-1 text-[10px] font-bold text-emerald-400">View Doc</button></div>';
+                  var btns = d.p.split("|").filter(Boolean).map(function (pi, idx, arr) {
+                    var lbl2 = arr.length > 1 ? (idx === 0 ? "Front" : "Back") : "View Doc";
+                    return '<button data-vdoc="' + esc(pi) + '" data-vtitle="' + esc(k.full_name + ' - ' + d.l + (arr.length > 1 ? ' (' + lbl2 + ')' : '')) + '" type="button" class="mt-1.5 mr-1 rounded-lg bg-emerald-500/15 px-2.5 py-1 text-[10px] font-bold text-emerald-400">' + lbl2 + '</button>';
+                  }).join("");
+                  return '<div class="surface-card rounded-xl border border-emerald-500/20 p-2.5 text-[11px]"><strong class="txt-main text-white">' + d.l + '</strong><br/><span class="font-mono txt-sub text-slate-400">' + esc(d.n) + '</span><br/>' + btns + '</div>';
                 }).join("") + '</div>' +
                 '<div class="flex flex-wrap gap-2">' +
                   (k.kyc_status !== "approved" ? '<button data-kapp="' + esc(k.rider_id) + '" type="button" class="rounded-xl bg-emerald-500 px-4 py-2 text-xs font-black text-slate-950">✅ Approve KYC</button>' : '') +
@@ -1538,7 +1584,14 @@
 
     // Captain actions
     var kf = document.getElementById("kyc-form");
-    if (kf) kf.onsubmit = handleKycSubmit;
+    if (kf) {
+      kf.onsubmit = handleKycSubmit;
+      kf.querySelectorAll("[data-ocr]").forEach(function (inp) {
+        inp.onchange = function () { if (inp.files && inp.files[0]) autoDetectKyc(inp.files[0], inp.getAttribute("data-ocr")); };
+      });
+    }
+    var bOptDocs = document.getElementById("btn-opt-docs");
+    if (bOptDocs) bOptDocs.onclick = openOptionalDocsModal;
     var bCapSos = document.getElementById("btn-cap-sos");
     if (bCapSos) bCapSos.onclick = function () { reportRiderSafety("SOS"); };
     var bCapRep = document.getElementById("btn-cap-rep");
@@ -2003,24 +2056,65 @@
     return path;
   }
 
+  async function uploadPair(key, f1, f2, existing) {
+    var parts = (existing || "").split("|");
+    var p1 = (f1 && f1.size > 0) ? await uploadKyc(key, f1) : (parts[0] || "");
+    var p2 = (f2 && f2.size > 0) ? await uploadKyc(key, f2) : (parts[1] || "");
+    return [p1, p2].filter(Boolean).join("|") || null;
+  }
+
+  function openOptionalDocsModal() {
+    var kyc = state.riderKyc || {};
+    var m = document.getElementById("crwo-modal");
+    m.innerHTML =
+      '<div class="w-full max-w-lg rounded-3xl border border-amber-500/30 bg-slate-900 p-5 space-y-3">' +
+        '<div class="flex items-center justify-between"><h3 class="text-sm font-bold text-white">Upload Pending Optional Docs</h3><button id="m-opt-close" type="button" class="text-xs text-slate-400">Close</button></div>' +
+        '<form id="opt-docs-form" class="space-y-2.5">' +
+          '<input name="dl_number" value="' + esc(kyc.dl_number || "") + '" placeholder="DL Number" class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs uppercase text-white"/>' +
+          '<div class="grid gap-2 sm:grid-cols-2"><label class="text-[10px] text-slate-400">DL Front<input name="dl_front" type="file" accept="image/*,application/pdf" class="mt-0.5 block w-full text-[11px]"/></label><label class="text-[10px] text-slate-400">DL Back<input name="dl_back" type="file" accept="image/*,application/pdf" class="mt-0.5 block w-full text-[11px]"/></label></div>' +
+          '<input name="insurance_number" value="' + esc(kyc.insurance_number || "") + '" placeholder="Insurance Number" class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs uppercase text-white"/>' +
+          '<div class="grid gap-2 sm:grid-cols-2"><label class="text-[10px] text-slate-400">Insurance Front<input name="insurance_front" type="file" accept="image/*,application/pdf" class="mt-0.5 block w-full text-[11px]"/></label><label class="text-[10px] text-slate-400">Insurance Back<input name="insurance_back" type="file" accept="image/*,application/pdf" class="mt-0.5 block w-full text-[11px]"/></label></div>' +
+          '<input name="puc_number" value="' + esc(kyc.puc_number || "") + '" placeholder="PUC Number" class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs uppercase text-white"/>' +
+          '<div class="grid gap-2 sm:grid-cols-2"><label class="text-[10px] text-slate-400">PUC Front<input name="puc_front" type="file" accept="image/*,application/pdf" class="mt-0.5 block w-full text-[11px]"/></label><label class="text-[10px] text-slate-400">PUC Back<input name="puc_back" type="file" accept="image/*,application/pdf" class="mt-0.5 block w-full text-[11px]"/></label></div>' +
+          '<button type="submit" class="w-full rounded-xl bg-emerald-500 py-2.5 text-xs font-black text-slate-950">Save Pending Docs</button>' +
+        '</form>' +
+      '</div>';
+    m.classList.remove("hidden");
+    document.getElementById("m-opt-close").onclick = function () { m.classList.add("hidden"); };
+    document.getElementById("opt-docs-form").onsubmit = async function (e) {
+      e.preventDefault();
+      var fd = new FormData(e.target);
+      toast("Uploading optional docs...");
+      var dlp = await uploadPair("dl", fd.get("dl_front"), fd.get("dl_back"), kyc.dl_doc_path);
+      var inp = await uploadPair("insurance", fd.get("insurance_front"), fd.get("insurance_back"), kyc.insurance_doc_path);
+      var pup = await uploadPair("puc", fd.get("puc_front"), fd.get("puc_back"), kyc.puc_doc_path);
+      var res = await sb.from("rider_kyc").update({
+        dl_number: String(fd.get("dl_number") || "").toUpperCase() || null, dl_doc_path: dlp,
+        insurance_number: String(fd.get("insurance_number") || "").toUpperCase() || null, insurance_doc_path: inp,
+        puc_number: String(fd.get("puc_number") || "").toUpperCase() || null, puc_doc_path: pup,
+        updated_at: new Date().toISOString()
+      }).eq("rider_id", state.profile.id).select("*").single();
+      if (res.data) { state.riderKyc = res.data; toast("✅ Pending docs saved!"); m.classList.add("hidden"); render(); }
+    };
+  }
+
   async function handleKycSubmit(e) {
     e.preventDefault();
     var fd = new FormData(e.target);
     try {
-      toast("Compressing & uploading KYC...");
-      var ap = await uploadKyc("aadhaar", fd.get("aadhaar_file"));
-      var pp = await uploadKyc("pan", fd.get("pan_file"));
-      var rp = await uploadKyc("rc", fd.get("rc_file"));
-      var df = fd.get("dl_file"), inf = fd.get("insurance_file"), puf = fd.get("puc_file");
-      var dlp = (df && df.size > 0) ? await uploadKyc("dl", df) : null;
-      var inp = (inf && inf.size > 0) ? await uploadKyc("insurance", inf) : null;
-      var pup = (puf && puf.size > 0) ? await uploadKyc("puc", puf) : null;
+      toast("Compressing (0.45) & uploading KYC...");
+      var ap = await uploadPair("aadhaar", fd.get("aadhaar_front"), fd.get("aadhaar_back"));
+      var pp = await uploadPair("pan", fd.get("pan_front"), fd.get("pan_back"));
+      var rp = await uploadPair("rc", fd.get("rc_front"), fd.get("rc_back"));
+      var dlp = await uploadPair("dl", fd.get("dl_front"), fd.get("dl_back"));
+      var inp = await uploadPair("insurance", fd.get("insurance_front"), fd.get("insurance_back"));
+      var pup = await uploadPair("puc", fd.get("puc_front"), fd.get("puc_back"));
       var now = new Date().toISOString();
       var res = await sb.from("rider_kyc").upsert({
         rider_id: state.profile.id, full_name: String(fd.get("full_name")).trim(), father_name: String(fd.get("father_name")).trim(), dob: String(fd.get("dob")),
         aadhaar_number: String(fd.get("aadhaar_number")).replace(/\s+/g, ""), aadhaar_doc_path: ap,
         pan_number: String(fd.get("pan_number")).toUpperCase(), pan_doc_path: pp,
-        rc_number: String(fd.get("rc_number")).toUpperCase(), rc_doc_path: rp,
+        rc_number: String(state.profile.vehicle_number || "RC-UPLOADED").toUpperCase(), rc_doc_path: rp,
         dl_number: String(fd.get("dl_number") || "").toUpperCase() || null, dl_doc_path: dlp,
         insurance_number: String(fd.get("insurance_number") || "").toUpperCase() || null, insurance_doc_path: inp,
         puc_number: String(fd.get("puc_number") || "").toUpperCase() || null, puc_doc_path: pup,
@@ -2069,7 +2163,12 @@
     var push = function () {
       if (!navigator.geolocation || !state.profile || (!state.profile.is_online && !state.activeRide)) return;
       var savePos = function (pos) {
+        var firstFix = !state.capGps;
+        state.capGps = { lat: pos.coords.latitude, lng: pos.coords.longitude };
+        state.profile.current_lat = pos.coords.latitude;
+        state.profile.current_lng = pos.coords.longitude;
         sb.from("profiles").update({ current_lat: pos.coords.latitude, current_lng: pos.coords.longitude, last_location_at: new Date().toISOString() }).eq("id", state.profile.id);
+        if (firstFix && state.route === "/captain") render();
       };
       navigator.geolocation.getCurrentPosition(savePos, function () {
         navigator.geolocation.getCurrentPosition(savePos, function () {}, { enableHighAccuracy: false, timeout: 8000, maximumAge: 30000 });
@@ -2275,6 +2374,7 @@
       }
     } else if (state.route === "/captain") {
       await loadCaptainData();
+      if (state.profile.role === "rider" && (state.profile.is_online || state.activeRide)) startGpsLoop();
       if (state.profile.role === "rider" && state.profile.vehicle_type) {
         var rc = sb.channel("cap-live-" + state.profile.vehicle_type).on("postgres_changes", { event: "*", schema: "public", table: "rides" }, function () {
           loadCaptainData().then(render);

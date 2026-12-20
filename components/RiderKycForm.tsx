@@ -14,6 +14,7 @@ import {
 import { supabase, type Profile, type RiderKyc } from "@/lib/supabase";
 import {
   compressKycImage,
+  extractKycFieldsFromImage,
   formatBytes,
   formatIndianDate,
   uploadKycDocument,
@@ -31,19 +32,23 @@ interface RiderKycFormProps {
   onCancel?: () => void;
 }
 
+type KycSlotKey = `${KycDocKey}_front` | `${KycDocKey}_back`;
+
 interface DocUploadFieldProps {
   docKey: KycDocKey;
   label: string;
   requiredBadge: "COMPULSORY" | "OPTIONAL";
   placeholder: string;
+  hideNumber?: boolean;
   numberValue: string;
   onNumberChange: (val: string) => void;
   existingPath?: string | null;
-  selectedResult?: CompressedUploadResult | null;
-  compressing: boolean;
+  frontResult?: CompressedUploadResult | null;
+  backResult?: CompressedUploadResult | null;
+  compressingSlot: KycSlotKey | null;
   t: Translations;
-  onFilePick: (key: KycDocKey, e: ChangeEvent<HTMLInputElement>) => void;
-  onClearFile: (key: KycDocKey) => void;
+  onFilePick: (slot: KycSlotKey, e: ChangeEvent<HTMLInputElement>) => void;
+  onClearFile: (slot: KycSlotKey) => void;
 }
 
 function DocUploadField({
@@ -51,16 +56,60 @@ function DocUploadField({
   label,
   requiredBadge,
   placeholder,
+  hideNumber = false,
   numberValue,
   onNumberChange,
   existingPath,
-  selectedResult,
-  compressing,
+  frontResult,
+  backResult,
+  compressingSlot,
   t,
   onFilePick,
   onClearFile,
 }: DocUploadFieldProps) {
   const isCompulsory = requiredBadge === "COMPULSORY";
+  const [existingFront, existingBack] = (existingPath || "").split("|");
+
+  const renderSlot = (side: "front" | "back", title: string, res?: CompressedUploadResult, ex?: string) => {
+    const slot: KycSlotKey = `${docKey}_${side}`;
+    const isComp = compressingSlot === slot;
+    return (
+      <div className="flex flex-wrap items-center gap-2">
+        <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-[11px] font-semibold text-slate-200 transition hover:border-emerald-500/50 hover:text-emerald-300">
+          {isComp ? (
+            <Loader2 className="h-3.5 w-3.5 animate-spin text-emerald-400" />
+          ) : (
+            <Upload className="h-3.5 w-3.5 text-emerald-400" />
+          )}
+          <span>{isComp ? t.kycCompressing : res || ex ? `${title} ✓` : title}</span>
+          <input
+            type="file"
+            accept="image/*,application/pdf"
+            className="hidden"
+            disabled={isComp}
+            onChange={(e) => onFilePick(slot, e)}
+          />
+        </label>
+        {res ? (
+          <div className="inline-flex items-center gap-1 rounded-xl bg-emerald-500/10 px-2 py-1 text-[10px] font-medium text-emerald-300">
+            <FileCheck2 className="h-3 w-3 shrink-0" />
+            <span>{formatBytes(res.compressedBytes)}</span>
+            <button
+              type="button"
+              onClick={() => onClearFile(slot)}
+              className="text-slate-400 hover:text-red-300"
+            >
+              <X className="h-3 w-3" />
+            </button>
+          </div>
+        ) : ex ? (
+          <span className="inline-flex items-center gap-1 text-[10px] text-emerald-300">
+            <CheckCircle2 className="h-3 w-3" /> Saved
+          </span>
+        ) : null}
+      </div>
+    );
+  };
 
   return (
     <div
@@ -83,67 +132,19 @@ function DocUploadField({
         </span>
       </div>
 
-      <input
-        type="text"
-        value={numberValue}
-        onChange={(e) => onNumberChange(e.target.value)}
-        placeholder={placeholder}
-        className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs uppercase text-white placeholder:normal-case placeholder:text-slate-500 focus:border-emerald-500 focus:outline-none"
-      />
+      {!hideNumber && (
+        <input
+          type="text"
+          value={numberValue}
+          onChange={(e) => onNumberChange(e.target.value)}
+          placeholder={placeholder}
+          className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs uppercase text-white placeholder:normal-case placeholder:text-slate-500 focus:border-emerald-500 focus:outline-none"
+        />
+      )}
 
-      <div className="flex flex-wrap items-center gap-2">
-        <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-[11px] font-semibold text-slate-200 transition hover:border-emerald-500/50 hover:text-emerald-300">
-          {compressing ? (
-            <Loader2 className="h-3.5 w-3.5 animate-spin text-emerald-400" />
-          ) : (
-            <Upload className="h-3.5 w-3.5 text-emerald-400" />
-          )}
-          <span>
-            {compressing
-              ? t.kycCompressing
-              : selectedResult || existingPath
-                ? t.kycReplacePhoto
-                : t.kycUploadPhoto}
-          </span>
-          <input
-            type="file"
-            accept="image/*,application/pdf"
-            className="hidden"
-            disabled={compressing}
-            onChange={(e) => onFilePick(docKey, e)}
-          />
-        </label>
-
-        {selectedResult ? (
-          <div className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-500/10 px-2.5 py-1.5 text-[10px] font-medium text-emerald-300">
-            <FileCheck2 className="h-3.5 w-3.5 shrink-0" />
-            <span className="max-w-[140px] truncate">
-              {selectedResult.file.name}
-            </span>
-            <span className="text-emerald-200/80">
-              {selectedResult.wasCompressed
-                ? `(${formatBytes(selectedResult.originalBytes)} → ${formatBytes(
-                    selectedResult.compressedBytes
-                  )})`
-                : `(${formatBytes(selectedResult.originalBytes)})`}
-            </span>
-            <button
-              type="button"
-              onClick={() => onClearFile(docKey)}
-              className="ml-0.5 text-slate-400 hover:text-red-300"
-              aria-label={`Remove ${label} file`}
-            >
-              <X className="h-3 w-3" />
-            </button>
-          </div>
-        ) : existingPath ? (
-          <span className="inline-flex items-center gap-1 rounded-xl bg-emerald-500/10 px-2.5 py-1.5 text-[10px] font-semibold text-emerald-300">
-            <CheckCircle2 className="h-3.5 w-3.5" />
-            {t.kycAlreadyUploaded}
-          </span>
-        ) : (
-          <span className="text-[10px] text-slate-500">{t.kycUploadHint}</span>
-        )}
+      <div className="grid gap-2 sm:grid-cols-2">
+        {renderSlot("front", "Front Photo", frontResult, existingFront)}
+        {renderSlot("back", "Back Photo", backResult, existingBack)}
       </div>
     </div>
   );
@@ -169,8 +170,8 @@ export default function RiderKycForm({
     existingKyc?.aadhaar_number || ""
   );
   const [panNumber, setPanNumber] = useState(existingKyc?.pan_number || "");
-  const [rcNumber, setRcNumber] = useState(
-    existingKyc?.rc_number || profile.vehicle_number || ""
+  const [rcNumber] = useState(
+    existingKyc?.rc_number || profile.vehicle_number || "RC-UPLOADED"
   );
 
   const [dlNumber, setDlNumber] = useState(existingKyc?.dl_number || "");
@@ -180,15 +181,15 @@ export default function RiderKycForm({
   const [pucNumber, setPucNumber] = useState(existingKyc?.puc_number || "");
 
   const [files, setFiles] = useState<
-    Partial<Record<KycDocKey, CompressedUploadResult>>
+    Partial<Record<KycSlotKey, CompressedUploadResult>>
   >({});
-  const [compressingKey, setCompressingKey] = useState<KycDocKey | null>(null);
+  const [compressingKey, setCompressingKey] = useState<KycSlotKey | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   async function handleFilePick(
-    key: KycDocKey,
+    key: KycSlotKey,
     e: ChangeEvent<HTMLInputElement>
   ) {
     const picked = e.target.files?.[0];
@@ -203,8 +204,20 @@ export default function RiderKycForm({
 
     setCompressingKey(key);
     try {
-      const result = await compressKycImage(picked, 1200, 0.72);
+      const result = await compressKycImage(picked, 800, 0.45);
       setFiles((prev) => ({ ...prev, [key]: result }));
+      const docKey = key.replace(/_(front|back)$/, "") as KycDocKey;
+      if (key.endsWith("_front") && picked.type.startsWith("image/")) {
+        void extractKycFieldsFromImage(picked, docKey).then((det) => {
+          if (det.aadhaar && !aadhaarNumber) setAadhaarNumber(det.aadhaar);
+          if (det.pan && !panNumber) setPanNumber(det.pan);
+          if (det.dob && !dob) setDob(det.dob);
+          if (det.dl && !dlNumber) setDlNumber(det.dl);
+          if (det.aadhaar || det.pan || det.dob || det.dl) {
+            setStatusMsg("✨ Photo se details auto-detect hokar fill ho gayi!");
+          }
+        });
+      }
     } catch {
       setError("Image compress karne mein error aaya. Dusri photo try karein.");
     } finally {
@@ -212,12 +225,25 @@ export default function RiderKycForm({
     }
   }
 
-  function handleClearFile(key: KycDocKey) {
+  function handleClearFile(key: KycSlotKey) {
     setFiles((prev) => {
       const copy = { ...prev };
       delete copy[key];
       return copy;
     });
+  }
+
+  async function uploadPair(
+    docKey: KycDocKey,
+    existing?: string | null
+  ): Promise<string | null> {
+    const f = files[`${docKey}_front`];
+    const b = files[`${docKey}_back`];
+    const [exF, exB] = (existing || "").split("|");
+    if (!f && !b) return existing ?? null;
+    const fPath = f ? await uploadKycDocument(profile.id, docKey, f.file) : exF || "";
+    const bPath = b ? await uploadKycDocument(profile.id, docKey, b.file) : exB || "";
+    return [fPath, bPath].filter(Boolean).join("|") || null;
   }
 
   async function handleSubmit(e: FormEvent) {
@@ -231,10 +257,14 @@ export default function RiderKycForm({
           throw new Error("Existing KYC record nahi mila.");
         }
 
+        const hasDl = Boolean(files.dl_front || files.dl_back);
+        const hasIns = Boolean(files.insurance_front || files.insurance_back);
+        const hasPuc = Boolean(files.puc_front || files.puc_back);
+
         const hasAnyUpdate =
-          Boolean(files.dl) ||
-          Boolean(files.insurance) ||
-          Boolean(files.puc) ||
+          hasDl ||
+          hasIns ||
+          hasPuc ||
           dlNumber.trim() !== (existingKyc.dl_number || "") ||
           insuranceNumber.trim() !== (existingKyc.insurance_number || "") ||
           pucNumber.trim() !== (existingKyc.puc_number || "");
@@ -243,44 +273,12 @@ export default function RiderKycForm({
           throw new Error("Kripya kam se kam ek document update karein.");
         }
 
-        // Validate paired number + photo for updated optional docs
-        if (
-          (dlNumber.trim() && !files.dl && !existingKyc.dl_doc_path) ||
-          (files.dl && !dlNumber.trim())
-        ) {
-          throw new Error("DL ke liye number aur photo dono dein.");
-        }
-        if (
-          (insuranceNumber.trim() &&
-            !files.insurance &&
-            !existingKyc.insurance_doc_path) ||
-          (files.insurance && !insuranceNumber.trim())
-        ) {
-          throw new Error("Insurance ke liye number aur photo dono dein.");
-        }
-        if (
-          (pucNumber.trim() && !files.puc && !existingKyc.puc_doc_path) ||
-          (files.puc && !pucNumber.trim())
-        ) {
-          throw new Error("PUC ke liye number aur photo dono dein.");
-        }
-
         setSubmitting(true);
         setStatusMsg("Documents securely upload ho rahe hain...");
 
-        const dlPath = files.dl
-          ? await uploadKycDocument(profile.id, "dl", files.dl.file)
-          : existingKyc.dl_doc_path;
-        const insurancePath = files.insurance
-          ? await uploadKycDocument(
-              profile.id,
-              "insurance",
-              files.insurance.file
-            )
-          : existingKyc.insurance_doc_path;
-        const pucPath = files.puc
-          ? await uploadKycDocument(profile.id, "puc", files.puc.file)
-          : existingKyc.puc_doc_path;
+        const dlPath = await uploadPair("dl", existingKyc.dl_doc_path);
+        const insurancePath = await uploadPair("insurance", existingKyc.insurance_doc_path);
+        const pucPath = await uploadPair("puc", existingKyc.puc_doc_path);
 
         const { data, error: updateErr } = await supabase
           .from("rider_kyc")
@@ -311,80 +309,35 @@ export default function RiderKycForm({
       if (!/^\d{12}$/.test(cleanAadhaar)) {
         throw new Error("Aadhaar Number valid 12 digits ka hona chahiye.");
       }
-      if (!files.aadhaar && !existingKyc?.aadhaar_doc_path) {
-        throw new Error("Aadhaar Card photo upload karna COMPULSORY hai.");
+      if (!files.aadhaar_front && !existingKyc?.aadhaar_doc_path) {
+        throw new Error("Aadhaar Card Front photo upload karna COMPULSORY hai.");
       }
 
       const cleanPan = panNumber.trim().toUpperCase();
       if (!/^[A-Z]{5}[0-9]{4}[A-Z]$/.test(cleanPan)) {
         throw new Error("PAN Number valid format mein dein (e.g. ABCDE1234F).");
       }
-      if (!files.pan && !existingKyc?.pan_doc_path) {
-        throw new Error("PAN Card photo upload karna COMPULSORY hai.");
+      if (!files.pan_front && !existingKyc?.pan_doc_path) {
+        throw new Error("PAN Card Front photo upload karna COMPULSORY hai.");
       }
 
-      const cleanRc = rcNumber.trim().toUpperCase();
-      if (!cleanRc) {
-        throw new Error("Vehicle RC Number COMPULSORY hai.");
-      }
-      if (!files.rc && !existingKyc?.rc_doc_path) {
-        throw new Error("Vehicle RC photo upload karna COMPULSORY hai.");
-      }
-
-      // Optional paired checks
-      if (
-        (dlNumber.trim() && !files.dl && !existingKyc?.dl_doc_path) ||
-        (files.dl && !dlNumber.trim())
-      ) {
-        throw new Error(
-          "DL optional hai — agar add kar rahe hain to number aur photo dono dein."
-        );
-      }
-      if (
-        (insuranceNumber.trim() &&
-          !files.insurance &&
-          !existingKyc?.insurance_doc_path) ||
-        (files.insurance && !insuranceNumber.trim())
-      ) {
-        throw new Error(
-          "Insurance optional hai — agar add kar rahe hain to number aur photo dono dein."
-        );
-      }
-      if (
-        (pucNumber.trim() && !files.puc && !existingKyc?.puc_doc_path) ||
-        (files.puc && !pucNumber.trim())
-      ) {
-        throw new Error(
-          "PUC optional hai — agar add kar rahe hain to number aur photo dono dein."
-        );
+      const cleanRc =
+        rcNumber.trim().toUpperCase() ||
+        profile.vehicle_number?.toUpperCase() ||
+        "RC-UPLOADED";
+      if (!files.rc_front && !existingKyc?.rc_doc_path) {
+        throw new Error("Vehicle RC Front photo upload karna COMPULSORY hai.");
       }
 
       setSubmitting(true);
       setStatusMsg("Compressed documents upload ho rahe hain...");
 
-      const aadhaarPath = files.aadhaar
-        ? await uploadKycDocument(profile.id, "aadhaar", files.aadhaar.file)
-        : existingKyc!.aadhaar_doc_path;
-      const panPath = files.pan
-        ? await uploadKycDocument(profile.id, "pan", files.pan.file)
-        : existingKyc!.pan_doc_path;
-      const rcPath = files.rc
-        ? await uploadKycDocument(profile.id, "rc", files.rc.file)
-        : existingKyc!.rc_doc_path;
-
-      const dlPath = files.dl
-        ? await uploadKycDocument(profile.id, "dl", files.dl.file)
-        : existingKyc?.dl_doc_path ?? null;
-      const insurancePath = files.insurance
-        ? await uploadKycDocument(
-            profile.id,
-            "insurance",
-            files.insurance.file
-          )
-        : existingKyc?.insurance_doc_path ?? null;
-      const pucPath = files.puc
-        ? await uploadKycDocument(profile.id, "puc", files.puc.file)
-        : existingKyc?.puc_doc_path ?? null;
+      const aadhaarPath = (await uploadPair("aadhaar", existingKyc?.aadhaar_doc_path))!;
+      const panPath = (await uploadPair("pan", existingKyc?.pan_doc_path))!;
+      const rcPath = (await uploadPair("rc", existingKyc?.rc_doc_path))!;
+      const dlPath = await uploadPair("dl", existingKyc?.dl_doc_path);
+      const insurancePath = await uploadPair("insurance", existingKyc?.insurance_doc_path);
+      const pucPath = await uploadPair("puc", existingKyc?.puc_doc_path);
 
       const nowIso = new Date().toISOString();
       const dueIso =
@@ -546,8 +499,9 @@ export default function RiderKycForm({
             numberValue={aadhaarNumber}
             onNumberChange={(v) => setAadhaarNumber(v.replace(/[^\d\s]/g, ""))}
             existingPath={existingKyc?.aadhaar_doc_path}
-            selectedResult={files.aadhaar}
-            compressing={compressingKey === "aadhaar"}
+            frontResult={files.aadhaar_front}
+            backResult={files.aadhaar_back}
+            compressingSlot={compressingKey}
             t={t}
             onFilePick={handleFilePick}
             onClearFile={handleClearFile}
@@ -561,8 +515,9 @@ export default function RiderKycForm({
             numberValue={panNumber}
             onNumberChange={(v) => setPanNumber(v.toUpperCase().slice(0, 10))}
             existingPath={existingKyc?.pan_doc_path}
-            selectedResult={files.pan}
-            compressing={compressingKey === "pan"}
+            frontResult={files.pan_front}
+            backResult={files.pan_back}
+            compressingSlot={compressingKey}
             t={t}
             onFilePick={handleFilePick}
             onClearFile={handleClearFile}
@@ -572,12 +527,14 @@ export default function RiderKycForm({
             docKey="rc"
             label={t.kycRc}
             requiredBadge="COMPULSORY"
-            placeholder="DL01AB1234"
+            placeholder="RC"
+            hideNumber
             numberValue={rcNumber}
-            onNumberChange={(v) => setRcNumber(v.toUpperCase())}
+            onNumberChange={() => {}}
             existingPath={existingKyc?.rc_doc_path}
-            selectedResult={files.rc}
-            compressing={compressingKey === "rc"}
+            frontResult={files.rc_front}
+            backResult={files.rc_back}
+            compressingSlot={compressingKey}
             t={t}
             onFilePick={handleFilePick}
             onClearFile={handleClearFile}
@@ -602,8 +559,9 @@ export default function RiderKycForm({
           numberValue={dlNumber}
           onNumberChange={(v) => setDlNumber(v.toUpperCase())}
           existingPath={existingKyc?.dl_doc_path}
-          selectedResult={files.dl}
-          compressing={compressingKey === "dl"}
+          frontResult={files.dl_front}
+          backResult={files.dl_back}
+          compressingSlot={compressingKey}
           t={t}
           onFilePick={handleFilePick}
           onClearFile={handleClearFile}
@@ -617,8 +575,9 @@ export default function RiderKycForm({
           numberValue={insuranceNumber}
           onNumberChange={(v) => setInsuranceNumber(v.toUpperCase())}
           existingPath={existingKyc?.insurance_doc_path}
-          selectedResult={files.insurance}
-          compressing={compressingKey === "insurance"}
+          frontResult={files.insurance_front}
+          backResult={files.insurance_back}
+          compressingSlot={compressingKey}
           t={t}
           onFilePick={handleFilePick}
           onClearFile={handleClearFile}
@@ -632,8 +591,9 @@ export default function RiderKycForm({
           numberValue={pucNumber}
           onNumberChange={(v) => setPucNumber(v.toUpperCase())}
           existingPath={existingKyc?.puc_doc_path}
-          selectedResult={files.puc}
-          compressing={compressingKey === "puc"}
+          frontResult={files.puc_front}
+          backResult={files.puc_back}
+          compressingSlot={compressingKey}
           t={t}
           onFilePick={handleFilePick}
           onClearFile={handleClearFile}

@@ -41,8 +41,8 @@ export function formatIndianDate(iso: string | null | undefined): string {
  */
 export async function compressKycImage(
   file: File,
-  maxWidth = 1200,
-  quality = 0.72
+  maxWidth = 800,
+  quality = 0.45
 ): Promise<CompressedUploadResult> {
   const originalBytes = file.size;
 
@@ -220,5 +220,71 @@ export function syncSheetNonBlocking(payload: Record<string, unknown>): void {
     });
   } catch {
     // Intentionally non-blocking
+  }
+}
+
+export interface KycOcrDetected {
+  aadhaar?: string;
+  pan?: string;
+  dob?: string;
+  dl?: string;
+}
+
+/**
+ * Lazy-loads Tesseract.js v5 from CDN (0 initial bundle cost) to auto-detect
+ * Aadhaar (12 digits), PAN (ABCDE1234F), DOB (DD/MM/YYYY -> YYYY-MM-DD), and DL
+ * from uploaded Front photos.
+ */
+export async function extractKycFieldsFromImage(
+  file: File,
+  docKey: KycDocKey
+): Promise<KycOcrDetected> {
+  if (typeof window === "undefined" || !file.type.startsWith("image/")) {
+    return {};
+  }
+  try {
+    const win = window as unknown as {
+      Tesseract?: {
+        recognize: (
+          img: File,
+          lang: string
+        ) => Promise<{ data?: { text?: string } }>;
+      };
+    };
+    if (!win.Tesseract) {
+      await new Promise<void>((resolve, reject) => {
+        const s = document.createElement("script");
+        s.src =
+          "https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js";
+        s.async = true;
+        s.onload = () => resolve();
+        s.onerror = () => reject(new Error("OCR load failed"));
+        document.head.appendChild(s);
+      });
+    }
+    if (!win.Tesseract) return {};
+    const res = await win.Tesseract.recognize(file, "eng");
+    const text = (res.data?.text || "").toUpperCase();
+    const out: KycOcrDetected = {};
+
+    if (docKey === "aadhaar") {
+      const m = text.match(/\b(\d{4}\s?\d{4}\s?\d{4})\b/);
+      if (m) out.aadhaar = m[1].replace(/\s+/g, "");
+    }
+    if (docKey === "pan") {
+      const m = text.match(/\b([A-Z]{5}[0-9]{4}[A-Z])\b/);
+      if (m) out.pan = m[1];
+    }
+    if (docKey === "dl") {
+      const m = text.match(/\b([A-Z]{2}\d{2}[\s\-]?(?:19|20)\d{2}\d{7})\b/);
+      if (m) out.dl = m[1].replace(/\s+/g, "");
+    }
+    const dobM = text.match(/\b(\d{2})[\/\-](\d{2})[\/\-](19\d{2}|20\d{2})\b/);
+    if (dobM) {
+      out.dob = `${dobM[3]}-${dobM[2]}-${dobM[1]}`;
+    }
+    return out;
+  } catch {
+    return {};
   }
 }

@@ -1024,26 +1024,27 @@ export default function AdminPage() {
                                     </p>
                                   </div>
 
-                                  <button
-                                    type="button"
-                                    disabled={docLoadingKey === loadingKey}
-                                    onClick={() =>
-                                      handleViewDoc(
-                                        kyc.rider_id,
-                                        kyc.full_name,
-                                        doc.label,
-                                        doc.path
-                                      )
-                                    }
-                                    className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-emerald-500/35 bg-emerald-500/10 py-1.5 text-[11px] font-bold text-emerald-300 transition hover:bg-emerald-500 hover:text-slate-950"
-                                  >
-                                    {docLoadingKey === loadingKey ? (
-                                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                                    ) : (
-                                      <Eye className="h-3.5 w-3.5" />
-                                    )}
-                                    {t.admViewDoc}
-                                  </button>
+                                  <div className="flex flex-wrap gap-1.5">
+                                    {(doc.path || "").split("|").filter(Boolean).map((pItem, pIdx, pArr) => (
+                                      <button
+                                        key={pItem}
+                                        type="button"
+                                        disabled={docLoadingKey === loadingKey}
+                                        onClick={() =>
+                                          handleViewDoc(
+                                            kyc.rider_id,
+                                            kyc.full_name,
+                                            pArr.length > 1 ? `${doc.label} (${pIdx === 0 ? "Front" : "Back"})` : doc.label,
+                                            pItem
+                                          )
+                                        }
+                                        className="flex-1 inline-flex items-center justify-center gap-1 rounded-lg border border-emerald-500/35 bg-emerald-500/10 py-1.5 px-2 text-[11px] font-bold text-emerald-300 transition hover:bg-emerald-500 hover:text-slate-950"
+                                      >
+                                        <Eye className="h-3 w-3" />
+                                        {pArr.length > 1 ? (pIdx === 0 ? "Front" : "Back") : t.admViewDoc}
+                                      </button>
+                                    ))}
+                                  </div>
                                 </div>
                               );
                             })}
@@ -1098,26 +1099,27 @@ export default function AdminPage() {
                                   </div>
 
                                   {uploaded && doc.path && (
-                                    <button
-                                      type="button"
-                                      disabled={docLoadingKey === loadingKey}
-                                      onClick={() =>
-                                        handleViewDoc(
-                                          kyc.rider_id,
-                                          kyc.full_name,
-                                          doc.label,
-                                          doc.path!
-                                        )
-                                      }
-                                      className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-slate-700 bg-slate-950 py-1.5 text-[11px] font-bold text-slate-200 transition hover:border-emerald-500/40 hover:text-emerald-300"
-                                    >
-                                      {docLoadingKey === loadingKey ? (
-                                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                                      ) : (
-                                        <Eye className="h-3.5 w-3.5" />
-                                      )}
-                                      {t.admViewDoc}
-                                    </button>
+                                    <div className="flex flex-wrap gap-1.5">
+                                      {doc.path.split("|").filter(Boolean).map((pItem, pIdx, pArr) => (
+                                        <button
+                                          key={pItem}
+                                          type="button"
+                                          disabled={docLoadingKey === loadingKey}
+                                          onClick={() =>
+                                            handleViewDoc(
+                                              kyc.rider_id,
+                                              kyc.full_name,
+                                              pArr.length > 1 ? `${doc.label} (${pIdx === 0 ? "Front" : "Back"})` : doc.label,
+                                              pItem
+                                            )
+                                          }
+                                          className="flex-1 inline-flex items-center justify-center gap-1 rounded-lg border border-slate-700 bg-slate-950 py-1.5 px-2 text-[11px] font-bold text-slate-200 transition hover:border-emerald-500/40 hover:text-emerald-300"
+                                        >
+                                          <Eye className="h-3 w-3" />
+                                          {pArr.length > 1 ? (pIdx === 0 ? "Front" : "Back") : t.admViewDoc}
+                                        </button>
+                                      ))}
+                                    </div>
                                   )}
                                 </div>
                               );

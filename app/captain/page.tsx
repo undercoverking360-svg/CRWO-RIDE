@@ -62,6 +62,7 @@ export default function CaptainPage() {
   const [customerProfile, setCustomerProfile] = useState<Profile | null>(null);
 
   const [stats, setStats] = useState({ totalRides: 0, totalEarned: 0 });
+  const [liveGps, setLiveGps] = useState<{ lat: number; lng: number } | null>(null);
   const [gpsStatus, setGpsStatus] = useState<string>("GPS Standby");
   const [togglingOnline, setTogglingOnline] = useState(false);
   const [acceptingId, setAcceptingId] = useState<string | null>(null);
@@ -246,6 +247,7 @@ export default function CaptainPage() {
     }
 
     const saveCoords = async (latitude: number, longitude: number) => {
+      setLiveGps({ lat: latitude, lng: longitude });
       await supabase
         .from("profiles")
         .update({
@@ -671,6 +673,7 @@ export default function CaptainPage() {
                 profile={profile}
                 riderKyc={riderKyc}
                 onProfileUpdated={(p) => setProfile(p)}
+                onOpenOptionalDocs={() => setShowOptionalDocsModal(true)}
               />
             ) : (
               <>
@@ -1187,11 +1190,13 @@ export default function CaptainPage() {
                   incomingRides
                     .filter((ride) => !rejectedIds.includes(ride.id))
                     .map((ride) => {
+                      const capLat = liveGps?.lat ?? profile.current_lat;
+                      const capLng = liveGps?.lng ?? profile.current_lng;
                       const pickupAwayKm =
-                        profile.current_lat != null && profile.current_lng != null
+                        capLat != null && capLng != null
                           ? approxRoadDistanceKm(
-                              profile.current_lat,
-                              profile.current_lng,
+                              capLat,
+                              capLng,
                               ride.pickup_lat,
                               ride.pickup_lng
                             )
@@ -1204,11 +1209,11 @@ export default function CaptainPage() {
                       <div className="flex items-start justify-between">
                         <div>
                           <div className="flex flex-wrap items-center gap-1.5">
-                            {pickupAwayKm != null && (
-                              <span className="rounded-full border border-sky-500/30 bg-sky-500/15 px-2.5 py-0.5 text-[10px] font-bold text-sky-300">
-                                📍 Pickup: {pickupAwayKm} km away
-                              </span>
-                            )}
+                            <span className="rounded-full border border-sky-500/30 bg-sky-500/15 px-2.5 py-0.5 text-[10px] font-bold text-sky-300">
+                              {pickupAwayKm != null
+                                ? `📍 Pickup: ${pickupAwayKm} km away`
+                                : "📍 Pickup: Locating GPS..."}
+                            </span>
                             <span className="rounded-full bg-emerald-500/15 px-2.5 py-0.5 text-[10px] font-bold uppercase text-emerald-300">
                               {VEHICLE_META[ride.vehicle_type].emoji} Drop Trip:{" "}
                               {ride.distance_km} km • {t.zeroComm}

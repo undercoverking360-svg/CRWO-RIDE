@@ -31,6 +31,7 @@ interface RiderWalletProfileProps {
   profile: Profile;
   riderKyc: RiderKyc | null;
   onProfileUpdated: (p: Profile) => void;
+  onOpenOptionalDocs?: () => void;
 }
 
 export default function RiderWalletProfile({
@@ -38,6 +39,7 @@ export default function RiderWalletProfile({
   profile,
   riderKyc,
   onProfileUpdated,
+  onOpenOptionalDocs,
 }: RiderWalletProfileProps) {
   const [rides, setRides] = useState<Ride[]>([]);
   const [loading, setLoading] = useState(true);
@@ -470,12 +472,40 @@ export default function RiderWalletProfile({
       </div>
 
       {riderKyc && (
-        <div className="rounded-2xl border border-slate-800 bg-slate-950/70 p-3 text-xs text-slate-400">
-          KYC Status:{" "}
-          <strong className="uppercase text-emerald-300">
-            {riderKyc.kyc_status}
-          </strong>{" "}
-          • Aadhaar: {riderKyc.aadhaar_number} • RC: {riderKyc.rc_number}
+        <div className="rounded-2xl border border-slate-800 bg-slate-950/70 p-3 text-xs text-slate-400 space-y-2">
+          <div>
+            KYC Status:{" "}
+            <strong className="uppercase text-emerald-300">
+              {riderKyc.kyc_status}
+            </strong>{" "}
+            • Aadhaar: {riderKyc.aadhaar_number}
+          </div>
+          {(!riderKyc.dl_doc_path ||
+            !riderKyc.insurance_doc_path ||
+            !riderKyc.puc_doc_path) &&
+            onOpenOptionalDocs && (
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-[11px] text-amber-200">
+                <span>
+                  Pending Optional Docs:{" "}
+                  <strong>
+                    {[
+                      !riderKyc.dl_doc_path && "DL",
+                      !riderKyc.insurance_doc_path && "Insurance",
+                      !riderKyc.puc_doc_path && "PUC",
+                    ]
+                      .filter(Boolean)
+                      .join(", ")}
+                  </strong>
+                </span>
+                <button
+                  type="button"
+                  onClick={onOpenOptionalDocs}
+                  className="rounded-lg bg-amber-400 px-2.5 py-1 text-[11px] font-bold text-slate-950 hover:bg-amber-300"
+                >
+                  Upload Pending Docs
+                </button>
+              </div>
+            )}
         </div>
       )}
 
