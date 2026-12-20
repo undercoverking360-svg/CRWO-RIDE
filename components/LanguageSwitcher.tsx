@@ -29,10 +29,10 @@ export default function LanguageSwitcher() {
         onClick={() => setOpen((v) => !v)}
         aria-label={t.selectLanguage}
         aria-expanded={open}
-        className="inline-flex h-8 items-center gap-1.5 rounded-xl border border-emerald-500/30 bg-slate-900 px-2.5 text-xs font-semibold text-emerald-300 transition hover:border-emerald-400 hover:bg-emerald-500/10"
+        className="inline-flex h-7 items-center gap-1 rounded-xl border border-emerald-500/30 bg-slate-900 px-2 text-[11px] font-semibold text-emerald-300 transition hover:border-emerald-400 hover:bg-emerald-500/10 sm:h-8 sm:gap-1.5 sm:px-2.5 sm:text-xs"
       >
-        <Globe className="h-3.5 w-3.5 shrink-0" />
-        <span className="max-w-[72px] truncate">{current.nativeLabel}</span>
+        <Globe className="h-3 w-3 shrink-0 sm:h-3.5 sm:w-3.5" />
+        <span className="max-w-[54px] truncate sm:max-w-[80px]">{current.nativeLabel}</span>
         <ChevronDown
           className={`h-3 w-3 shrink-0 transition ${open ? "rotate-180" : ""}`}
         />

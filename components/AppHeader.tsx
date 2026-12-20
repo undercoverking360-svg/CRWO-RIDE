@@ -25,13 +25,13 @@ export default function AppHeader({ userName, onSignOut }: AppHeaderProps) {
 
   return (
     <header className="sticky top-0 z-50 border-b border-emerald-500/15 bg-slate-950/90 backdrop-blur-lg">
-      <div className="mx-auto flex h-14 max-w-5xl items-center justify-between gap-2 px-3 sm:px-4">
-        <Link href="/" className="flex shrink-0 items-center gap-2">
-          <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-emerald-500 text-slate-950 shadow-lg shadow-emerald-500/25">
-            <Zap className="h-4 w-4 fill-current" />
+      <div className="mx-auto flex h-14 max-w-5xl items-center justify-between gap-1.5 px-2 sm:gap-2 sm:px-4">
+        <Link href="/" className="flex shrink-0 items-center gap-1.5 sm:gap-2">
+          <span className="flex h-7 w-7 items-center justify-center rounded-xl bg-emerald-500 text-slate-950 shadow-lg shadow-emerald-500/25 sm:h-8 sm:w-8">
+            <Zap className="h-3.5 w-3.5 fill-current sm:h-4 sm:w-4" />
           </span>
           <div className="leading-tight">
-            <span className="block text-sm font-extrabold tracking-tight text-white">
+            <span className="block text-xs font-extrabold tracking-tight text-white sm:text-sm">
               CRWO
             </span>
             <span className="hidden text-[10px] font-medium text-emerald-400 sm:block">
@@ -40,14 +40,14 @@ export default function AppHeader({ userName, onSignOut }: AppHeaderProps) {
           </div>
         </Link>
 
-        <nav className="flex items-center gap-0.5 rounded-xl border border-slate-800 bg-slate-900/90 p-1">
+        <nav className="flex items-center gap-0.5 rounded-xl border border-slate-800 bg-slate-900/90 p-0.5 sm:p-1">
           {navLinks.map((item) => {
             const active = pathname === item.href;
             return (
               <Link
                 key={item.href}
                 href={item.href}
-                className={`whitespace-nowrap rounded-lg px-2.5 py-1 text-[11px] font-semibold transition sm:px-3 sm:text-xs ${
+                className={`whitespace-nowrap rounded-lg px-2 py-1 text-[11px] font-semibold transition sm:px-3 sm:text-xs ${
                   active
                     ? "bg-emerald-500 text-slate-950"
                     : "text-slate-300 hover:bg-slate-800 hover:text-white"
