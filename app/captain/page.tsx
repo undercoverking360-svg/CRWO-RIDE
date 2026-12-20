@@ -274,10 +274,10 @@ export default function CaptainPage() {
           navigator.geolocation.getCurrentPosition(
             (pos) => void saveCoords(pos.coords.latitude, pos.coords.longitude),
             () => setGpsStatus("GPS permission denied"),
-            { enableHighAccuracy: false, timeout: 8000, maximumAge: 30000 }
+            { enableHighAccuracy: false, timeout: 6000, maximumAge: 60000 }
           );
         },
-        { enableHighAccuracy: true, timeout: 6000, maximumAge: 4000 }
+        { enableHighAccuracy: true, timeout: 4000, maximumAge: 15000 }
       );
     };
 
@@ -1186,22 +1186,61 @@ export default function CaptainPage() {
                       {t.capWaitingDesc}
                     </p>
                   </div>
-                ) : (
-                  incomingRides
+                ) : (() => {
+                  const capLat = liveGps?.lat ?? profile.current_lat;
+                  const capLng = liveGps?.lng ?? profile.current_lng;
+                  if (capLat == null || capLng == null) {
+                    return (
+                      <div className="rounded-3xl border border-amber-500/25 bg-slate-900/60 p-6 text-center space-y-2">
+                        <Loader2 className="mx-auto h-6 w-6 animate-spin text-amber-400" />
+                        <p className="text-xs font-semibold text-amber-200">
+                          Detecting your GPS location (5 km radius filter)...
+                        </p>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            navigator.geolocation?.getCurrentPosition(
+                              (pos) => setLiveGps({ lat: pos.coords.latitude, lng: pos.coords.longitude }),
+                              () => {},
+                              { enableHighAccuracy: false, timeout: 6000, maximumAge: 60000 }
+                            );
+                          }}
+                          className="rounded-xl border border-amber-400/40 bg-amber-500/15 px-3 py-1.5 text-xs font-bold text-amber-200"
+                        >
+                          Refresh GPS
+                        </button>
+                      </div>
+                    );
+                  }
+                  const nearby = incomingRides
                     .filter((ride) => !rejectedIds.includes(ride.id))
-                    .map((ride) => {
-                      const capLat = liveGps?.lat ?? profile.current_lat;
-                      const capLng = liveGps?.lng ?? profile.current_lng;
-                      const pickupAwayKm =
-                        capLat != null && capLng != null
-                          ? approxRoadDistanceKm(
-                              capLat,
-                              capLng,
-                              ride.pickup_lat,
-                              ride.pickup_lng
-                            )
-                          : null;
-                      return (
+                    .map((ride) => ({
+                      ride,
+                      pickupAwayKm: approxRoadDistanceKm(
+                        capLat,
+                        capLng,
+                        ride.pickup_lat,
+                        ride.pickup_lng
+                      ),
+                    }))
+                    .filter((x) => x.pickupAwayKm <= 5)
+                    .sort((a, b) => a.pickupAwayKm - b.pickupAwayKm);
+
+                  if (nearby.length === 0) {
+                    return (
+                      <div className="rounded-3xl border border-emerald-500/15 bg-slate-900/40 p-8 text-center">
+                        <Loader2 className="mx-auto mb-2 h-7 w-7 animate-spin text-emerald-400/70" />
+                        <p className="text-sm font-semibold text-slate-200">
+                          No rides within 5 km right now
+                        </p>
+                        <p className="mt-1 text-xs text-slate-500">
+                          Only pickups within 5 km of your live location are shown.
+                        </p>
+                      </div>
+                    );
+                  }
+
+                  return nearby.map(({ ride, pickupAwayKm }) => (
                     <div
                       key={ride.id}
                       className="rounded-3xl border border-emerald-500/35 bg-slate-900/90 p-5 shadow-xl shadow-emerald-950/30"
@@ -1210,9 +1249,7 @@ export default function CaptainPage() {
                         <div>
                           <div className="flex flex-wrap items-center gap-1.5">
                             <span className="rounded-full border border-sky-500/30 bg-sky-500/15 px-2.5 py-0.5 text-[10px] font-bold text-sky-300">
-                              {pickupAwayKm != null
-                                ? `📍 Pickup: ${pickupAwayKm} km away`
-                                : "📍 Pickup: Locating GPS..."}
+                              📍 Pickup: {pickupAwayKm} km away
                             </span>
                             <span className="rounded-full bg-emerald-500/15 px-2.5 py-0.5 text-[10px] font-bold uppercase text-emerald-300">
                               {VEHICLE_META[ride.vehicle_type].emoji} Drop Trip:{" "}
@@ -1277,9 +1314,8 @@ export default function CaptainPage() {
                         </button>
                       </div>
                     </div>
-                      );
-                    })
-                )}
+                  ));
+                })()}
               </div>
             ) : null}
               </>
