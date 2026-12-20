@@ -58,6 +58,7 @@ interface State {
   kycError: string | null;
   walletRange: "daily" | "weekly" | "monthly" | "yearly";
   docsUploading: boolean;
+  riderStats: { avg: number; count: number; completed: number } | null;
   ridesCh: RealtimeChannel | null;
   chatCh: RealtimeChannel | null;
   gpsTimer: number | null;
@@ -90,6 +91,7 @@ const state: State = {
   kycError: null,
   walletRange: "daily",
   docsUploading: false,
+  riderStats: null,
   ridesCh: null,
   chatCh: null,
   gpsTimer: null,
@@ -594,8 +596,9 @@ function activeRideHtml(): string {
           <p class="text-[11px] font-bold text-slate-400">IN-APP PRIVACY CHAT</p>
           <div id="chat-box" class="max-h-32 overflow-y-auto space-y-1 text-xs">
             ${
-              state.messages.length
+              state.messages.filter((m) => !String(m.message || "").startsWith("__CRWO_RATING__:")).length
                 ? state.messages
+                    .filter((m) => !String(m.message || "").startsWith("__CRWO_RATING__:"))
                     .map((m) => {
                       const me = m.sender_id === state.profile?.id;
                       return `<div class="${me ? "text-right" : "text-left"}"><span class="inline-block rounded-xl px-3 py-1.5 ${
@@ -648,6 +651,13 @@ function homeHtml(): string {
         <div>
           <p class="text-base font-black text-white">${esc(p.full_name)} ${p.is_verified ? "✓" : ""}</p>
           <p class="text-[11px] text-slate-400 uppercase">${esc(p.vehicle_type)} • ${esc(p.vehicle_number || "")}</p>
+          ${
+            state.riderStats
+              ? `<p class="mt-1 inline-flex items-center gap-1 rounded-full border border-amber-500/30 bg-amber-500/10 px-2 py-0.5 text-[10px] font-bold text-amber-300">★ ${
+                  state.riderStats.count > 0 ? `${state.riderStats.avg.toFixed(1)} (${state.riderStats.count})` : "New"
+                } • ${state.riderStats.completed} Rides</p>`
+              : ""
+          }
           <p class="mt-0.5 flex items-center gap-1 text-[10px] text-emerald-400">${ICONS.gps} ${esc(state.gpsStatus)}</p>
         </div>
         <button id="btn-online" type="button" ${state.togglingOnline ? "disabled" : ""} class="rounded-2xl px-4 py-2.5 text-xs font-black shadow-lg ${
@@ -1059,8 +1069,59 @@ async function loadHistory() {
     .eq("rider_id", state.profile.id)
     .in("status", ["completed", "cancelled"])
     .order("created_at", { ascending: false })
-    .limit(60);
+    .limit(100);
   state.history = r.data || [];
+  const compIds = state.history.filter((x) => x.status === "completed").map((x) => x.id);
+  let avg = 0;
+  let cnt = 0;
+  if (compIds.length > 0) {
+    const rm = await sb
+      .from("ride_messages")
+      .select("message")
+      .in("ride_id", compIds.slice(0, 100))
+      .neq("sender_id", state.profile.id)
+      .like("message", "__CRWO_RATING__:%");
+    const vals = (rm.data || [])
+      .map((x: any) => Number(String(x.message).split(":")[1]))
+      .filter((n: number) => n >= 1 && n <= 5);
+    cnt = vals.length;
+    avg = cnt > 0 ? vals.reduce((a: number, b: number) => a + b, 0) / cnt : 0;
+  }
+  state.riderStats = { avg, count: cnt, completed: compIds.length };
+}
+
+function openRateCustomerModal(rideId: string) {
+  const m = document.getElementById("modal");
+  if (!m || !state.profile) return;
+  m.classList.remove("hidden");
+  m.innerHTML = `
+    <div class="surface-card w-full max-w-sm rounded-3xl border border-amber-500/35 bg-slate-900 p-5 text-center space-y-4">
+      <h3 class="text-base font-black text-white">Rate Customer</h3>
+      <p class="text-xs text-slate-400">How was your experience with the passenger?</p>
+      <div class="flex justify-center gap-2">
+        ${[1, 2, 3, 4, 5]
+          .map(
+            (n) =>
+              `<button type="button" data-rate-cust="${n}" class="h-11 w-11 rounded-2xl border border-amber-400/40 bg-amber-500/10 text-xl font-black text-amber-300">★</button>`
+          )
+          .join("")}
+      </div>
+      <button id="rc-skip" type="button" class="text-xs font-semibold text-slate-400">Skip</button>
+    </div>
+  `;
+  document.getElementById("rc-skip")?.addEventListener("click", () => m.classList.add("hidden"));
+  m.querySelectorAll<HTMLElement>("[data-rate-cust]").forEach((btn) => {
+    btn.onclick = async () => {
+      const stars = Number(btn.dataset.rateCust || 5);
+      await sb.from("ride_messages").insert({
+        ride_id: rideId,
+        sender_id: state.profile.id,
+        message: `__CRWO_RATING__:${stars}`,
+      });
+      m.classList.add("hidden");
+      toast(`Customer rated ${stars}★!`);
+    };
+  });
 }
 
 function subscribeChat(rideId: string) {
@@ -1476,9 +1537,13 @@ function bindEvents() {
       .select("*")
       .single();
     if (res.data) {
+      const doneId = res.data.id;
       await syncActiveRide(null);
       await loadHistory();
       toast("Ride completed! 100% fare earned.");
+      render();
+      openRateCustomerModal(doneId);
+      return;
     }
     render();
   });
