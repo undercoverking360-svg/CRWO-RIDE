@@ -70,7 +70,7 @@ function DocUploadField({
   const isCompulsory = requiredBadge === "COMPULSORY";
   const [existingFront, existingBack] = (existingPath || "").split("|");
 
-  const renderSlot = (side: "front" | "back", title: string, res?: CompressedUploadResult, ex?: string) => {
+  const renderSlot = (side: "front" | "back", title: string, res?: CompressedUploadResult | null, ex?: string) => {
     const slot: KycSlotKey = `${docKey}_${side}`;
     const isComp = compressingSlot === slot;
     return (
