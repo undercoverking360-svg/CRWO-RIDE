@@ -221,6 +221,7 @@
     rejectedIds: [],
     adminSupport: [],
     pickup: null,
+    editPickup: false,
     drop: null,
     dropResults: [],
     routeInfo: null,
@@ -861,8 +862,11 @@
           : '') +
         '<div class="flex items-center justify-between"><div><h1 class="txt-main text-2xl font-black text-white">' + esc(t.whereTo) + '</h1><p class="txt-sub text-xs text-slate-400">100% fair fare directly to owner · ₹0 Commission</p></div><a href="tel:112" class="rounded-xl border border-red-500/30 bg-red-500/10 px-3 py-1.5 text-[11px] font-bold text-red-400">SOS 112</a></div>' +
         '<div class="surface-card rounded-3xl border border-emerald-500/20 bg-slate-900 p-4 space-y-3">' +
-          '<div><div class="mb-1 flex items-center justify-between"><span class="txt-em text-[11px] font-bold uppercase text-emerald-400">● ' + esc(t.pickup) + '</span><button id="btn-gps" type="button" class="rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 text-[10px] font-bold text-emerald-400">' + esc(t.refreshGps) + '</button></div>' +
-          '<div class="surface-base rounded-xl border border-slate-800 bg-slate-950 px-3 py-2 text-xs txt-main text-white">' + (state.pickup ? esc(state.pickup.address) : 'Tap Refresh GPS to detect pickup') + '</div></div>' +
+          '<div><div class="mb-1 flex items-center justify-between"><span class="txt-em text-[11px] font-bold uppercase text-emerald-400">● ' + esc(t.pickup) + '</span><div class="flex items-center gap-2"><button id="btn-edit-pickup" type="button" class="text-[11px] font-semibold text-slate-400 hover:text-white">' + (state.editPickup ? 'Done' : 'Edit') + '</button><button id="btn-gps" type="button" class="rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 text-[10px] font-bold text-emerald-400">' + esc(t.refreshGps) + '</button></div></div>' +
+          (!state.editPickup
+            ? '<div class="surface-base rounded-xl border border-slate-800 bg-slate-950 px-3 py-2 text-xs txt-main text-white">' + (state.pickup ? esc(state.pickup.address) : 'Tap Refresh GPS or Edit to type pickup...') + '</div>'
+            : '<input id="inp-pickup" value="' + esc(state.pickup ? state.pickup.address : "") + '" placeholder="Search pickup area, flat, or landmark..." class="mt-1 w-full rounded-xl border border-emerald-500/40 bg-slate-950 px-3 py-2.5 text-sm text-white outline-none"/><div id="pickup-results" class="mt-1 space-y-1"></div>') +
+          '</div>' +
           '<div><span class="text-[11px] font-bold uppercase text-red-400">● ' + esc(t.drop) + '</span>' +
           '<input id="inp-drop" value="' + esc(state.drop ? state.drop.address : "") + '" placeholder="Search destination, landmark, or station..." class="mt-1 w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 text-sm text-white outline-none focus:border-emerald-500"/>' +
           '<div id="drop-results" class="mt-1 space-y-1"></div></div>' +
@@ -989,6 +993,7 @@
           '<div class="flex justify-between"><span class="txt-em text-xs font-bold uppercase text-emerald-400">Active · ' + esc(ar.status) + '</span><span class="txt-em text-xl font-black text-emerald-400">₹' + esc(ar.fare_amount) + '</span></div>' +
           '<div class="surface-base rounded-xl bg-slate-950 p-3 text-xs space-y-1"><p class="txt-em text-emerald-400">● ' + esc(ar.pickup_address) + '</p><p class="txt-main text-white">● ' + esc(ar.drop_address) + ' (' + esc(ar.distance_km) + ' km)</p></div>' +
           (state.captainCustomer && state.captainCustomer.phone ? '<a href="tel:' + esc(state.captainCustomer.phone) + '" class="block rounded-xl border border-emerald-500/30 bg-emerald-500/10 py-2 text-center text-xs font-bold text-emerald-400">Call ' + esc(state.captainCustomer.full_name) + '</a>' : '') +
+          '<div class="grid grid-cols-2 gap-2"><a id="btn-cap-sos" href="tel:112" class="rounded-xl border border-red-500/40 bg-red-500/15 py-2 text-center text-xs font-bold text-red-300">🚨 SOS 112 (Log Proof)</a><button id="btn-cap-rep" type="button" class="rounded-xl border border-amber-500/40 bg-amber-500/15 py-2 text-xs font-bold text-amber-300">⚠️ Report Customer</button></div>' +
           ((ar.status === "accepted" || ar.status === "arrived") ? '<a target="_blank" href="' + gmapUrl(ar.pickup_lat, ar.pickup_lng) + '" class="block rounded-xl border border-sky-500/40 bg-sky-500/15 py-2.5 text-center text-xs font-bold text-sky-400">Navigate to Pickup (Google Maps)</a>' : '') +
           (ar.status === "accepted" ? '<button id="btn-arrived" type="button" class="w-full rounded-xl bg-amber-500 py-3 text-sm font-black text-slate-950">Reached Pickup</button>' : '') +
           (ar.status === "arrived" ? '<div class="flex gap-2"><input id="inp-otp" maxlength="4" placeholder="OTP" class="flex-1 rounded-xl border border-emerald-500/40 bg-slate-950 py-2 text-center font-mono text-lg font-black text-white"/><button id="btn-start-otp" type="button" class="rounded-xl bg-emerald-500 px-5 text-xs font-black text-slate-950">Start</button></div>' : '') +
@@ -1375,6 +1380,35 @@
     // Ride actions
     var bGps = document.getElementById("btn-gps");
     if (bGps) bGps.onclick = detectGps;
+    var bEditPick = document.getElementById("btn-edit-pickup");
+    if (bEditPick) bEditPick.onclick = function () { state.editPickup = !state.editPickup; render(); };
+    var iPick = document.getElementById("inp-pickup");
+    if (iPick) {
+      var pt;
+      iPick.oninput = function (e) {
+        clearTimeout(pt);
+        var q = e.target.value.trim();
+        if (q.length < 3) return;
+        pt = setTimeout(async function () {
+          try {
+            var list = await searchPlaces(q);
+            var box = document.getElementById("pickup-results");
+            if (!box) return;
+            box.innerHTML = list.map(function (it) {
+              return '<button type="button" data-plat="' + it.lat + '" data-plng="' + it.lng + '" data-plbl="' + esc(it.label) + '" class="surface-base flex w-full items-start justify-between gap-2 rounded-xl border border-slate-800 bg-slate-950 px-3 py-2 text-left text-xs text-white hover:border-emerald-500"><span class="min-w-0"><strong class="block truncate">' + esc(it.mainText) + '</strong><span class="block truncate text-[11px] txt-sub text-slate-400">' + esc(it.subText || it.label) + '</span></span></button>';
+            }).join("");
+            box.querySelectorAll("[data-plat]").forEach(function (b) {
+              b.onclick = async function () {
+                state.pickup = { lat: Number(b.getAttribute("data-plat")), lng: Number(b.getAttribute("data-plng")), address: b.getAttribute("data-plbl") };
+                state.editPickup = false;
+                if (state.drop) await calcRoute();
+                render();
+              };
+            });
+          } catch (err) {}
+        }, 200);
+      };
+    }
 
     var iDrop = document.getElementById("inp-drop");
     if (iDrop) {
@@ -1425,6 +1459,10 @@
     // Captain actions
     var kf = document.getElementById("kyc-form");
     if (kf) kf.onsubmit = handleKycSubmit;
+    var bCapSos = document.getElementById("btn-cap-sos");
+    if (bCapSos) bCapSos.onclick = function () { reportRiderSafety("SOS"); };
+    var bCapRep = document.getElementById("btn-cap-rep");
+    if (bCapRep) bCapRep.onclick = function () { reportRiderSafety("Report Customer"); };
     var bOn = document.getElementById("btn-online");
     if (bOn) bOn.onclick = toggleCaptainOnline;
     document.querySelectorAll("[data-accept]").forEach(function (b) { b.onclick = function () { acceptRide(b.getAttribute("data-accept")); }; });
@@ -1911,6 +1949,28 @@
       if (res.error) throw res.error;
       state.riderKyc = res.data; toast("KYC submitted!"); render();
     } catch (err) { toast(err.message || "KYC upload error"); }
+  }
+
+  async function reportRiderSafety(type) {
+    if (!state.activeRide || !state.profile) return;
+    var reason = type === "SOS" ? "EMERGENCY SOS TRIGGERED BY RIDER" : (window.prompt("Customer misbehavior / payment / safety issue likhein:") || "");
+    if (!reason.trim()) return;
+    var cust = state.captainCustomer || {};
+    var proof = "Rider: " + state.profile.full_name + " (" + state.profile.phone + ", " + (state.profile.vehicle_number || "") + ") | Customer: " + (cust.full_name || "—") + " (" + (cust.phone || "—") + ") | GPS: " + (state.profile.current_lat || "?") + ", " + (state.profile.current_lng || "?") + " | Details: " + reason.trim();
+    try {
+      await sb.from("support_messages").insert({
+        user_id: state.profile.id, ride_id: state.activeRide.id, sender_role: "rider",
+        name: state.profile.full_name, email: state.profile.phone + "@crwo.in",
+        topic: "Rider Safety: " + type + " (#" + state.activeRide.id.slice(0, 8) + ")",
+        message: proof, status: "open"
+      });
+    } catch (e) {}
+    fetch(CONFIG.GMAIL_WEBHOOK, {
+      method: "POST", mode: "no-cors",
+      headers: { "Content-Type": "text/plain;charset=utf-8" },
+      body: JSON.stringify({ target: "contact", to: CONFIG.SUPPORT_EMAIL, name: state.profile.full_name + " (Rider Safety)", email: CONFIG.SUPPORT_EMAIL, topic: "Rider Safety: " + type, message: proof })
+    }).catch(function () {});
+    toast(type === "SOS" ? "🚨 SOS & GPS Proof logged!" : "⚠️ Customer report & GPS proof saved!");
   }
 
   async function toggleCaptainOnline() {

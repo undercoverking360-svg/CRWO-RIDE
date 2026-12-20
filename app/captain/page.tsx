@@ -464,6 +464,41 @@ export default function CaptainPage() {
     setActionBusy(false);
   }
 
+  async function handleRiderSafetyReport(type: "SOS" | "Report Customer") {
+    if (!activeRide || !profile) return;
+    const reason =
+      type === "SOS"
+        ? "EMERGENCY SOS TRIGGERED BY RIDER"
+        : window.prompt("Customer misbehavior / payment / safety issue likhein:") || "";
+    if (!reason.trim()) return;
+    const proof = `Rider: ${profile.full_name} (${profile.phone}, ${profile.vehicle_number}) | Customer: ${customerProfile?.full_name ?? "—"} (${customerProfile?.phone ?? "—"}) | GPS: ${profile.current_lat ?? "?"}, ${profile.current_lng ?? "?"} | Details: ${reason.trim()}`;
+    await supabase.from("support_messages").insert({
+      user_id: profile.id,
+      ride_id: activeRide.id,
+      sender_role: "rider",
+      name: profile.full_name,
+      email: `${profile.phone}@crwo.in`,
+      topic: `Rider Safety: ${type} (#${activeRide.id.slice(0, 8)})`,
+      message: proof,
+      status: "open",
+    });
+    await fetch("/api/contact", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        name: `${profile.full_name} (Rider Safety)`,
+        email: "crwosupport@gmail.com",
+        topic: `Rider Safety: ${type} (#${activeRide.id.slice(0, 8)})`,
+        message: proof,
+      }),
+    }).catch(() => {});
+    setKycNotice(
+      type === "SOS"
+        ? "🚨 SOS Proof logged with Admin & GPS! Dialing 112..."
+        : "⚠️ Customer safety report & GPS proof saved for Admin action."
+    );
+  }
+
   async function handleCompleteRide(method: "Cash" | "UPI" = "Cash") {
     if (!activeRide || !profile || actionBusy) return;
     setActionBusy(true);
@@ -959,6 +994,24 @@ export default function CaptainPage() {
                       )}
                     </div>
                   )}
+
+                  {/* Rider Safety: 1-Tap SOS 112 & Report Customer Proof */}
+                  <div className="mt-3 grid grid-cols-2 gap-2">
+                    <a
+                      href="tel:112"
+                      onClick={() => void handleRiderSafetyReport("SOS")}
+                      className="flex items-center justify-center gap-1.5 rounded-xl border border-red-500/40 bg-red-500/15 py-2 text-xs font-bold text-red-300 hover:bg-red-500 hover:text-white"
+                    >
+                      🚨 SOS 112 (Log Proof)
+                    </a>
+                    <button
+                      type="button"
+                      onClick={() => void handleRiderSafetyReport("Report Customer")}
+                      className="flex items-center justify-center gap-1.5 rounded-xl border border-amber-500/40 bg-amber-500/15 py-2 text-xs font-bold text-amber-300 hover:bg-amber-500/25"
+                    >
+                      ⚠️ Report Customer
+                    </button>
+                  </div>
 
                   {/* Step Controls */}
                   <div className="mt-4 space-y-2.5">
