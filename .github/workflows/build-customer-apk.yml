@@ -27,10 +27,11 @@ jobs:
           distribution: "temurin"
           java-version: "21"
 
-      - name: Install Capacitor dependencies & sync Android
+      - name: Install dependencies, build web bundle & sync Android
         working-directory: crwo-customer-apk
         run: |
           npm install
+          npm run build
           npx cap sync android
 
       - name: Build Debug APK

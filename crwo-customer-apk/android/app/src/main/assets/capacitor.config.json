@@ -1,7 +1,7 @@
 {
 	"appId": "in.crwo.customer",
 	"appName": "CRWO",
-	"webDir": "www",
+	"webDir": "dist",
 	"server": {
 		"androidScheme": "https"
 	},

@@ -1,0 +1,1509 @@
+import "./style.css";
+import { Capacitor } from "@capacitor/core";
+import { App as CapApp } from "@capacitor/app";
+import { Geolocation } from "@capacitor/geolocation";
+import { LocalNotifications } from "@capacitor/local-notifications";
+import { StatusBar, Style } from "@capacitor/status-bar";
+import { createClient, type RealtimeChannel } from "@supabase/supabase-js";
+import maplibregl from "maplibre-gl";
+import { ICONS } from "./icons";
+
+const CONFIG = {
+  SUPABASE_URL: "https://fkwncejhcahnqfmvbban.supabase.co",
+  SUPABASE_KEY: "sb_publishable_ougFJF3b3r8NXwn3b53LxQ_jcjZwPpW",
+  OLA_MAPS_KEY: "BUR5fftIqYf1j9squRHhoXTOpL0BKR2BJlRZFrKb",
+  GMAIL_WEBHOOK:
+    "https://script.google.com/macros/s/AKfycbw26uFd59r5B3mRNv1ijWOq3DLptCBXCAWsS_r9XdYFKoASr6me0upGT-IjtTXjXoZ3/exec",
+  SUPPORT_EMAIL: "crwosupport@gmail.com",
+};
+
+const sb = createClient(CONFIG.SUPABASE_URL, CONFIG.SUPABASE_KEY, {
+  auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: false },
+});
+
+const isNative = Capacitor.isNativePlatform();
+
+const LANGS = [
+  { code: "en", label: "English" },
+  { code: "hi", label: "हिन्दी" },
+  { code: "or", label: "ଓଡ଼ିଆ" },
+  { code: "bn", label: "বাংলা" },
+  { code: "gu", label: "ગુજરાતી" },
+  { code: "ta", label: "தமிழ்" },
+  { code: "te", label: "తెలుగు" },
+  { code: "mr", label: "मराठी" },
+];
+
+const I18N: Record<string, Record<string, string>> = {
+  en: {
+    book: "Book",
+    history: "History",
+    profile: "Profile",
+    whereTo: "Where would you like to go?",
+    sub: "0% Commission • Direct Cash or UPI",
+    pickup: "PICKUP (GPS)",
+    drop: "DROP LOCATION",
+    refreshGps: "Refresh GPS",
+    bookBtn: "Book",
+    pickLoc: "Select Pickup & Drop",
+    zeroComm: "₹0 Comm.",
+    bike: "Bike",
+    auto: "Auto",
+    cab: "Cab",
+    signIn: "Sign In",
+    signUp: "Create Account",
+    cancel: "Cancel Ride",
+    another: "Book Another Ride",
+  },
+  hi: {
+    book: "बुक करें",
+    history: "इतिहास",
+    profile: "प्रोफ़ाइल",
+    whereTo: "आप कहाँ जाना चाहते हैं?",
+    sub: "0% कमीशन • सीधा नकद या यूपीआई",
+    pickup: "पिकअप (जीपीएस)",
+    drop: "गंतव्य स्थान",
+    refreshGps: "जीपीएस ताज़ा करें",
+    bookBtn: "बुक करें",
+    pickLoc: "पिकअप और गंतव्य चुनें",
+    zeroComm: "₹0 कमीशन",
+    bike: "बाइक",
+    auto: "ऑटो",
+    cab: "कैब",
+    signIn: "लॉग इन",
+    signUp: "नया खाता",
+    cancel: "यात्रा रद्द करें",
+    another: "नई सवारी बुक करें",
+  },
+};
+
+type VehicleType = "bike" | "auto" | "cab";
+
+interface RateCard {
+  vehicle_type: VehicleType;
+  base_fare: number;
+  per_km_rate: number;
+  min_fare: number;
+}
+
+interface PlacePoint {
+  lat: number;
+  lng: number;
+  address: string;
+}
+
+interface PlaceResult {
+  label: string;
+  mainText: string;
+  subText: string;
+  lat: number;
+  lng: number;
+  distanceKm: number | null;
+}
+
+const state = {
+  lang: localStorage.getItem("crwo_lang") || "en",
+  theme: (localStorage.getItem("crwo_theme") || "dark") as "dark" | "light",
+  tab: "book" as "book" | "history" | "profile",
+  authLoaded: false,
+  authMode: "signin" as "signin" | "signup",
+  authBusy: false,
+  profile: null as any,
+  rateCards: {
+    bike: { vehicle_type: "bike", base_fare: 15, per_km_rate: 6, min_fare: 20 },
+    auto: { vehicle_type: "auto", base_fare: 25, per_km_rate: 10, min_fare: 30 },
+    cab: { vehicle_type: "cab", base_fare: 45, per_km_rate: 14, min_fare: 60 },
+  } as Record<VehicleType, RateCard>,
+  pickup: null as PlacePoint | null,
+  gpsStatus: "idle" as "idle" | "detecting" | "ready" | "error",
+  gpsError: "",
+  editPickup: false,
+  drop: null as PlacePoint | null,
+  routeInfo: null as { km: number; min: number; src: string } | null,
+  vehicle: "bike" as VehicleType,
+  activeRide: null as any,
+  assignedOwner: null as any,
+  chatMsgs: [] as any[],
+  isFavorite: false,
+  history: [] as any[],
+  favs: [] as any[],
+  histLoaded: false,
+  map: null as maplibregl.Map | null,
+  pickupMarker: null as maplibregl.Marker | null,
+  dropMarker: null as maplibregl.Marker | null,
+  riderMarker: null as maplibregl.Marker | null,
+  ridePoll: null as ReturnType<typeof setInterval> | null,
+  channels: [] as RealtimeChannel[],
+  lastNotifiedStatus: null as string | null,
+  lastNotifiedMsgId: null as string | null,
+};
+
+function tr() {
+  return I18N[state.lang] || I18N.en;
+}
+
+function esc(s: unknown): string {
+  return String(s ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
+let toastTimer: ReturnType<typeof setTimeout> | null = null;
+function toast(msg: string) {
+  const el = document.getElementById("toast");
+  if (!el) return;
+  el.textContent = msg;
+  el.classList.remove("hidden");
+  if (toastTimer) clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el.classList.add("hidden"), 3000);
+}
+
+function haversineKm(a1: number, o1: number, a2: number, o2: number): number {
+  const R = Math.PI / 180;
+  const d1 = a1 * R;
+  const d2 = a2 * R;
+  const dl = (o2 - o1) * R;
+  const v = Math.sin(d1) * Math.sin(d2) + Math.cos(d1) * Math.cos(d2) * Math.cos(dl);
+  return Number((6371 * Math.acos(Math.min(1, Math.max(-1, v))) * 1.3).toFixed(2));
+}
+
+function calcFare(km: number, v: VehicleType): number {
+  const c = state.rateCards[v] || state.rateCards.bike;
+  return Math.round(Math.max(Number(c.min_fare), Number(c.base_fare) + km * Number(c.per_km_rate)));
+}
+
+function gmapUrl(lat: number, lng: number): string {
+  return `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(`${lat},${lng}`)}&travelmode=driving`;
+}
+
+function fmtDate(iso?: string): string {
+  if (!iso) return "—";
+  const d = new Date(iso);
+  return Number.isNaN(d.getTime())
+    ? "—"
+    : d.toLocaleDateString("en-IN", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" });
+}
+
+// ===================== NATIVE CAPACITOR =====================
+async function initNative() {
+  if (!isNative) return;
+  try {
+    await StatusBar.setBackgroundColor({ color: state.theme === "light" ? "#ffffff" : "#020617" });
+    await StatusBar.setStyle({ style: state.theme === "light" ? Style.Light : Style.Dark });
+  } catch {}
+  try {
+    await Geolocation.requestPermissions();
+  } catch {}
+  try {
+    await LocalNotifications.requestPermissions();
+    await LocalNotifications.createChannel({
+      id: "crwo_ride_alerts",
+      name: "CRWO Ride Alerts",
+      description: "Live ride status & rider chat alerts",
+      importance: 5,
+      visibility: 1,
+      vibration: true,
+    });
+  } catch {}
+  try {
+    CapApp.addListener("backButton", () => {
+      const m = document.getElementById("modal");
+      if (m && !m.classList.contains("hidden")) {
+        m.classList.add("hidden");
+        return;
+      }
+      if (state.tab !== "book") {
+        state.tab = "book";
+        render();
+        return;
+      }
+      CapApp.exitApp();
+    });
+  } catch {}
+}
+
+async function notifyNative(title: string, body: string) {
+  if (!isNative) return;
+  try {
+    await LocalNotifications.schedule({
+      notifications: [
+        {
+          id: Math.floor(Date.now() % 1000000),
+          title,
+          body,
+          channelId: "crwo_ride_alerts",
+          schedule: { at: new Date(Date.now() + 100) },
+        },
+      ],
+    });
+  } catch {}
+}
+
+function applyTheme() {
+  document.documentElement.classList.toggle("light", state.theme === "light");
+  document.documentElement.classList.toggle("dark", state.theme !== "light");
+  if (isNative) {
+    StatusBar.setBackgroundColor({ color: state.theme === "light" ? "#ffffff" : "#020617" }).catch(() => {});
+    StatusBar.setStyle({ style: state.theme === "light" ? Style.Light : Style.Dark }).catch(() => {});
+  }
+}
+
+// ===================== OLA MAPS + OSM FALLBACK =====================
+async function reverseAddr(lat: number, lng: number): Promise<string> {
+  if (CONFIG.OLA_MAPS_KEY) {
+    try {
+      const or = await fetch(
+        `https://api.olamaps.io/places/v1/reverse-geocode?latlng=${lat},${lng}&api_key=${encodeURIComponent(CONFIG.OLA_MAPS_KEY)}`
+      );
+      const oj = await or.json();
+      if (oj?.results?.[0]?.formatted_address) return oj.results[0].formatted_address;
+    } catch {}
+  }
+  try {
+    const r = await fetch(`https://photon.komoot.io/reverse?lat=${lat}&lon=${lng}`);
+    const d = await r.json();
+    const p = d?.features?.[0]?.properties;
+    if (p) {
+      const lbl = [p.name, p.suburb, p.city, p.state].filter(Boolean).join(", ");
+      if (lbl) return lbl;
+    }
+  } catch {}
+  try {
+    const nr = await fetch(`https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${lat}&lon=${lng}`);
+    const nd = await nr.json();
+    if (nd?.display_name) return String(nd.display_name).split(",").slice(0, 4).join(",").trim();
+  } catch {}
+  return `${lat.toFixed(5)}, ${lng.toFixed(5)}`;
+}
+
+async function searchPlaces(q: string): Promise<PlaceResult[]> {
+  const nearLat = state.pickup?.lat ?? null;
+  const nearLng = state.pickup?.lng ?? null;
+  if (CONFIG.OLA_MAPS_KEY) {
+    try {
+      const u =
+        `https://api.olamaps.io/places/v1/autocomplete?input=${encodeURIComponent(q)}&api_key=${encodeURIComponent(CONFIG.OLA_MAPS_KEY)}` +
+        (nearLat != null && nearLng != null ? `&location=${nearLat},${nearLng}` : "");
+      const res = await fetch(u);
+      const j = await res.json();
+      const preds = (j.predictions || [])
+        .slice(0, 6)
+        .map((pr: any) => {
+          const loc = pr.geometry?.location;
+          if (!loc) return null;
+          const sf = pr.structured_formatting || {};
+          return {
+            label: pr.description,
+            mainText: sf.main_text || pr.description,
+            subText: sf.secondary_text || "",
+            lat: loc.lat,
+            lng: loc.lng,
+            distanceKm:
+              typeof pr.distance_meters === "number"
+                ? Number((pr.distance_meters / 1000).toFixed(1))
+                : nearLat != null && nearLng != null
+                  ? haversineKm(nearLat, nearLng, loc.lat, loc.lng)
+                  : null,
+          } as PlaceResult;
+        })
+        .filter(Boolean) as PlaceResult[];
+      if (preds.length > 0) return preds;
+    } catch {}
+  }
+
+  let out: PlaceResult[] = [];
+  try {
+    const r = await fetch(
+      `https://photon.komoot.io/api/?limit=6&bbox=68.1,6.5,97.4,37.1&zoom=16&q=${encodeURIComponent(q)}` +
+        (nearLat != null && nearLng != null ? `&lat=${nearLat}&lon=${nearLng}` : "")
+    );
+    const d = await r.json();
+    out = (d.features || []).map((ft: any) => {
+      const pr = ft.properties || {};
+      const co = ft.geometry.coordinates;
+      const main = pr.name || pr.street || pr.suburb || pr.city || "Place";
+      const sub = [pr.suburb, pr.city, pr.state].filter(Boolean).join(", ");
+      return {
+        label: [main, sub].filter(Boolean).join(", "),
+        mainText: main,
+        subText: sub,
+        lat: co[1],
+        lng: co[0],
+        distanceKm: nearLat != null && nearLng != null ? haversineKm(nearLat, nearLng, co[1], co[0]) : null,
+      };
+    });
+  } catch {}
+
+  if (out.length === 0) {
+    try {
+      const nr = await fetch(
+        `https://nominatim.openstreetmap.org/search?format=jsonv2&countrycodes=in&limit=6&q=${encodeURIComponent(q)}`
+      );
+      const nd = await nr.json();
+      out = (nd || []).map((it: any) => {
+        const parts = String(it.display_name || "").split(",").map((s) => s.trim());
+        return {
+          label: parts.slice(0, 4).join(", "),
+          mainText: parts[0] || q,
+          subText: parts.slice(1, 4).join(", "),
+          lat: Number(it.lat),
+          lng: Number(it.lon),
+          distanceKm:
+            nearLat != null && nearLng != null ? haversineKm(nearLat, nearLng, Number(it.lat), Number(it.lon)) : null,
+        };
+      });
+    } catch {}
+  }
+
+  if (nearLat != null) {
+    out.sort((a, b) => (a.distanceKm ?? 9999) - (b.distanceKm ?? 9999));
+  }
+  return out;
+}
+
+// Fast 2-stage GPS so it NEVER hangs on "Detecting GPS..."
+async function detectGps() {
+  state.gpsStatus = "detecting";
+  state.gpsError = "";
+  renderPickupHeaderOnly();
+
+  const applyCoords = async (lat: number, lng: number) => {
+    const addr = await reverseAddr(lat, lng);
+    state.pickup = { lat, lng, address: addr };
+    state.gpsStatus = "ready";
+    state.gpsError = "";
+    if (state.drop) await calcRoute();
+    render();
+  };
+
+  try {
+    if (isNative) {
+      try {
+        await Geolocation.requestPermissions();
+      } catch {}
+      try {
+        // Stage 1: fast coarse fix (<1s)
+        const coarse = await Geolocation.getCurrentPosition({
+          enableHighAccuracy: false,
+          timeout: 4000,
+          maximumAge: 60000,
+        });
+        if (coarse?.coords) {
+          await applyCoords(coarse.coords.latitude, coarse.coords.longitude);
+          // Stage 2: silent high-accuracy refine
+          Geolocation.getCurrentPosition({ enableHighAccuracy: true, timeout: 8000, maximumAge: 5000 })
+            .then((fine) => {
+              if (fine?.coords) void applyCoords(fine.coords.latitude, fine.coords.longitude);
+            })
+            .catch(() => {});
+          return;
+        }
+      } catch {
+        // Fall through to browser geolocation
+      }
+    }
+
+    if (!navigator.geolocation) {
+      throw new Error("GPS not supported on this device.");
+    }
+
+    const pos = await new Promise<GeolocationPosition>((resolve, reject) => {
+      navigator.geolocation.getCurrentPosition(resolve, () => {
+        navigator.geolocation.getCurrentPosition(resolve, reject, {
+          enableHighAccuracy: true,
+          timeout: 6000,
+          maximumAge: 15000,
+        });
+      }, {
+        enableHighAccuracy: false,
+        timeout: 4000,
+        maximumAge: 60000,
+      });
+    });
+
+    await applyCoords(pos.coords.latitude, pos.coords.longitude);
+  } catch {
+    state.gpsStatus = "error";
+    state.gpsError = "Enable GPS or tap Edit Pickup";
+    render();
+  }
+}
+
+function renderPickupHeaderOnly() {
+  const el = document.getElementById("pickup-display");
+  if (el && !state.editPickup) {
+    el.textContent =
+      state.gpsStatus === "detecting"
+        ? "Detecting GPS..."
+        : state.pickup?.address || state.gpsError || "Enable GPS or tap Edit Pickup";
+  }
+}
+
+async function calcRoute() {
+  const p = state.pickup;
+  const d = state.drop;
+  if (!p || !d) return;
+  const fb = haversineKm(p.lat, p.lng, d.lat, d.lng);
+  state.routeInfo = { km: fb, min: Math.max(3, Math.round((fb / 26) * 60)), src: "Est." };
+  try {
+    const r = await fetch(
+      `https://router.project-osrm.org/route/v1/driving/${p.lng},${p.lat};${d.lng},${d.lat}?overview=simplified&geometries=geojson`
+    );
+    const j = await r.json();
+    const rt = j?.routes?.[0];
+    if (rt?.distance) {
+      state.routeInfo = {
+        km: Number((rt.distance / 1000).toFixed(2)),
+        min: Math.max(2, Math.round(rt.duration / 60)),
+        src: "Road",
+      };
+    }
+  } catch {}
+}
+
+// ===================== MAPLIBRE GL + OLA VECTOR + OSM FALLBACK =====================
+function getOsmRasterStyle(): maplibregl.StyleSpecification {
+  return {
+    version: 8,
+    sources: {
+      osm: {
+        type: "raster",
+        tiles: ["https://tile.openstreetmap.org/{z}/{x}/{y}.png"],
+        tileSize: 256,
+        attribution: "© OpenStreetMap",
+      },
+    },
+    layers: [{ id: "osm-tiles", type: "raster", source: "osm" }],
+  };
+}
+
+function createPinEl(label: string, bg: string, fg: string): HTMLElement {
+  const el = document.createElement("div");
+  el.style.cssText = `width:28px;height:28px;border-radius:9999px;background:${bg};color:${fg};font-weight:900;font-size:12px;display:flex;align-items:center;justify-content:center;border:2px solid #020617;box-shadow:0 4px 12px rgba(0,0,0,0.45);`;
+  el.textContent = label;
+  return el;
+}
+
+function updateRiderMarkerOnly() {
+  if (!state.map) return;
+  const own = state.assignedOwner;
+  if (!own || own.current_lat == null || own.current_lng == null) return;
+  if (!state.riderMarker) {
+    const el = document.createElement("div");
+    el.innerHTML =
+      '<div style="position:relative;display:flex;align-items:center;justify-content:center;width:36px;height:36px;"><span style="position:absolute;inset:0;border-radius:9999px;background:rgba(16,185,129,0.35);animation:crwo-ping 1.5s infinite;"></span><span style="position:relative;width:28px;height:28px;border-radius:9999px;background:#020617;border:2px solid #34d399;color:#34d399;font-size:11px;font-weight:900;display:flex;align-items:center;justify-content:center;">R</span></div>';
+    state.riderMarker = new maplibregl.Marker({ element: el })
+      .setLngLat([own.current_lng, own.current_lat])
+      .addTo(state.map);
+  } else {
+    state.riderMarker.setLngLat([own.current_lng, own.current_lat]);
+  }
+}
+
+function syncMapMarkersAndRoute() {
+  const map = state.map;
+  if (!map) return;
+  const p = state.activeRide
+    ? { lat: state.activeRide.pickup_lat, lng: state.activeRide.pickup_lng }
+    : state.pickup;
+  const d = state.activeRide
+    ? { lat: state.activeRide.drop_lat, lng: state.activeRide.drop_lng }
+    : state.drop;
+
+  if (state.pickupMarker) { state.pickupMarker.remove(); state.pickupMarker = null; }
+  if (state.dropMarker) { state.dropMarker.remove(); state.dropMarker = null; }
+
+  const bounds = new maplibregl.LngLatBounds();
+  if (p) {
+    state.pickupMarker = new maplibregl.Marker({ element: createPinEl("P", "#10b981", "#020617") })
+      .setLngLat([p.lng, p.lat])
+      .addTo(map);
+    bounds.extend([p.lng, p.lat]);
+  }
+  if (d) {
+    state.dropMarker = new maplibregl.Marker({ element: createPinEl("D", "#ef4444", "#ffffff") })
+      .setLngLat([d.lng, d.lat])
+      .addTo(map);
+    bounds.extend([d.lng, d.lat]);
+  }
+
+  const drawRoute = () => {
+    try {
+      const data: GeoJSON.FeatureCollection = {
+        type: "FeatureCollection",
+        features:
+          p && d
+            ? [
+                {
+                  type: "Feature",
+                  properties: {},
+                  geometry: { type: "LineString", coordinates: [[p.lng, p.lat], [d.lng, d.lat]] },
+                },
+              ]
+            : [],
+      };
+      const src = map.getSource("crwo-route") as maplibregl.GeoJSONSource | undefined;
+      if (src) {
+        src.setData(data);
+      } else if (map.isStyleLoaded()) {
+        map.addSource("crwo-route", { type: "geojson", data });
+        map.addLayer({
+          id: "crwo-route-line",
+          type: "line",
+          source: "crwo-route",
+          paint: { "line-color": "#10b981", "line-width": 4, "line-dasharray": [2, 2] },
+        });
+      }
+    } catch {}
+  };
+
+  if (map.isStyleLoaded()) drawRoute();
+  else map.once("load", drawRoute);
+
+  if (p && d) {
+    map.fitBounds(bounds, { padding: 42, maxZoom: 15, duration: 300 });
+  } else if (p) {
+    map.flyTo({ center: [p.lng, p.lat], zoom: 15, duration: 300 });
+  }
+  updateRiderMarkerOnly();
+}
+
+function mountMap() {
+  const box = document.getElementById("free-map");
+  if (!box) return;
+  if (state.map) {
+    try { state.map.remove(); } catch {}
+    state.map = null;
+    state.pickupMarker = null;
+    state.dropMarker = null;
+    state.riderMarker = null;
+  }
+
+  const p = state.activeRide
+    ? { lat: state.activeRide.pickup_lat, lng: state.activeRide.pickup_lng }
+    : state.pickup;
+  const center: [number, number] = p ? [p.lng, p.lat] : [77.209, 28.6139];
+
+  const olaStyle =
+    state.theme === "light"
+      ? "https://api.olamaps.io/tiles/vector/v1/styles/default-light-standard/style.json"
+      : "https://api.olamaps.io/tiles/vector/v1/styles/default-dark-standard/style.json";
+
+  let fellBack = false;
+  const map = new maplibregl.Map({
+    container: box,
+    style: CONFIG.OLA_MAPS_KEY ? olaStyle : getOsmRasterStyle(),
+    center,
+    zoom: p ? 14.5 : 11,
+    attributionControl: false,
+    transformRequest: (url) => {
+      if (url.includes("api.olamaps.io") && CONFIG.OLA_MAPS_KEY && !url.includes("api_key=")) {
+        const sep = url.includes("?") ? "&" : "?";
+        return { url: `${url}${sep}api_key=${encodeURIComponent(CONFIG.OLA_MAPS_KEY)}` };
+      }
+      return { url };
+    },
+  });
+
+  map.on("error", () => {
+    if (!fellBack) {
+      fellBack = true;
+      try {
+        map.setStyle(getOsmRasterStyle());
+      } catch {}
+    }
+  });
+
+  if (!state.activeRide) {
+    map.on("click", async (ev) => {
+      const { lat, lng } = ev.lngLat;
+      toast("Setting Drop...");
+      const lbl = await reverseAddr(lat, lng);
+      state.drop = { lat, lng, address: lbl };
+      if (state.pickup) await calcRoute();
+      render();
+    });
+  }
+
+  state.map = map;
+  syncMapMarkersAndRoute();
+}
+
+// ===================== UI RENDERERS =====================
+function headerHtml(): string {
+  return `
+    <header class="safe-top surface-base sticky top-0 z-50 border-b border-emerald-500/15 bg-slate-950/95 backdrop-blur-lg">
+      <div class="flex h-14 w-full items-center justify-between gap-2 px-3">
+        <div class="flex items-center gap-2">
+          <span class="flex h-8 w-8 items-center justify-center rounded-xl bg-emerald-500 text-slate-950">${ICONS.zap}</span>
+          <div>
+            <span class="block text-sm font-black text-white leading-tight">CRWO</span>
+            <span class="block text-[10px] font-semibold text-emerald-400">0% Commission</span>
+          </div>
+        </div>
+        <div class="flex items-center gap-1.5">
+          <a href="tel:112" class="rounded-xl border border-red-500/35 bg-red-500/10 px-2.5 py-1.5 text-[11px] font-bold text-red-400">SOS 112</a>
+          <button id="btn-theme" type="button" aria-label="Toggle Theme" class="surface-card inline-flex h-8 w-8 items-center justify-center rounded-xl border border-emerald-500/30 bg-slate-900 text-emerald-300">
+            ${state.theme === "light" ? ICONS.moon : ICONS.sun}
+          </button>
+          <select id="sel-lang" aria-label="Language" class="surface-card h-8 max-w-[78px] truncate rounded-xl border border-emerald-500/30 bg-slate-900 px-2 text-[11px] font-semibold text-emerald-300 outline-none">
+            ${LANGS.map((l) => `<option value="${l.code}"${state.lang === l.code ? ' selected="selected"' : ""}>${esc(l.label)}</option>`).join("")}
+          </select>
+          ${
+            state.profile
+              ? `<button id="btn-logout" type="button" aria-label="Sign Out" class="surface-card inline-flex h-8 w-8 items-center justify-center rounded-xl border border-slate-800 bg-slate-900 text-slate-400">${ICONS.logout}</button>`
+              : ""
+          }
+        </div>
+      </div>
+    </header>
+  `;
+}
+
+function bottomNavHtml(): string {
+  if (!state.profile || state.activeRide) return "";
+  const t = tr();
+  const tabs: { id: "book" | "history" | "profile"; icon: string; label: string }[] = [
+    { id: "book", icon: ICONS.nav, label: t.book },
+    { id: "history", icon: ICONS.history, label: t.history },
+    { id: "profile", icon: ICONS.user, label: t.profile },
+  ];
+  return `
+    <nav class="safe-bottom surface-base fixed bottom-0 left-0 right-0 z-50 border-t border-slate-800 bg-slate-950/95 backdrop-blur-lg">
+      <div class="grid grid-cols-3 h-14">
+        ${tabs
+          .map((tb) => {
+            const act = state.tab === tb.id;
+            return `<button type="button" data-tab="${tb.id}" class="flex flex-col items-center justify-center gap-0.5 text-[11px] font-bold ${
+              act ? "text-emerald-400" : "text-slate-400"
+            }">${tb.icon}<span>${esc(tb.label)}</span></button>`;
+          })
+          .join("")}
+      </div>
+    </nav>
+  `;
+}
+
+function authHtml(): string {
+  const t = tr();
+  const m = state.authMode;
+  return `
+    <div class="mx-auto w-full max-w-md px-4 py-8">
+      <div class="surface-card rounded-3xl border border-emerald-500/25 bg-slate-900/90 p-6 shadow-2xl space-y-5">
+        <div class="text-center">
+          <div class="relative mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-full border border-emerald-500/30 bg-emerald-500/15">
+            ${state.authBusy ? '<span class="absolute -inset-1 animate-spin rounded-full border-2 border-emerald-400 border-t-transparent"></span>' : ""}
+            ${ICONS.shield}
+          </div>
+          <h1 class="text-xl font-black text-white">CRWO Ride Login</h1>
+          <p class="mt-1 text-xs text-slate-400">0% Commission • Direct Cash or UPI • Fair Fares</p>
+        </div>
+        <div class="grid grid-cols-2 rounded-xl border border-slate-800 bg-slate-950 p-1">
+          <button type="button" data-amode="signin" class="rounded-lg py-2 text-xs font-bold ${m === "signin" ? "bg-emerald-500 text-slate-950" : "text-slate-400"}">${esc(t.signIn)}</button>
+          <button type="button" data-amode="signup" class="rounded-lg py-2 text-xs font-bold ${m === "signup" ? "bg-emerald-500 text-slate-950" : "text-slate-400"}">${esc(t.signUp)}</button>
+        </div>
+        <form id="auth-form" class="space-y-3">
+          ${
+            m === "signup"
+              ? '<input name="full_name" required placeholder="Full Name" class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2.5 text-sm text-white"/>' +
+                '<input name="phone" type="tel" required placeholder="Mobile Number (10 digits)" class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2.5 text-sm text-white"/>'
+              : ""
+          }
+          <input name="email" type="email" required placeholder="Email Address" class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2.5 text-sm text-white"/>
+          <input name="password" type="password" minlength="6" required placeholder="Password (min 6 chars)" class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2.5 text-sm text-white"/>
+          <p id="auth-err" class="hidden rounded-xl border border-red-500/30 bg-red-500/10 px-3 py-2 text-xs text-red-400"></p>
+          <button type="submit" ${state.authBusy ? "disabled" : ""} class="flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-500 py-3 text-sm font-black text-slate-950">
+            ${
+              state.authBusy
+                ? '<span class="h-4 w-4 animate-spin rounded-full border-2 border-slate-950 border-t-transparent"></span><span>Please wait...</span>'
+                : m === "signin"
+                  ? esc(t.signIn)
+                  : esc(t.signUp)
+            }
+          </button>
+        </form>
+      </div>
+    </div>
+  `;
+}
+
+function activeRideHtml(): string {
+  const r = state.activeRide;
+  const own = state.assignedOwner;
+  const t = tr();
+  const steps = ["searching", "accepted", "arrived", "started", "completed"];
+  const idx = steps.indexOf(r.status);
+  return `
+    <div class="mx-auto w-full max-w-xl px-3 py-4 space-y-4">
+      <div class="surface-card rounded-3xl border border-emerald-500/25 bg-slate-900 p-4 space-y-3">
+        <div class="flex items-center justify-between">
+          <span class="rounded-full bg-emerald-500/15 px-3 py-1 text-[10px] font-bold uppercase text-emerald-400">${esc(r.status)}</span>
+          <span class="font-mono text-lg font-black text-emerald-400">₹${esc(r.fare_amount)}</span>
+        </div>
+        ${
+          idx < 3
+            ? `<div class="flex items-center justify-between rounded-2xl border border-emerald-500/30 bg-emerald-950/30 px-4 py-3">
+                <div><p class="text-[11px] font-bold uppercase text-emerald-300">Start Ride OTP</p><p class="text-[10px] text-slate-400">Share only with assigned owner</p></div>
+                <p class="font-mono text-2xl font-black tracking-[0.25em] text-emerald-400">${esc(r.otp_code)}</p>
+              </div>`
+            : ""
+        }
+        <div class="grid grid-cols-5 gap-1.5">
+          ${steps
+            .map(
+              (s, i) =>
+                `<div class="text-center"><div class="h-2 rounded-full ${i <= idx ? "bg-emerald-400" : "bg-slate-800"}"></div><p class="mt-1 text-[9px] uppercase ${i <= idx ? "text-emerald-400 font-bold" : "text-slate-500"}">${s}</p></div>`
+            )
+            .join("")}
+        </div>
+      </div>
+      <div id="free-map" class="border border-emerald-500/20 bg-slate-900"></div>
+      ${
+        own
+          ? `<div class="surface-card rounded-3xl border border-slate-800 bg-slate-900 p-4 space-y-3">
+              <div class="flex items-start justify-between">
+                <div>
+                  <p class="text-[10px] font-bold uppercase text-emerald-400">Vehicle Owner</p>
+                  <h3 class="text-lg font-bold text-white">${esc(own.full_name)}</h3>
+                  <p class="text-xs text-slate-400">${esc(own.vehicle_type || "")} • ${esc(own.vehicle_number || "")}</p>
+                </div>
+                <button id="btn-fav" type="button" class="rounded-xl border border-pink-500/40 px-3 py-1.5 text-xs font-bold text-pink-400">${state.isFavorite ? "Favorite ✓" : "Save Owner"}</button>
+              </div>
+              <div class="grid grid-cols-2 gap-2">
+                ${own.phone ? `<a href="tel:${esc(own.phone)}" class="inline-flex items-center justify-center gap-1.5 rounded-xl border border-emerald-500/30 bg-emerald-500/10 py-2.5 text-xs font-bold text-emerald-400">${ICONS.phone} Call</a>` : ""}
+                ${own.upi_id ? `<button id="btn-copy-upi" type="button" class="surface-base rounded-xl border border-slate-700 bg-slate-950 py-2.5 text-xs font-semibold text-white truncate px-2">${esc(own.upi_id)}</button>` : ""}
+              </div>
+              ${
+                r.status === "arrived" || r.status === "started"
+                  ? `<a href="${gmapUrl(r.drop_lat, r.drop_lng)}" class="block w-full rounded-xl border border-sky-500/40 bg-sky-500/15 py-2.5 text-center text-xs font-bold text-sky-400">Navigate to Drop (Google Maps)</a>`
+                  : ""
+              }
+              ${
+                own.upi_id
+                  ? `<a href="upi://pay?pa=${encodeURIComponent(own.upi_id)}&pn=${encodeURIComponent(own.full_name || "Owner")}&am=${Number(r.fare_amount).toFixed(2)}&cu=INR" class="block w-full rounded-xl bg-emerald-500 py-3 text-center text-xs font-black text-slate-950">Direct UPI Pay ₹${esc(r.fare_amount)} (₹0 Fee)</a>`
+                  : ""
+              }
+            </div>`
+          : ""
+      }
+      ${
+        own && r.status !== "completed"
+          ? `<div class="surface-card rounded-3xl border border-slate-800 bg-slate-900 p-4 space-y-2">
+              <p class="text-xs font-bold text-white">In-App Privacy Chat</p>
+              <div id="chat-box" class="max-h-36 overflow-y-auto space-y-1.5 text-xs">
+                ${
+                  state.chatMsgs.length === 0
+                    ? '<p class="text-slate-500">Say hello...</p>'
+                    : state.chatMsgs
+                        .map((m) => {
+                          const me = state.profile && m.sender_id === state.profile.id;
+                          return `<div class="${me ? "text-right" : "text-left"}"><span class="inline-block rounded-xl px-3 py-1.5 ${me ? "bg-emerald-500 text-slate-950 font-semibold" : "surface-base bg-slate-950 text-white"}">${esc(m.message)}</span></div>`;
+                        })
+                        .join("")
+                }
+              </div>
+              <form id="chat-form" class="flex gap-2">
+                <input id="chat-inp" placeholder="Type message..." class="flex-1 rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white"/>
+                <button type="submit" class="rounded-xl bg-emerald-500 px-3.5 text-xs font-black text-slate-950">Send</button>
+              </form>
+            </div>`
+          : ""
+      }
+      <div class="surface-card rounded-3xl border border-slate-800 bg-slate-900 p-4 text-xs space-y-2">
+        <div class="flex justify-between"><span class="text-slate-400">Distance</span><span class="font-bold text-white">${esc(r.distance_km)} km</span></div>
+        <div class="flex justify-between"><span class="text-slate-400">Company Commission</span><span class="font-bold text-emerald-400">₹0 (0%)</span></div>
+        ${
+          r.status === "completed"
+            ? `<button id="btn-new-ride" type="button" class="mt-2 w-full rounded-xl bg-emerald-500 py-3 text-sm font-black text-slate-950">${esc(t.another)}</button><button id="btn-q-done" type="button" class="w-full rounded-xl border border-amber-500/35 bg-amber-500/10 py-2.5 text-xs font-bold text-amber-300">Help / Raise Query</button>`
+            : idx < 3
+              ? `<button id="btn-cancel-ride" type="button" class="mt-2 w-full rounded-xl border border-red-500/35 bg-red-500/10 py-2.5 text-xs font-bold text-red-400">${esc(t.cancel)}</button>`
+              : ""
+        }
+      </div>
+    </div>
+  `;
+}
+
+function mainTabsHtml(): string {
+  const t = tr();
+  if (state.tab === "history") {
+    const doneCnt = state.history.filter((x) => x.status === "completed").length;
+    const spent = state.history
+      .filter((x) => x.status === "completed")
+      .reduce((s, x) => s + Number(x.fare_amount || 0), 0);
+    return `
+      <div class="mx-auto w-full max-w-xl px-3 py-4 space-y-4">
+        <div class="grid grid-cols-2 gap-3">
+          <div class="surface-card rounded-2xl border border-slate-800 bg-slate-900 p-4"><p class="text-[10px] font-bold uppercase text-slate-400">Completed Rides</p><p class="mt-1 font-mono text-2xl font-black text-emerald-400">${doneCnt}</p></div>
+          <div class="surface-card rounded-2xl border border-slate-800 bg-slate-900 p-4"><p class="text-[10px] font-bold uppercase text-slate-400">Total Spent</p><p class="mt-1 font-mono text-2xl font-black text-white">₹${spent}</p></div>
+        </div>
+        <div class="surface-card rounded-3xl border border-slate-800 bg-slate-900 p-4 space-y-3">
+          <div class="flex items-center justify-between"><h2 class="text-sm font-bold text-white">Ride History (${state.history.length})</h2><button id="btn-hist-ref" type="button" class="text-xs font-bold text-emerald-400">Refresh</button></div>
+          ${
+            state.history.length === 0
+              ? '<p class="py-8 text-center text-xs text-slate-500">No rides yet.</p>'
+              : state.history
+                  .map((hr) => {
+                    const isD = hr.status === "completed";
+                    return `<div class="surface-base rounded-2xl border border-slate-800 bg-slate-950 p-3.5 space-y-1.5">
+                      <div class="flex items-center justify-between"><span class="rounded-full px-2 py-0.5 text-[10px] font-bold uppercase ${isD ? "bg-emerald-500/15 text-emerald-300" : "bg-red-500/15 text-red-300"}">${esc(hr.status)} · ${esc(hr.vehicle_type)}</span><span class="font-mono text-sm font-black text-emerald-400">₹${esc(hr.fare_amount)}</span></div>
+                      <p class="text-xs text-slate-400 truncate">• ${esc(hr.pickup_address)}</p>
+                      <p class="text-xs text-white truncate">• ${esc(hr.drop_address)}</p>
+                      <div class="flex items-center justify-between pt-2 border-t border-slate-800 text-[11px] text-slate-400"><span>${fmtDate(hr.created_at)} · ${Number(hr.distance_km).toFixed(1)} km</span><div class="flex gap-1.5"><button type="button" data-qride="${esc(hr.id)}" class="rounded-lg border border-amber-500/30 bg-amber-500/10 px-2.5 py-1 font-bold text-amber-300">Help / Query</button><button type="button" data-rebook="${esc(hr.id)}" class="rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1 font-bold text-emerald-300">Rebook</button></div></div>
+                    </div>`;
+                  })
+                  .join("")
+          }
+        </div>
+      </div>
+    `;
+  }
+
+  if (state.tab === "profile") {
+    return `
+      <div class="mx-auto w-full max-w-xl px-3 py-4 space-y-4">
+        <form id="prof-form" class="surface-card rounded-3xl border border-slate-800 bg-slate-900 p-5 space-y-3">
+          <div class="flex items-center justify-between"><h2 class="text-base font-bold text-white">My Profile</h2><span class="rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-0.5 text-[10px] font-bold text-emerald-300">0% Comm. Member</span></div>
+          <input name="full_name" required value="${esc(state.profile.full_name)}" placeholder="Full Name" class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 text-sm text-white"/>
+          <input name="phone" required value="${esc(state.profile.phone)}" placeholder="Phone" class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 text-sm text-white"/>
+          <button type="submit" class="rounded-xl bg-emerald-500 px-4 py-2 text-xs font-black text-slate-950">Save Profile</button>
+        </form>
+        <div class="surface-card rounded-3xl border border-slate-800 bg-slate-900 p-5 space-y-2">
+          <h3 class="text-sm font-bold text-white">Favorite Owners (${state.favs.length})</h3>
+          ${
+            state.favs.length === 0
+              ? '<p class="text-xs text-slate-500">Save trusted owners after any ride.</p>'
+              : state.favs
+                  .map((fv) => {
+                    const o = fv.profiles || {};
+                    return `<div class="surface-base flex items-center justify-between rounded-xl border border-slate-800 bg-slate-950 px-3 py-2 text-xs"><div><strong class="text-white">${esc(o.full_name || "Owner")}</strong><p class="text-[11px] text-slate-400">${esc(o.vehicle_type || "")} · ${esc(o.vehicle_number || "")}</p></div><button type="button" data-delfav="${esc(fv.id)}" class="text-red-400 font-bold text-[11px]">Remove</button></div>`;
+                  })
+                  .join("")
+          }
+        </div>
+      </div>
+    `;
+  }
+
+  const km = state.routeInfo ? state.routeInfo.km : 0;
+  const pickupText =
+    state.gpsStatus === "detecting"
+      ? "Detecting GPS..."
+      : state.pickup?.address || state.gpsError || "Enable GPS or tap Edit Pickup";
+
+  return `
+    <div class="mx-auto w-full max-w-xl px-3 py-4 space-y-3">
+      <div><h1 class="text-xl font-black text-white">${esc(t.whereTo)}</h1><p class="text-xs text-slate-400">${esc(t.sub)}</p></div>
+      <div class="surface-card rounded-3xl border border-emerald-500/20 bg-slate-900 p-4 space-y-3">
+        <div>
+          <div class="mb-1 flex items-center justify-between">
+            <span class="inline-flex items-center gap-1 text-[11px] font-bold uppercase text-emerald-400">${ICONS.gps} ${esc(t.pickup)}</span>
+            <div class="flex gap-2">
+              <button id="btn-edit-pick" type="button" class="text-[11px] font-semibold text-slate-400">${state.editPickup ? "Done" : "Edit"}</button>
+              <button id="btn-gps" type="button" class="rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 text-[10px] font-bold text-emerald-400">${esc(t.refreshGps)}</button>
+            </div>
+          </div>
+          ${
+            !state.editPickup
+              ? `<div id="pickup-display" class="surface-base rounded-xl border border-slate-800 bg-slate-950 px-3 py-2 text-xs text-white truncate">${esc(pickupText)}</div>`
+              : `<input id="inp-pick" value="${esc(state.pickup ? state.pickup.address : "")}" placeholder="Search pickup area, flat, or shop..." class="w-full rounded-xl border border-emerald-500/40 bg-slate-950 px-3 py-2 text-sm text-white"/><div id="pick-res" class="mt-1 space-y-1"></div>`
+          }
+        </div>
+        <div>
+          <span class="inline-flex items-center gap-1 text-[11px] font-bold uppercase text-red-400">${ICONS.pin} ${esc(t.drop)}</span>
+          <input id="inp-drop" value="${esc(state.drop ? state.drop.address : "")}" placeholder="Search destination, mall, flat..." class="mt-1 w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 text-sm text-white"/>
+          <div id="drop-res" class="mt-1 space-y-1"></div>
+        </div>
+      </div>
+      <div class="space-y-1">
+        <span class="inline-flex items-center gap-1 rounded-full border border-emerald-500/25 bg-emerald-500/10 px-3 py-0.5 text-[10px] font-semibold text-emerald-300">${ICONS.pin} Tap anywhere on map to set Drop</span>
+        <div id="free-map" class="border border-emerald-500/20 bg-slate-900"></div>
+      </div>
+      ${
+        state.routeInfo
+          ? `<div class="flex justify-between rounded-2xl border border-emerald-500/25 bg-emerald-950/25 px-4 py-2 text-xs"><strong class="text-white">${state.routeInfo.km} km · ~${state.routeInfo.min} min</strong><span class="font-semibold text-emerald-400">${state.routeInfo.src}</span></div>`
+          : ""
+      }
+      <div class="space-y-2">
+        ${(["bike", "auto", "cab"] as VehicleType[])
+          .map((v) => {
+            const c = state.rateCards[v];
+            const act = state.vehicle === v;
+            const price = state.routeInfo ? calcFare(km, v) : null;
+            return `<button type="button" data-veh="${v}" class="surface-card flex w-full items-center justify-between rounded-2xl border p-3.5 text-left ${act ? "border-emerald-500 bg-emerald-500/15" : "border-slate-800 bg-slate-900"}">
+              <div class="flex items-center gap-3">${ICONS[v]}<div><p class="text-sm font-bold text-white">${esc(t[v])} <span class="ml-1 rounded-full bg-emerald-500/20 px-2 py-0.5 text-[10px] font-bold text-emerald-400">${esc(t.zeroComm)}</span></p><p class="text-[10px] text-slate-400">₹${c.base_fare} + ₹${c.per_km_rate}/km (Min ₹${c.min_fare})</p></div></div>
+              <p class="text-base font-black text-emerald-400">${price != null ? `₹${price}` : `Min ₹${c.min_fare}`}</p>
+            </button>`;
+          })
+          .join("")}
+      </div>
+      <button id="btn-book" type="button" ${!state.pickup || !state.drop || !state.routeInfo ? "disabled" : ""} class="w-full rounded-2xl bg-emerald-500 py-4 text-base font-black text-slate-950 shadow-xl disabled:opacity-50">
+        ${state.routeInfo ? `${esc(t.bookBtn)} ${esc(t[state.vehicle])} · ₹${calcFare(km, state.vehicle)}` : esc(t.pickLoc)}
+      </button>
+    </div>
+  `;
+}
+
+function render() {
+  const app = document.getElementById("app");
+  if (!app) return;
+  const body = !state.authLoaded
+    ? '<div class="py-24 text-center text-sm text-slate-400">Loading CRWO...</div>'
+    : !state.profile
+      ? authHtml()
+      : state.activeRide
+        ? activeRideHtml()
+        : mainTabsHtml();
+
+  app.innerHTML = `${headerHtml()}<main class="crwo-main">${body}</main>${bottomNavHtml()}`;
+  bindEvents();
+  if (state.profile && (state.activeRide || state.tab === "book")) {
+    setTimeout(mountMap, 30);
+  }
+}
+
+function bindEvents() {
+  const bt = document.getElementById("btn-theme");
+  if (bt) {
+    bt.onclick = () => {
+      state.theme = state.theme === "dark" ? "light" : "dark";
+      localStorage.setItem("crwo_theme", state.theme);
+      applyTheme();
+      render();
+    };
+  }
+  const sl = document.getElementById("sel-lang") as HTMLSelectElement | null;
+  if (sl) {
+    sl.onchange = () => {
+      state.lang = sl.value;
+      localStorage.setItem("crwo_lang", state.lang);
+      render();
+    };
+  }
+  const lo = document.getElementById("btn-logout");
+  if (lo) {
+    lo.onclick = async () => {
+      await sb.auth.signOut();
+      state.profile = null;
+      state.activeRide = null;
+      state.assignedOwner = null;
+      render();
+    };
+  }
+
+  document.querySelectorAll<HTMLElement>("[data-tab]").forEach((b) => {
+    b.onclick = () => {
+      state.tab = b.getAttribute("data-tab") as "book" | "history" | "profile";
+      render();
+      if (state.tab !== "book" && !state.histLoaded) {
+        state.histLoaded = true;
+        void loadExtras().then(render);
+      }
+    };
+  });
+
+  document.querySelectorAll<HTMLElement>("[data-amode]").forEach((b) => {
+    b.onclick = () => {
+      state.authMode = b.getAttribute("data-amode") as "signin" | "signup";
+      render();
+    };
+  });
+
+  const af = document.getElementById("auth-form") as HTMLFormElement | null;
+  if (af) af.onsubmit = handleAuth;
+
+  const bg = document.getElementById("btn-gps");
+  if (bg) bg.onclick = () => void detectGps();
+
+  const be = document.getElementById("btn-edit-pick");
+  if (be) {
+    be.onclick = () => {
+      state.editPickup = !state.editPickup;
+      render();
+    };
+  }
+
+  const ip = document.getElementById("inp-pick") as HTMLInputElement | null;
+  if (ip) {
+    let pt: ReturnType<typeof setTimeout>;
+    ip.oninput = () => {
+      clearTimeout(pt);
+      const q = ip.value.trim();
+      if (q.length < 3) return;
+      pt = setTimeout(async () => {
+        const list = await searchPlaces(q);
+        const box = document.getElementById("pick-res");
+        if (!box) return;
+        box.innerHTML = list
+          .map(
+            (it) =>
+              `<button type="button" data-plat="${it.lat}" data-plng="${it.lng}" data-plbl="${esc(it.label)}" class="surface-base w-full rounded-xl border border-slate-800 bg-slate-950 px-3 py-2 text-left text-xs text-white"><strong class="block truncate">${esc(it.mainText)}</strong><span class="block truncate text-[10px] text-slate-400">${esc(it.subText || it.label)}</span></button>`
+          )
+          .join("");
+        box.querySelectorAll<HTMLElement>("[data-plat]").forEach((b) => {
+          b.onclick = async () => {
+            state.pickup = {
+              lat: Number(b.getAttribute("data-plat")),
+              lng: Number(b.getAttribute("data-plng")),
+              address: b.getAttribute("data-plbl") || "",
+            };
+            state.gpsStatus = "ready";
+            state.editPickup = false;
+            if (state.drop) await calcRoute();
+            render();
+          };
+        });
+      }, 220);
+    };
+  }
+
+  const idr = document.getElementById("inp-drop") as HTMLInputElement | null;
+  if (idr) {
+    let dt: ReturnType<typeof setTimeout>;
+    idr.oninput = () => {
+      clearTimeout(dt);
+      const q = idr.value.trim();
+      if (q.length < 3) return;
+      dt = setTimeout(async () => {
+        const list = await searchPlaces(q);
+        const box = document.getElementById("drop-res");
+        if (!box) return;
+        box.innerHTML = list
+          .map(
+            (it) =>
+              `<button type="button" data-dlat="${it.lat}" data-dlng="${it.lng}" data-dlbl="${esc(it.label)}" class="surface-base flex w-full items-start justify-between gap-2 rounded-xl border border-slate-800 bg-slate-950 px-3 py-2 text-left text-xs text-white"><span class="min-w-0"><strong class="block truncate">${esc(it.mainText)}</strong><span class="block truncate text-[10px] text-slate-400">${esc(it.subText || it.label)}</span></span>${it.distanceKm != null ? `<span class="shrink-0 rounded-full bg-emerald-500/15 px-2 py-0.5 font-mono text-[10px] text-emerald-300">${it.distanceKm.toFixed(1)} km</span>` : ""}</button>`
+          )
+          .join("");
+        box.querySelectorAll<HTMLElement>("[data-dlat]").forEach((b) => {
+          b.onclick = async () => {
+            state.drop = {
+              lat: Number(b.getAttribute("data-dlat")),
+              lng: Number(b.getAttribute("data-dlng")),
+              address: b.getAttribute("data-dlbl") || "",
+            };
+            if (state.pickup) await calcRoute();
+            render();
+          };
+        });
+      }, 220);
+    };
+  }
+
+  document.querySelectorAll<HTMLElement>("[data-veh]").forEach((b) => {
+    b.onclick = () => {
+      state.vehicle = b.getAttribute("data-veh") as VehicleType;
+      render();
+    };
+  });
+
+  const bb = document.getElementById("btn-book");
+  if (bb) bb.onclick = () => void handleBook();
+
+  const bc = document.getElementById("btn-cancel-ride") as HTMLButtonElement | null;
+  if (bc) {
+    bc.onclick = async () => {
+      if (!state.activeRide || bc.disabled) return;
+      bc.disabled = true;
+      bc.textContent = "Cancelling...";
+      if (state.ridePoll) clearInterval(state.ridePoll);
+      const res = await sb.from("rides").update({ status: "cancelled" }).eq("id", state.activeRide.id);
+      if (res.error) {
+        bc.disabled = false;
+        bc.textContent = tr().cancel;
+        toast(res.error.message);
+        return;
+      }
+      state.activeRide = null;
+      state.assignedOwner = null;
+      toast("Ride cancelled.");
+      render();
+    };
+  }
+
+  const bn = document.getElementById("btn-new-ride");
+  if (bn) {
+    bn.onclick = () => {
+      state.activeRide = null;
+      state.assignedOwner = null;
+      state.drop = null;
+      state.routeInfo = null;
+      render();
+    };
+  }
+
+  const bcu = document.getElementById("btn-copy-upi");
+  if (bcu) {
+    bcu.onclick = () => {
+      if (state.assignedOwner?.upi_id) {
+        navigator.clipboard?.writeText(state.assignedOwner.upi_id).catch(() => {});
+        toast("UPI Copied!");
+      }
+    };
+  }
+
+  const bfav = document.getElementById("btn-fav");
+  if (bfav) {
+    bfav.onclick = async () => {
+      if (!state.profile || !state.assignedOwner) return;
+      if (state.isFavorite) {
+        await sb.from("favorite_riders").delete().eq("customer_id", state.profile.id).eq("rider_id", state.assignedOwner.id);
+        state.isFavorite = false;
+      } else {
+        await sb.from("favorite_riders").upsert(
+          { customer_id: state.profile.id, rider_id: state.assignedOwner.id },
+          { onConflict: "customer_id,rider_id" }
+        );
+        state.isFavorite = true;
+      }
+      render();
+    };
+  }
+
+  const cf = document.getElementById("chat-form") as HTMLFormElement | null;
+  if (cf) {
+    cf.onsubmit = async (e) => {
+      e.preventDefault();
+      const inp = document.getElementById("chat-inp") as HTMLInputElement | null;
+      const txt = inp?.value.trim() || "";
+      if (!txt || !state.activeRide || !state.profile) return;
+      if (inp) inp.value = "";
+      await sb.from("ride_messages").insert({
+        ride_id: state.activeRide.id,
+        sender_id: state.profile.id,
+        message: txt,
+      });
+    };
+  }
+
+  const bhr = document.getElementById("btn-hist-ref");
+  if (bhr) bhr.onclick = () => void loadExtras().then(render);
+
+  document.querySelectorAll<HTMLElement>("[data-rebook]").forEach((b) => {
+    b.onclick = async () => {
+      const hr = state.history.find((x) => x.id === b.getAttribute("data-rebook"));
+      if (!hr) return;
+      state.pickup = { lat: hr.pickup_lat, lng: hr.pickup_lng, address: hr.pickup_address };
+      state.drop = { lat: hr.drop_lat, lng: hr.drop_lng, address: hr.drop_address };
+      state.vehicle = hr.vehicle_type;
+      state.tab = "book";
+      await calcRoute();
+      render();
+    };
+  });
+
+  document.querySelectorAll<HTMLElement>("[data-delfav]").forEach((b) => {
+    b.onclick = async () => {
+      await sb.from("favorite_riders").delete().eq("id", b.getAttribute("data-delfav") || "");
+      await loadExtras();
+      render();
+    };
+  });
+
+  const pf = document.getElementById("prof-form") as HTMLFormElement | null;
+  if (pf) {
+    pf.onsubmit = async (e) => {
+      e.preventDefault();
+      const fd = new FormData(pf);
+      const r = await sb
+        .from("profiles")
+        .update({ full_name: String(fd.get("full_name")).trim(), phone: String(fd.get("phone")).trim() })
+        .eq("id", state.profile.id)
+        .select("*")
+        .single();
+      if (r.data) {
+        state.profile = r.data;
+        toast("Profile updated!");
+        render();
+      }
+    };
+  }
+
+  const qd = document.getElementById("btn-q-done");
+  if (qd && state.activeRide) qd.onclick = () => openQueryModal(state.activeRide.id);
+
+  document.querySelectorAll<HTMLElement>("[data-qride]").forEach((b) => {
+    b.onclick = () => openQueryModal(b.getAttribute("data-qride") || "");
+  });
+}
+
+function openQueryModal(rideId: string) {
+  const m = document.getElementById("modal");
+  if (!m) return;
+  m.innerHTML = `
+    <div class="surface-card w-full max-w-md rounded-3xl border border-emerald-500/30 bg-slate-900 p-5 space-y-3">
+      <div class="flex items-center justify-between"><h3 class="text-sm font-bold text-white">Help &amp; Support</h3><button id="mq-x" type="button" class="text-xs text-slate-400">Close</button></div>
+      <form id="mq-form" class="space-y-2.5">
+        <input name="email" type="email" required placeholder="Your Gmail (for Admin reply)" class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white"/>
+        <textarea name="message" rows="3" required placeholder="Describe your ride issue..." class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white"></textarea>
+        <button type="submit" class="w-full rounded-xl bg-emerald-500 py-2.5 text-xs font-black text-slate-950">Send to CRWO Support</button>
+      </form>
+    </div>
+  `;
+  m.classList.remove("hidden");
+  const closeBtn = document.getElementById("mq-x");
+  if (closeBtn) closeBtn.onclick = () => m.classList.add("hidden");
+  const mqForm = document.getElementById("mq-form") as HTMLFormElement | null;
+  if (mqForm) {
+    mqForm.onsubmit = async (e) => {
+      e.preventDefault();
+      const fd = new FormData(mqForm);
+      const em = String(fd.get("email")).trim();
+      const ms = String(fd.get("message")).trim();
+      await sb.from("support_messages").insert({
+        user_id: state.profile.id,
+        ride_id: rideId || null,
+        sender_role: "customer",
+        name: state.profile.full_name,
+        email: em,
+        topic: `Ride Help (${rideId.slice(0, 8)})`,
+        message: ms,
+        status: "open",
+      });
+      fetch(CONFIG.GMAIL_WEBHOOK, {
+        method: "POST",
+        mode: "no-cors",
+        headers: { "Content-Type": "text/plain;charset=utf-8" },
+        body: JSON.stringify({
+          target: "contact",
+          to: CONFIG.SUPPORT_EMAIL,
+          name: state.profile.full_name,
+          email: em,
+          topic: "Ride Help",
+          message: ms,
+        }),
+      }).catch(() => {});
+      m.classList.add("hidden");
+      toast("Query sent!");
+    };
+  }
+}
+
+async function handleAuth(e: Event) {
+  e.preventDefault();
+  const form = e.target as HTMLFormElement;
+  const fd = new FormData(form);
+  const err = document.getElementById("auth-err");
+  if (err) err.classList.add("hidden");
+  state.authBusy = true;
+  render();
+  try {
+    const em = String(fd.get("email")).trim();
+    const pw = String(fd.get("password"));
+    if (state.authMode === "signin") {
+      const si = await sb.auth.signInWithPassword({ email: em, password: pw });
+      if (si.error) throw si.error;
+      const pr = await sb.from("profiles").select("*").eq("id", si.data.user.id).maybeSingle();
+      state.profile =
+        pr.data ||
+        (
+          await sb
+            .from("profiles")
+            .insert({ id: si.data.user.id, role: "customer", full_name: em.split("@")[0], phone: "", is_verified: true, is_online: false })
+            .select("*")
+            .single()
+        ).data;
+    } else {
+      const su = await sb.auth.signUp({ email: em, password: pw });
+      if (su.error) throw su.error;
+      if (!su.data.user) throw new Error("Account creation failed.");
+      const up = await sb
+        .from("profiles")
+        .upsert(
+          {
+            id: su.data.user.id,
+            role: "customer",
+            full_name: String(fd.get("full_name")).trim(),
+            phone: String(fd.get("phone")).trim(),
+            is_verified: true,
+            is_online: false,
+          },
+          { onConflict: "id" }
+        )
+        .select("*")
+        .single();
+      state.profile = up.data;
+    }
+    state.authBusy = false;
+    await onLoggedIn();
+    render();
+  } catch (ex: any) {
+    state.authBusy = false;
+    render();
+    const e2 = document.getElementById("auth-err");
+    if (e2) {
+      e2.textContent = ex?.message || "Auth error";
+      e2.classList.remove("hidden");
+    }
+  }
+}
+
+async function handleBook() {
+  if (!state.profile || !state.pickup || !state.drop || !state.routeInfo) return;
+  const fare = calcFare(state.routeInfo.km, state.vehicle);
+  const otp = String(Math.floor(1000 + Math.random() * 9000));
+  const r = await sb
+    .from("rides")
+    .insert({
+      customer_id: state.profile.id,
+      vehicle_type: state.vehicle,
+      pickup_address: state.pickup.address,
+      pickup_lat: state.pickup.lat,
+      pickup_lng: state.pickup.lng,
+      drop_address: state.drop.address,
+      drop_lat: state.drop.lat,
+      drop_lng: state.drop.lng,
+      distance_km: state.routeInfo.km,
+      fare_amount: fare,
+      company_commission: 0,
+      otp_code: otp,
+      status: "searching",
+    })
+    .select("*")
+    .single();
+  if (r.error) {
+    toast(r.error.message);
+    return;
+  }
+  state.activeRide = r.data;
+  state.lastNotifiedStatus = "searching";
+  subscribeRide(r.data.id);
+  render();
+}
+
+function subscribeRide(rideId: string) {
+  if (state.ridePoll) clearInterval(state.ridePoll);
+  const ch = sb
+    .channel(`apk-ride-${rideId}`)
+    .on("postgres_changes", { event: "UPDATE", schema: "public", table: "rides", filter: `id=eq.${rideId}` }, (pl) => {
+      void handleRideUpdate(pl.new);
+    })
+    .subscribe();
+  state.channels.push(ch);
+
+  state.ridePoll = setInterval(async () => {
+    if (!state.activeRide || state.activeRide.id !== rideId) {
+      if (state.ridePoll) clearInterval(state.ridePoll);
+      return;
+    }
+    const rr = await sb.from("rides").select("*").eq("id", rideId).maybeSingle();
+    if (rr.data) await handleRideUpdate(rr.data);
+  }, 2500);
+}
+
+async function handleRideUpdate(latest: any) {
+  const prev = state.activeRide?.status ?? null;
+  state.activeRide = latest;
+  if (latest.status !== prev && latest.status !== state.lastNotifiedStatus) {
+    state.lastNotifiedStatus = latest.status;
+    const titles: Record<string, string> = {
+      accepted: "Owner Accepted Your Ride!",
+      arrived: "Owner Arrived at Pickup!",
+      started: "Ride Started!",
+      completed: "Ride Completed!",
+    };
+    if (titles[latest.status]) {
+      void notifyNative(titles[latest.status], `Fare: ₹${latest.fare_amount} (0% Commission)`);
+    }
+  }
+  if (latest.rider_id) {
+    const o = await sb.from("profiles").select("*").eq("id", latest.rider_id).maybeSingle();
+    if (o.data) {
+      state.assignedOwner = o.data;
+      updateRiderMarkerOnly();
+    }
+    const ms = await sb.from("ride_messages").select("*").eq("ride_id", latest.id).order("created_at", { ascending: true });
+    if (ms.data && ms.data.length !== state.chatMsgs.length) {
+      const lastM = ms.data[ms.data.length - 1];
+      if (lastM && lastM.id !== state.lastNotifiedMsgId && state.profile && lastM.sender_id !== state.profile.id) {
+        state.lastNotifiedMsgId = lastM.id;
+        void notifyNative("New Message from Rider", lastM.message);
+      }
+      state.chatMsgs = ms.data;
+      if (latest.status === prev) {
+        render();
+        return;
+      }
+    }
+  }
+  if (latest.status === "completed" || latest.status === "cancelled") {
+    if (state.ridePoll) clearInterval(state.ridePoll);
+    if (latest.status === "completed") {
+      setTimeout(() => {
+        if (state.activeRide && state.activeRide.id === latest.id && state.activeRide.status === "completed") {
+          state.activeRide = null;
+          state.assignedOwner = null;
+          state.drop = null;
+          state.routeInfo = null;
+          render();
+        }
+      }, 6000);
+    }
+  }
+  if (latest.status !== prev) render();
+}
+
+async function loadExtras() {
+  if (!state.profile) return;
+  const [r, f] = await Promise.all([
+    sb
+      .from("rides")
+      .select("*")
+      .eq("customer_id", state.profile.id)
+      .in("status", ["completed", "cancelled"])
+      .order("created_at", { ascending: false })
+      .limit(40),
+    sb
+      .from("favorite_riders")
+      .select("id, rider_id, profiles:rider_id(id, full_name, vehicle_type, vehicle_number)")
+      .eq("customer_id", state.profile.id),
+  ]);
+  state.history = r.data || [];
+  state.favs = f.data || [];
+}
+
+async function onLoggedIn() {
+  const rc = await sb.from("rate_cards").select("*");
+  (rc.data || []).forEach((x: any) => {
+    state.rateCards[x.vehicle_type as VehicleType] = x;
+  });
+  if (!state.profile) return;
+  const act = await sb
+    .from("rides")
+    .select("*")
+    .eq("customer_id", state.profile.id)
+    .in("status", ["searching", "accepted", "arrived", "started"])
+    .order("created_at", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  if (act.data) {
+    state.activeRide = act.data;
+    state.lastNotifiedStatus = act.data.status;
+    if (act.data.rider_id) {
+      const o = await sb.from("profiles").select("*").eq("id", act.data.rider_id).maybeSingle();
+      state.assignedOwner = o.data;
+    }
+    subscribeRide(act.data.id);
+  } else if (!state.pickup) {
+    void detectGps();
+  }
+}
+
+async function boot() {
+  applyTheme();
+  await initNative();
+  render();
+  try {
+    const s = await sb.auth.getSession();
+    if (s.data?.session?.user) {
+      const pr = await sb.from("profiles").select("*").eq("id", s.data.session.user.id).maybeSingle();
+      state.profile = pr.data;
+    }
+  } catch {}
+  state.authLoaded = true;
+  if (state.profile) await onLoggedIn();
+  render();
+}
+
+void boot();

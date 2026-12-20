@@ -1,9 +1,13 @@
 {
   "name": "crwo-customer-apk",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "CRWO Customer Native Android App (0% Commission Ride With Owners)",
   "private": true,
+  "type": "module",
   "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview --port 4173 --strictPort",
     "cap:sync": "npx cap sync android"
   },
   "dependencies": {
@@ -12,9 +16,13 @@
     "@capacitor/core": "^7.0.0",
     "@capacitor/geolocation": "^7.0.0",
     "@capacitor/local-notifications": "^7.0.0",
-    "@capacitor/status-bar": "^7.0.0"
+    "@capacitor/status-bar": "^7.0.0",
+    "@supabase/supabase-js": "^2.49.1",
+    "maplibre-gl": "^5.1.0"
   },
   "devDependencies": {
-    "@capacitor/cli": "^7.0.0"
+    "@capacitor/cli": "^7.0.0",
+    "typescript": "^5.7.2",
+    "vite": "^6.0.11"
   }
 }
