@@ -23,6 +23,7 @@ import {
 } from "lucide-react";
 import AppHeader from "@/components/AppHeader";
 import AuthPanel from "@/components/AuthPanel";
+import CustomerPanelExtras from "@/components/CustomerPanelExtras";
 import RideChat from "@/components/RideChat";
 import { useLanguage } from "@/components/LanguageProvider";
 import { getVehicleLabel, getVehicleSub } from "@/lib/i18n";
@@ -73,6 +74,7 @@ export default function RidePage() {
   const { t } = useLanguage();
   const [authLoading, setAuthLoading] = useState(true);
   const [profile, setProfile] = useState<Profile | null>(null);
+  const [custTab, setCustTab] = useState<"book" | "history" | "profile">("book");
   const [authInitialMode, setAuthInitialMode] = useState<"signin" | "signup">(
     "signin"
   );
@@ -832,8 +834,54 @@ export default function RidePage() {
             </div>
           </div>
         ) : (
-          /* ================= BOOKING SCREEN ================= */
+          /* ================= BOOKING / HISTORY / PROFILE ================= */
           <div className="space-y-4">
+            <div className="grid grid-cols-3 gap-1 rounded-2xl border border-slate-800 bg-slate-900/90 p-1">
+              {(
+                [
+                  { id: "book", label: "Book Ride" },
+                  { id: "history", label: "History" },
+                  { id: "profile", label: "Profile" },
+                ] as const
+              ).map((item) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => setCustTab(item.id)}
+                  className={`rounded-xl py-2 text-xs font-bold transition ${
+                    custTab === item.id
+                      ? "bg-emerald-500 text-slate-950 shadow"
+                      : "text-slate-400 hover:text-white"
+                  }`}
+                >
+                  {item.label}
+                </button>
+              ))}
+            </div>
+
+            {custTab !== "book" ? (
+              <CustomerPanelExtras
+                tab={custTab}
+                profile={profile}
+                onProfileUpdated={(p) => setProfile(p)}
+                onRebookRoute={(r) => {
+                  setPickup({
+                    address: r.pickup_address,
+                    lat: r.pickup_lat,
+                    lng: r.pickup_lng,
+                  });
+                  setDrop({
+                    address: r.drop_address,
+                    lat: r.drop_lat,
+                    lng: r.drop_lng,
+                  });
+                  setDropQuery(r.drop_address);
+                  setVehicleType(r.vehicle_type);
+                  setCustTab("book");
+                }}
+              />
+            ) : (
+              <>
             {profile.role !== "customer" && (
               <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-amber-500/30 bg-amber-500/10 px-4 py-2.5 text-xs text-amber-200">
                 <span>
@@ -1186,6 +1234,8 @@ export default function RidePage() {
                 ? `${t.rideBookBtn} ${getVehicleLabel(t, vehicleType)} • ₹${fareByVehicle[vehicleType]} (${t.zeroComm})`
                 : t.ridePickLocationsBtn}
             </button>
+              </>
+            )}
           </div>
         )}
       </main>

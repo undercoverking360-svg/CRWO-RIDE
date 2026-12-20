@@ -230,6 +230,13 @@
     incomingRides: [],
     captainStats: { rides: 0, earned: 0 },
     captainCustomer: null,
+    custTab: "book",
+    custHistory: [],
+    custFavs: [],
+    capTab: "radar",
+    capHistory: [],
+    showCapQr: false,
+    lastCollected: null,
     adminTab: "pending",
     adminOwners: [],
     adminKyc: [],
@@ -709,8 +716,60 @@
     }
 
     var km = state.routeInfo ? state.routeInfo.km : 0;
+    var cTabs = '<div class="grid grid-cols-3 gap-1 rounded-2xl border border-slate-800 bg-slate-900/90 p-1">' +
+      [{ id: "book", l: "Book Ride" }, { id: "history", l: "History" }, { id: "profile", l: "Profile" }].map(function (tb) {
+        return '<button type="button" data-ctab="' + tb.id + '" class="rounded-xl py-2 text-xs font-bold transition ' + (state.custTab === tb.id ? 'bg-emerald-500 text-slate-950 shadow' : 'txt-sub text-slate-400 hover:text-white') + '">' + tb.l + '</button>';
+      }).join("") + '</div>';
+
+    if (state.custTab === "history") {
+      var doneCnt = state.custHistory.filter(function (x) { return x.status === "completed"; }).length;
+      var spentAmt = state.custHistory.filter(function (x) { return x.status === "completed"; }).reduce(function (s, x) { return s + Number(x.fare_amount || 0); }, 0);
+      return (
+        '<div class="mx-auto w-full max-w-2xl px-4 py-6 space-y-4">' + cTabs +
+          '<div class="grid grid-cols-2 gap-3">' +
+            '<div class="surface-card rounded-2xl border border-slate-800 bg-slate-900 p-4"><p class="txt-sub text-[11px] font-bold uppercase text-slate-400">Completed Rides</p><p class="txt-em mt-1 font-mono text-2xl font-black text-emerald-400">' + doneCnt + '</p></div>' +
+            '<div class="surface-card rounded-2xl border border-slate-800 bg-slate-900 p-4"><p class="txt-sub text-[11px] font-bold uppercase text-slate-400">Total Fare Paid</p><p class="txt-main mt-1 font-mono text-2xl font-black text-white">₹' + spentAmt + '</p></div>' +
+          '</div>' +
+          '<div class="surface-card rounded-3xl border border-slate-800 bg-slate-900 p-4 space-y-3">' +
+            '<div class="flex items-center justify-between"><h2 class="txt-main text-sm font-bold text-white">Ride History (' + state.custHistory.length + ')</h2><button id="btn-chist-ref" type="button" class="text-xs font-bold text-emerald-400">Refresh</button></div>' +
+            (state.custHistory.length === 0 ? '<p class="py-8 text-center text-xs txt-sub text-slate-500">No completed or cancelled rides yet.</p>' :
+              state.custHistory.map(function (hr) {
+                var isD = hr.status === "completed";
+                return '<div class="surface-base rounded-2xl border border-slate-800 bg-slate-950 p-3.5 space-y-1.5">' +
+                  '<div class="flex items-center justify-between"><span class="rounded-full px-2 py-0.5 text-[10px] font-bold uppercase ' + (isD ? 'bg-emerald-500/15 text-emerald-300' : 'bg-red-500/15 text-red-300') + '">' + esc(hr.status) + ' · ' + esc(hr.vehicle_type) + '</span><span class="txt-em font-mono text-sm font-black text-emerald-400">₹' + esc(hr.fare_amount) + '</span></div>' +
+                  '<p class="txt-sub text-xs text-slate-400 truncate">● ' + esc(hr.pickup_address) + '</p>' +
+                  '<p class="txt-main text-xs text-white truncate">● ' + esc(hr.drop_address) + '</p>' +
+                  '<div class="flex items-center justify-between pt-2 border-t border-slate-800/80 text-[11px] txt-sub text-slate-400"><span>' + fmtDate(hr.created_at) + ' · ' + Number(hr.distance_km).toFixed(1) + ' km</span><button type="button" data-rebook="' + esc(hr.id) + '" class="rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1 font-bold text-emerald-300">Rebook</button></div>' +
+                '</div>';
+              }).join("")) +
+          '</div>' +
+        '</div>'
+      );
+    }
+
+    if (state.custTab === "profile") {
+      return (
+        '<div class="mx-auto w-full max-w-2xl px-4 py-6 space-y-4">' + cTabs +
+          '<form id="cust-prof-form" class="surface-card rounded-3xl border border-slate-800 bg-slate-900 p-5 space-y-3">' +
+            '<div class="flex items-center justify-between"><h2 class="txt-main text-base font-bold text-white">Customer Profile</h2><span class="rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-0.5 text-[10px] font-bold text-emerald-300">0% Comm. Member</span></div>' +
+            '<div class="grid gap-3 sm:grid-cols-2"><input name="full_name" required="required" value="' + esc(state.profile.full_name) + '" placeholder="Full Name" class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white"/><input name="phone" required="required" value="' + esc(state.profile.phone) + '" placeholder="Phone" class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white"/></div>' +
+            '<button type="submit" class="rounded-xl bg-emerald-500 px-4 py-2 text-xs font-bold text-slate-950">Save Profile</button>' +
+          '</form>' +
+          '<div class="surface-card rounded-3xl border border-slate-800 bg-slate-900 p-5 space-y-2">' +
+            '<h3 class="txt-main text-sm font-bold text-white">Favorite Owners (' + state.custFavs.length + ')</h3>' +
+            (state.custFavs.length === 0 ? '<p class="text-xs txt-sub text-slate-500">No favorite owners saved yet.</p>' :
+              state.custFavs.map(function (fv) {
+                var o = fv.profiles || {};
+                return '<div class="surface-base flex items-center justify-between rounded-xl border border-slate-800 bg-slate-950 px-3 py-2 text-xs"><div><strong class="txt-main text-white">' + esc(o.full_name || "Owner") + '</strong><p class="txt-sub text-[11px] text-slate-400">' + esc(o.vehicle_type || "") + ' · ' + esc(o.vehicle_number || "") + '</p></div><button type="button" data-delfav="' + esc(fv.id) + '" class="text-red-400 font-bold text-[11px]">Remove</button></div>';
+              }).join("")) +
+          '</div>' +
+          '<div class="flex items-center justify-between rounded-2xl border border-red-500/30 bg-red-950/20 p-4"><div><p class="text-xs font-bold text-white">Emergency Safety Helpline</p><p class="text-[11px] text-slate-400">1-tap national emergency dial</p></div><a href="tel:112" class="rounded-xl bg-red-500 px-3.5 py-2 text-xs font-bold text-white">Call 112</a></div>' +
+        '</div>'
+      );
+    }
+
     return (
-      '<div class="mx-auto w-full max-w-2xl px-4 py-6 space-y-4">' +
+      '<div class="mx-auto w-full max-w-2xl px-4 py-6 space-y-4">' + cTabs +
         (state.profile.role !== "customer"
           ? '<div class="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-amber-500/30 bg-amber-500/10 px-4 py-2.5 text-xs text-amber-300"><span>Signed in as <strong>' + esc(state.profile.full_name) + '</strong> (' + esc(state.profile.role) + ')</span><button id="btn-switch-cust" type="button" class="rounded-lg bg-emerald-500 px-3 py-1 text-[11px] font-bold text-slate-950">Switch / Sign Up</button></div>'
           : '') +
@@ -757,6 +816,34 @@
         '<form id="chat-form" class="flex gap-2"><input id="chat-inp" placeholder="Message..." class="flex-1 rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white"/><button type="submit" class="rounded-xl bg-emerald-500 px-4 text-xs font-bold text-slate-950">Send</button></form>' +
       '</div>'
     );
+  }
+
+  function computeCapEarnings(rides) {
+    var now = new Date();
+    var sod = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+    var som = new Date(now.getFullYear(), now.getMonth(), 1).getTime();
+    var soy = new Date(now.getFullYear(), 0, 1).getTime();
+    var tA = 0, tR = 0, mA = 0, mR = 0, yA = 0, yR = 0, aA = 0, aR = 0, buckets = {}, days = [];
+    for (var i = 6; i >= 0; i--) {
+      var d = new Date(now.getFullYear(), now.getMonth(), now.getDate() - i);
+      var k = d.getFullYear() + "-" + d.getMonth() + "-" + d.getDate();
+      buckets[k] = 0;
+      days.push({ k: k, l: d.toLocaleDateString("en-IN", { weekday: "short" }) });
+    }
+    (rides || []).forEach(function (r) {
+      if (r.status !== "completed") return;
+      var f = Number(r.fare_amount || 0);
+      var ts = new Date(r.completed_at || r.created_at).getTime();
+      aA += f; aR++;
+      if (!isNaN(ts)) {
+        if (ts >= soy) { yA += f; yR++; }
+        if (ts >= som) { mA += f; mR++; }
+        if (ts >= sod) { tA += f; tR++; }
+        var dt = new Date(ts), dk = dt.getFullYear() + "-" + dt.getMonth() + "-" + dt.getDate();
+        if (buckets[dk] !== undefined) buckets[dk] += f;
+      }
+    });
+    return { tA: tA, tR: tR, mA: mA, mR: mR, yA: yA, yR: yR, aA: aA, aR: aR, days: days.map(function (x) { return { l: x.l, a: buckets[x.k] || 0 }; }) };
   }
 
   // ===================== CAPTAIN PAGE (#/captain) — Rider Only =====================
@@ -819,7 +906,14 @@
           ((ar.status === "accepted" || ar.status === "arrived") ? '<a target="_blank" href="' + gmapUrl(ar.pickup_lat, ar.pickup_lng) + '" class="block rounded-xl border border-sky-500/40 bg-sky-500/15 py-2.5 text-center text-xs font-bold text-sky-400">Navigate to Pickup (Google Maps)</a>' : '') +
           (ar.status === "accepted" ? '<button id="btn-arrived" type="button" class="w-full rounded-xl bg-amber-500 py-3 text-sm font-black text-slate-950">Reached Pickup</button>' : '') +
           (ar.status === "arrived" ? '<div class="flex gap-2"><input id="inp-otp" maxlength="4" placeholder="OTP" class="flex-1 rounded-xl border border-emerald-500/40 bg-slate-950 py-2 text-center font-mono text-lg font-black text-white"/><button id="btn-start-otp" type="button" class="rounded-xl bg-emerald-500 px-5 text-xs font-black text-slate-950">Start</button></div>' : '') +
-          (ar.status === "started" ? '<a target="_blank" href="' + gmapUrl(ar.drop_lat, ar.drop_lng) + '" class="block rounded-xl border border-sky-500/40 bg-sky-500/15 py-2.5 text-center text-xs font-bold text-sky-400">Navigate to Drop (Google Maps)</a><button id="btn-complete" type="button" class="w-full rounded-xl bg-emerald-500 py-3 text-sm font-black text-slate-950">Complete Ride · Collect ₹' + esc(ar.fare_amount) + '</button>' : '') +
+          (ar.status === "started" ? '<a target="_blank" href="' + gmapUrl(ar.drop_lat, ar.drop_lng) + '" class="block rounded-xl border border-sky-500/40 bg-sky-500/15 py-2.5 text-center text-xs font-bold text-sky-400">Navigate to Drop (Google Maps)</a>' +
+            '<div class="surface-base rounded-2xl border border-emerald-500/30 bg-slate-950 p-3.5 space-y-3">' +
+              '<div class="flex items-center justify-between"><div><p class="txt-main text-xs font-bold text-white">Collect ₹' + esc(ar.fare_amount) + ' (₹0 Comm.)</p><p class="txt-sub text-[11px] text-slate-400">Direct UPI QR ya Cash collect karein</p></div>' +
+                (p.upi_id ? '<button id="btn-cap-qr" type="button" class="rounded-xl border border-emerald-500/40 bg-emerald-500/15 px-2.5 py-1.5 text-[11px] font-bold text-emerald-300">' + (state.showCapQr ? 'Hide QR' : 'UPI QR') + '</button>' : '') +
+              '</div>' +
+              (state.showCapQr && p.upi_id ? '<div class="flex flex-col items-center rounded-2xl bg-white p-3 text-slate-900"><img src="https://api.qrserver.com/v1/create-qr-code/?size=200x200&amp;data=' + encodeURIComponent("upi://pay?pa=" + p.upi_id + "&pn=" + p.full_name + "&am=" + ar.fare_amount + "&cu=INR&tn=CRWO+Ride") + '" alt="UPI QR" class="h-44 w-44 rounded-lg"/><p class="mt-2 text-xs font-black">Scan &amp; Pay ₹' + esc(ar.fare_amount) + '</p><p class="font-mono text-[11px] text-slate-600">' + esc(p.upi_id) + '</p></div>' : '') +
+              '<div class="grid grid-cols-2 gap-2"><button id="btn-complete-cash" type="button" class="rounded-xl border border-amber-400/40 bg-amber-500/15 py-3 text-xs font-black text-amber-200">💵 Cash ₹' + esc(ar.fare_amount) + '</button><button id="btn-complete" type="button" class="rounded-xl bg-emerald-500 py-3 text-xs font-black text-slate-950">✅ UPI Paid ₹' + esc(ar.fare_amount) + '</button></div>' +
+            '</div>' : '') +
           chatBoxHtml() +
         '</div>';
     } else if (kycApproved) {
@@ -834,8 +928,80 @@
             }).join(""))) + '</div>';
     }
 
+    var capTabs = '<div class="grid grid-cols-4 gap-1 rounded-2xl border border-slate-800 bg-slate-900/90 p-1">' +
+      [{ id: "radar", l: "Radar" }, { id: "wallet", l: "Wallet ₹0" }, { id: "history", l: "History" }, { id: "profile", l: "Profile" }].map(function (tb) {
+        return '<button type="button" data-captab="' + tb.id + '" class="rounded-xl py-2 text-xs font-bold transition ' + (state.capTab === tb.id ? 'bg-emerald-500 text-slate-950 shadow' : 'txt-sub text-slate-400 hover:text-white') + '">' + tb.l + '</button>';
+      }).join("") + '</div>';
+
+    var collectedBanner = state.lastCollected
+      ? '<div class="flex items-center justify-between gap-2 rounded-2xl border border-emerald-500/35 bg-emerald-500/15 px-4 py-3 text-xs text-emerald-200"><span>✅ <strong>₹' + esc(state.lastCollected.amount) + '</strong> collected via <strong>' + esc(state.lastCollected.method) + '</strong> (₹0 Comm.)</span><button id="btn-col-dim" type="button" class="font-bold underline">OK</button></div>'
+      : '';
+
+    if (state.capTab === "wallet") {
+      var earn = computeCapEarnings(state.capHistory);
+      var maxD = Math.max.apply(null, [100].concat(earn.days.map(function (d) { return d.a; })));
+      return (
+        '<div class="mx-auto w-full max-w-2xl px-4 py-6 space-y-4">' + capTabs + collectedBanner +
+          '<div class="rounded-3xl border border-emerald-500/35 bg-gradient-to-br from-emerald-950/60 via-slate-900 to-slate-950 p-5 space-y-3">' +
+            '<span class="inline-flex rounded-full border border-emerald-400/30 bg-emerald-500/15 px-2.5 py-0.5 text-[10px] font-bold uppercase text-emerald-300">Daily Reset ₹0 at 12:00 AM</span>' +
+            '<div class="flex items-end justify-between"><div><p class="text-xs text-slate-400">Today\'s Owner Wallet</p><p class="font-mono text-4xl font-black text-emerald-400">₹' + earn.tA + '</p><p class="text-xs text-slate-300">' + earn.tR + ' rides today · ₹0 Commission</p></div><button id="btn-caphist-ref" type="button" class="rounded-xl border border-slate-700 bg-slate-900 px-3 py-1.5 text-xs font-bold text-white">Refresh</button></div>' +
+          '</div>' +
+          '<div class="grid grid-cols-2 gap-3 sm:grid-cols-4">' +
+            [{ l: "Today", a: earn.tA, r: earn.tR, s: "Resets 12 AM" }, { l: "This Month", a: earn.mA, r: earn.mR, s: "Monthly" }, { l: "This Year", a: earn.yA, r: earn.yR, s: String(new Date().getFullYear()) }, { l: "All-Time", a: earn.aA, r: earn.aR, s: "₹0 Comm." }].map(function (c) {
+              return '<div class="surface-card rounded-2xl border border-slate-800 bg-slate-900 p-3.5"><p class="txt-sub text-[10px] font-bold uppercase text-slate-400">' + c.l + '</p><p class="txt-main mt-1 font-mono text-xl font-black text-white">₹' + c.a + '</p><p class="txt-sub text-[11px] text-slate-400">' + c.r + ' rides · ' + c.s + '</p></div>';
+            }).join("") +
+          '</div>' +
+          '<div class="surface-card rounded-3xl border border-slate-800 bg-slate-900 p-5"><h3 class="txt-main mb-3 text-sm font-bold text-white">Last 7 Days Income</h3><div class="grid h-28 grid-cols-7 items-end gap-2">' +
+            earn.days.map(function (d) {
+              var pct = Math.max(8, Math.round((d.a / maxD) * 100));
+              return '<div class="flex h-full flex-col items-center justify-end gap-1"><span class="font-mono text-[10px] text-emerald-300">' + (d.a > 0 ? '₹' + d.a : '0') + '</span><div class="w-full rounded-t-lg ' + (d.a > 0 ? 'bg-emerald-500' : 'bg-slate-800') + '" style="height:' + pct + '%"></div><span class="text-[10px] text-slate-400">' + d.l + '</span></div>';
+            }).join("") +
+          '</div></div>' +
+          '<div class="surface-card flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-emerald-500/25 bg-slate-900 p-4"><div><p class="txt-sub text-[10px] font-bold uppercase text-slate-400">Direct UPI ID</p><p class="txt-em font-mono text-sm font-bold text-emerald-300">' + esc(p.upi_id || "Not set") + '</p></div>' + (p.upi_id ? '<button id="btn-copy-upi" type="button" class="rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3 py-1.5 text-xs font-bold text-emerald-300">Copy UPI</button>' : '') + '</div>' +
+        '</div>'
+      );
+    }
+
+    if (state.capTab === "history") {
+      return (
+        '<div class="mx-auto w-full max-w-2xl px-4 py-6 space-y-4">' + capTabs +
+          '<div class="surface-card rounded-3xl border border-slate-800 bg-slate-900 p-4 space-y-3">' +
+            '<div class="flex items-center justify-between"><h2 class="txt-main text-sm font-bold text-white">Captain Ride History (' + state.capHistory.length + ')</h2><button id="btn-caphist-ref" type="button" class="text-xs font-bold text-emerald-400">Refresh</button></div>' +
+            (state.capHistory.length === 0 ? '<p class="py-8 text-center text-xs txt-sub text-slate-500">No rides yet.</p>' :
+              state.capHistory.map(function (hr) {
+                var isD = hr.status === "completed";
+                return '<div class="surface-base rounded-2xl border border-slate-800 bg-slate-950 p-3.5 space-y-1.5">' +
+                  '<div class="flex items-center justify-between"><span class="rounded-full px-2 py-0.5 text-[10px] font-bold uppercase ' + (isD ? 'bg-emerald-500/15 text-emerald-300' : 'bg-red-500/15 text-red-300') + '">' + esc(hr.status) + '</span><span class="txt-em font-mono text-sm font-black text-emerald-400">+₹' + esc(hr.fare_amount) + ' <span class="text-[10px] text-slate-500">(₹0 Comm.)</span></span></div>' +
+                  '<p class="txt-sub text-xs text-slate-400 truncate">● ' + esc(hr.pickup_address) + '</p>' +
+                  '<p class="txt-main text-xs text-white truncate">● ' + esc(hr.drop_address) + '</p>' +
+                  '<p class="text-[11px] txt-sub text-slate-400">' + fmtDate(hr.created_at) + ' · ' + Number(hr.distance_km).toFixed(1) + ' km</p>' +
+                '</div>';
+              }).join("")) +
+          '</div>' +
+        '</div>'
+      );
+    }
+
+    if (state.capTab === "profile") {
+      return (
+        '<div class="mx-auto w-full max-w-2xl px-4 py-6 space-y-4">' + capTabs +
+          '<form id="cap-prof-form" class="surface-card rounded-3xl border border-slate-800 bg-slate-900 p-5 space-y-3">' +
+            '<div class="flex items-center justify-between"><h2 class="txt-main text-base font-bold text-white">Owner Profile &amp; Vehicle</h2><span class="rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-0.5 text-[10px] font-bold text-emerald-300">' + (p.is_verified ? 'Verified ✓' : 'Pending') + '</span></div>' +
+            '<div class="grid gap-3 sm:grid-cols-2">' +
+              '<input name="full_name" required="required" value="' + esc(p.full_name) + '" placeholder="Full Name" class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white"/>' +
+              '<input name="phone" required="required" value="' + esc(p.phone) + '" placeholder="Phone" class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white"/>' +
+              '<select name="vehicle_type" class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white"><option value="bike"' + (p.vehicle_type === "bike" ? ' selected="selected"' : '') + '>Bike</option><option value="auto"' + (p.vehicle_type === "auto" ? ' selected="selected"' : '') + '>Auto</option><option value="cab"' + (p.vehicle_type === "cab" ? ' selected="selected"' : '') + '>Cab</option></select>' +
+              '<input name="vehicle_number" required="required" value="' + esc(p.vehicle_number || "") + '" placeholder="Vehicle No." class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm uppercase text-white"/>' +
+              '<input name="upi_id" required="required" value="' + esc(p.upi_id || "") + '" placeholder="Direct UPI ID (name@upi)" class="sm:col-span-2 w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white"/>' +
+            '</div>' +
+            '<button type="submit" class="rounded-xl bg-emerald-500 px-4 py-2 text-xs font-bold text-slate-950">Save Owner Profile</button>' +
+          '</form>' +
+        '</div>'
+      );
+    }
+
     return (
-      '<div class="mx-auto w-full max-w-2xl px-4 py-6 space-y-4">' +
+      '<div class="mx-auto w-full max-w-2xl px-4 py-6 space-y-4">' + capTabs + collectedBanner +
         '<div class="surface-card rounded-3xl border border-emerald-500/20 bg-slate-900 p-5">' +
           '<div class="flex flex-wrap items-start justify-between gap-3">' +
             '<div><h1 class="txt-main text-xl font-black text-white">' + esc(p.full_name) + (p.is_verified ? ' ✓' : '') + '</h1><p class="txt-sub text-xs text-slate-400">' + esc(p.vehicle_type || "") + ' · ' + esc(p.vehicle_number || "") + '</p></div>' +
@@ -1169,8 +1335,67 @@
     };
     var bComp = document.getElementById("btn-complete");
     if (bComp) bComp.onclick = async function () {
+      var amt = Number(state.activeRide.fare_amount || 0);
       await sb.from("rides").update({ status: "completed", completed_at: new Date().toISOString() }).eq("id", state.activeRide.id);
-      state.activeRide = null; state.captainCustomer = null; await loadCaptainData(); render();
+      state.activeRide = null; state.captainCustomer = null; state.showCapQr = false; state.lastCollected = { amount: amt, method: "UPI" };
+      await loadCaptainData(); render();
+    };
+    var bCompCash = document.getElementById("btn-complete-cash");
+    if (bCompCash) bCompCash.onclick = async function () {
+      var amt = Number(state.activeRide.fare_amount || 0);
+      await sb.from("rides").update({ status: "completed", completed_at: new Date().toISOString() }).eq("id", state.activeRide.id);
+      state.activeRide = null; state.captainCustomer = null; state.showCapQr = false; state.lastCollected = { amount: amt, method: "Cash" };
+      await loadCaptainData(); render();
+    };
+    var bCapQr = document.getElementById("btn-cap-qr");
+    if (bCapQr) bCapQr.onclick = function () { state.showCapQr = !state.showCapQr; render(); };
+    var bColDim = document.getElementById("btn-col-dim");
+    if (bColDim) bColDim.onclick = function () { state.lastCollected = null; render(); };
+    var bCopyUpi = document.getElementById("btn-copy-upi");
+    if (bCopyUpi) bCopyUpi.onclick = function () { if (state.profile && state.profile.upi_id) { navigator.clipboard.writeText(state.profile.upi_id); toast("UPI ID copied!"); } };
+    document.querySelectorAll("[data-ctab]").forEach(function (b) {
+      b.onclick = function () { state.custTab = b.getAttribute("data-ctab"); if (state.custTab !== "book") loadCustomerExtras().then(render); else render(); };
+    });
+    document.querySelectorAll("[data-captab]").forEach(function (b) {
+      b.onclick = function () { state.capTab = b.getAttribute("data-captab"); if (state.capTab === "wallet" || state.capTab === "history") loadCaptainData().then(render); else render(); };
+    });
+    var bChRef = document.getElementById("btn-chist-ref");
+    if (bChRef) bChRef.onclick = function () { loadCustomerExtras().then(render); };
+    var bCapRef = document.getElementById("btn-caphist-ref");
+    if (bCapRef) bCapRef.onclick = function () { loadCaptainData().then(render); };
+    document.querySelectorAll("[data-rebook]").forEach(function (b) {
+      b.onclick = async function () {
+        var hr = state.custHistory.find(function (x) { return x.id === b.getAttribute("data-rebook"); });
+        if (!hr) return;
+        state.pickup = { lat: hr.pickup_lat, lng: hr.pickup_lng, address: hr.pickup_address };
+        state.drop = { lat: hr.drop_lat, lng: hr.drop_lng, address: hr.drop_address };
+        state.selectedVehicle = hr.vehicle_type;
+        state.custTab = "book";
+        await calcRoute(); render();
+      };
+    });
+    document.querySelectorAll("[data-delfav]").forEach(function (b) {
+      b.onclick = async function () { await sb.from("favorite_riders").delete().eq("id", b.getAttribute("data-delfav")); await loadCustomerExtras(); render(); };
+    });
+    var cpf = document.getElementById("cust-prof-form");
+    if (cpf) cpf.onsubmit = async function (e) {
+      e.preventDefault();
+      var fd = new FormData(cpf);
+      var r = await sb.from("profiles").update({ full_name: String(fd.get("full_name")).trim(), phone: String(fd.get("phone")).trim() }).eq("id", state.profile.id).select("*").single();
+      if (r.data) { state.profile = r.data; toast("Profile updated!"); render(); }
+    };
+    var capPf = document.getElementById("cap-prof-form");
+    if (capPf) capPf.onsubmit = async function (e) {
+      e.preventDefault();
+      var fd = new FormData(capPf);
+      var r = await sb.from("profiles").update({
+        full_name: String(fd.get("full_name")).trim(),
+        phone: String(fd.get("phone")).trim(),
+        vehicle_type: String(fd.get("vehicle_type")),
+        vehicle_number: String(fd.get("vehicle_number")).trim().toUpperCase(),
+        upi_id: String(fd.get("upi_id")).trim()
+      }).eq("id", state.profile.id).select("*").single();
+      if (r.data) { state.profile = r.data; toast("Owner profile updated!"); render(); }
     };
 
     // Admin actions
@@ -1556,12 +1781,22 @@
     state.activeChannels.push(ch);
   }
 
+  async function loadCustomerExtras() {
+    if (!state.profile) return;
+    var rRes = await sb.from("rides").select("*").eq("customer_id", state.profile.id).in("status", ["completed", "cancelled"]).order("created_at", { ascending: false }).limit(40);
+    state.custHistory = rRes.data || [];
+    var fRes = await sb.from("favorite_riders").select("id, rider_id, profiles:rider_id(id, full_name, vehicle_type, vehicle_number, phone, is_online)").eq("customer_id", state.profile.id);
+    state.custFavs = fRes.data || [];
+  }
+
   async function loadCaptainData() {
     if (!state.profile || state.profile.role !== "rider") return;
     var k = await sb.from("rider_kyc").select("*").eq("rider_id", state.profile.id).maybeSingle();
     state.riderKyc = k.data || null;
-    var st = await sb.from("rides").select("fare_amount").eq("rider_id", state.profile.id).eq("status", "completed");
-    state.captainStats = { rides: (st.data || []).length, earned: (st.data || []).reduce(function (a, b) { return a + Number(b.fare_amount || 0); }, 0) };
+    var st = await sb.from("rides").select("*").eq("rider_id", state.profile.id).in("status", ["completed", "cancelled"]).order("created_at", { ascending: false }).limit(500);
+    state.capHistory = st.data || [];
+    var doneList = state.capHistory.filter(function (x) { return x.status === "completed"; });
+    state.captainStats = { rides: doneList.length, earned: doneList.reduce(function (a, b) { return a + Number(b.fare_amount || 0); }, 0) };
     var act = await sb.from("rides").select("*").eq("rider_id", state.profile.id).in("status", ["accepted", "arrived", "started"]).limit(1).maybeSingle();
     state.activeRide = act.data || null;
     if (act.data) {

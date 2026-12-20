@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import {
   AlertTriangle,
   BadgeCheck,
+  Banknote,
   Bell,
   BellOff,
   CheckCircle2,
@@ -16,6 +17,7 @@ import {
   Navigation,
   Phone,
   Power,
+  QrCode,
   ShieldCheck,
   Upload,
   Wallet,
@@ -24,6 +26,7 @@ import AppHeader from "@/components/AppHeader";
 import AuthPanel from "@/components/AuthPanel";
 import RideChat from "@/components/RideChat";
 import RiderKycForm from "@/components/RiderKycForm";
+import RiderWalletProfile from "@/components/RiderWalletProfile";
 import { useLanguage } from "@/components/LanguageProvider";
 import { getVehicleLabel } from "@/lib/i18n";
 import {
@@ -85,6 +88,9 @@ export default function CaptainPage() {
   const [actionError, setActionError] = useState<string | null>(null);
   const [actionBusy, setActionBusy] = useState(false);
   const [kycNotice, setKycNotice] = useState<string | null>(null);
+  const [capTab, setCapTab] = useState<"radar" | "wallet" | "history" | "profile">("radar");
+  const [showQrPanel, setShowQrPanel] = useState(false);
+  const [lastCollected, setLastCollected] = useState<{ amount: number; method: "Cash" | "UPI" } | null>(null);
 
   const soundRef = useRef(soundEnabled);
   useEffect(() => {
@@ -440,10 +446,11 @@ export default function CaptainPage() {
     setActionBusy(false);
   }
 
-  async function handleCompleteRide() {
+  async function handleCompleteRide(method: "Cash" | "UPI" = "Cash") {
     if (!activeRide || !profile || actionBusy) return;
     setActionBusy(true);
     setActionError(null);
+    const fareAmt = Number(activeRide.fare_amount || 0);
 
     const { error } = await supabase
       .from("rides")
@@ -459,6 +466,8 @@ export default function CaptainPage() {
       await loadStats(profile.id);
       setActiveRide(null);
       setCustomerProfile(null);
+      setShowQrPanel(false);
+      setLastCollected({ amount: fareAmt, method });
       if (profile.vehicle_type) await loadIncomingRides(profile.vehicle_type);
     }
     setActionBusy(false);
@@ -562,6 +571,56 @@ export default function CaptainPage() {
           </div>
         ) : (
           <>
+            {/* Captain Sub-Tabs: Live Radar | Wallet (Only Rider) | History | Profile */}
+            <div className="grid grid-cols-4 gap-1 rounded-2xl border border-slate-800 bg-slate-900/90 p-1">
+              {(
+                [
+                  { id: "radar", label: "Radar" },
+                  { id: "wallet", label: "Wallet ₹0" },
+                  { id: "history", label: "History" },
+                  { id: "profile", label: "Profile" },
+                ] as const
+              ).map((item) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => setCapTab(item.id)}
+                  className={`rounded-xl py-2 text-xs font-bold transition ${
+                    capTab === item.id
+                      ? "bg-emerald-500 text-slate-950 shadow"
+                      : "text-slate-400 hover:text-white"
+                  }`}
+                >
+                  {item.label}
+                </button>
+              ))}
+            </div>
+
+            {lastCollected && (
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-emerald-500/35 bg-emerald-500/15 px-4 py-3 text-xs text-emerald-200">
+                <span>
+                  ✅ <strong>₹{lastCollected.amount}</strong> collected via{" "}
+                  <strong>{lastCollected.method}</strong> (₹0 Comm. • Added to Today&apos;s Wallet)
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setLastCollected(null)}
+                  className="text-[11px] font-bold text-emerald-300 underline"
+                >
+                  Dismiss
+                </button>
+              </div>
+            )}
+
+            {capTab !== "radar" ? (
+              <RiderWalletProfile
+                tab={capTab}
+                profile={profile}
+                riderKyc={riderKyc}
+                onProfileUpdated={(p) => setProfile(p)}
+              />
+            ) : (
+              <>
             {/* Captain Header + Earnings Dashboard */}
             <div className="rounded-3xl border border-emerald-500/20 bg-slate-900/85 p-5 shadow-xl">
               <div className="flex flex-wrap items-start justify-between gap-3">
@@ -958,16 +1017,67 @@ export default function CaptainPage() {
                           {t.capNavDrop}
                         </a>
 
-                        <button
-                          type="button"
-                          disabled={actionBusy}
-                          onClick={handleCompleteRide}
-                          className="flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-500 py-3.5 text-sm font-black text-slate-950 shadow-lg shadow-emerald-500/25 transition hover:bg-emerald-400 disabled:opacity-60"
-                        >
-                          <CheckCircle2 className="h-5 w-5" />
-                          {t.capCompleteRide} ₹{activeRide.fare_amount} (
-                          {t.zeroComm})
-                        </button>
+                        <div className="rounded-2xl border border-emerald-500/30 bg-slate-950/90 p-3.5 space-y-3">
+                          <div className="flex items-center justify-between">
+                            <div>
+                              <p className="text-xs font-bold text-white">
+                                Collect ₹{activeRide.fare_amount} ({t.zeroComm})
+                              </p>
+                              <p className="text-[11px] text-slate-400">
+                                Direct UPI QR ya Cash collect karke ride complete karein
+                              </p>
+                            </div>
+                            {profile.upi_id && (
+                              <button
+                                type="button"
+                                onClick={() => setShowQrPanel((v) => !v)}
+                                className="inline-flex items-center gap-1 rounded-xl border border-emerald-500/40 bg-emerald-500/15 px-2.5 py-1.5 text-[11px] font-bold text-emerald-300 hover:bg-emerald-500/25"
+                              >
+                                <QrCode className="h-3.5 w-3.5" />
+                                {showQrPanel ? "Hide QR" : "UPI QR"}
+                              </button>
+                            )}
+                          </div>
+
+                          {showQrPanel && profile.upi_id && (
+                            <div className="flex flex-col items-center rounded-2xl border border-emerald-500/25 bg-white p-3 text-slate-900">
+                              <img
+                                src={`https://api.qrserver.com/v1/create-qr-code/?size=200x200&data=${encodeURIComponent(
+                                  `upi://pay?pa=${profile.upi_id}&pn=${profile.full_name}&am=${activeRide.fare_amount}&cu=INR&tn=CRWO+Ride`
+                                )}`}
+                                alt="UPI Payment QR"
+                                className="h-44 w-44 rounded-lg"
+                              />
+                              <p className="mt-2 text-xs font-black">
+                                Scan &amp; Pay ₹{activeRide.fare_amount}
+                              </p>
+                              <p className="font-mono text-[11px] text-slate-600">
+                                {profile.upi_id}
+                              </p>
+                            </div>
+                          )}
+
+                          <div className="grid grid-cols-2 gap-2">
+                            <button
+                              type="button"
+                              disabled={actionBusy}
+                              onClick={() => void handleCompleteRide("Cash")}
+                              className="flex items-center justify-center gap-1.5 rounded-xl border border-amber-400/40 bg-amber-500/15 py-3 text-xs font-black text-amber-200 transition hover:bg-amber-500/25 disabled:opacity-60"
+                            >
+                              <Banknote className="h-4 w-4" />
+                              Collect Cash ₹{activeRide.fare_amount}
+                            </button>
+                            <button
+                              type="button"
+                              disabled={actionBusy}
+                              onClick={() => void handleCompleteRide("UPI")}
+                              className="flex items-center justify-center gap-1.5 rounded-xl bg-emerald-500 py-3 text-xs font-black text-slate-950 shadow-lg shadow-emerald-500/25 transition hover:bg-emerald-400 disabled:opacity-60"
+                            >
+                              <CheckCircle2 className="h-4 w-4" />
+                              UPI Paid ₹{activeRide.fare_amount}
+                            </button>
+                          </div>
+                        </div>
                       </>
                     )}
                   </div>
@@ -1072,6 +1182,8 @@ export default function CaptainPage() {
                 )}
               </div>
             ) : null}
+              </>
+            )}
           </>
         )}
       </main>
