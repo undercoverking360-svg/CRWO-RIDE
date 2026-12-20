@@ -538,7 +538,7 @@ export default function RiderWalletProfile({
             onChange={(e) => setVehicleType(e.target.value as VehicleType)}
             className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white outline-none focus:border-emerald-500"
           >
-            {(["bike", "auto", "cab"] as VehicleType[]).map((v) => (
+            {(["bike", "auto", "cab", "van", "truck", "hyva", "container"] as VehicleType[]).map((v) => (
               <option key={v} value={v}>
                 {VEHICLE_META[v].emoji} {v.toUpperCase()}
               </option>

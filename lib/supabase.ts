@@ -1,7 +1,8 @@
 import { createClient } from "@supabase/supabase-js";
 
-export type UserRole = "customer" | "rider" | "admin";
-export type VehicleType = "bike" | "auto" | "cab";
+export type UserRole = "customer" | "rider" | "merchant" | "admin";
+export type VehicleType = "bike" | "auto" | "cab" | "truck" | "van" | "hyva" | "container";
+export type ParcelVehicleType = "bike" | "auto" | "truck" | "van" | "hyva" | "container";
 export type RideStatus =
   | "searching"
   | "accepted"
@@ -112,6 +113,10 @@ export const DEFAULT_RATE_CARDS: Record<VehicleType, RateCard> = {
   bike: { vehicle_type: "bike", base_fare: 15, per_km_rate: 6, min_fare: 20 },
   auto: { vehicle_type: "auto", base_fare: 25, per_km_rate: 10, min_fare: 30 },
   cab: { vehicle_type: "cab", base_fare: 45, per_km_rate: 14, min_fare: 60 },
+  van: { vehicle_type: "van", base_fare: 120, per_km_rate: 20, min_fare: 150 },
+  truck: { vehicle_type: "truck", base_fare: 350, per_km_rate: 35, min_fare: 400 },
+  hyva: { vehicle_type: "hyva", base_fare: 600, per_km_rate: 55, min_fare: 700 },
+  container: { vehicle_type: "container", base_fare: 900, per_km_rate: 75, min_fare: 1000 },
 };
 
 export const VEHICLE_META: Record<
@@ -136,7 +141,129 @@ export const VEHICLE_META: Record<
     seats: "4 Seats",
     emoji: "🚗",
   },
+  truck: {
+    label: "Truck",
+    hinglish: "Heavy Goods",
+    seats: "Goods",
+    emoji: "🚚",
+  },
+  van: {
+    label: "Van",
+    hinglish: "Cargo Van",
+    seats: "Goods",
+    emoji: "🚐",
+  },
+  hyva: {
+    label: "Hyva",
+    hinglish: "Bulk Load",
+    seats: "Goods",
+    emoji: "🚛",
+  },
+  container: {
+    label: "Container",
+    hinglish: "Full Freight",
+    seats: "Goods",
+    emoji: "📦",
+  },
 };
+
+export const PARCEL_VEHICLE_META = VEHICLE_META;
+
+export interface Merchant {
+  id: string;
+  owner_name: string;
+  phone: string;
+  email: string;
+  country: string;
+  state: string;
+  district: string;
+  city_village: string;
+  pin_code: string;
+  shop_name: string;
+  service_type: "food" | "grocery";
+  shop_lat: number;
+  shop_lng: number;
+  shop_image_url: string | null;
+  gstin: string | null;
+  fssai_fci_cert: string | null;
+  upi_id: string;
+  is_approved: boolean;
+  is_online: boolean;
+  created_at: string;
+}
+
+export interface MerchantItem {
+  id: string;
+  merchant_id: string;
+  service_type: "food" | "grocery";
+  name: string;
+  image_url: string | null;
+  price: number;
+  unit: string;
+  is_published: boolean;
+  created_at: string;
+}
+
+export interface CommerceOrder {
+  id: string;
+  order_type: "food" | "grocery";
+  customer_id: string;
+  merchant_id: string;
+  rider_id: string | null;
+  items_json: { item_id: string; name: string; qty: number; price: number }[];
+  items_total: number;
+  delivery_fee: number;
+  total_amount: number;
+  pickup_address: string;
+  pickup_lat: number | null;
+  pickup_lng: number | null;
+  drop_address: string;
+  drop_lat: number | null;
+  drop_lng: number | null;
+  pickup_otp: string;
+  drop_otp: string;
+  status:
+    | "placed"
+    | "merchant_accepted"
+    | "ready_for_pickup"
+    | "rider_assigned"
+    | "picked_up"
+    | "delivered"
+    | "completed"
+    | "cancelled";
+  payment_mode: string;
+  cash_collected_by_rider: number;
+  rider_settlement_status: "none" | "floating" | "pending_confirm" | "settled";
+  delivery_fee_paid: boolean;
+  customer_rating: number | null;
+  merchant_rating: number | null;
+  created_at: string;
+  delivered_at: string | null;
+}
+
+export interface ParcelOrder {
+  id: string;
+  customer_id: string;
+  rider_id: string | null;
+  vehicle_type: ParcelVehicleType;
+  pickup_address: string;
+  pickup_lat: number;
+  pickup_lng: number;
+  pickup_phone: string;
+  drop_address: string;
+  drop_lat: number;
+  drop_lng: number;
+  drop_phone: string;
+  goods_description: string;
+  weight_kg: number;
+  distance_km: number;
+  fare_amount: number;
+  pickup_otp: string;
+  drop_otp: string;
+  status: "searching" | "accepted" | "arrived_pickup" | "picked_up" | "delivered" | "cancelled";
+  created_at: string;
+  delivered_at: string | null;
+}
 
 const rawUrl = process.env.NEXT_PUBLIC_SUPABASE_URL ?? "";
 const rawAnonKey =

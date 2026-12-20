@@ -337,8 +337,8 @@ export default function AuthPanel({
             <p className="text-xs font-semibold text-emerald-300">
               {t.authVehicleTitle}
             </p>
-            <div className="grid grid-cols-3 gap-2">
-              {(["bike", "auto", "cab"] as VehicleType[]).map((v) => (
+            <div className="grid grid-cols-3 gap-2 sm:grid-cols-4">
+              {(["bike", "auto", "cab", "van", "truck", "hyva", "container"] as VehicleType[]).map((v) => (
                 <button
                   key={v}
                   type="button"

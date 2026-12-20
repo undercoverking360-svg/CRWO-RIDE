@@ -22,6 +22,7 @@ export default function AppHeader({ userName, onSignOut }: AppHeaderProps) {
   const navLinks = [
     { href: "/ride", label: t.navRide },
     { href: "/captain", label: t.navCaptain },
+    { href: "/merchant", label: "Merchant" },
     { href: "/admin", label: t.navAdmin },
   ];
 

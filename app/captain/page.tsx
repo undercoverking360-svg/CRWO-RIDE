@@ -26,6 +26,7 @@ import AuthPanel from "@/components/AuthPanel";
 import RideChat from "@/components/RideChat";
 import RiderKycForm from "@/components/RiderKycForm";
 import RiderWalletProfile from "@/components/RiderWalletProfile";
+import CaptainSuperTab from "@/components/CaptainSuperTab";
 import { useLanguage } from "@/components/LanguageProvider";
 import { getVehicleLabel } from "@/lib/i18n";
 import {
@@ -72,7 +73,7 @@ export default function CaptainPage() {
   const [actionError, setActionError] = useState<string | null>(null);
   const [actionBusy, setActionBusy] = useState(false);
   const [kycNotice, setKycNotice] = useState<string | null>(null);
-  const [capTab, setCapTab] = useState<"radar" | "wallet" | "history" | "profile">("radar");
+  const [capTab, setCapTab] = useState<"radar" | "deliveries" | "floating" | "wallet" | "history" | "profile">("radar");
   const [showQrPanel, setShowQrPanel] = useState(false);
   const [lastCollected, setLastCollected] = useState<{ amount: number; method: "Cash" | "UPI" } | null>(null);
   const [rejectedIds, setRejectedIds] = useState<string[]>([]);
@@ -685,11 +686,13 @@ export default function CaptainPage() {
           </div>
         ) : (
           <>
-            {/* Captain Sub-Tabs: Live Radar | Wallet (Only Rider) | History | Profile */}
-            <div className="grid grid-cols-4 gap-1 rounded-2xl border border-slate-800 bg-slate-900/90 p-1">
+            {/* Captain Sub-Tabs */}
+            <div className="grid grid-cols-3 gap-1 rounded-2xl border border-slate-800 bg-slate-900/90 p-1 sm:grid-cols-6">
               {(
                 [
                   { id: "radar", label: "Radar" },
+                  { id: "deliveries", label: "Parcel/Food" },
+                  { id: "floating", label: "Floating Cash" },
                   { id: "wallet", label: "Wallet ₹0" },
                   { id: "history", label: "History" },
                   { id: "profile", label: "Profile" },
@@ -726,7 +729,9 @@ export default function CaptainPage() {
               </div>
             )}
 
-            {capTab !== "radar" ? (
+            {capTab === "deliveries" || capTab === "floating" ? (
+              <CaptainSuperTab tab={capTab} profile={profile} />
+            ) : capTab !== "radar" ? (
               <RiderWalletProfile
                 tab={capTab}
                 profile={profile}
