@@ -43,9 +43,22 @@
     html.light .surface-base { background: #ffffff !important; border-color: #cbd5e1 !important; }
     html.light .surface-card { background: #f8fafc !important; border-color: #cbd5e1 !important; }
     html.light .surface-muted { background: #e2e8f0 !important; color: #0f172a !important; }
-    html.light .txt-main { color: #0f172a !important; }
-    html.light .txt-sub { color: #475569 !important; }
-    html.light .txt-em { color: #047857 !important; }
+    html.light .txt-main, html.light .text-white, html.light .text-slate-100, html.light .text-slate-200 { color: #0f172a !important; }
+    html.light .txt-sub, html.light .text-slate-300, html.light .text-slate-400 { color: #334155 !important; }
+    html.light .text-slate-500 { color: #64748b !important; }
+    html.light .txt-em, html.light .text-emerald-200, html.light .text-emerald-300, html.light .text-emerald-400 { color: #047857 !important; }
+    html.light .text-amber-200, html.light .text-amber-300, html.light .text-amber-400 { color: #b45309 !important; }
+    html.light .text-sky-300, html.light .text-sky-400 { color: #0369a1 !important; }
+    html.light .text-red-300, html.light .text-red-400 { color: #b91c1c !important; }
+    html.light .bg-slate-950, html.light .bg-slate-950\/95, html.light .bg-slate-950\/90 { background-color: #ffffff !important; }
+    html.light .bg-slate-900, html.light .bg-slate-900\/90, html.light .bg-slate-900\/85, html.light .bg-slate-900\/80 { background-color: #f8fafc !important; }
+    html.light .bg-slate-800 { background-color: #e2e8f0 !important; }
+    html.light .border-slate-800, html.light .border-slate-700 { border-color: #cbd5e1 !important; }
+    html.light .bg-emerald-500, html.light .bg-emerald-500 *, html.light .bg-amber-400, html.light .bg-amber-500 { color: #020617 !important; }
+    html.light .bg-red-500, html.light .bg-red-500 * { color: #ffffff !important; }
+    html.light .crwo-ticker-bar, html.light .crwo-ticker-bar * { color: #ecfdf5 !important; }
+    html.light .hero-wrap, html.light .hero-wrap .txt-hero, html.light .hero-wrap .text-white { color: #ffffff !important; }
+    html.light .hero-wrap .txt-hero-sub { color: #cbd5e1 !important; }
     html.light input, html.light select, html.light textarea { background: #ffffff !important; color: #0f172a !important; border-color: #cbd5e1 !important; }
     html.light .leaflet-tile-pane { filter: none !important; }
 
@@ -897,6 +910,7 @@
               (own.phone ? '<a href="tel:' + esc(own.phone) + '" class="rounded-xl border border-emerald-500/30 bg-emerald-500/10 py-2.5 text-center text-xs font-bold text-emerald-400">📞 Call ' + esc(own.phone) + '</a>' : '') +
               (own.upi_id ? '<button id="btn-copy-upi" data-upi="' + esc(own.upi_id) + '" type="button" class="surface-base rounded-xl border border-slate-700 bg-slate-950 py-2.5 text-xs font-semibold text-white">Copy ' + esc(own.upi_id) + '</button>' : '') +
             '</div>' +
+            ((r.status === "arrived" || r.status === "started") ? '<a target="_blank" href="' + gmapUrl(r.drop_lat, r.drop_lng) + '" class="block w-full rounded-xl border border-sky-500/40 bg-sky-500/15 py-2.5 text-center text-xs font-bold text-sky-400">🧭 Navigate to Drop (Google Maps)</a>' : '') +
             (own.upi_id ? '<a href="upi://pay?pa=' + encodeURIComponent(own.upi_id) + '&pn=' + encodeURIComponent(own.full_name || "Owner") + '&am=' + Number(r.fare_amount).toFixed(2) + '&cu=INR" class="block w-full rounded-xl bg-emerald-500 py-2.5 text-center text-xs font-black text-slate-950">Direct UPI Pay ₹' + esc(r.fare_amount) + ' (₹0 Fee)</a>' : '') +
           '</div>' : '') +
           (own && r.status !== "completed" ? chatBoxHtml() : '') +
@@ -1578,7 +1592,22 @@
     var bBook = document.getElementById("btn-book");
     if (bBook) bBook.onclick = handleBookRide;
     var bCancel = document.getElementById("btn-cancel-ride");
-    if (bCancel) bCancel.onclick = async function () { await sb.from("rides").update({ status: "cancelled" }).eq("id", state.activeRide.id); state.activeRide = null; state.assignedOwner = null; render(); };
+    if (bCancel) bCancel.onclick = async function () {
+      if (!state.activeRide || bCancel.disabled) return;
+      bCancel.disabled = true;
+      bCancel.textContent = "Cancelling...";
+      clearInterval(state.ridePollTimer);
+      var res = await sb.from("rides").update({ status: "cancelled" }).eq("id", state.activeRide.id);
+      if (res.error) {
+        bCancel.disabled = false;
+        bCancel.textContent = "Cancel Ride";
+        toast(res.error.message || "Cancel failed");
+        return;
+      }
+      state.activeRide = null; state.assignedOwner = null;
+      toast("Ride cancelled.");
+      render();
+    };
     var bNew = document.getElementById("btn-new-ride");
     if (bNew) bNew.onclick = function () { state.activeRide = null; state.drop = null; state.routeInfo = null; render(); };
     var bCopy = document.getElementById("btn-copy-upi");

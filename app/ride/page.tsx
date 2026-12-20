@@ -41,6 +41,7 @@ import {
 } from "@/lib/supabase";
 import {
   calculateFare,
+  getGoogleMapsNavUrl,
   getRoadDistanceAndEta,
   getUpiPayUrl,
   reverseGeocode,
@@ -491,12 +492,15 @@ export default function RidePage() {
   async function handleCancelRide() {
     if (!activeRide || cancelling) return;
     setCancelling(true);
+    setActionError(null);
     const { error } = await supabase
       .from("rides")
       .update({ status: "cancelled" })
       .eq("id", activeRide.id);
 
-    if (!error) {
+    if (error) {
+      setActionError(error.message);
+    } else {
       setActiveRide(null);
       setAssignedOwner(null);
     }
@@ -759,7 +763,8 @@ export default function RidePage() {
                       {t.rideCall} {assignedOwner.phone}
                     </a>
                   )}
-                  {assignedOwner.upi_id && (
+
+                {assignedOwner.upi_id && (
                     <button
                       type="button"
                       onClick={() => handleCopyUpi(assignedOwner.upi_id ?? "")}
@@ -774,6 +779,22 @@ export default function RidePage() {
                     </button>
                   )}
                 </div>
+
+                {(activeRide.status === "arrived" ||
+                  activeRide.status === "started") && (
+                  <a
+                    href={getGoogleMapsNavUrl(
+                      activeRide.drop_lat,
+                      activeRide.drop_lng
+                    )}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="mt-2 inline-flex w-full items-center justify-center gap-2 rounded-xl border border-sky-500/40 bg-sky-500/15 px-4 py-2.5 text-xs font-bold text-sky-300 transition hover:bg-sky-500/25"
+                  >
+                    <Navigation className="h-4 w-4" />
+                    Navigate to Drop (Google Maps)
+                  </a>
+                )}
 
                 {assignedOwner.upi_id && (
                   <a
