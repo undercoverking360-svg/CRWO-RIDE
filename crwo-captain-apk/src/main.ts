@@ -528,12 +528,12 @@ function activeRideHtml(): string {
         <div class="flex items-center justify-between rounded-2xl border border-slate-800 bg-slate-950 p-3">
           <div>
             <p class="text-sm font-bold text-white">${esc(cust?.full_name || "Customer")}</p>
-            <p class="text-[11px] text-slate-400">${esc(cust?.phone || "CRWO Passenger")}</p>
+            <p class="text-[11px] text-slate-400">${cust?.phone && String(cust.phone).trim() ? esc(cust.phone) : "Number Hidden (Privacy Mode)"}</p>
           </div>
           ${
-            cust?.phone
+            cust?.phone && String(cust.phone).trim()
               ? `<a href="tel:${esc(cust.phone)}" class="inline-flex items-center gap-1.5 rounded-xl bg-emerald-500 px-3 py-2 text-xs font-black text-slate-950">${ICONS.phone} Call</a>`
-              : ""
+              : `<span class="rounded-xl border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-[10px] font-bold text-slate-400">Chat Only</span>`
           }
         </div>
 
