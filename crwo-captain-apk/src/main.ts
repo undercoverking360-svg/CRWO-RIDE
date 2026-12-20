@@ -1444,6 +1444,14 @@ function bindEvents() {
   document.querySelectorAll<HTMLElement>("[data-acc]").forEach((el) => {
     el.onclick = async () => {
       if (!state.profile || !el.dataset.acc) return;
+      try {
+        const vchk = await sb.rpc("is_app_version_allowed", { p_app_key: "rider", p_version: APP_VERSION });
+        if (vchk.data === false) {
+          stopIncomingBellRingtone();
+          await checkAppUpdate();
+          return;
+        }
+      } catch {}
       stopIncomingBellRingtone();
       const res = await sb
         .from("rides")
@@ -1693,10 +1701,23 @@ function showForceUpdateOverlay(info: {
 
 async function checkAppUpdate() {
   try {
-    const res = await fetch(`${VERSION_MANIFEST_URL}?t=${Date.now()}`, { cache: "no-store" });
-    if (!res.ok) return;
-    const data = await res.json();
-    const info = data?.rider;
+    let info: any = null;
+    const dbRes = await sb.from("app_config").select("*").eq("app_key", "rider").maybeSingle();
+    if (dbRes.data) {
+      info = {
+        latestVersion: dbRes.data.latest_version,
+        minSupportedVersion: dbRes.data.min_supported_version,
+        forceUpdate: dbRes.data.force_update,
+        apkUrl: dbRes.data.apk_url,
+        notes: dbRes.data.notes,
+      };
+    } else {
+      const res = await fetch(`${VERSION_MANIFEST_URL}?t=${Date.now()}`, { cache: "no-store" });
+      if (res.ok) {
+        const data = await res.json();
+        info = data?.rider;
+      }
+    }
     if (!info?.latestVersion || !info?.apkUrl) return;
     const belowLatest = compareSemver(APP_VERSION, info.latestVersion) < 0;
     if (!belowLatest) {
