@@ -41,7 +41,6 @@ import {
   supabase,
   type ContactMessage,
   type KycStatus,
-  type Merchant,
   type Profile,
   type RateCard,
   type Ride,
@@ -89,7 +88,6 @@ export default function AdminPage() {
   const [userEmail, setUserEmail] = useState<string>("");
 
   const [owners, setOwners] = useState<Profile[]>([]);
-  const [merchants, setMerchants] = useState<Merchant[]>([]);
   const [kycRows, setKycRows] = useState<RiderKyc[]>([]);
   const [contactMsgs, setContactMsgs] = useState<ContactMessage[]>([]);
   const [rides, setRides] = useState<Ride[]>([]);
@@ -125,7 +123,7 @@ export default function AdminPage() {
     setError(null);
 
     try {
-      const [ownersRes, kycRes, ridesRes, ratesRes, msgRes, tickerRes, merchRes] =
+      const [ownersRes, kycRes, ridesRes, ratesRes, msgRes, tickerRes] =
         await Promise.all([
           supabase
             .from("profiles")
@@ -152,17 +150,12 @@ export default function AdminPage() {
             .select("*")
             .eq("id", "announcement")
             .maybeSingle(),
-          supabase
-            .from("merchants")
-            .select("*")
-            .order("created_at", { ascending: false }),
         ]);
 
       if (ownersRes.error) throw ownersRes.error;
       if (ridesRes.error) throw ridesRes.error;
 
       if (ownersRes.data) setOwners(ownersRes.data as Profile[]);
-      if (merchRes?.data) setMerchants(merchRes.data as Merchant[]);
       if (kycRes.data) setKycRows(kycRes.data as RiderKyc[]);
       if (ridesRes.data) setRides(ridesRes.data as Ride[]);
       if (!msgRes.error && msgRes.data) {
@@ -843,58 +836,6 @@ export default function AdminPage() {
                   Delete &amp; Restore Welcome
                 </button>
               </div>
-            </section>
-
-            {/* ================= MERCHANT / VENDOR APPROVAL LEDGER ================= */}
-            <section className="rounded-3xl border border-emerald-500/25 bg-slate-900/85 p-5 shadow-xl space-y-4">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div>
-                  <h2 className="text-lg font-bold text-white">
-                    Merchant / Vendor Approval Ledger ({merchants.length})
-                  </h2>
-                  <p className="text-xs text-slate-400">
-                    Food &amp; Grocery Shops • Approve verified shops to allow them ONLINE
-                  </p>
-                </div>
-              </div>
-              {merchants.length === 0 ? (
-                <p className="text-xs text-slate-500">No merchant registrations yet.</p>
-              ) : (
-                <div className="grid gap-3 md:grid-cols-2">
-                  {merchants.map((m) => (
-                    <div key={m.id} className="rounded-2xl border border-slate-800 bg-slate-950/80 p-4 space-y-2 text-xs">
-                      <div className="flex items-start justify-between gap-2">
-                        <div>
-                          <p className="text-sm font-black text-white">{m.shop_name}</p>
-                          <p className="text-[11px] text-emerald-400 font-bold uppercase">{m.service_type} • {m.owner_name}</p>
-                          <p className="text-[11px] text-slate-400">{m.phone} • {m.email}</p>
-                        </div>
-                        <span className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold ${m.is_approved ? "bg-emerald-500/15 text-emerald-300" : "bg-amber-500/15 text-amber-300"}`}>
-                          {m.is_approved ? "Approved" : "Pending"}
-                        </span>
-                      </div>
-                      <p className="text-slate-400">{m.city_village}, {m.district}, {m.state} - {m.pin_code}</p>
-                      <p className="font-mono text-[11px] text-slate-300">UPI: {m.upi_id} {m.gstin ? `• GSTIN: ${m.gstin}` : ""} {m.fssai_fci_cert ? `• FSSAI: ${m.fssai_fci_cert}` : ""}</p>
-                      <button
-                        type="button"
-                        onClick={async () => {
-                          const next = !m.is_approved;
-                          await supabase.from("merchants").update({ is_approved: next }).eq("id", m.id);
-                          await supabase.from("profiles").update({ is_verified: next }).eq("id", m.id);
-                          setMerchants((prev) => prev.map((x) => (x.id === m.id ? { ...x, is_approved: next } : x)));
-                        }}
-                        className={`w-full rounded-xl py-2 text-xs font-black ${
-                          m.is_approved
-                            ? "border border-red-500/35 bg-red-500/10 text-red-300"
-                            : "bg-emerald-500 text-slate-950"
-                        }`}
-                      >
-                        {m.is_approved ? "Block / Revoke Shop" : "✅ Approve Merchant Shop"}
-                      </button>
-                    </div>
-                  ))}
-                </div>
-              )}
             </section>
 
             {/* ================= KYC APPROVAL QUEUE ================= */}

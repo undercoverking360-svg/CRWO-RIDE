@@ -22,8 +22,6 @@
       Loading CRWO...
     </div>
   </div>
-  <div id="crwo-modal" class="hidden fixed inset-0 z-[9999] flex items-center justify-center bg-black/80 p-3 backdrop-blur-sm"></div>
-  <div id="crwo-toast" class="hidden fixed bottom-4 right-4 z-[9999] max-w-sm rounded-2xl border border-emerald-500/40 bg-slate-900 px-4 py-3 text-xs font-semibold text-emerald-200 shadow-2xl"></div>
   <script>
 (function () {
   "use strict";
@@ -257,26 +255,7 @@
     map: null,
     mapLayer: null,
     riderMarker: null,
-    riderVeh: null,
-    parcelDrop: null,
-    parcelDropQ: "",
-    parcelSuggs: [],
-    parcelVeh: "bike",
-    parcels: [],
-    shops: [],
-    selectedShop: null,
-    shopItems: [],
-    cart: {},
-    commerceOrders: [],
-    capParcels: [],
-    capCommerce: [],
-    capFloatCash: [],
-    merchTab: "radar",
-    merchProfile: null,
-    merchOrders: [],
-    merchItems: [],
-    merchWalletPeriod: "day",
-    adminMerchants: []
+    riderVeh: null
   };
 
   function tr() { return I18N[state.lang] || I18N.en; }
@@ -480,7 +459,6 @@
     var nav = [
       { p: "/ride", l: t.ride },
       { p: "/captain", l: t.captain },
-      { p: "/merchant", l: "Merchant" },
       { p: "/admin", l: t.admin }
     ];
     return (
@@ -633,7 +611,7 @@
           (mode === "signup" && isRider
             ? '<div class="space-y-2.5 rounded-2xl border border-emerald-500/20 bg-emerald-950/20 p-3">' +
                 '<p class="txt-em text-xs font-semibold text-emerald-300">Vehicle &amp; Direct UPI (100% Fare to You)</p>' +
-                '<select name="vehicle_type" class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white"><option value="bike">🏍️ Bike</option><option value="auto">🛺 Auto</option><option value="cab">🚗 Cab</option><option value="van">🚐 Van</option><option value="truck">🚚 Truck</option><option value="hyva">🚛 Hyva</option><option value="container">📦 Container</option></select>' +
+                '<select name="vehicle_type" class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white"><option value="bike">🏍️ Bike</option><option value="auto">🛺 Auto</option><option value="cab">🚗 Cab</option></select>' +
                 '<input name="vehicle_number" required="required" placeholder="Vehicle No. (e.g. DL01AB1234)" class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs uppercase text-white placeholder:text-slate-500 focus:border-emerald-500 focus:outline-none"/>' +
                 '<input name="upi_id" required="required" placeholder="Direct UPI ID (e.g. name@upi)" class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white placeholder:text-slate-500 focus:border-emerald-500 focus:outline-none"/>' +
               '</div>'
@@ -904,14 +882,10 @@
     }
 
     var km = state.routeInfo ? state.routeInfo.km : 0;
-    var cTabs = '<div class="grid grid-cols-6 gap-1 rounded-2xl border border-slate-800 bg-slate-900/90 p-1">' +
-      [{ id: "book", l: "Ride" }, { id: "parcel", l: "Parcel" }, { id: "food", l: "Food" }, { id: "grocery", l: "Grocery" }, { id: "history", l: "History" }, { id: "profile", l: "Profile" }].map(function (tb) {
-        return '<button type="button" data-ctab="' + tb.id + '" class="rounded-xl py-2 text-[11px] font-bold transition ' + (state.custTab === tb.id ? 'bg-emerald-500 text-slate-950 shadow' : 'txt-sub text-slate-400 hover:text-white') + '">' + tb.l + '</button>';
+    var cTabs = '<div class="grid grid-cols-3 gap-1 rounded-2xl border border-slate-800 bg-slate-900/90 p-1">' +
+      [{ id: "book", l: "Book Ride" }, { id: "history", l: "History" }, { id: "profile", l: "Profile" }].map(function (tb) {
+        return '<button type="button" data-ctab="' + tb.id + '" class="rounded-xl py-2 text-xs font-bold transition ' + (state.custTab === tb.id ? 'bg-emerald-500 text-slate-950 shadow' : 'txt-sub text-slate-400 hover:text-white') + '">' + tb.l + '</button>';
       }).join("") + '</div>';
-
-    if (state.custTab === "parcel" || state.custTab === "food" || state.custTab === "grocery") {
-      return customerSuperView(cTabs);
-    }
 
     if (state.custTab === "history") {
       var doneCnt = state.custHistory.filter(function (x) { return x.status === "completed"; }).length;
@@ -1147,14 +1121,10 @@
             }).join("")))) + '</div>';
     }
 
-    var capTabs = '<div class="grid grid-cols-6 gap-1 rounded-2xl border border-slate-800 bg-slate-900/90 p-1">' +
-      [{ id: "radar", l: "Radar" }, { id: "parcel", l: "Parcel/Food" }, { id: "float", l: "Float Cash" }, { id: "wallet", l: "Wallet" }, { id: "history", l: "History" }, { id: "profile", l: "Profile" }].map(function (tb) {
-        return '<button type="button" data-captab="' + tb.id + '" class="rounded-xl py-2 text-[11px] font-bold transition ' + (state.capTab === tb.id ? 'bg-emerald-500 text-slate-950 shadow' : 'txt-sub text-slate-400 hover:text-white') + '">' + tb.l + '</button>';
+    var capTabs = '<div class="grid grid-cols-4 gap-1 rounded-2xl border border-slate-800 bg-slate-900/90 p-1">' +
+      [{ id: "radar", l: "Radar" }, { id: "wallet", l: "Wallet ₹0" }, { id: "history", l: "History" }, { id: "profile", l: "Profile" }].map(function (tb) {
+        return '<button type="button" data-captab="' + tb.id + '" class="rounded-xl py-2 text-xs font-bold transition ' + (state.capTab === tb.id ? 'bg-emerald-500 text-slate-950 shadow' : 'txt-sub text-slate-400 hover:text-white') + '">' + tb.l + '</button>';
       }).join("") + '</div>';
-
-    if (state.capTab === "parcel" || state.capTab === "float") {
-      return captainSuperView(capTabs, p);
-    }
 
     var collectedBanner = state.lastCollected
       ? '<div class="flex items-center justify-between gap-2 rounded-2xl border border-emerald-500/35 bg-emerald-500/15 px-4 py-3 text-xs text-emerald-200"><span>✅ <strong>₹' + esc(state.lastCollected.amount) + '</strong> collected via <strong>' + esc(state.lastCollected.method) + '</strong> (₹0 Comm.)</span><button id="btn-col-dim" type="button" class="font-bold underline">OK</button></div>'
@@ -1213,7 +1183,7 @@
             '<div class="grid gap-3 sm:grid-cols-2">' +
               '<input name="full_name" required="required" value="' + esc(p.full_name) + '" placeholder="Full Name" class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white"/>' +
               '<input name="phone" required="required" value="' + esc(p.phone) + '" placeholder="Phone" class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white"/>' +
-              '<select name="vehicle_type" class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white"><option value="bike"' + (p.vehicle_type === "bike" ? ' selected="selected"' : '') + '>Bike</option><option value="auto"' + (p.vehicle_type === "auto" ? ' selected="selected"' : '') + '>Auto</option><option value="cab"' + (p.vehicle_type === "cab" ? ' selected="selected"' : '') + '>Cab</option><option value="van"' + (p.vehicle_type === "van" ? ' selected="selected"' : '') + '>Van</option><option value="truck"' + (p.vehicle_type === "truck" ? ' selected="selected"' : '') + '>Truck</option><option value="hyva"' + (p.vehicle_type === "hyva" ? ' selected="selected"' : '') + '>Hyva</option><option value="container"' + (p.vehicle_type === "container" ? ' selected="selected"' : '') + '>Container</option></select>' +
+              '<select name="vehicle_type" class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white"><option value="bike"' + (p.vehicle_type === "bike" ? ' selected="selected"' : '') + '>Bike</option><option value="auto"' + (p.vehicle_type === "auto" ? ' selected="selected"' : '') + '>Auto</option><option value="cab"' + (p.vehicle_type === "cab" ? ' selected="selected"' : '') + '>Cab</option></select>' +
               '<input name="vehicle_number" required="required" value="' + esc(p.vehicle_number || "") + '" placeholder="Vehicle No." class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm uppercase text-white"/>' +
               '<input name="upi_id" required="required" value="' + esc(p.upi_id || "") + '" placeholder="Direct UPI ID (name@upi)" class="sm:col-span-2 w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white"/>' +
             '</div>' +
@@ -1345,22 +1315,6 @@
           }).join("") + '</div>' +
         '</section>' +
 
-        '<section class="surface-card rounded-3xl border border-sky-500/25 bg-slate-900/80 p-5 space-y-3">' +
-          '<h2 class="txt-main text-lg font-bold text-white">🏪 Merchant Approval Ledger (' + state.adminMerchants.length + ')</h2>' +
-          (state.adminMerchants.length === 0 ? '<div class="rounded-2xl border border-dashed border-slate-800 p-6 text-center text-xs txt-sub text-slate-500">No merchant registrations yet.</div>' :
-            state.adminMerchants.map(function (m) {
-              return '<div class="surface-base flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-800 bg-slate-950 p-4">' +
-                '<div><p class="txt-main text-sm font-bold text-white">' + esc(m.shop_name) + ' <span class="ml-1 rounded-full px-2 py-0.5 text-[10px] uppercase ' + (m.status === "approved" ? 'bg-emerald-500/15 text-emerald-300' : (m.status === "blocked" ? 'bg-red-500/15 text-red-300' : 'bg-amber-500/15 text-amber-300')) + '">' + esc(m.status) + '</span></p>' +
-                '<p class="txt-sub text-xs text-slate-400">' + esc(m.service_type) + ' · ' + esc(m.owner_name) + ' (' + esc(m.phone) + ') · ' + esc(m.city_village) + ', ' + esc(m.district) + ' - ' + esc(m.pin_code) + '</p>' +
-                '<p class="txt-sub text-[11px] text-slate-400">UPI: ' + esc(m.upi_id) + (m.gstin ? ' · GSTIN: ' + esc(m.gstin) : '') + (m.fssai_cert ? ' · FSSAI: ' + esc(m.fssai_cert) : '') + '</p></div>' +
-                '<div class="flex gap-2">' +
-                  (m.status !== "approved" ? '<button data-mapp="' + esc(m.id) + '" type="button" class="rounded-xl bg-emerald-500 px-3 py-1.5 text-xs font-black text-slate-950">Approve</button>' : '') +
-                  (m.status !== "blocked" ? '<button data-mblk="' + esc(m.id) + '" type="button" class="rounded-xl border border-red-500/35 bg-red-500/10 px-3 py-1.5 text-xs font-bold text-red-300">Block</button>' : '') +
-                '</div>' +
-              '</div>';
-            }).join("")) +
-        '</section>' +
-
         '<section class="surface-card rounded-3xl border border-slate-800 bg-slate-900/80 p-5 space-y-3">' +
           '<h2 class="txt-main text-lg font-bold text-white">All Registered Owners (' + state.adminOwners.length + ')</h2>' +
           (state.adminOwners.length === 0 ? '<div class="rounded-2xl border border-dashed border-slate-800 p-8 text-center text-xs txt-sub text-slate-500">No registered owners yet.</div>' :
@@ -1469,7 +1423,6 @@
     if (state.route === "/") body = landingView();
     else if (state.route === "/ride") body = rideView();
     else if (state.route === "/captain") body = captainView();
-    else if (state.route === "/merchant") body = merchantView();
     else if (state.route === "/admin") body = adminView();
     else if (state.route === "/about") body = infoPageView("about");
     else if (state.route === "/contact") body = infoPageView("contact");
@@ -1517,10 +1470,6 @@
           '<div class="surface-base rounded-2xl border border-slate-800 bg-slate-950 p-4 space-y-2.5">' +
             '<div><p class="txt-main text-sm font-black text-white">CRWO Rider (Captain App)</p><p class="txt-sub text-[11px] text-slate-400">0% Commission Rider App · 4.74 MB</p></div>' +
             '<a href="https://github.com/undercoverking360-svg/CRWO-RIDE/releases/download/v1.0-rider/CRWO-Rider.apk" target="_blank" rel="noopener" class="block w-full rounded-xl bg-amber-400 py-2.5 text-center text-xs font-black text-slate-950">⬇ Download CRWO-Rider.apk</a>' +
-          '</div>' +
-          '<div class="surface-base rounded-2xl border border-slate-800 bg-slate-950 p-4 space-y-2.5">' +
-            '<div><p class="txt-main text-sm font-black text-white">CRWO Merchant (Vendor App)</p><p class="txt-sub text-[11px] text-slate-400">Food &amp; Grocery Shop Radar · 0% Commission</p></div>' +
-            '<a href="https://github.com/undercoverking360-svg/CRWO-RIDE/releases/download/v1.0-merchant/CRWO-Merchant.apk" target="_blank" rel="noopener" class="block w-full rounded-xl bg-sky-400 py-2.5 text-center text-xs font-black text-slate-950">⬇ Download CRWO-Merchant.apk</a>' +
           '</div>' +
         '</div>';
       var dx = document.getElementById("dl-x"); if (dx) dx.onclick = function () { m.classList.add("hidden"); };
@@ -1817,9 +1766,7 @@
       b.onclick = function () {
         state.custTab = b.getAttribute("data-ctab");
         render();
-        if (state.custTab === "parcel" || state.custTab === "food" || state.custTab === "grocery") {
-          loadSuperWebData(state.custTab).then(render);
-        } else if (state.custTab !== "book" && !state.custLoadedOnce) {
+        if (state.custTab !== "book" && !state.custLoadedOnce) {
           state.custLoadedOnce = true;
           loadCustomerExtras().then(render);
         }
@@ -1829,12 +1776,8 @@
       b.onclick = function () {
         state.capTab = b.getAttribute("data-captab");
         render();
-        if (state.capTab === "parcel" || state.capTab === "float") {
-          loadCapSuperWebData().then(render);
-        }
       };
     });
-    bindSuperWebEvents();
     var bChRef = document.getElementById("btn-chist-ref");
     if (bChRef) bChRef.onclick = function () { loadCustomerExtras().then(render); };
     var bCapRef = document.getElementById("btn-caphist-ref");
@@ -2442,8 +2385,7 @@
     var k = await sb.from("rider_kyc").select("*").order("submitted_at", { ascending: false });
     var r = await sb.from("rides").select("*").order("created_at", { ascending: false }).limit(30);
     var s = await sb.from("support_messages").select("*").order("created_at", { ascending: false }).limit(40);
-    var m = await sb.from("merchants").select("*").order("created_at", { ascending: false });
-    state.adminOwners = o.data || []; state.adminKyc = k.data || []; state.adminRides = r.data || []; state.adminSupport = s.data || []; state.adminMerchants = m.data || [];
+    state.adminOwners = o.data || []; state.adminKyc = k.data || []; state.adminRides = r.data || []; state.adminSupport = s.data || [];
     state.adminRideMap = {};
     var rids = state.adminSupport.map(function (x) { return x.ride_id; }).filter(Boolean);
     if (rids.length > 0) {
@@ -2496,366 +2438,6 @@
     else { state.rateCards[v] = { vehicle_type: v, base_fare: b, per_km_rate: k, min_fare: m }; toast("✅ " + v.toUpperCase() + " rate saved!"); }
   }
 
-  // ===================== SUPER APP: PARCEL / FOOD / GROCERY / MERCHANT =====================
-  var PARCEL_WEB_RATES = {
-    bike: { l: "Bike", em: "🏍️", b: 20, k: 7 },
-    auto: { l: "Auto", em: "🛺", b: 35, k: 12 },
-    van: { l: "Van", em: "🚐", b: 120, k: 20 },
-    truck: { l: "Truck", em: "🚚", b: 350, k: 35 },
-    hyva: { l: "Hyva", em: "🚛", b: 600, k: 55 },
-    container: { l: "Container", em: "📦", b: 900, k: 75 }
-  };
-
-  function customerSuperView(cTabs) {
-    var tab = state.custTab;
-    if (tab === "parcel") {
-      var pVehs = ["bike", "auto", "van", "truck", "hyva", "container"];
-      var dKm = (state.pickup && state.parcelDrop) ? haversineKm(state.pickup.lat, state.pickup.lng, state.parcelDrop.lat, state.parcelDrop.lng) : 0;
-      var pr = PARCEL_WEB_RATES[state.parcelVeh] || PARCEL_WEB_RATES.bike;
-      var est = Math.max(pr.b, Math.round(pr.b + dKm * pr.k));
-      return (
-        '<div class="mx-auto w-full max-w-2xl px-4 py-6 space-y-4">' + cTabs +
-          '<div class="surface-card rounded-3xl border border-emerald-500/25 bg-slate-900 p-5 space-y-3">' +
-            '<h2 class="txt-main text-lg font-black text-white">📦 Book Parcel / Logistics (0% Comm.)</h2>' +
-            '<input id="inp-wpdrop" value="' + esc(state.parcelDropQ) + '" placeholder="Drop Location (search address)..." class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 text-xs text-white"/>' +
-            (state.parcelSuggs.length > 0 ? '<div class="rounded-xl border border-emerald-500/30 bg-slate-950 p-1.5 space-y-1">' + state.parcelSuggs.map(function (s, i) { return '<button type="button" data-wpsugg="' + i + '" class="block w-full rounded-lg px-2.5 py-2 text-left text-xs text-white hover:bg-slate-900">' + esc(s.label) + '</button>'; }).join("") + '</div>' : '') +
-            '<div class="grid gap-2 sm:grid-cols-2"><input id="inp-wppick-ph" placeholder="Pickup Contact Phone *" class="rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white"/><input id="inp-wpdrop-ph" placeholder="Drop Contact Phone *" class="rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white"/></div>' +
-            '<div class="grid gap-2 sm:grid-cols-2"><input id="inp-wpgoods" placeholder="Goods Description *" class="rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white"/><input id="inp-wpweight" type="number" step="0.5" placeholder="Weight (kg) *" class="rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white"/></div>' +
-            '<div class="grid grid-cols-3 gap-2 sm:grid-cols-6">' + pVehs.map(function (v) { var c = PARCEL_WEB_RATES[v], act = state.parcelVeh === v; return '<button type="button" data-wpveh="' + v + '" class="rounded-xl border p-2 text-center text-[11px] font-bold ' + (act ? 'border-emerald-400 bg-emerald-500/15 text-emerald-300' : 'border-slate-800 bg-slate-950 text-slate-300') + '">' + c.em + '<br/>' + c.l + '</button>'; }).join("") + '</div>' +
-            '<button id="btn-wparcel-book" type="button" class="w-full rounded-xl bg-emerald-500 py-3 text-sm font-black text-slate-950">Book ' + pr.l + ' Parcel' + (dKm > 0 ? ' · ₹' + est : '') + '</button>' +
-          '</div>' +
-          (state.parcels.length > 0 ? '<div class="space-y-2">' + state.parcels.map(function (p) {
-            return '<div class="surface-card rounded-2xl border border-slate-800 bg-slate-900 p-4 text-xs space-y-1.5">' +
-              '<div class="flex justify-between"><span class="rounded-full bg-emerald-500/15 px-2.5 py-0.5 text-[10px] font-bold uppercase text-emerald-300">' + esc(p.status) + ' · ' + esc(p.vehicle_type) + '</span><span class="font-black text-white">₹' + esc(p.fare_amount) + '</span></div>' +
-              '<p class="text-slate-300">' + esc(p.goods_desc) + ' (' + esc(p.weight_kg) + ' kg)</p>' +
-              (p.status !== "completed" ? '<div class="flex gap-3 pt-1 font-mono text-xs font-black"><span class="text-amber-300">Pickup OTP: ' + esc(p.pickup_otp) + '</span><span class="text-emerald-300">Drop OTP: ' + esc(p.drop_otp) + '</span></div>' : '') +
-            '</div>';
-          }).join("") + '</div>' : '') +
-        '</div>'
-      );
-    }
-
-    var cartKeys = Object.keys(state.cart || {});
-    var cartTotal = 0, cartQty = 0;
-    cartKeys.forEach(function (k) { cartTotal += Number(state.cart[k].item.price) * state.cart[k].qty; cartQty += state.cart[k].qty; });
-    if (state.selectedShop) {
-      return (
-        '<div class="mx-auto w-full max-w-2xl px-4 py-6 space-y-4">' + cTabs +
-          '<button id="btn-wshop-back" type="button" class="text-xs font-bold text-emerald-400">← Back to Open Shops</button>' +
-          '<div class="surface-card rounded-3xl border border-emerald-500/25 bg-slate-900 p-4 flex items-center gap-3">' +
-            (state.selectedShop.shop_image_url ? '<img src="' + esc(state.selectedShop.shop_image_url) + '" class="h-14 w-14 rounded-2xl object-cover"/>' : '<div class="h-14 w-14 rounded-2xl bg-emerald-500/15 flex items-center justify-center text-2xl">🏪</div>') +
-            '<div><h2 class="txt-main text-base font-black text-white">' + esc(state.selectedShop.shop_name) + '</h2><p class="txt-sub text-xs text-slate-400">' + esc(state.selectedShop.city_village) + ', ' + esc(state.selectedShop.district) + '</p></div>' +
-          '</div>' +
-          '<div class="space-y-2">' + (state.shopItems.length === 0 ? '<p class="text-center text-xs text-slate-500 py-6">No items published yet.</p>' : state.shopItems.map(function (it) {
-            var q = (state.cart[it.id] && state.cart[it.id].qty) || 0;
-            return '<div class="surface-card flex items-center justify-between rounded-2xl border border-slate-800 bg-slate-900 p-3">' +
-              '<div class="flex items-center gap-3">' + (it.image_url ? '<img src="' + esc(it.image_url) + '" class="h-12 w-12 rounded-xl object-cover"/>' : '') + '<div><p class="txt-main text-sm font-bold text-white">' + esc(it.name) + '</p><p class="txt-em text-xs font-black text-emerald-400">₹' + esc(it.price) + '</p></div></div>' +
-              '<div class="flex items-center gap-2"><button type="button" data-wcartd="' + esc(it.id) + '" class="h-7 w-7 rounded-lg border border-slate-700 bg-slate-950 font-bold text-white">-</button><span class="font-mono text-xs font-bold text-white">' + q + '</span><button type="button" data-wcarta="' + esc(it.id) + '" class="h-7 w-7 rounded-lg bg-emerald-500 font-black text-slate-950">+</button></div>' +
-            '</div>';
-          }).join("")) + '</div>' +
-          (cartQty > 0 ? '<button id="btn-wplace-order" type="button" class="w-full rounded-2xl bg-emerald-500 py-3.5 text-sm font-black text-slate-950">Place Order · ' + cartQty + ' items · ₹' + cartTotal + '</button>' : '') +
-        '</div>'
-      );
-    }
-
-    return (
-      '<div class="mx-auto w-full max-w-2xl px-4 py-6 space-y-4">' + cTabs +
-        '<div class="surface-card rounded-3xl border border-emerald-500/25 bg-slate-900 p-4 space-y-3">' +
-          '<h2 class="txt-main text-base font-black text-white">' + (tab === "food" ? "🍔 Open Restaurants Nearby" : "🥬 Open Grocery &amp; Veg Shops") + ' (' + state.shops.length + ')</h2>' +
-          (state.shops.length === 0 ? '<p class="py-6 text-center text-xs text-slate-400">No open ' + esc(tab) + ' shops online right now.</p>' :
-            state.shops.map(function (s) {
-              return '<button type="button" data-wshop="' + esc(s.id) + '" class="surface-base w-full flex items-center gap-3 rounded-2xl border border-slate-800 bg-slate-950 p-3 text-left">' +
-                (s.shop_image_url ? '<img src="' + esc(s.shop_image_url) + '" class="h-12 w-12 rounded-xl object-cover"/>' : '<div class="h-12 w-12 rounded-xl bg-emerald-500/15 flex items-center justify-center">🏪</div>') +
-                '<div><p class="txt-main text-sm font-black text-white">' + esc(s.shop_name) + '</p><p class="txt-sub text-xs text-slate-400">' + esc(s.city_village) + ', ' + esc(s.district) + '</p></div>' +
-              '</button>';
-            }).join("")) +
-        '</div>' +
-        (state.commerceOrders.length > 0 ? '<div class="space-y-2">' + state.commerceOrders.map(function (ord) {
-          return '<div class="surface-card rounded-2xl border border-slate-800 bg-slate-900 p-3.5 text-xs space-y-1.5">' +
-            '<div class="flex justify-between"><span class="rounded-full bg-emerald-500/15 px-2.5 py-0.5 text-[10px] font-bold uppercase text-emerald-300">' + esc(String(ord.status).replace(/_/g, " ")) + '</span><span class="font-black text-white">₹' + esc(ord.total_amount) + '</span></div>' +
-            '<p class="text-slate-300">' + esc((ord.items_json || []).map(function (x) { return x.qty + "x " + x.name; }).join(", ")) + '</p>' +
-            (ord.status !== "completed" && ord.status !== "cancelled" ? '<p class="font-mono font-black text-amber-300">Drop OTP: ' + esc(ord.drop_otp) + '</p>' : '') +
-            (ord.status === "delivered" || ord.status === "completed" ? '<button type="button" data-wreord="' + esc(ord.id) + '" class="rounded-lg border border-emerald-500/35 bg-emerald-500/15 px-3 py-1 font-bold text-emerald-300">↻ Reorder</button>' : '') +
-          '</div>';
-        }).join("") + '</div>' : '') +
-      '</div>'
-    );
-  }
-
-  function captainSuperView(capTabs, p) {
-    if (state.capTab === "float") {
-      var totF = state.capFloatCash.reduce(function (s, x) { return s + Number(x.amount || 0); }, 0);
-      return (
-        '<div class="mx-auto w-full max-w-2xl px-4 py-6 space-y-4">' + capTabs +
-          '<div class="surface-card rounded-3xl border border-amber-500/35 bg-slate-900 p-5 space-y-3">' +
-            '<div class="flex justify-between items-center"><h2 class="txt-main text-base font-black text-white">💵 Floating Cash Ledger</h2><span class="font-mono text-lg font-black text-amber-300">₹' + totF + ' / ₹1000</span></div>' +
-            '<div class="h-2 w-full rounded-full bg-slate-800 overflow-hidden"><div class="h-full ' + (totF >= 1000 ? 'bg-red-500' : 'bg-amber-400') + '" style="width:' + Math.min(100, Math.round(totF / 10)) + '%"></div></div>' +
-            (state.capFloatCash.length === 0 ? '<p class="py-6 text-center text-xs text-slate-500">Zero pending floating cash.</p>' : state.capFloatCash.map(function (fc) {
-              return '<div class="surface-base flex justify-between rounded-xl border border-slate-800 bg-slate-950 p-3 text-xs"><div><p class="font-bold text-white">' + esc((fc.merchants && fc.merchants.shop_name) || "Merchant") + '</p><p class="text-[11px] text-slate-400">UPI: ' + esc((fc.merchants && fc.merchants.upi_id) || "Cash") + '</p></div><span class="font-mono font-black text-amber-300">₹' + esc(fc.amount) + '</span></div>';
-            }).join("")) +
-          '</div>' +
-        '</div>'
-      );
-    }
-
-    return (
-      '<div class="mx-auto w-full max-w-2xl px-4 py-6 space-y-4">' + capTabs +
-        '<div class="surface-card rounded-3xl border border-emerald-500/25 bg-slate-900 p-5 space-y-3">' +
-          '<div class="flex justify-between items-center"><h2 class="txt-main text-base font-black text-white">📦 Parcel &amp; Food/Grocery Radar</h2><button id="btn-wcap-sup-ref" type="button" class="text-xs font-bold text-emerald-400">Refresh</button></div>' +
-          (state.capParcels.map(function (pr) {
-            return '<div class="surface-base rounded-2xl border border-sky-500/30 bg-slate-950 p-3.5 text-xs space-y-2">' +
-              '<div class="flex justify-between"><span class="font-bold text-sky-300">PARCEL · ' + esc(pr.status) + '</span><span class="font-black text-white">₹' + esc(pr.fare_amount) + '</span></div>' +
-              '<p class="text-slate-300">' + esc(pr.goods_desc) + ' (' + esc(pr.weight_kg) + ' kg)</p>' +
-              (pr.status === "searching" ? '<button type="button" data-wacc-parcel="' + esc(pr.id) + '" class="w-full rounded-xl bg-emerald-500 py-2 font-black text-slate-950">Accept Parcel</button>' :
-               (pr.status === "accepted" ? '<div class="flex gap-2"><input id="inp-wpotp-' + esc(pr.id) + '" placeholder="Pickup OTP" class="flex-1 rounded-lg border border-slate-700 bg-slate-900 px-2 py-1.5 font-mono text-white"/><button type="button" data-wpick-parcel="' + esc(pr.id) + '" data-otp="' + esc(pr.pickup_otp) + '" class="rounded-lg bg-amber-400 px-3 font-black text-slate-950">Verify</button></div>' :
-               (pr.status === "picked" ? '<div class="flex gap-2"><input id="inp-wdotp-' + esc(pr.id) + '" placeholder="Drop OTP" class="flex-1 rounded-lg border border-slate-700 bg-slate-900 px-2 py-1.5 font-mono text-white"/><button type="button" data-wdrop-parcel="' + esc(pr.id) + '" data-otp="' + esc(pr.drop_otp) + '" class="rounded-lg bg-emerald-500 px-3 font-black text-slate-950">Complete</button></div>' : ''))) +
-            '</div>';
-          }).join("") || '') +
-          (state.capCommerce.map(function (co) {
-            var m = co.merchants || {};
-            return '<div class="surface-base rounded-2xl border border-amber-500/30 bg-slate-950 p-3.5 text-xs space-y-2">' +
-              '<div class="flex justify-between"><span class="font-bold text-amber-300">SHOP · ' + esc(String(co.status).replace(/_/g, " ")) + '</span><span class="font-black text-white">Bill ₹' + esc(co.total_amount) + ' + Del ₹' + esc(co.delivery_fee) + '</span></div>' +
-              '<p class="font-bold text-white">' + esc(m.shop_name || "Merchant") + '</p>' +
-              (co.status === "ready_for_rider" ? '<button type="button" data-wacc-comm="' + esc(co.id) + '" class="w-full rounded-xl bg-emerald-500 py-2 font-black text-slate-950">Accept Order</button>' :
-               (co.status === "rider_assigned" ? '<div class="flex gap-2"><input id="inp-wcotp-' + esc(co.id) + '" placeholder="Merchant Pickup OTP" class="flex-1 rounded-lg border border-slate-700 bg-slate-900 px-2 py-1.5 font-mono text-white"/><button type="button" data-wpick-comm="' + esc(co.id) + '" data-otp="' + esc(co.pickup_otp) + '" class="rounded-lg bg-amber-400 px-3 font-black text-slate-950">Picked</button></div>' :
-               (co.status === "picked_up" ? '<div class="space-y-2">' + (m.upi_id ? '<img src="https://api.qrserver.com/v1/create-qr-code/?size=160x160&amp;data=' + encodeURIComponent("upi://pay?pa=" + m.upi_id + "&pn=" + m.shop_name + "&am=" + co.total_amount + "&cu=INR") + '" class="mx-auto h-36 w-36 rounded-lg bg-white p-1.5"/>' : '') + '<input id="inp-wcdotp-' + esc(co.id) + '" placeholder="Customer Drop OTP" class="w-full rounded-lg border border-slate-700 bg-slate-900 px-2 py-1.5 font-mono text-white"/><div class="grid grid-cols-2 gap-2"><button type="button" data-wdel-upi="' + esc(co.id) + '" data-otp="' + esc(co.drop_otp) + '" class="rounded-xl bg-emerald-500 py-2 font-black text-slate-950">Paid UPI</button><button type="button" data-wdel-cash="' + esc(co.id) + '" data-otp="' + esc(co.drop_otp) + '" data-mid="' + esc(co.merchant_id) + '" data-amt="' + esc(co.total_amount) + '" class="rounded-xl bg-amber-400 py-2 font-black text-slate-950">Cash Collected</button></div></div>' :
-               (co.status === "delivered" ? '<button type="button" data-wcomp-comm="' + esc(co.id) + '" class="w-full rounded-xl bg-emerald-500 py-2 font-black text-slate-950">Delivery Fare Received ₹' + esc(co.delivery_fee) + '</button>' : '')))) +
-            '</div>';
-          }).join("") || '') +
-          (state.capParcels.length === 0 && state.capCommerce.length === 0 ? '<p class="py-6 text-center text-xs text-slate-500">No parcel or food/grocery jobs active.</p>' : '') +
-        '</div>' +
-      '</div>'
-    );
-  }
-
-  function merchantView() {
-    if (!state.authLoaded) return '<div class="py-24 text-center txt-sub text-sm text-slate-400">Loading...</div>';
-    if (!state.profile) return '<div class="mx-auto max-w-xl px-4 py-10">' + authFormHtml("merchant", false, "CRWO Merchant / Vendor Portal", "0% Commission · Food & Grocery · Direct UPI") + '</div>';
-    if (!state.merchProfile) {
-      return (
-        '<div class="mx-auto w-full max-w-xl px-4 py-8">' +
-          '<form id="wmerch-reg-form" class="surface-card rounded-3xl border border-sky-500/30 bg-slate-900 p-6 space-y-3">' +
-            '<h2 class="txt-main text-lg font-black text-white">🏪 Complete Shop / Vendor Registration</h2>' +
-            '<div class="grid gap-2.5 sm:grid-cols-2">' +
-              '<input name="owner_name" required="required" value="' + esc(state.profile.full_name) + '" placeholder="Owner Name *" class="rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white"/>' +
-              '<input name="phone" required="required" value="' + esc(state.profile.phone || "") + '" placeholder="Phone *" class="rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white"/>' +
-              '<input name="gmail" type="email" required="required" value="' + esc(state.userEmail) + '" placeholder="Gmail *" class="rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white"/>' +
-              '<input name="shop_name" required="required" placeholder="Shop / Restaurant Name *" class="rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white"/>' +
-              '<select name="service_type" class="rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white"><option value="food">🍔 Food / Restaurant</option><option value="grocery">🥬 Grocery / Vegetable</option></select>' +
-              '<input name="upi_id" required="required" pattern="^[^\\s@]+@[^\\s@]+$" placeholder="UPI ID (xxxx@upi) *" class="rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white"/>' +
-              '<input name="country" value="India" required="required" placeholder="Country *" class="rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white"/>' +
-              '<input name="state_name" required="required" placeholder="State *" class="rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white"/>' +
-              '<input name="district" required="required" placeholder="District *" class="rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white"/>' +
-              '<input name="city_village" required="required" placeholder="City / Village *" class="rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white"/>' +
-              '<input name="pin_code" required="required" placeholder="Pin Code *" class="rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white"/>' +
-              '<input name="shop_image_url" placeholder="Shop Image URL (optional)" class="rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white"/>' +
-              '<input name="gstin" placeholder="GSTIN (Optional)" class="rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white"/>' +
-              '<input name="fssai_cert" placeholder="FSSAI Certificate No. (Optional)" class="rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white"/>' +
-            '</div>' +
-            '<button type="submit" class="w-full rounded-xl bg-emerald-500 py-3 text-sm font-black text-slate-950">Submit Shop for Approval</button>' +
-          '</form>' +
-        '</div>'
-      );
-    }
-
-    var m = state.merchProfile;
-    var mTabs = '<div class="grid grid-cols-5 gap-1 rounded-2xl border border-slate-800 bg-slate-900/90 p-1">' +
-      [{ id: "radar", l: "Radar" }, { id: "catalog", l: "Catalog" }, { id: "wallet", l: "Wallet" }, { id: "history", l: "History" }, { id: "profile", l: "Profile" }].map(function (tb) {
-        return '<button type="button" data-wmtab="' + tb.id + '" class="rounded-xl py-2 text-[11px] font-bold transition ' + (state.merchTab === tb.id ? 'bg-emerald-500 text-slate-950 shadow' : 'txt-sub text-slate-400 hover:text-white') + '">' + tb.l + '</button>';
-      }).join("") + '</div>';
-
-    if (state.merchTab === "catalog") {
-      return (
-        '<div class="mx-auto w-full max-w-2xl px-4 py-6 space-y-4">' + mTabs +
-          '<form id="wmitem-form" class="surface-card rounded-3xl border border-emerald-500/25 bg-slate-900 p-4 space-y-2.5">' +
-            '<h3 class="txt-main text-sm font-black text-white">Add ' + esc(m.service_type) + ' Item</h3>' +
-            '<div class="grid gap-2 sm:grid-cols-3"><input name="name" required="required" placeholder="Item Name *" class="rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white"/><input name="price" type="number" required="required" placeholder="Price (₹) *" class="rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white"/><input name="image_url" placeholder="Image URL (optional)" class="rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white"/></div>' +
-            '<button type="submit" class="rounded-xl bg-emerald-500 px-4 py-2 text-xs font-black text-slate-950">Publish Item</button>' +
-          '</form>' +
-          '<div class="space-y-2">' + state.merchItems.map(function (it) {
-            return '<div class="surface-card flex items-center justify-between rounded-2xl border border-slate-800 bg-slate-900 p-3 text-xs"><div><p class="font-bold text-white">' + esc(it.name) + '</p><p class="text-emerald-400 font-black">₹' + esc(it.price) + '</p></div><button type="button" data-wmdel="' + esc(it.id) + '" class="text-red-400 font-bold">Delete</button></div>';
-          }).join("") + '</div>' +
-        '</div>'
-      );
-    }
-
-    if (state.merchTab === "wallet") {
-      var totM = state.merchOrders.filter(function (o) { return o.status === "completed" || o.status === "delivered"; }).reduce(function (s, o) { return s + Number(o.total_amount || 0); }, 0);
-      return (
-        '<div class="mx-auto w-full max-w-2xl px-4 py-6 space-y-4">' + mTabs +
-          '<div class="surface-card rounded-3xl border border-emerald-500/30 bg-slate-900 p-5 space-y-3">' +
-            '<p class="text-xs text-slate-400">Total Shop Revenue (₹0 Comm.)</p><p class="font-mono text-4xl font-black text-emerald-400">₹' + totM + '</p>' +
-            '<div class="flex gap-1.5">' + ["day", "week", "month", "year"].map(function (p) { return '<button type="button" data-wmp="' + p + '" class="rounded-lg px-3 py-1 text-[11px] font-bold uppercase ' + (state.merchWalletPeriod === p ? 'bg-emerald-500 text-slate-950' : 'bg-slate-950 text-slate-400') + '">' + p + '</button>'; }).join("") + '</div>' +
-          '</div>' +
-        '</div>'
-      );
-    }
-
-    if (state.merchTab === "history") {
-      return (
-        '<div class="mx-auto w-full max-w-2xl px-4 py-6 space-y-4">' + mTabs +
-          '<div class="space-y-2">' + state.merchOrders.map(function (o) {
-            return '<div class="surface-card rounded-2xl border border-slate-800 bg-slate-900 p-3.5 text-xs space-y-1.5">' +
-              '<div class="flex justify-between"><span class="font-bold uppercase text-emerald-300">' + esc(o.status) + '</span><span class="font-black text-white">₹' + esc(o.total_amount) + '</span></div>' +
-              (o.payment_mode === "cash" && !o.cash_settled ? '<button type="button" data-wmconfirm-cash="' + esc(o.id) + '" class="rounded-xl bg-amber-400 px-3 py-1.5 text-xs font-black text-slate-950">Confirm Cash Received (Online / By Hand)</button>' : '') +
-            '</div>';
-          }).join("") + '</div>' +
-        '</div>'
-      );
-    }
-
-    if (state.merchTab === "profile") {
-      return (
-        '<div class="mx-auto w-full max-w-2xl px-4 py-6 space-y-4">' + mTabs +
-          '<div class="surface-card rounded-3xl border border-slate-800 bg-slate-900 p-5 text-xs space-y-1.5">' +
-            '<h3 class="text-base font-black text-white">' + esc(m.shop_name) + ' (' + esc(m.status) + ')</h3>' +
-            '<p class="text-slate-300">Owner: ' + esc(m.owner_name) + ' · ' + esc(m.phone) + ' · ' + esc(m.gmail) + '</p>' +
-            '<p class="text-slate-400">' + esc(m.city_village) + ', ' + esc(m.district) + ', ' + esc(m.state_name) + ' - ' + esc(m.pin_code) + '</p>' +
-            '<p class="text-emerald-300 font-mono">UPI: ' + esc(m.upi_id) + (m.fssai_cert ? ' · FSSAI: ' + esc(m.fssai_cert) : '') + '</p>' +
-          '</div>' +
-        '</div>'
-      );
-    }
-
-    return (
-      '<div class="mx-auto w-full max-w-2xl px-4 py-6 space-y-4">' + mTabs +
-        '<div class="surface-card rounded-3xl border border-emerald-500/25 bg-slate-900 p-5 flex items-center justify-between">' +
-          '<div><h2 class="txt-main text-lg font-black text-white">' + esc(m.shop_name) + '</h2><p class="text-xs text-slate-400">' + esc(m.service_type) + ' · ' + esc(m.status) + '</p></div>' +
-          '<button id="btn-wmonline" type="button" ' + (m.status !== "approved" ? 'disabled="disabled"' : '') + ' class="rounded-xl px-4 py-2 text-xs font-black ' + (m.is_online ? 'bg-emerald-500 text-slate-950' : 'border border-slate-700 bg-slate-950 text-white') + '">' + (m.is_online ? '● SHOP OPEN' : 'GO ONLINE') + '</button>' +
-        '</div>' +
-        '<div class="space-y-2.5">' + state.merchOrders.filter(function (o) { return o.status !== "completed" && o.status !== "cancelled"; }).map(function (o) {
-          return '<div class="surface-card rounded-2xl border border-amber-500/35 bg-slate-900 p-4 text-xs space-y-2">' +
-            '<div class="flex justify-between"><span class="font-bold uppercase text-amber-300">' + esc(String(o.status).replace(/_/g, " ")) + '</span><span class="font-black text-white">₹' + esc(o.total_amount) + '</span></div>' +
-            '<p class="text-slate-300">' + esc((o.items_json || []).map(function (x) { return x.qty + "x " + x.name; }).join(", ")) + '</p>' +
-            (o.status !== "placed" ? '<p class="font-mono font-black text-amber-300">Merchant Pickup OTP: ' + esc(o.pickup_otp) + '</p>' : '') +
-            (o.status === "placed" ? '<div class="grid grid-cols-2 gap-2"><button type="button" data-wmrej="' + esc(o.id) + '" class="rounded-xl border border-red-500/35 bg-red-500/10 py-2 font-bold text-red-300">Reject</button><button type="button" data-wmacc="' + esc(o.id) + '" class="rounded-xl bg-emerald-500 py-2 font-black text-slate-950">Accept &amp; Pack</button></div>' : '') +
-            (o.status === "accepted_by_merchant" ? '<button type="button" data-wmready="' + esc(o.id) + '" class="w-full rounded-xl bg-amber-400 py-2 font-black text-slate-950">Packed &amp; Broadcast to Riders</button>' : '') +
-            (o.status === "delivered" ? '<div class="rounded-xl border border-sky-500/35 bg-sky-950/30 p-3 text-center space-y-1.5"><p class="font-bold text-sky-300">Awaiting Payment to Rider (Del Fee ₹' + esc(o.delivery_fee) + ')</p></div>' : '') +
-          '</div>';
-        }).join("") + '</div>' +
-      '</div>'
-    );
-  }
-
-  async function loadSuperWebData(tab) {
-    if (!state.profile) return;
-    if (tab === "parcel") {
-      var pr = await sb.from("parcel_orders").select("*").eq("customer_id", state.profile.id).order("created_at", { ascending: false }).limit(20);
-      state.parcels = pr.data || [];
-    } else {
-      var sh = await sb.from("merchants").select("*").eq("status", "approved").eq("is_online", true).eq("service_type", tab);
-      state.shops = sh.data || [];
-      var co = await sb.from("commerce_orders").select("*").eq("customer_id", state.profile.id).eq("service_type", tab).order("created_at", { ascending: false }).limit(20);
-      state.commerceOrders = co.data || [];
-    }
-  }
-
-  async function loadCapSuperWebData() {
-    if (!state.profile) return;
-    var pr = await sb.from("parcel_orders").select("*").in("status", ["searching", "accepted", "picked"]).order("created_at", { ascending: false }).limit(20);
-    state.capParcels = (pr.data || []).filter(function (x) { return x.status === "searching" ? x.vehicle_type === state.profile.vehicle_type : x.rider_id === state.profile.id; });
-    var co = await sb.from("commerce_orders").select("*, merchants(shop_name, upi_id)").in("status", ["ready_for_rider", "rider_assigned", "picked_up", "delivered"]).order("created_at", { ascending: false }).limit(20);
-    state.capCommerce = (co.data || []).filter(function (x) { return x.status === "ready_for_rider" || x.rider_id === state.profile.id; });
-    var fc = await sb.from("floating_cash_ledger").select("*, merchants(shop_name, upi_id)").eq("rider_id", state.profile.id).eq("status", "pending");
-    state.capFloatCash = fc.data || [];
-  }
-
-  async function loadMerchantWebData() {
-    if (!state.profile) return;
-    var mr = await sb.from("merchants").select("*").eq("user_id", state.profile.id).maybeSingle();
-    state.merchProfile = mr.data || null;
-    if (state.merchProfile) {
-      var it = await sb.from("merchant_items").select("*").eq("merchant_id", state.merchProfile.id).order("created_at", { ascending: false });
-      state.merchItems = it.data || [];
-      var od = await sb.from("commerce_orders").select("*").eq("merchant_id", state.merchProfile.id).order("created_at", { ascending: false }).limit(40);
-      state.merchOrders = od.data || [];
-    }
-  }
-
-  function bindSuperWebEvents() {
-    document.querySelectorAll("[data-mapp]").forEach(function (b) {
-      b.onclick = async function () {
-        await sb.from("merchants").update({ status: "approved" }).eq("id", b.getAttribute("data-mapp"));
-        toast("Merchant Approved!"); await loadAdminData(); render();
-      };
-    });
-    document.querySelectorAll("[data-mblk]").forEach(function (b) {
-      b.onclick = async function () {
-        await sb.from("merchants").update({ status: "blocked", is_online: false }).eq("id", b.getAttribute("data-mblk"));
-        toast("Merchant Blocked!"); await loadAdminData(); render();
-      };
-    });
-    var inpWp = document.getElementById("inp-wpdrop"), wTmr = null;
-    if (inpWp) inpWp.oninput = function () {
-      state.parcelDropQ = inpWp.value; clearTimeout(wTmr);
-      if (inpWp.value.trim().length < 3) { state.parcelSuggs = []; return; }
-      wTmr = setTimeout(async function () { state.parcelSuggs = await searchPlaces(inpWp.value); render(); }, 250);
-    };
-    document.querySelectorAll("[data-wpsugg]").forEach(function (b) {
-      b.onclick = function () { var s = state.parcelSuggs[Number(b.getAttribute("data-wpsugg"))]; if (s) { state.parcelDrop = { address: s.label, lat: s.lat, lng: s.lng }; state.parcelDropQ = s.label; state.parcelSuggs = []; render(); } };
-    });
-    document.querySelectorAll("[data-wpveh]").forEach(function (b) { b.onclick = function () { state.parcelVeh = b.getAttribute("data-wpveh"); render(); }; });
-    var bWpBook = document.getElementById("btn-wparcel-book");
-    if (bWpBook) bWpBook.onclick = async function () {
-      if (!state.pickup || !state.parcelDrop) { toast("Select Pickup & Drop"); return; }
-      var pp = document.getElementById("inp-wppick-ph").value.trim(), dp = document.getElementById("inp-wpdrop-ph").value.trim(), gd = document.getElementById("inp-wpgoods").value.trim(), wt = Number(document.getElementById("inp-wpweight").value || 0);
-      if (!pp || !dp || !gd || wt <= 0) { toast("Fill all parcel fields"); return; }
-      var dKm = haversineKm(state.pickup.lat, state.pickup.lng, state.parcelDrop.lat, state.parcelDrop.lng), pr = PARCEL_WEB_RATES[state.parcelVeh], est = Math.max(pr.b, Math.round(pr.b + dKm * pr.k));
-      await sb.from("parcel_orders").insert({ customer_id: state.profile.id, pickup_address: state.pickup.address, pickup_lat: state.pickup.lat, pickup_lng: state.pickup.lng, drop_address: state.parcelDrop.address, drop_lat: state.parcelDrop.lat, drop_lng: state.parcelDrop.lng, pickup_phone: pp, drop_phone: dp, goods_desc: gd, weight_kg: wt, vehicle_type: state.parcelVeh, distance_km: dKm, fare_amount: est, pickup_otp: String(Math.floor(1000 + Math.random() * 9000)), drop_otp: String(Math.floor(1000 + Math.random() * 9000)), status: "searching" });
-      toast("Parcel booked!"); await loadSuperWebData("parcel"); render();
-    };
-    document.querySelectorAll("[data-wshop]").forEach(function (b) {
-      b.onclick = async function () {
-        state.selectedShop = state.shops.find(function (x) { return x.id === b.getAttribute("data-wshop"); }) || null;
-        if (state.selectedShop) { var it = await sb.from("merchant_items").select("*").eq("merchant_id", state.selectedShop.id).eq("is_published", true); state.shopItems = it.data || []; }
-        render();
-      };
-    });
-    var bShBack = document.getElementById("btn-wshop-back");
-    if (bShBack) bShBack.onclick = function () { state.selectedShop = null; render(); };
-    document.querySelectorAll("[data-wcarta]").forEach(function (b) {
-      b.onclick = function () { var id = b.getAttribute("data-wcarta"), it = state.shopItems.find(function (x) { return x.id === id; }); if (it) { var cur = (state.cart[id] && state.cart[id].qty) || 0; state.cart[id] = { item: it, qty: cur + 1 }; render(); } };
-    });
-    document.querySelectorAll("[data-wcartd]").forEach(function (b) {
-      b.onclick = function () { var id = b.getAttribute("data-wcartd"); if (state.cart[id]) { if (state.cart[id].qty <= 1) delete state.cart[id]; else state.cart[id].qty--; render(); } };
-    });
-    var bPlOrd = document.getElementById("btn-wplace-order");
-    if (bPlOrd) bPlOrd.onclick = async function () {
-      var items = Object.keys(state.cart).map(function (k) { return { id: k, name: state.cart[k].item.name, price: Number(state.cart[k].item.price), qty: state.cart[k].qty }; });
-      var tot = items.reduce(function (s, x) { return s + x.price * x.qty; }, 0);
-      await sb.from("commerce_orders").insert({ customer_id: state.profile.id, merchant_id: state.selectedShop.id, service_type: state.custTab, items_json: items, total_amount: tot, delivery_fee: 25, drop_address: (state.pickup && state.pickup.address) || "Customer Location", pickup_otp: String(Math.floor(1000 + Math.random() * 9000)), drop_otp: String(Math.floor(1000 + Math.random() * 9000)), status: "placed" });
-      state.cart = {}; state.selectedShop = null; toast("Order sent to shop!"); await loadSuperWebData(state.custTab); render();
-    };
-    document.querySelectorAll("[data-wmtab]").forEach(function (b) { b.onclick = function () { state.merchTab = b.getAttribute("data-wmtab"); render(); }; });
-    var wmReg = document.getElementById("wmerch-reg-form");
-    if (wmReg) wmReg.onsubmit = async function (e) {
-      e.preventDefault(); var fd = new FormData(wmReg), upi = String(fd.get("upi_id") || "").trim();
-      await sb.from("merchants").insert({ user_id: state.profile.id, owner_name: String(fd.get("owner_name")), phone: String(fd.get("phone")), gmail: String(fd.get("gmail")), country: String(fd.get("country")), state_name: String(fd.get("state_name")), district: String(fd.get("district")), city_village: String(fd.get("city_village")), pin_code: String(fd.get("pin_code")), shop_name: String(fd.get("shop_name")), service_type: String(fd.get("service_type")), shop_image_url: String(fd.get("shop_image_url") || "") || null, gstin: String(fd.get("gstin") || "") || null, fssai_cert: String(fd.get("fssai_cert") || "") || null, upi_id: upi, status: "pending" });
-      toast("Submitted for Admin Approval!"); await loadMerchantWebData(); render();
-    };
-    var bWmOn = document.getElementById("btn-wmonline");
-    if (bWmOn) bWmOn.onclick = async function () { await sb.from("merchants").update({ is_online: !state.merchProfile.is_online }).eq("id", state.merchProfile.id); await loadMerchantWebData(); render(); };
-    var wmItForm = document.getElementById("wmitem-form");
-    if (wmItForm) wmItForm.onsubmit = async function (e) {
-      e.preventDefault(); var fd = new FormData(wmItForm);
-      await sb.from("merchant_items").insert({ merchant_id: state.merchProfile.id, name: String(fd.get("name")), price: Number(fd.get("price")), image_url: String(fd.get("image_url") || "") || null, is_published: true });
-      await loadMerchantWebData(); render();
-    };
-    document.querySelectorAll("[data-wmdel]").forEach(function (b) { b.onclick = async function () { await sb.from("merchant_items").delete().eq("id", b.getAttribute("data-wmdel")); await loadMerchantWebData(); render(); }; });
-    document.querySelectorAll("[data-wmacc]").forEach(function (b) { b.onclick = async function () { await sb.from("commerce_orders").update({ status: "accepted_by_merchant" }).eq("id", b.getAttribute("data-wmacc")); await loadMerchantWebData(); render(); }; });
-    document.querySelectorAll("[data-wmrej]").forEach(function (b) { b.onclick = async function () { await sb.from("commerce_orders").update({ status: "cancelled" }).eq("id", b.getAttribute("data-wmrej")); await loadMerchantWebData(); render(); }; });
-    document.querySelectorAll("[data-wmready]").forEach(function (b) { b.onclick = async function () { await sb.from("commerce_orders").update({ status: "ready_for_rider" }).eq("id", b.getAttribute("data-wmready")); await loadMerchantWebData(); render(); }; });
-    document.querySelectorAll("[data-wmconfirm-cash]").forEach(function (b) { b.onclick = async function () { var oid = b.getAttribute("data-wmconfirm-cash"); await sb.from("commerce_orders").update({ cash_settled: true }).eq("id", oid); await sb.from("floating_cash_ledger").update({ status: "settled" }).eq("order_id", oid); await loadMerchantWebData(); render(); }; });
-    document.querySelectorAll("[data-wacc-parcel]").forEach(function (b) { b.onclick = async function () { await sb.from("parcel_orders").update({ rider_id: state.profile.id, status: "accepted" }).eq("id", b.getAttribute("data-wacc-parcel")).eq("status", "searching"); await loadCapSuperWebData(); render(); }; });
-    document.querySelectorAll("[data-wpick-parcel]").forEach(function (b) { b.onclick = async function () { var id = b.getAttribute("data-wpick-parcel"); if (document.getElementById("inp-wpotp-" + id).value.trim() !== b.getAttribute("data-otp")) { toast("Invalid OTP"); return; } await sb.from("parcel_orders").update({ status: "picked" }).eq("id", id); await loadCapSuperWebData(); render(); }; });
-    document.querySelectorAll("[data-wdrop-parcel]").forEach(function (b) { b.onclick = async function () { var id = b.getAttribute("data-wdrop-parcel"); if (document.getElementById("inp-wdotp-" + id).value.trim() !== b.getAttribute("data-otp")) { toast("Invalid OTP"); return; } await sb.from("parcel_orders").update({ status: "completed" }).eq("id", id); await loadCapSuperWebData(); render(); }; });
-    document.querySelectorAll("[data-wacc-comm]").forEach(function (b) { b.onclick = async function () { await sb.from("commerce_orders").update({ rider_id: state.profile.id, status: "rider_assigned" }).eq("id", b.getAttribute("data-wacc-comm")).eq("status", "ready_for_rider"); await loadCapSuperWebData(); render(); }; });
-    document.querySelectorAll("[data-wpick-comm]").forEach(function (b) { b.onclick = async function () { var id = b.getAttribute("data-wpick-comm"); if (document.getElementById("inp-wcotp-" + id).value.trim() !== b.getAttribute("data-otp")) { toast("Invalid OTP"); return; } await sb.from("commerce_orders").update({ status: "picked_up" }).eq("id", id); await loadCapSuperWebData(); render(); }; });
-    document.querySelectorAll("[data-wdel-upi]").forEach(function (b) { b.onclick = async function () { var id = b.getAttribute("data-wdel-upi"); if (document.getElementById("inp-wcdotp-" + id).value.trim() !== b.getAttribute("data-otp")) { toast("Invalid OTP"); return; } await sb.from("commerce_orders").update({ status: "delivered", payment_mode: "upi" }).eq("id", id); await loadCapSuperWebData(); render(); }; });
-    document.querySelectorAll("[data-wdel-cash]").forEach(function (b) { b.onclick = async function () { var id = b.getAttribute("data-wdel-cash"); if (document.getElementById("inp-wcdotp-" + id).value.trim() !== b.getAttribute("data-otp")) { toast("Invalid OTP"); return; } await sb.from("commerce_orders").update({ status: "delivered", payment_mode: "cash", cash_settled: false }).eq("id", id); await sb.from("floating_cash_ledger").insert({ rider_id: state.profile.id, merchant_id: b.getAttribute("data-mid"), order_id: id, amount: Number(b.getAttribute("data-amt") || 0), status: "pending" }); await loadCapSuperWebData(); render(); }; });
-    document.querySelectorAll("[data-wcomp-comm]").forEach(function (b) { b.onclick = async function () { await sb.from("commerce_orders").update({ status: "completed" }).eq("id", b.getAttribute("data-wcomp-comm")); await loadCapSuperWebData(); render(); }; });
-  }
-
   async function onRouteDataLoad() {
     clearChannels();
     await loadRates();
@@ -2892,8 +2474,6 @@
           });
         }, 3000);
       }
-    } else if (state.route === "/merchant") {
-      await loadMerchantWebData();
     } else if (state.route === "/admin") {
       if (state.profile.role === "admin" || state.userEmail.toLowerCase() === CONFIG.ADMIN_EMAIL.toLowerCase()) {
         await loadAdminData();

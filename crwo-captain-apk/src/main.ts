@@ -13,10 +13,9 @@ import {
   stopIncomingBellRingtone,
   unlockRingtoneAudio,
 } from "./ringtone";
-import { bindCapSuperEvents, loadCapSuper, renderCapSuper } from "./captainSuper";
 
-type VehicleType = "bike" | "auto" | "cab" | "van" | "truck" | "hyva" | "container";
-type TabId = "home" | "deliveries" | "floating" | "wallet" | "history" | "profile";
+type VehicleType = "bike" | "auto" | "cab";
+type TabId = "home" | "wallet" | "history" | "profile";
 
 const CONFIG = {
   SUPABASE_URL: "https://fkwncejhcahnqfmvbban.supabase.co",
@@ -361,21 +360,19 @@ function bottomNavHtml(): string {
   const t = tr();
   const tabs: { id: TabId; label: string; icon: string }[] = [
     { id: "home", label: t.home, icon: ICONS.home },
-    { id: "deliveries", label: "Parcel/Food", icon: "📦" },
-    { id: "floating", label: "Cash", icon: "💵" },
     { id: "wallet", label: t.wallet, icon: ICONS.wallet },
     { id: "history", label: t.history, icon: ICONS.history },
     { id: "profile", label: t.profile, icon: ICONS.user },
   ];
   return `
     <nav class="surface-base safe-bottom fixed inset-x-0 bottom-0 z-40 border-t border-emerald-500/20 bg-slate-950/95 backdrop-blur-md">
-      <div class="mx-auto grid h-16 max-w-xl grid-cols-6">
+      <div class="mx-auto grid h-16 max-w-xl grid-cols-4">
         ${tabs
           .map((tb) => {
             const act = state.tab === tb.id;
-            return `<button type="button" data-tab="${tb.id}" class="flex flex-col items-center justify-center gap-0.5 text-[10px] font-bold ${
+            return `<button type="button" data-tab="${tb.id}" class="flex flex-col items-center justify-center gap-0.5 text-[11px] font-bold ${
               act ? "text-emerald-400" : "text-slate-400"
-            }"><span>${tb.icon}</span><span class="truncate">${esc(tb.label)}</span></button>`;
+            }">${tb.icon}<span>${esc(tb.label)}</span></button>`;
           })
           .join("")}
       </div>
@@ -412,10 +409,6 @@ function authHtml(): string {
                     <option value="bike">Bike</option>
                     <option value="auto">Auto</option>
                     <option value="cab">Cab</option>
-                    <option value="van">Van</option>
-                    <option value="truck">Truck</option>
-                    <option value="hyva">Hyva</option>
-                    <option value="container">Container</option>
                   </select>
                   <input name="vehicle_number" required placeholder="UP63BK4372" class="rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 text-sm text-white uppercase"/>
                 </div>
@@ -928,10 +921,6 @@ function profileHtml(): string {
             <option value="bike"${p.vehicle_type === "bike" ? " selected" : ""}>Bike</option>
             <option value="auto"${p.vehicle_type === "auto" ? " selected" : ""}>Auto</option>
             <option value="cab"${p.vehicle_type === "cab" ? " selected" : ""}>Cab</option>
-            <option value="van"${p.vehicle_type === "van" ? " selected" : ""}>Van</option>
-            <option value="truck"${p.vehicle_type === "truck" ? " selected" : ""}>Truck</option>
-            <option value="hyva"${p.vehicle_type === "hyva" ? " selected" : ""}>Hyva</option>
-            <option value="container"${p.vehicle_type === "container" ? " selected" : ""}>Container</option>
           </select>
           <input name="vehicle_number" value="${esc(p.vehicle_number || "")}" required placeholder="Vehicle Number" class="rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 text-sm text-white uppercase"/>
         </div>
@@ -993,7 +982,6 @@ function render() {
   if (!root) return;
   let body = "";
   if (!state.user) body = authHtml();
-  else if (state.tab === "deliveries" || state.tab === "floating") body = renderCapSuper(state.tab, state.profile);
   else if (state.tab === "wallet") body = walletHtml();
   else if (state.tab === "history") body = historyHtml();
   else if (state.tab === "profile") body = profileHtml();
@@ -1290,15 +1278,8 @@ function bindEvents() {
     el.onclick = () => {
       state.tab = (el.dataset.tab as TabId) || "home";
       render();
-      if (state.profile && (state.tab === "deliveries" || state.tab === "floating")) {
-        void loadCapSuper(sb, state.profile).then(render);
-      }
     };
   });
-
-  if (state.profile && (state.tab === "deliveries" || state.tab === "floating")) {
-    bindCapSuperEvents(sb, state.profile, render, toast);
-  }
 
   document.querySelectorAll<HTMLElement>("[data-amode]").forEach((el) => {
     el.onclick = () => {
@@ -1667,7 +1648,7 @@ function bindEvents() {
   });
 }
 
-const APP_VERSION = "1.0.2";
+const APP_VERSION = "1.0.1";
 const VERSION_MANIFEST_URL =
   "https://raw.githubusercontent.com/undercoverking360-svg/CRWO-RIDE/main/docs/version.json";
 

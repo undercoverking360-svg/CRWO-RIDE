@@ -7,7 +7,6 @@ import { StatusBar, Style } from "@capacitor/status-bar";
 import { createClient, type RealtimeChannel } from "@supabase/supabase-js";
 import maplibregl from "maplibre-gl";
 import { ICONS } from "./icons";
-import { bindSuperEvents, loadSuperData, renderSuperTab } from "./superTabs";
 
 const CONFIG = {
   SUPABASE_URL: "https://fkwncejhcahnqfmvbban.supabase.co",
@@ -105,7 +104,7 @@ interface PlaceResult {
 const state = {
   lang: localStorage.getItem("crwo_lang") || "en",
   theme: (localStorage.getItem("crwo_theme") || "dark") as "dark" | "light",
-  tab: "book" as "book" | "parcel" | "food" | "grocery" | "history" | "profile",
+  tab: "book" as "book" | "history" | "profile",
   authLoaded: false,
   authMode: "signin" as "signin" | "signup",
   authBusy: false,
@@ -670,23 +669,20 @@ function headerHtml(): string {
 function bottomNavHtml(): string {
   if (!state.profile || state.activeRide) return "";
   const t = tr();
-  const tabs: { id: "book" | "parcel" | "food" | "grocery" | "history" | "profile"; icon: string; label: string }[] = [
-    { id: "book", icon: ICONS.nav, label: "Ride" },
-    { id: "parcel", icon: "📦", label: "Parcel" },
-    { id: "food", icon: "🍔", label: "Food" },
-    { id: "grocery", icon: "🥬", label: "Grocery" },
+  const tabs: { id: "book" | "history" | "profile"; icon: string; label: string }[] = [
+    { id: "book", icon: ICONS.nav, label: t.book },
     { id: "history", icon: ICONS.history, label: t.history },
     { id: "profile", icon: ICONS.user, label: t.profile },
   ];
   return `
     <nav class="safe-bottom surface-base fixed bottom-0 left-0 right-0 z-50 border-t border-slate-800 bg-slate-950/95 backdrop-blur-lg">
-      <div class="grid grid-cols-6 h-14">
+      <div class="grid grid-cols-3 h-14">
         ${tabs
           .map((tb) => {
             const act = state.tab === tb.id;
-            return `<button type="button" data-tab="${tb.id}" class="flex flex-col items-center justify-center gap-0.5 text-[10px] font-bold ${
+            return `<button type="button" data-tab="${tb.id}" class="flex flex-col items-center justify-center gap-0.5 text-[11px] font-bold ${
               act ? "text-emerald-400" : "text-slate-400"
-            }"><span>${tb.icon}</span><span class="truncate">${esc(tb.label)}</span></button>`;
+            }">${tb.icon}<span>${esc(tb.label)}</span></button>`;
           })
           .join("")}
       </div>
@@ -887,9 +883,6 @@ function activeRideHtml(): string {
 
 function mainTabsHtml(): string {
   const t = tr();
-  if (state.tab === "parcel" || state.tab === "food" || state.tab === "grocery") {
-    return renderSuperTab(state.tab, state.profile, state.pickup);
-  }
   if (state.tab === "history") {
     const doneCnt = state.history.filter((x) => x.status === "completed").length;
     const spent = state.history
@@ -1070,20 +1063,14 @@ function bindEvents() {
 
   document.querySelectorAll<HTMLElement>("[data-tab]").forEach((b) => {
     b.onclick = () => {
-      state.tab = b.getAttribute("data-tab") as "book" | "parcel" | "food" | "grocery" | "history" | "profile";
+      state.tab = b.getAttribute("data-tab") as "book" | "history" | "profile";
       render();
-      if (state.tab === "parcel" || state.tab === "food" || state.tab === "grocery") {
-        void loadSuperData(sb, state.tab, state.profile, state.pickup).then(render);
-      } else if (state.tab !== "book" && !state.histLoaded) {
+      if (state.tab !== "book" && !state.histLoaded) {
         state.histLoaded = true;
         void loadExtras().then(render);
       }
     };
   });
-
-  if (state.profile && (state.tab === "parcel" || state.tab === "food" || state.tab === "grocery")) {
-    bindSuperEvents(sb, state.tab, state.profile, state.pickup, searchPlaces, render, toast);
-  }
 
   document.querySelectorAll<HTMLElement>("[data-amode]").forEach((b) => {
     b.onclick = () => {
@@ -1663,7 +1650,7 @@ async function onLoggedIn() {
   }
 }
 
-const APP_VERSION = "1.0.3";
+const APP_VERSION = "1.0.2";
 const VERSION_MANIFEST_URL =
   "https://raw.githubusercontent.com/undercoverking360-svg/CRWO-RIDE/main/docs/version.json";
 

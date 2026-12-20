@@ -24,7 +24,6 @@ import {
 import AppHeader from "@/components/AppHeader";
 import AuthPanel from "@/components/AuthPanel";
 import CustomerPanelExtras from "@/components/CustomerPanelExtras";
-import CustomerSuperTabs from "@/components/CustomerSuperTabs";
 import HelpSupportBox from "@/components/HelpSupportBox";
 import RideChat from "@/components/RideChat";
 import { useLanguage } from "@/components/LanguageProvider";
@@ -77,7 +76,7 @@ export default function RidePage() {
   const { t } = useLanguage();
   const [authLoading, setAuthLoading] = useState(true);
   const [profile, setProfile] = useState<Profile | null>(null);
-  const [custTab, setCustTab] = useState<"book" | "parcel" | "food" | "grocery" | "history" | "profile">("book");
+  const [custTab, setCustTab] = useState<"book" | "history" | "profile">("book");
   const [authInitialMode, setAuthInitialMode] = useState<"signin" | "signup">(
     "signin"
   );
@@ -477,11 +476,7 @@ export default function RidePage() {
       bike: calculateFare(km, rateCards.bike),
       auto: calculateFare(km, rateCards.auto),
       cab: calculateFare(km, rateCards.cab),
-      van: calculateFare(km, rateCards.van),
-      truck: calculateFare(km, rateCards.truck),
-      hyva: calculateFare(km, rateCards.hyva),
-      container: calculateFare(km, rateCards.container),
-    } as Record<VehicleType, number>;
+    };
   }, [route?.distanceKm, rateCards]);
 
   async function handleBookRide() {
@@ -996,15 +991,12 @@ export default function RidePage() {
             )}
           </div>
         ) : (
-          /* ================= BOOKING / PARCEL / FOOD / GROCERY / HISTORY / PROFILE ================= */
+          /* ================= BOOKING / HISTORY / PROFILE ================= */
           <div className="space-y-4">
-            <div className="grid grid-cols-3 gap-1 rounded-2xl border border-slate-800 bg-slate-900/90 p-1 sm:grid-cols-6">
+            <div className="grid grid-cols-3 gap-1 rounded-2xl border border-slate-800 bg-slate-900/90 p-1">
               {(
                 [
                   { id: "book", label: "Book Ride" },
-                  { id: "parcel", label: "Parcel" },
-                  { id: "food", label: "Food" },
-                  { id: "grocery", label: "Grocery" },
                   { id: "history", label: "History" },
                   { id: "profile", label: "Profile" },
                 ] as const
@@ -1024,9 +1016,7 @@ export default function RidePage() {
               ))}
             </div>
 
-            {custTab === "parcel" || custTab === "food" || custTab === "grocery" ? (
-              <CustomerSuperTabs tab={custTab} profile={profile} pickup={pickup} />
-            ) : custTab !== "book" ? (
+            {custTab !== "book" ? (
               <CustomerPanelExtras
                 tab={custTab}
                 profile={profile}
