@@ -584,6 +584,12 @@ function activeRideHtml(): string {
             : ""
         }
 
+        ${
+          st === "accepted" || st === "arrived"
+            ? `<button id="btn-cap-cancel-ride" type="button" class="w-full rounded-xl border border-red-500/35 bg-red-500/10 py-2.5 text-xs font-bold text-red-300">Cancel Ride</button>`
+            : ""
+        }
+
         <div class="surface-base rounded-2xl border border-slate-800 bg-slate-950 p-3 space-y-2">
           <p class="text-[11px] font-bold text-slate-400">IN-APP PRIVACY CHAT</p>
           <div id="chat-box" class="max-h-32 overflow-y-auto space-y-1 text-xs">
@@ -1100,6 +1106,28 @@ async function syncActiveRide(ride: any) {
   subscribeChat(ride.id);
 }
 
+async function handleCaptainActiveRideUpdate(latest: any) {
+  if (!latest || !state.activeRide || latest.id !== state.activeRide.id) return;
+  if (latest.status === "cancelled") {
+    await syncActiveRide(null);
+    await loadHistory();
+    void notifyNative("Ride Cancelled", "Customer cancelled the ride.");
+    toast("Customer cancelled the ride.");
+    render();
+    return;
+  }
+  if (latest.status === "completed") {
+    await syncActiveRide(null);
+    await loadHistory();
+    render();
+    return;
+  }
+  if (latest.status !== state.activeRide.status) {
+    state.activeRide = latest;
+    render();
+  }
+}
+
 async function onLoggedIn() {
   if (!state.user) return;
   const p = await sb.from("profiles").select("*").eq("id", state.user.id).maybeSingle();
@@ -1125,7 +1153,12 @@ async function onLoggedIn() {
   if (state.ridesCh) sb.removeChannel(state.ridesCh);
   state.ridesCh = sb
     .channel("cap-rides-rt")
-    .on("postgres_changes", { event: "*", schema: "public", table: "rides" }, async () => {
+    .on("postgres_changes", { event: "*", schema: "public", table: "rides" }, async (payload) => {
+      const row = (payload.new || payload.old) as any;
+      if (state.activeRide && row && row.id === state.activeRide.id) {
+        await handleCaptainActiveRideUpdate(payload.new as any);
+        return;
+      }
       await loadIncomingRides();
       render();
     })
@@ -1133,11 +1166,16 @@ async function onLoggedIn() {
 
   if (state.pollTimer) clearInterval(state.pollTimer);
   state.pollTimer = window.setInterval(async () => {
-    if (state.profile?.is_online && !state.activeRide) {
+    if (state.activeRide) {
+      const rr = await sb.from("rides").select("*").eq("id", state.activeRide.id).maybeSingle();
+      if (rr.data) await handleCaptainActiveRideUpdate(rr.data);
+      return;
+    }
+    if (state.profile?.is_online) {
       await loadIncomingRides();
       render();
     }
-  }, 3500);
+  }, 3000);
 
   if (state.gpsTimer) clearInterval(state.gpsTimer);
   state.gpsTimer = window.setInterval(() => {
@@ -1377,6 +1415,25 @@ function bindEvents() {
       .select("*")
       .single();
     if (res.data) state.activeRide = res.data;
+    render();
+  });
+
+  document.getElementById("btn-cap-cancel-ride")?.addEventListener("click", async () => {
+    if (!state.activeRide) return;
+    const res = await sb
+      .from("rides")
+      .update({ status: "cancelled" })
+      .eq("id", state.activeRide.id)
+      .in("status", ["accepted", "arrived"])
+      .select("*")
+      .maybeSingle();
+    if (res.error) {
+      toast(res.error.message);
+      return;
+    }
+    await syncActiveRide(null);
+    await loadHistory();
+    toast("Ride cancelled.");
     render();
   });
 
