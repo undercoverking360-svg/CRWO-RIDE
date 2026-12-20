@@ -1,16 +1,23 @@
 {
   "customer": {
+    "latestVersion": "1.0.3",
+    "minSupportedVersion": "1.0.3",
+    "forceUpdate": true,
+    "apkUrl": "https://github.com/undercoverking360-svg/CRWO-RIDE/releases/download/v1.0-customer/CRWO-Customer.apk",
+    "notes": "CRWO Super App User v1.0.3: Ride, Parcel, Food & Grocery ordering, Cart & Reorder, Privacy Mode & Force Update."
+  },
+  "rider": {
     "latestVersion": "1.0.2",
     "minSupportedVersion": "1.0.2",
     "forceUpdate": true,
-    "apkUrl": "https://github.com/undercoverking360-svg/CRWO-RIDE/releases/download/v1.0-customer/CRWO-Customer.apk",
-    "notes": "Latest CRWO User build with Force Update protection, Privacy Mode, 5-Star Ratings & Ola Maps."
-  },
-  "rider": {
-    "latestVersion": "1.0.1",
-    "minSupportedVersion": "1.0.1",
-    "forceUpdate": true,
     "apkUrl": "https://github.com/undercoverking360-svg/CRWO-RIDE/releases/download/v1.0-rider/CRWO-Rider.apk",
-    "notes": "Latest CRWO Rider build with Force Update protection, Wallet Graph, Pending Docs & 5-Star Ratings."
+    "notes": "CRWO Rider v1.0.2: Ride, Parcel & Food/Grocery deliveries, Floating Cash (Rs 1000 limit), Extended Vehicles & Ratings."
+  },
+  "merchant": {
+    "latestVersion": "1.0.0",
+    "minSupportedVersion": "1.0.0",
+    "forceUpdate": true,
+    "apkUrl": "https://github.com/undercoverking360-svg/CRWO-RIDE/releases/download/v1.0-merchant/CRWO-Merchant.apk",
+    "notes": "CRWO Merchant v1.0.0: Live Radar with Temple Bell, Catalog Management, Wallet Graph, Cash Confirmation & Force Update."
   }
 }

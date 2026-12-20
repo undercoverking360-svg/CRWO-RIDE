@@ -1,5 +1,5 @@
 create table if not exists public.app_config (
-  app_key text primary key check (app_key in ('customer', 'rider')),
+  app_key text primary key check (app_key in ('customer', 'rider', 'merchant')),
   latest_version text not null,
   min_supported_version text not null,
   force_update boolean not null default true,
@@ -27,19 +27,27 @@ insert into public.app_config (app_key, latest_version, min_supported_version, f
 values
   (
     'customer',
-    '1.0.2',
-    '1.0.2',
+    '1.0.3',
+    '1.0.3',
     true,
     'https://github.com/undercoverking360-svg/CRWO-RIDE/releases/download/v1.0-customer/CRWO-Customer.apk',
-    'Latest CRWO User build with Force Update protection, Privacy Mode, 5-Star Ratings & Ola Maps.'
+    'CRWO Super App User v1.0.3: Ride, Parcel, Food & Grocery ordering, Cart & Reorder, Privacy Mode & Force Update.'
   ),
   (
     'rider',
-    '1.0.1',
-    '1.0.1',
+    '1.0.2',
+    '1.0.2',
     true,
     'https://github.com/undercoverking360-svg/CRWO-RIDE/releases/download/v1.0-rider/CRWO-Rider.apk',
-    'Latest CRWO Rider build with Force Update protection, Wallet Graph, Pending Docs & 5-Star Ratings.'
+    'CRWO Rider v1.0.2: Ride, Parcel & Food/Grocery deliveries, Floating Cash (Rs 1000 limit), Extended Vehicles & Ratings.'
+  ),
+  (
+    'merchant',
+    '1.0.0',
+    '1.0.0',
+    true,
+    'https://github.com/undercoverking360-svg/CRWO-RIDE/releases/download/v1.0-merchant/CRWO-Merchant.apk',
+    'CRWO Merchant v1.0.0: Live Radar with Temple Bell, Catalog Management, Wallet Graph, Cash Confirmation & Force Update.'
   )
 on conflict (app_key) do update set
   latest_version = excluded.latest_version,

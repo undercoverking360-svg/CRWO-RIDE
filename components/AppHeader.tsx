@@ -161,6 +161,24 @@ export default function AppHeader({ userName, onSignOut }: AppHeaderProps) {
                   Download CRWO-Rider.apk
                 </a>
               </div>
+
+              <div className="rounded-2xl border border-slate-800 bg-slate-950 p-4 space-y-2.5">
+                <div className="flex items-center justify-between">
+                  <div>
+                    <p className="text-sm font-black text-white">CRWO Merchant (Vendor App)</p>
+                    <p className="text-[11px] text-slate-400">Food &amp; Grocery Shop Radar • 0% Commission</p>
+                  </div>
+                </div>
+                <a
+                  href="https://github.com/undercoverking360-svg/CRWO-RIDE/releases/download/v1.0-merchant/CRWO-Merchant.apk"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="flex w-full items-center justify-center gap-2 rounded-xl border border-sky-400/50 bg-sky-400 py-2.5 text-xs font-black text-slate-950 transition hover:bg-sky-300"
+                >
+                  <Download className="h-4 w-4" />
+                  Download CRWO-Merchant.apk
+                </a>
+              </div>
             </div>
           </div>
         </div>
