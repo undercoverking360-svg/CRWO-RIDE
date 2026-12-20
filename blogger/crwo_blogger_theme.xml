@@ -455,19 +455,31 @@
 
   function footerHtml() {
     var t = tr();
+    var tagline = state.lang === "hi" ? "वाहन मालिकों के साथ कमीशन-मुक्त सवारी" : "Commission-free Ride With Owners";
     return (
-      '<footer class="surface-base mt-auto border-t border-slate-800/80 bg-slate-950">' +
-        '<div class="mx-auto flex max-w-6xl flex-col items-start justify-between gap-4 px-4 py-7 sm:flex-row sm:items-center">' +
-          '<div class="flex items-center gap-2"><span class="flex h-7 w-7 items-center justify-center rounded-lg bg-emerald-500 text-slate-950 text-xs font-black">⚡</span><span class="txt-main text-sm font-black text-white">CRWO</span><span class="txt-sub text-xs text-slate-400">· Commission-free Ride With Owners</span></div>' +
-          '<div class="flex flex-wrap gap-x-5 gap-y-2 text-xs txt-sub text-slate-400">' +
-            '<a href="#/ride" class="hover:text-emerald-400">' + esc(t.ride) + '</a>' +
-            '<a href="#/captain" class="hover:text-emerald-400">' + esc(t.captain) + '</a>' +
-            '<a href="#/admin" class="hover:text-emerald-400">' + esc(t.admin) + '</a>' +
-            '<a href="#/about" class="hover:text-emerald-400">' + esc(t.about) + '</a>' +
-            '<a href="#/contact" class="hover:text-emerald-400">' + esc(t.contact) + '</a>' +
-            '<a href="#/privacy" class="hover:text-emerald-400">' + esc(t.privacy) + '</a>' +
-            '<a href="#/terms" class="hover:text-emerald-400">' + esc(t.terms) + '</a>' +
+      '<footer class="surface-base mt-auto border-t border-slate-800/80 bg-slate-950/95">' +
+        '<div class="mx-auto max-w-6xl px-4 py-8">' +
+          '<div class="flex flex-col items-start justify-between gap-6 sm:flex-row sm:items-center">' +
+            '<div class="flex items-center gap-2.5">' +
+              '<span class="flex h-8 w-8 items-center justify-center rounded-xl bg-emerald-500 text-slate-950 text-sm font-black">⚡</span>' +
+              '<div>' +
+                '<span class="txt-main text-sm font-black tracking-tight text-white">CRWO</span>' +
+                '<span class="mx-2 text-slate-600">•</span>' +
+                '<span class="txt-sub text-xs text-slate-400">' + esc(tagline) + '</span>' +
+              '</div>' +
+            '</div>' +
+            '<div class="flex flex-wrap items-center gap-x-5 gap-y-2 text-xs font-medium txt-sub text-slate-400">' +
+              '<a href="#/ride" class="transition hover:text-emerald-400">' + esc(t.ride) + '</a>' +
+              '<a href="#/captain" class="transition hover:text-emerald-400">' + esc(t.captain) + '</a>' +
+              '<a href="#/admin" class="transition hover:text-emerald-400">' + esc(t.admin) + '</a>' +
+              '<span class="hidden h-3 w-px bg-slate-700 sm:inline-block"></span>' +
+              '<a href="#/about" class="transition hover:text-emerald-400">' + esc(t.about) + '</a>' +
+              '<a href="#/contact" class="transition hover:text-emerald-400">' + esc(t.contact) + '</a>' +
+              '<a href="#/privacy" class="transition hover:text-emerald-400">' + esc(t.privacy) + '</a>' +
+              '<a href="#/terms" class="transition hover:text-emerald-400">' + esc(t.terms) + '</a>' +
+            '</div>' +
           '</div>' +
+          '<p class="mt-6 border-t border-slate-800/60 pt-4 text-center text-[11px] text-slate-500 sm:text-left">© 2026 CRWO — ' + esc(tagline) + '</p>' +
         '</div>' +
       '</footer>'
     );
@@ -609,32 +621,94 @@
     var t = tr();
     if (type === "contact") {
       return (
-        '<div class="mx-auto w-full max-w-3xl px-4 py-12">' +
-          '<a href="#/" class="txt-em text-xs font-semibold text-emerald-400">← Back to Home</a>' +
-          '<h1 class="txt-main mt-4 text-3xl font-black text-white">' + esc(t.contact) + '</h1>' +
-          '<p class="txt-sub mt-2 text-sm text-slate-400">Support Gmail: <a href="mailto:' + CONFIG.SUPPORT_EMAIL + '" class="txt-em font-semibold text-emerald-400">' + CONFIG.SUPPORT_EMAIL + '</a> · Emergency: <a href="tel:112" class="font-bold text-red-400">112</a></p>' +
-          '<form id="contact-form" class="surface-card mt-6 space-y-3 rounded-3xl border border-emerald-500/20 bg-slate-900 p-6">' +
-            '<input name="name" required="required" placeholder="Full Name" class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2.5 text-sm text-white"/>' +
-            '<input name="email" type="email" required="required" placeholder="Email Address" class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2.5 text-sm text-white"/>' +
-            '<select name="topic" class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2.5 text-sm text-white"><option>General Support</option><option>Owner KYC Verification</option><option>Safety Report</option><option>City Partnership</option></select>' +
-            '<textarea name="message" rows="4" required="required" placeholder="Write your message..." class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2.5 text-sm text-white"></textarea>' +
-            '<button type="submit" class="w-full rounded-xl bg-emerald-500 py-3 text-sm font-black text-slate-950 hover:bg-emerald-400">Send Message</button>' +
-            '<p id="contact-status" class="hidden text-xs font-semibold"></p>' +
-          '</form>' +
+        '<div class="mx-auto w-full max-w-4xl px-4 pb-16 pt-10">' +
+          '<a href="#/" class="txt-em inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-400">← Back to Home</a>' +
+          '<div class="mt-5">' +
+            '<span class="inline-flex rounded-full border border-emerald-500/30 bg-emerald-500/10 px-3 py-1 text-[11px] font-bold uppercase tracking-wider text-emerald-300">Contact Us</span>' +
+            '<h1 class="txt-main mt-3 text-3xl font-black tracking-tight text-white sm:text-5xl">We are here to help.</h1>' +
+            '<p class="txt-sub mt-3 text-sm text-slate-400">Reach out for ride support, owner KYC verification help, safety feedback, or city partnerships.</p>' +
+          '</div>' +
+          '<div class="mt-8 grid gap-6 md:grid-cols-5">' +
+            '<div class="space-y-3 md:col-span-2">' +
+              '<div class="surface-card rounded-2xl border border-slate-800 bg-slate-900/70 p-4">' +
+                '<span class="txt-em text-lg">✉️</span>' +
+                '<h2 class="txt-main mt-2 text-sm font-bold text-white">Support Gmail</h2>' +
+                '<a href="mailto:' + CONFIG.SUPPORT_EMAIL + '" class="txt-em mt-1 block break-all text-xs font-semibold text-emerald-400 hover:underline">' + CONFIG.SUPPORT_EMAIL + '</a>' +
+              '</div>' +
+              '<div class="surface-card rounded-2xl border border-slate-800 bg-slate-900/70 p-4">' +
+                '<span class="txt-em text-lg">🕒</span>' +
+                '<h2 class="txt-main mt-2 text-sm font-bold text-white">Support Hours</h2>' +
+                '<p class="txt-sub mt-1 text-xs text-slate-400">Monday – Sunday, 8:00 AM to 10:00 PM IST</p>' +
+              '</div>' +
+              '<div class="rounded-2xl border border-red-500/30 bg-red-500/10 p-4">' +
+                '<span class="text-lg text-red-400">🛡️</span>' +
+                '<h2 class="txt-main mt-2 text-sm font-bold text-white">Emergency Safety</h2>' +
+                '<p class="txt-sub mt-1 text-xs text-slate-300">For immediate on-trip emergencies, dial India\'s national helpline.</p>' +
+                '<a href="tel:112" class="mt-3 inline-flex items-center gap-1.5 rounded-xl bg-red-500 px-3 py-1.5 text-xs font-bold text-white">📞 Call 112</a>' +
+              '</div>' +
+            '</div>' +
+            '<div class="surface-card rounded-3xl border border-emerald-500/20 bg-slate-900/75 p-6 md:col-span-3">' +
+              '<form id="contact-form" class="space-y-3.5">' +
+                '<h2 class="txt-main text-base font-bold text-white">Send a Message</h2>' +
+                '<div class="grid gap-3 sm:grid-cols-2">' +
+                  '<input name="name" required="required" placeholder="Full Name" class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2.5 text-xs text-white focus:border-emerald-500 focus:outline-none"/>' +
+                  '<input name="email" type="email" required="required" placeholder="Email Address" class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2.5 text-xs text-white focus:border-emerald-500 focus:outline-none"/>' +
+                '</div>' +
+                '<select name="topic" class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2.5 text-xs text-white focus:border-emerald-500 focus:outline-none"><option>General Support</option><option>Owner KYC Verification</option><option>Safety Feedback / Report</option><option>City Partnership</option></select>' +
+                '<textarea name="message" rows="4" required="required" placeholder="How can we help?" class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2.5 text-xs text-white focus:border-emerald-500 focus:outline-none"></textarea>' +
+                '<button type="submit" class="w-full rounded-xl bg-emerald-500 py-3 text-xs font-black text-slate-950 hover:bg-emerald-400">Submit Message</button>' +
+                '<p id="contact-status" class="hidden text-xs font-semibold"></p>' +
+              '</form>' +
+            '</div>' +
+          '</div>' +
         '</div>'
       );
     }
-    var titles = { about: t.about, privacy: t.privacy, terms: t.terms };
-    var bodies = {
-      about: '<p class="txt-sub text-sm leading-relaxed text-slate-300">CRWO (Commission-free Ride With Owners) connects commuters directly with verified bike, auto, and cab owners. First year commission is ₹0—every rupee goes directly to the owner via Cash or UPI.</p>',
-      privacy: '<p class="txt-sub text-sm leading-relaxed text-slate-300">We collect only name, phone, email, ride coordinates, and owner KYC documents required for verification. KYC documents are stored in encrypted private cloud storage and viewed only by authorized administrators via temporary secure links. Payments happen directly between customer and owner. Contact: <strong class="txt-em text-emerald-400">' + CONFIG.SUPPORT_EMAIL + '</strong>.</p>',
-      terms: '<p class="txt-sub text-sm leading-relaxed text-slate-300">CRWO is a direct connector between passengers and independent vehicle owners. Owners must complete mandatory Aadhaar, PAN, and RC KYC (DL, Insurance, and PUC within 12 months). First year commission is 0%. Passengers verify the vehicle number and share the 4-digit OTP only with their assigned owner. Dial 112 in emergencies.</p>'
-    };
+
+    if (type === "about") {
+      var pillars = [
+        { ic: "₹", ti: "100% Direct Earnings", de: "Passengers pay vehicle owners directly via Cash or UPI with zero gateway cuts or locked wallets." },
+        { ic: "🛡️", ti: "Verified Safety First", de: "Mandatory Aadhaar, PAN, and RC verification plus 4-digit ride OTP, live GPS, in-app privacy chat, and 1-tap SOS (112)." },
+        { ic: "📱", ti: "Smart Mapping & Routing", de: "Fast address search, live map previews, accurate road distances, and turn-by-turn navigation keep fares fair and low." },
+        { ic: "🤝", ti: "Community Trust", de: "Passengers can save trusted Favorite Owners for repeat daily commutes in their own neighborhood." }
+      ];
+      return (
+        '<div class="mx-auto w-full max-w-4xl px-4 pb-16 pt-10">' +
+          '<a href="#/" class="txt-em text-xs font-semibold text-emerald-400">← Back to Home</a>' +
+          '<div class="mt-5"><span class="inline-flex rounded-full border border-emerald-500/30 bg-emerald-500/10 px-3 py-1 text-[11px] font-bold uppercase tracking-wider text-emerald-300">' + esc(t.about) + '</span>' +
+          '<h1 class="txt-main mt-3 text-3xl font-black tracking-tight text-white sm:text-5xl">Built so the person driving keeps every rupee.</h1>' +
+          '<p class="txt-sub mt-4 text-base leading-relaxed text-slate-400">CRWO (Commission-free Ride With Owners) connects commuters directly with verified vehicle owners — bikes, autos, and cabs — without surge pricing or heavy platform commissions.</p></div>' +
+          '<div class="surface-card mt-10 rounded-3xl border border-emerald-500/20 bg-slate-900/75 p-6"><h2 class="txt-main text-lg font-bold text-white">🎯 Our Mission</h2><p class="txt-sub mt-3 text-sm leading-relaxed text-slate-300">Traditional ride-hailing platforms deduct 25%–30% on every trip while charging riders surge fees. CRWO replaces that model with direct peer-to-peer rides, 0% commission in the first year, and transparent per-kilometer rate cards.</p></div>' +
+          '<div class="mt-8 grid gap-4 sm:grid-cols-2">' + pillars.map(function (p) {
+            return '<div class="surface-card rounded-2xl border border-slate-800 bg-slate-900/60 p-5"><div class="flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-500/10 text-emerald-400 font-black">' + p.ic + '</div><h3 class="txt-main mt-3 text-base font-bold text-white">' + p.ti + '</h3><p class="txt-sub mt-1.5 text-xs leading-relaxed text-slate-400">' + p.de + '</p></div>';
+          }).join("") + '</div>' +
+        '</div>'
+      );
+    }
+
+    var isPriv = type === "privacy";
+    var secList = isPriv ? [
+      { t: "1. Information We Collect", b: "We collect your name, phone number, email address, ride pickup/drop coordinates, and—for vehicle owners—vehicle type, vehicle number, direct UPI ID, and KYC verification documents (mandatory Aadhaar, PAN, and RC; optional DL, Insurance, and PUC)." },
+      { t: "2. Location & GPS Usage", b: "Customer GPS coordinates are used strictly for pickup detection and route fare estimation. Online owners share live coordinates every 15 seconds solely to match nearby rides and display arrival progress." },
+      { t: "3. KYC Document Protection", b: "Uploaded KYC images are compressed and stored inside encrypted private cloud storage. Administrators view documents strictly through temporary secure verification links." },
+      { t: "4. Payments & Financial Data", b: "CRWO does not process card payments, operate locked wallets, or store banking passwords. Fares are settled directly between passenger and vehicle owner via cash or direct UPI." },
+      { t: "5. Third-Party Sharing & Deletion", b: "We never sell personal data to advertisers. You may request account review or permanent data deletion anytime by emailing " + CONFIG.SUPPORT_EMAIL + "." }
+    ] : [
+      { t: "1. Platform Role", b: "CRWO operates as a direct technology connector between passengers and independent vehicle owners. Owners are responsible for maintaining roadworthy vehicles, lawful operation, and safe driving practices." },
+      { t: "2. 0% First-Year Commission & Direct Settlement", b: "CRWO charges 0% commission on rides during the first year. Passengers settle 100% of the calculated fare directly with the owner via cash or the owner's UPI ID." },
+      { t: "3. Owner KYC & 12-Month Optional Window", b: "Aadhaar, PAN, and Vehicle RC verification are mandatory before going online. Optional compliance documents (DL, Insurance, and PUC) must be uploaded within 12 months of approval." },
+      { t: "4. Trip Safety, OTP & Emergency Use", b: "Passengers must verify the vehicle number and share the 4-digit start OTP only with their assigned owner at pickup. In emergencies, dial 112 immediately." },
+      { t: "5. Cancellations & Account Enforcement", b: "Administrators may suspend or block accounts that submit falsified KYC records or engage in unsafe conduct. For disputes, email " + CONFIG.SUPPORT_EMAIL + "." }
+    ];
+
     return (
-      '<div class="mx-auto w-full max-w-3xl px-4 py-12">' +
+      '<div class="mx-auto w-full max-w-3xl px-4 pb-16 pt-10">' +
         '<a href="#/" class="txt-em text-xs font-semibold text-emerald-400">← Back to Home</a>' +
-        '<h1 class="txt-main mt-4 text-3xl font-black text-white">' + esc(titles[type]) + '</h1>' +
-        '<div class="surface-card mt-6 rounded-3xl border border-slate-800 bg-slate-900 p-6">' + bodies[type] + '</div>' +
+        '<h1 class="txt-main mt-4 text-3xl font-black tracking-tight text-white sm:text-4xl">CRWO ' + esc(isPriv ? t.privacy : t.terms) + '</h1>' +
+        '<p class="txt-sub mt-2 text-xs text-slate-400">Last updated: December 2026</p>' +
+        '<div class="mt-8 space-y-4">' + secList.map(function (s) {
+          return '<div class="surface-card rounded-2xl border border-slate-800 bg-slate-900/65 p-5"><h2 class="txt-main text-sm font-bold text-white">' + s.t + '</h2><p class="txt-sub mt-2 text-xs leading-relaxed text-slate-400">' + s.b + '</p></div>';
+        }).join("") + '</div>' +
       '</div>'
     );
   }

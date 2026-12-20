@@ -1,0 +1,1649 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>CRWO — Commission-free Ride With Owners</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      darkMode: "class",
+      theme: { extend: { fontFamily: { sans: ["Inter", "system-ui", "sans-serif"] } } }
+    };
+  </script>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <link rel="stylesheet" href="./style.css" />
+</head>
+<body class="bg-slate-950 text-slate-100 antialiased">
+  <div id="crwo-root" class="min-h-screen flex flex-col">
+    <div style="display:flex;align-items:center;justify-content:center;min-height:100vh;color:#10b981;font-family:sans-serif;font-weight:700;">
+      Loading CRWO...
+    </div>
+  </div>
+  <script>
+(function () {
+  "use strict";
+
+  // ===================== PUBLIC CLIENT CONFIG =====================
+  // Note: Only public publishable key (RLS-protected) & public webhook URL.
+  var CONFIG = {
+    SUPABASE_URL: "https://fkwncejhcahnqfmvbban.supabase.co",
+    SUPABASE_KEY: "sb_publishable_ougFJF3b3r8NXwn3b53LxQ_jcjZwPpW",
+    ADMIN_EMAIL: "admin@ride.in",
+    SUPPORT_EMAIL: "crwosupport@gmail.com",
+    GMAIL_WEBHOOK: "https://script.google.com/macros/s/AKfycbw26uFd59r5B3mRNv1ijWOq3DLptCBXCAWsS_r9XdYFKoASr6me0upGT-IjtTXjXoZ3/exec",
+    HERO_IMG: "https://cdn.jsdelivr.net/gh/undercoverking360-svg/CRWO-RIDE@main/public/images/hero-street.jpg",
+    OWNER_IMG: "https://cdn.jsdelivr.net/gh/undercoverking360-svg/CRWO-RIDE@main/public/images/owner-scooter.jpg",
+    OLA_MAPS_KEY: "" // Optional: paste domain-restricted Ola Maps key before uploading to Blogger
+  };
+
+  var sb = window.supabase.createClient(CONFIG.SUPABASE_URL, CONFIG.SUPABASE_KEY, {
+    auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: false }
+  });
+
+  // ===================== 8 PURE LANGUAGES =====================
+  var LANGS = [
+    { code: "en", label: "English" },
+    { code: "hi", label: "हिन्दी" },
+    { code: "or", label: "ଓଡ଼ିଆ" },
+    { code: "bn", label: "বাংলা" },
+    { code: "gu", label: "ગુજરાતી" },
+    { code: "ta", label: "தமிழ்" },
+    { code: "te", label: "తెలుగు" },
+    { code: "mr", label: "मराठी" }
+  ];
+
+  var I18N = {
+    en: {
+      ride: "Ride", captain: "Captain", admin: "Admin", book: "Book a Ride",
+      heroBadge: "1st Year 0% Commission · Direct UPI to Owners",
+      heroTitle: "0% Commission for Riders. Fair Fares for Customers.",
+      heroDesc: "Book a bike, auto, or cab directly with verified owners. Zero surge loot, zero middleman cut, and 100% of every rupee paid via Cash or direct UPI.",
+      ownerCta: "Join as Owner (₹0 Cut)",
+      calcEyebrow: "Transparent Fare Math", calcTitle: "Other apps take 25%. CRWO takes ₹0.",
+      calcSub: "Slide the fare to see how much extra stays with the vehicle owner per ride and over 200 monthly rides.",
+      otherApp: "Typical Apps (25% Cut)", crwoApp: "CRWO (₹0 Commission)",
+      pays: "Passenger pays", comm: "Commission", keeps: "Owner keeps",
+      howEyebrow: "How CRWO Works", howTitle: "Three simple steps from street to destination.",
+      s1t: "Pick route & transparent fare", s1d: "GPS pickup and instant road distance show the exact Bike, Auto, or Cab fare before you book.",
+      s2t: "Match directly with a verified owner", s2d: "Every owner passes Aadhaar, PAN, and RC verification. Start safely with a 4-digit OTP and free in-app chat.",
+      s3t: "Pay 100% directly via UPI or cash", s3d: "No wallet locks or gateway fees. Keep a transparent receipt showing ₹0 commission.",
+      portals: "Open a CRWO Portal", about: "About Us", contact: "Contact Us", privacy: "Privacy Policy", terms: "Terms & Conditions",
+      bike: "Bike", auto: "Auto", cab: "Cab", signIn: "Sign In", signUp: "Create Account", signOut: "Sign Out",
+      whereTo: "Where would you like to go?", pickup: "Pickup (GPS)", drop: "Drop Location", refreshGps: "Refresh GPS"
+    },
+    hi: {
+      ride: "सवारी", captain: "चालक", admin: "प्रशासन", book: "सवारी बुक करें",
+      heroBadge: "प्रथम वर्ष 0% कमीशन · सीधा यूपीआई भुगतान",
+      heroTitle: "चालकों के लिए 0% कमीशन। यात्रियों के लिए उचित किराया।",
+      heroDesc: "सत्यापित बाइक, ऑटो या कार मालिकों से सीधी सवारी बुक करें। कोई बिचौलिया कटौती नहीं, 100% किराया नकद या सीधे यूपीआई से दें।",
+      ownerCta: "मालिक के रूप में जुड़ें (₹0 कमीशन)",
+      calcEyebrow: "पारदर्शी किराया गणित", calcTitle: "अन्य ऐप 25% लेते हैं। CRWO ₹0 लेता है।",
+      calcSub: "स्लाइडर घुमाकर देखें कि हर सवारी और 200 मासिक सवारियों पर मालिक की कितनी बचत होती है।",
+      otherApp: "अन्य ऐप (25% कटौती)", crwoApp: "CRWO (₹0 कमीशन)",
+      pays: "यात्री भुगतान", comm: "कमीशन", keeps: "मालिक को मिलता है",
+      howEyebrow: "कार्यप्रणाली", howTitle: "सड़क से गंतव्य तक तीन सरल चरण।",
+      s1t: "मार्ग और पारदर्शी किराया चुनें", s1d: "जीपीएस पिकअप और सड़क दूरी से पुष्टि से पहले सटीक किराया देखें।",
+      s2t: "सत्यापित मालिक से सीधा मिलान", s2d: "आधार, पैन और आरसी सत्यापन, 4-अंकीय ओटीपी और निःशुल्क निजी चैट।",
+      s3t: "यूपीआई या नकद से 100% सीधा भुगतान", s3d: "कोई वॉलेट लॉक या शुल्क नहीं। ₹0 कमीशन की पारदर्शी रसीद प्राप्त करें।",
+      portals: "CRWO पोर्टल खोलें", about: "हमारे बारे में", contact: "संपर्क करें", privacy: "गोपनीयता नीति", terms: "नियम और शर्तें",
+      bike: "बाइक", auto: "ऑटो", cab: "कार", signIn: "लॉग इन", signUp: "नया खाता", signOut: "लॉग आउट",
+      whereTo: "आपको कहाँ जाना है?", pickup: "पिकअप (जीपीएस)", drop: "गंतव्य स्थान", refreshGps: "जीपीएस ताज़ा करें"
+    },
+    or: {
+      ride: "ଯାତ୍ରା", captain: "ଚାଳକ", admin: "ପ୍ରଶାସନ", book: "ଯାତ୍ରା ବୁକ୍ କରନ୍ତୁ",
+      heroBadge: "ପ୍ରଥମ ବର୍ଷ 0% କମିଶନ · ସିଧା ୟୁପିଆଇ",
+      heroTitle: "ଚାଳକଙ୍କ ପାଇଁ 0% କମିଶନ। ଯାତ୍ରୀଙ୍କ ପାଇଁ ଉଚିତ ଭଡ଼ା।",
+      heroDesc: "ଯାଞ୍ଚିତ ବାଇକ୍, ଅଟୋ ବା କାର୍ ମାଲିକଙ୍କ ସହ ସିଧା ଯାତ୍ରା। 100% ଭଡ଼ା ନଗଦ ବା ସିଧା ୟୁପିଆଇରେ ଦିଅନ୍ତୁ।",
+      ownerCta: "ମାଲିକ ଭାବେ ଯୋଗ ଦିଅନ୍ତୁ",
+      calcEyebrow: "ସ୍ୱଚ୍ଛ ଭଡ଼ା ହିସାବ", calcTitle: "ଅନ୍ୟ ଆପ୍ 25% ନିଅନ୍ତି। CRWO ₹0।",
+      calcSub: "ପ୍ରତି ଯାତ୍ରା ଓ 200 ମାସିକ ଯାତ୍ରାରେ ଅତିରିକ୍ତ ଆୟ ଦେଖନ୍ତୁ।",
+      otherApp: "ଅନ୍ୟ ଆପ୍ (25%)", crwoApp: "CRWO (₹0 କମିଶନ)",
+      pays: "ଯାତ୍ରୀ ଦିଅନ୍ତି", comm: "କମିଶନ", keeps: "ମାଲିକ ରଖନ୍ତି",
+      howEyebrow: "କିପରି କାମ କରେ", howTitle: "ତିନୋଟି ସରଳ ପଦକ୍ଷେପ।",
+      s1t: "ମାର୍ଗ ଓ ଭଡ଼ା ବାଛନ୍ତୁ", s1d: "ଜିପିଏସ୍ ପିକଅପ୍ ଓ ସଠିକ୍ ଭଡ଼ା ଆଗରୁ ଦେଖନ୍ତୁ।",
+      s2t: "ଯାଞ୍ଚିତ ମାଲିକଙ୍କ ସହ ଯୋଗାଯୋଗ", s2d: "ଆଧାର, ପ୍ୟାନ୍ ଓ ଆରସି ଯାଞ୍ଚିତ ମାଲିକ ଏବଂ 4-ଅଙ୍କ ଓଟିପି।",
+      s3t: "100% ସିଧା ପେମେଣ୍ଟ", s3d: "ୟୁପିଆଇ ବା ନଗଦରେ ₹0 କମିଶନ ସହ ଦିଅନ୍ତୁ।",
+      portals: "CRWO ପୋର୍ଟାଲ୍", about: "ଆମ ବିଷୟରେ", contact: "ଯୋଗାଯୋଗ", privacy: "ଗୋପନୀୟତା ନୀତି", terms: "ନିୟମ ଓ ସର୍ତ୍ତାବଳୀ",
+      bike: "ବାଇକ୍", auto: "ଅଟୋ", cab: "କାର୍", signIn: "ଲଗ୍ ଇନ୍", signUp: "ନୂଆ ଖାତା", signOut: "ଲଗ୍ ଆଉଟ୍",
+      whereTo: "କେଉଁଠାକୁ ଯିବାକୁ ଚାହାଁନ୍ତି?", pickup: "ପିକଅପ୍", drop: "ଗନ୍ତବ୍ୟ", refreshGps: "ଜିପିଏସ୍ ସତେଜ"
+    },
+    bn: {
+      ride: "যাত্রা", captain: "চালক", admin: "প্রশাসন", book: "যাত্রা বুক করুন",
+      heroBadge: "প্রথম বছর 0% কমিশন · সরাসরি ইউপিআই",
+      heroTitle: "চালকদের জন্য 0% কমিশন। যাত্রীদের জন্য ন্যায্য ভাড়া।",
+      heroDesc: "যাচাইকৃত বাইক, অটো বা গাড়ি মালিকদের সাথে সরাসরি যাত্রা। 100% ভাড়া নগদ বা সরাসরি ইউপিআই-তে।",
+      ownerCta: "মালিক হিসেবে যোগ দিন",
+      calcEyebrow: "স্বচ্ছ ভাড়ার হিসাব", calcTitle: "অন্য অ্যাপ 25% নেয়। CRWO ₹0।",
+      calcSub: "প্রতিটি যাত্রায় ও মাসে 200 যাত্রায় মালিকের আয় দেখুন।",
+      otherApp: "অন্য অ্যাপ (25%)", crwoApp: "CRWO (₹0 কমিশন)",
+      pays: "যাত্রী দেন", comm: "কমিশন", keeps: "মালিক পান",
+      howEyebrow: "কিভাবে কাজ করে", howTitle: "তিনটি সহজ ধাপ।",
+      s1t: "পথ ও ভাড়া বাছুন", s1d: "জিপিএস পিকআপ ও সঠিক দূরত্বের ভাড়া আগে দেখুন।",
+      s2t: "যাচাইকৃত মালিকের সাথে সংযোগ", s2d: "আধার, প্যান, আরসি যাচাই ও 4-অঙ্কের ওটিপি নিরাপত্তা।",
+      s3t: "100% সরাসরি পরিশোধ", s3d: "নগদ বা ইউপিআই-তে কোনো ফি ছাড়াই।",
+      portals: "CRWO পোর্টাল", about: "আমাদের সম্পর্কে", contact: "যোগাযোগ করুন", privacy: "গোপনীয়তা নীতি", terms: "শর্তাবলী",
+      bike: "বাইক", auto: "অটো", cab: "গাড়ি", signIn: "লগ ইন", signUp: "নতুন অ্যাকাউন্ট", signOut: "লগ আউট",
+      whereTo: "কোথায় যেতে চান?", pickup: "পিকআপ", drop: "গন্তব্য", refreshGps: "জিপিএস রিফ্রেশ"
+    },
+    gu: {
+      ride: "સવારી", captain: "ચાલક", admin: "પ્રશાસન", book: "સવારી બુક કરો",
+      heroBadge: "પ્રથમ વર્ષ 0% કમિશન · સીધું યુપીઆઈ",
+      heroTitle: "ચાલકો માટે 0% કમિશન. મુસાફરો માટે યોગ્ય ભાડું.",
+      heroDesc: "ચકાસાયેલા વાહન માલિકો સાથે સીધી સવારી. 100% ભાડું રોકડ અથવા સીધા યુપીઆઈથી.",
+      ownerCta: "માલિક તરીકે જોડાઓ",
+      calcEyebrow: "પારદર્શક ભાડા ગણતરી", calcTitle: "અન્ય એપ 25% લે છે. CRWO ₹0.",
+      calcSub: "દર સવારી અને 200 માસિક સવારીઓ પર બચત જુઓ.",
+      otherApp: "અન્ય એપ (25%)", crwoApp: "CRWO (₹0 કમિશન)",
+      pays: "મુસાફર ચૂકવે", comm: "કમિશન", keeps: "માલિક રાખે",
+      howEyebrow: "કેવી રીતે કામ કરે", howTitle: "ત્રણ સરળ પગલાં.",
+      s1t: "માર્ગ અને ભાડું પસંદ કરો", s1d: "જીપીએસ પિકઅપ અને ચોક્કસ ભાડું પહેલેથી જુઓ.",
+      s2t: "ચકાસાયેલા માલિક સાથે જોડાણ", s2d: "આધાર, પાન, આરસી ચકાસણી અને 4-અંક ઓટીપી.",
+      s3t: "100% સીધી ચુકવણી", s3d: "રોકડ અથવા યુપીઆઈથી કોઈ ચાર્જ વગર.",
+      portals: "CRWO પોર્ટલ", about: "અમારા વિશે", contact: "સંપર્ક કરો", privacy: "ગોપનીયતા નીતિ", terms: "નિયમો અને શરતો",
+      bike: "બાઇક", auto: "રીક્ષા", cab: "કાર", signIn: "લૉગ ઇન", signUp: "નવું ખાતું", signOut: "લૉગ આઉટ",
+      whereTo: "ક્યાં જવું છે?", pickup: "પિકઅપ", drop: "ગંતવ્ય", refreshGps: "જીપીએસ તાજું કરો"
+    },
+    ta: {
+      ride: "பயணம்", captain: "ஓட்டுநர்", admin: "நிர்வாகம்", book: "பயணம் முன்பதிவு",
+      heroBadge: "முதல் ஆண்டு 0% கமிஷன் · நேரடி யுபிஐ",
+      heroTitle: "ஓட்டுநர்களுக்கு 0% கமிஷன். பயணிகளுக்கு நியாயமான கட்டணம்.",
+      heroDesc: "சரிபார்க்கப்பட்ட உரிமையாளர்களுடன் நேரடி பயணம். 100% கட்டணம் ரொக்கம் அல்லது யுபிஐ மூலம்.",
+      ownerCta: "உரிமையாளராக சேரவும்",
+      calcEyebrow: "கட்டணக் கணக்கு", calcTitle: "பிற செயலிகள் 25%. CRWO ₹0.",
+      calcSub: "200 மாதாந்திர பயணங்களில் உரிமையாளர் சேமிப்பைப் பாருங்கள்.",
+      otherApp: "பிற செயலிகள் (25%)", crwoApp: "CRWO (₹0 கமிஷன்)",
+      pays: "பயணி செலுத்துவது", comm: "கமிஷன்", keeps: "உரிமையாளர் பெறுவது",
+      howEyebrow: "செயல்படும் விதம்", howTitle: "மூன்று எளிய படிகள்.",
+      s1t: "வழியும் கட்டணமும்", s1d: "ஜிபிஎஸ் மூலம் முன்பே சரியான கட்டணத்தைக் காண்க.",
+      s2t: "சரிபார்க்கப்பட்ட உரிமையாளர்", s2d: "ஆதார், பான், ஆர்சி மற்றும் 4-இலக்க ஓடிபி பாதுகாப்பு.",
+      s3t: "100% நேரடி செலுத்துகை", s3d: "ரொக்கம் அல்லது யுபிஐ மூலம் கூடுதல் கட்டணம் இன்றி.",
+      portals: "CRWO தளம்", about: "எங்களைப் பற்றி", contact: "தொடர்பு கொள்ள", privacy: "தனியுரிமை", terms: "விதிமுறைகள்",
+      bike: "இருசக்கரம்", auto: "ஆட்டோ", cab: "கார்", signIn: "உள்நுழைக", signUp: "புதிய கணக்கு", signOut: "வெளியேறு",
+      whereTo: "எங்கே செல்ல வேண்டும்?", pickup: "தொடக்கம்", drop: "சேரும் இடம்", refreshGps: "ஜிபிஎஸ் புதுப்பி"
+    },
+    te: {
+      ride: "ప్రయాణం", captain: "డ్రైవర్", admin: "నిర్వహణ", book: "ప్రయాణం బుక్ చేయండి",
+      heroBadge: "మొదటి ఏడాది 0% కమీషన్ · నేరుగా యూపీఐ",
+      heroTitle: "డ్రైవర్లకు 0% కమీషన్. ప్రయాణికులకు న్యాయమైన ఛార్జీలు.",
+      heroDesc: "ధృవీకరించిన యజమానులతో నేరుగా ప్రయాణం. 100% ఛార్జీ నగదు లేదా యూపీఐ ద్వారా.",
+      ownerCta: "యజమానిగా చేరండి",
+      calcEyebrow: "ఛార్జీ లెక్క", calcTitle: "ఇతర యాప్‌లు 25%. CRWO ₹0.",
+      calcSub: "200 నెలవారీ ప్రయాణాల్లో యజమాని పొదుపు చూడండి.",
+      otherApp: "ఇతర యాప్‌లు (25%)", crwoApp: "CRWO (₹0 కమీషన్)",
+      pays: "ప్రయాణికుడు చెల్లించేది", comm: "కమీషన్", keeps: "యజమానికి మిగిలేది",
+      howEyebrow: "పని విధానం", howTitle: "మూడు సులభ దశలు.",
+      s1t: "మార్గం & ఛార్జీ", s1d: "జీపీఎస్ ద్వారా ముందే ఖచ్చితమైన ఛార్జీ చూడండి.",
+      s2t: "ధృవీకరించిన యజమాని", s2d: "ఆధార్, పాన్, ఆర్సీ మరియు 4-అంకెల ఓటీపీ.",
+      s3t: "100% నేరుగా చెల్లింపు", s3d: "నగదు లేదా యూపీఐ ద్వారా అదనపు రుసుము లేకుండా.",
+      portals: "CRWO పోర్టల్", about: "మా గురించి", contact: "సంప్రదించండి", privacy: "గోప్యత", terms: "నిబంధనలు",
+      bike: "బైక్", auto: "ఆటో", cab: "కారు", signIn: "లాగ్ ఇన్", signUp: "కొత్త ఖాతా", signOut: "లాగ్ అవుట్",
+      whereTo: "ఎక్కడికి వెళ్ళాలి?", pickup: "పికప్", drop: "గమ్యం", refreshGps: "జీపీఎస్ రిఫ్రెష్"
+    },
+    mr: {
+      ride: "प्रवास", captain: "चालक", admin: "प्रशासन", book: "प्रवास बुक करा",
+      heroBadge: "पहिले वर्ष 0% कमिशन · थेट यूपीआय",
+      heroTitle: "चालकांसाठी 0% कमिशन. प्रवाशांसाठी योग्य भाडे.",
+      heroDesc: "पडताळलेल्या मालकांसोबत थेट प्रवास. 100% भाडे रोख किंवा थेट यूपीआयने.",
+      ownerCta: "मालक म्हणून सामील व्हा",
+      calcEyebrow: "पारदर्शक गणित", calcTitle: "इतर अ‍ॅप 25%. CRWO ₹0.",
+      calcSub: "200 मासिक प्रवासांत मालकाची बचत पहा.",
+      otherApp: "इतर अ‍ॅप (25%)", crwoApp: "CRWO (₹0 कमिशन)",
+      pays: "प्रवासी देतो", comm: "कमिशन", keeps: "मालकाला मिळते",
+      howEyebrow: "कार्यपद्धती", howTitle: "तीन सोप्या पायऱ्या.",
+      s1t: "मार्ग व भाडे निवडा", s1d: "जीपीएसने आधीच अचूक भाडे पहा.",
+      s2t: "पडताळलेल्या मालकाशी जुळणी", s2d: "आधार, पॅन, आरसी पडताळणी व 4-अंकी ओटीपी.",
+      s3t: "100% थेट पेमेंट", s3d: "रोख किंवा यूपीआयने कोणतेही शुल्क न घेता.",
+      portals: "CRWO पोर्टल", about: "आमच्याबद्दल", contact: "संपर्क साधा", privacy: "गोपनीयता धोरण", terms: "अटी व शर्ती",
+      bike: "दुचाकी", auto: "रिक्षा", cab: "कार", signIn: "लॉग इन", signUp: "नवीन खाते", signOut: "लॉग आउट",
+      whereTo: "कुठे जायचे आहे?", pickup: "पिकअप", drop: "गंतव्य", refreshGps: "जीपीएस ताजे करा"
+    }
+  };
+
+  // ===================== STATE =====================
+  var state = {
+    lang: localStorage.getItem("crwo_lang") || "en",
+    theme: localStorage.getItem("crwo_theme") || "dark",
+    route: (location.hash.replace(/^#/, "") || "/").split("?")[0],
+    sampleFare: 180,
+    rateCards: {
+      bike: { vehicle_type: "bike", base_fare: 15, per_km_rate: 6, min_fare: 20 },
+      auto: { vehicle_type: "auto", base_fare: 25, per_km_rate: 10, min_fare: 30 },
+      cab: { vehicle_type: "cab", base_fare: 45, per_km_rate: 14, min_fare: 60 }
+    },
+    profile: null,
+    userEmail: "",
+    authLoaded: false,
+    authMode: "signin",
+    pickup: null,
+    drop: null,
+    dropResults: [],
+    routeInfo: null,
+    selectedVehicle: "bike",
+    activeRide: null,
+    assignedOwner: null,
+    chatMsgs: [],
+    isFavorite: false,
+    riderKyc: null,
+    incomingRides: [],
+    captainStats: { rides: 0, earned: 0 },
+    captainCustomer: null,
+    adminTab: "pending",
+    adminOwners: [],
+    adminKyc: [],
+    adminRides: [],
+    tickerSetting: null,
+    tickerEditLang: "all",
+    gpsTimer: null,
+    activeChannels: [],
+    map: null,
+    mapLayer: null,
+    riderMarker: null,
+    riderVeh: null
+  };
+
+  function tr() { return I18N[state.lang] || I18N.en; }
+  function esc(s) {
+    return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) {
+      return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c];
+    });
+  }
+  function toast(msg) {
+    var el = document.getElementById("crwo-toast");
+    if (!el) return;
+    el.textContent = msg;
+    el.classList.remove("hidden");
+    clearTimeout(toast._t);
+    toast._t = setTimeout(function () { el.classList.add("hidden"); }, 3200);
+  }
+  function applyTheme() {
+    var root = document.documentElement;
+    root.classList.remove("dark", "light");
+    root.classList.add(state.theme);
+    localStorage.setItem("crwo_theme", state.theme);
+  }
+  function clearChannels() {
+    while (state.activeChannels.length) {
+      try { sb.removeChannel(state.activeChannels.pop()); } catch (e) {}
+    }
+  }
+  function go(path) {
+    if (location.hash !== "#" + path) location.hash = "#" + path;
+    else { state.route = path; render(); }
+  }
+  function calcFare(km, v) {
+    var c = state.rateCards[v] || state.rateCards.bike;
+    return Math.round(Math.max(Number(c.base_fare) + Math.max(0, km) * Number(c.per_km_rate), Number(c.min_fare)));
+  }
+  function haversineKm(a, b, c, d) {
+    var r = Math.PI / 180;
+    var val = Math.cos(a * r) * Math.cos(c * r) * Math.cos((d - b) * r) + Math.sin(a * r) * Math.sin(c * r);
+    return Number((6371 * Math.acos(Math.min(1, Math.max(-1, val))) * 1.3).toFixed(2));
+  }
+  function playBeep() {
+    try {
+      var Ctx = window.AudioContext || window.webkitAudioContext;
+      if (!Ctx) return;
+      var ctx = new Ctx(), o = ctx.createOscillator(), g = ctx.createGain();
+      o.type = "triangle"; o.frequency.setValueAtTime(880, ctx.currentTime);
+      g.gain.setValueAtTime(0.18, ctx.currentTime); g.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.35);
+      o.connect(g); g.connect(ctx.destination); o.start(); o.stop(ctx.currentTime + 0.36);
+    } catch (e) {}
+  }
+  function compressImage(file) {
+    return new Promise(function (resolve) {
+      if (!file.type.startsWith("image/")) { resolve(file); return; }
+      var url = URL.createObjectURL(file), img = new Image();
+      img.onload = function () {
+        var scale = img.naturalWidth > 1200 ? 1200 / img.naturalWidth : 1;
+        var w = Math.round(img.naturalWidth * scale), h = Math.round(img.naturalHeight * scale);
+        var cv = document.createElement("canvas"); cv.width = w; cv.height = h;
+        var cx = cv.getContext("2d"); cx.fillStyle = "#fff"; cx.fillRect(0, 0, w, h); cx.drawImage(img, 0, 0, w, h);
+        cv.toBlob(function (blob) {
+          URL.revokeObjectURL(url);
+          if (!blob) { resolve(file); return; }
+          resolve(new File([blob], file.name.replace(/\.[^/.]+$/, "") + ".jpg", { type: "image/jpeg" }));
+        }, "image/jpeg", 0.72);
+      };
+      img.onerror = function () { URL.revokeObjectURL(url); resolve(file); };
+      img.src = url;
+    });
+  }
+  function fmtDate(iso) {
+    if (!iso) return "—";
+    var d = new Date(iso);
+    return isNaN(d.getTime()) ? "—" : d.toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" });
+  }
+  function gmapUrl(lat, lng) {
+    return "https://www.google.com/maps/dir/?api=1&destination=" + encodeURIComponent(lat + "," + lng) + "&travelmode=driving";
+  }
+
+  // ===================== SHARED HEADER & FOOTER =====================
+  var WELCOME_TICKER = {
+    en: "Welcome to CRWO! Thank you for joining India's 0% Commission Ride With Owners community — 100% fair fares directly via Cash or UPI.",
+    hi: "CRWO में आपका हार्दिक स्वागत है! भारत के 0% कमीशन सवारी परिवार से जुड़ने के लिए धन्यवाद — 100% किराया सीधे नकद या यूपीआई द्वारा।",
+    or: "CRWO ରେ ଆପଣଙ୍କୁ ହାର୍ଦ୍ଦିକ ସ୍ୱାଗତ! ଭାରତର 0% କମିଶନ ଯାତ୍ରା ପରିବାରରେ ଯୋଗ ଦେଇଥିବାରୁ ଧନ୍ୟବାଦ — 100% ଭଡ଼ା ସିଧା ନଗଦ ବା ୟୁପିଆଇରେ।",
+    bn: "CRWO-তে আপনাকে আন্তরিক স্বাগতম! ভারতের 0% কমিশন যাত্রা পরিবারে যোগ দেওয়ার জন্য ধন্যবাদ — 100% ভাড়া সরাসরি নগদ বা ইউপিআই-তে।",
+    gu: "CRWO માં આપનું હાર્દિક સ્વાગત છે! ભારતના 0% કમિશન સવારી પરિવારમાં જોડાવા બદલ આભાર — 100% ભાડું સીધું રોકડ અથવા યુપીઆઈથી.",
+    ta: "CRWO-விற்கு அன்புடன் வரவேற்கிறோம்! இந்தியாவின் 0% கமிஷன் பயணக் குடும்பத்தில் இணைந்தமைக்கு நன்றி — 100% கட்டணம் நேரடியாக உரிமையாளருக்கே.",
+    te: "CRWO కి హృదయపూర్వక స్వాగతం! భారతదేశపు 0% కమీషన్ ప్రయాణ కుటుంబంలో చేరినందుకు ధన్యవాదాలు — 100% ఛార్జీ నేరుగా యజమానికే.",
+    mr: "CRWO मध्ये आपले मनःपूर्वक स्वागत आहे! भारताच्या 0% कमिशन प्रवास परिवारात सामील झाल्याबद्दल धन्यवाद — 100% भाडे थेट रोख किंवा यूपीआयने."
+  };
+
+  function getTickerText() {
+    var s = state.tickerSetting;
+    if (s) {
+      var lTxt = s.ticker_i18n && s.ticker_i18n[state.lang] ? String(s.ticker_i18n[state.lang]).trim() : "";
+      if (lTxt) return { text: lTxt, custom: true };
+      var gTxt = s.ticker_message ? String(s.ticker_message).trim() : "";
+      if (gTxt) return { text: gTxt, custom: true };
+    }
+    return { text: WELCOME_TICKER[state.lang] || WELCOME_TICKER.en, custom: false };
+  }
+
+  function tickerHtml() {
+    var info = getTickerText();
+    var icon = info.custom ? "📢" : "✨";
+    var pill = '<span class="inline-flex items-center gap-2 px-8 text-xs font-semibold tracking-wide text-emerald-50"><span>' + icon + '</span><span>' + esc(info.text) + '</span></span>';
+    return '<div class="crwo-ticker-bar py-2" role="region" aria-label="Latest announcement"><div class="crwo-ticker-track">' + pill + pill + '</div></div>';
+  }
+
+  function headerHtml() {
+    var t = tr(), r = state.route;
+    var nav = [
+      { p: "/ride", l: t.ride },
+      { p: "/captain", l: t.captain },
+      { p: "/admin", l: t.admin }
+    ];
+    return (
+      '<header class="surface-base sticky top-0 z-50 border-b border-emerald-500/15 bg-slate-950/90 backdrop-blur-lg">' +
+        '<div class="mx-auto flex h-14 max-w-6xl items-center justify-between gap-2 px-3 sm:px-4">' +
+          '<a href="#/" class="flex items-center gap-2 shrink-0">' +
+            '<span class="flex h-8 w-8 items-center justify-center rounded-xl bg-emerald-500 text-slate-950 font-black shadow-lg shadow-emerald-500/25"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M13 2L3 14h7l-1 8 10-12h-7l1-8z"/></svg></span>' +
+            '<span class="leading-tight"><span class="txt-main block text-sm font-black tracking-tight text-white">CRWO</span><span class="hidden text-[10px] font-medium text-emerald-400 sm:block">0% Commission</span></span>' +
+          '</a>' +
+          '<nav class="surface-card flex items-center gap-0.5 rounded-xl border border-slate-800 bg-slate-900 p-1">' +
+            nav.map(function (i) {
+              var act = r === i.p;
+              return '<a href="#' + i.p + '" class="whitespace-nowrap rounded-lg px-2.5 py-1 text-[11px] font-semibold transition sm:px-3 sm:text-xs ' + (act ? 'bg-emerald-500 text-slate-950' : 'txt-sub text-slate-300 hover:text-white') + '">' + esc(i.l) + '</a>';
+            }).join("") +
+          '</nav>' +
+          '<div class="flex items-center gap-1.5 shrink-0">' +
+            '<button id="btn-theme" type="button" title="Dark / Light" class="surface-card inline-flex h-8 w-8 items-center justify-center rounded-xl border border-emerald-500/30 bg-slate-900 text-emerald-300">' +
+              (state.theme === "light"
+                ? '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>'
+                : '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/></svg>') +
+            '</button>' +
+            '<div class="relative flex items-center">' +
+              '<select id="sel-lang" class="surface-card h-8 rounded-xl border border-emerald-500/30 bg-slate-900 px-2.5 text-xs font-semibold text-emerald-300 outline-none">' +
+                LANGS.map(function (l) {
+                  return '<option value="' + l.code + '"' + (state.lang === l.code ? ' selected="selected"' : '') + '>' + esc(l.label) + '</option>';
+                }).join("") +
+              '</select>' +
+            '</div>' +
+            (state.profile ? '<span class="hidden max-w-[110px] truncate text-xs text-slate-300 md:inline">' + esc(state.profile.full_name) + '</span>' : '') +
+            (state.profile ? '<button id="btn-signout" type="button" title="' + esc(t.signOut) + '" class="surface-card inline-flex h-8 w-8 items-center justify-center rounded-xl border border-slate-800 bg-slate-900 text-slate-400 hover:border-red-500/40 hover:text-red-400"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg></button>' : '') +
+          '</div>' +
+        '</div>' +
+        tickerHtml() +
+      '</header>'
+    );
+  }
+
+  function footerHtml() {
+    var t = tr();
+    var tagline = state.lang === "hi" ? "वाहन मालिकों के साथ कमीशन-मुक्त सवारी" : "Commission-free Ride With Owners";
+    return (
+      '<footer class="surface-base mt-auto border-t border-slate-800/80 bg-slate-950/95">' +
+        '<div class="mx-auto max-w-6xl px-4 py-8">' +
+          '<div class="flex flex-col items-start justify-between gap-6 sm:flex-row sm:items-center">' +
+            '<div class="flex items-center gap-2.5">' +
+              '<span class="flex h-8 w-8 items-center justify-center rounded-xl bg-emerald-500 text-slate-950 text-sm font-black">⚡</span>' +
+              '<div>' +
+                '<span class="txt-main text-sm font-black tracking-tight text-white">CRWO</span>' +
+                '<span class="mx-2 text-slate-600">•</span>' +
+                '<span class="txt-sub text-xs text-slate-400">' + esc(tagline) + '</span>' +
+              '</div>' +
+            '</div>' +
+            '<div class="flex flex-wrap items-center gap-x-5 gap-y-2 text-xs font-medium txt-sub text-slate-400">' +
+              '<a href="#/ride" class="transition hover:text-emerald-400">' + esc(t.ride) + '</a>' +
+              '<a href="#/captain" class="transition hover:text-emerald-400">' + esc(t.captain) + '</a>' +
+              '<a href="#/admin" class="transition hover:text-emerald-400">' + esc(t.admin) + '</a>' +
+              '<span class="hidden h-3 w-px bg-slate-700 sm:inline-block"></span>' +
+              '<a href="#/about" class="transition hover:text-emerald-400">' + esc(t.about) + '</a>' +
+              '<a href="#/contact" class="transition hover:text-emerald-400">' + esc(t.contact) + '</a>' +
+              '<a href="#/privacy" class="transition hover:text-emerald-400">' + esc(t.privacy) + '</a>' +
+              '<a href="#/terms" class="transition hover:text-emerald-400">' + esc(t.terms) + '</a>' +
+            '</div>' +
+          '</div>' +
+          '<p class="mt-6 border-t border-slate-800/60 pt-4 text-center text-[11px] text-slate-500 sm:text-left">© 2026 CRWO — ' + esc(tagline) + '</p>' +
+        '</div>' +
+      '</footer>'
+    );
+  }
+
+  // ===================== AUTH PANEL =====================
+  function authFormHtml(roleType, hideSignup, heading, sub) {
+    var t = tr();
+    var mode = hideSignup ? "signin" : state.authMode;
+    var isRider = roleType === "rider";
+    return (
+      '<div class="surface-card mx-auto w-full max-w-md rounded-3xl border border-emerald-500/25 bg-slate-900/90 p-6 shadow-2xl">' +
+        '<div class="mb-5 text-center">' +
+          '<div class="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-emerald-500/15 text-2xl">' + (isRider ? "🏍️" : "🛡️") + '</div>' +
+          '<h2 class="txt-main text-xl font-black text-white">' + esc(heading) + '</h2>' +
+          '<p class="txt-sub mt-1 text-xs text-slate-400">' + esc(sub) + '</p>' +
+        '</div>' +
+        (hideSignup
+          ? '<div class="mb-4 rounded-xl border border-emerald-500/25 bg-emerald-500/10 py-2 text-center text-xs font-semibold text-emerald-400">🔒 Authorized Login Only</div>'
+          : '<div class="mb-4 grid grid-cols-2 rounded-xl border border-slate-800 bg-slate-950 p-1">' +
+              '<button type="button" data-authmode="signin" class="rounded-lg py-2 text-xs font-bold ' + (mode === "signin" ? 'bg-emerald-500 text-slate-950' : 'txt-sub text-slate-400') + '">' + esc(t.signIn) + '</button>' +
+              '<button type="button" data-authmode="signup" class="rounded-lg py-2 text-xs font-bold ' + (mode === "signup" ? 'bg-emerald-500 text-slate-950' : 'txt-sub text-slate-400') + '">' + esc(t.signUp) + '</button>' +
+            '</div>'
+        ) +
+        '<form id="auth-form" data-role="' + roleType + '" data-mode="' + mode + '" class="space-y-3">' +
+          (mode === "signup"
+            ? '<input name="full_name" required="required" placeholder="Full Name" class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2.5 text-sm text-white outline-none focus:border-emerald-500"/>' +
+              '<input name="phone" type="tel" required="required" placeholder="Mobile Number (10 digits)" class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2.5 text-sm text-white outline-none focus:border-emerald-500"/>'
+            : '') +
+          '<input name="email" type="email" required="required" placeholder="Email Address" class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2.5 text-sm text-white outline-none focus:border-emerald-500"/>' +
+          '<input name="password" type="password" minlength="6" required="required" placeholder="Password (min 6 chars)" class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2.5 text-sm text-white outline-none focus:border-emerald-500"/>' +
+          (mode === "signup" && isRider
+            ? '<div class="rounded-2xl border border-emerald-500/20 bg-emerald-950/20 p-3 space-y-2.5">' +
+                '<p class="txt-em text-xs font-semibold text-emerald-300">Vehicle &amp; Direct UPI (100% Fare to You)</p>' +
+                '<select name="vehicle_type" class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white"><option value="bike">🏍️ Bike</option><option value="auto">🛺 Auto</option><option value="cab">🚗 Cab</option></select>' +
+                '<input name="vehicle_number" required="required" placeholder="Vehicle No. (e.g. DL01AB1234)" class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs uppercase text-white"/>' +
+                '<input name="upi_id" required="required" placeholder="Direct UPI ID (e.g. name@upi)" class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white"/>' +
+              '</div>'
+            : '') +
+          '<p id="auth-err" class="hidden rounded-xl border border-red-500/30 bg-red-500/10 px-3 py-2 text-xs text-red-400"></p>' +
+          '<button type="submit" class="w-full rounded-xl bg-emerald-500 py-3 text-sm font-black text-slate-950 hover:bg-emerald-400">' + (mode === "signin" ? esc(t.signIn) : (isRider ? 'Register as Owner (₹0 Cut)' : 'Create Customer Account')) + '</button>' +
+        '</form>' +
+      '</div>'
+    );
+  }
+
+  // ===================== LANDING VIEW =====================
+  function landingView() {
+    var t = tr(), f = state.sampleFare, cut = Math.round(f * 0.25), keep = f - cut, mo = cut * 200;
+    var rc = state.rateCards;
+    return (
+      '<section class="hero-wrap relative overflow-hidden border-b border-emerald-500/15">' +
+        '<div class="absolute inset-0 bg-cover bg-center" style="background-image:url(\'' + CONFIG.HERO_IMG + '\')"></div>' +
+        '<div class="absolute inset-0 bg-gradient-to-r from-slate-950 via-slate-950/90 to-slate-950/45"></div>' +
+        '<div class="relative z-10 mx-auto max-w-6xl px-4 pb-16 pt-20 sm:pb-24 sm:pt-28">' +
+          '<div class="max-w-2xl">' +
+            '<span class="inline-flex items-center gap-2 rounded-full border border-emerald-400/30 bg-emerald-500/15 px-3.5 py-1 text-xs font-semibold text-emerald-300">● ' + esc(t.heroBadge) + '</span>' +
+            '<h1 class="txt-hero mt-5 text-4xl font-black leading-[1.08] tracking-tight sm:text-6xl">' + esc(t.heroTitle) + '</h1>' +
+            '<p class="txt-hero-sub mt-5 max-w-xl text-base leading-relaxed sm:text-lg">' + esc(t.heroDesc) + '</p>' +
+            '<div class="mt-8 flex flex-col gap-3 sm:flex-row">' +
+              '<a href="#/ride" class="inline-flex items-center justify-center rounded-xl bg-emerald-500 px-6 py-3.5 text-sm font-extrabold text-slate-950 hover:bg-emerald-400">' + esc(t.book) + ' →</a>' +
+              '<a href="#/captain" class="inline-flex items-center justify-center rounded-xl border border-slate-500/50 bg-slate-900/75 px-6 py-3.5 text-sm font-bold text-white hover:border-emerald-400">' + esc(t.ownerCta) + '</a>' +
+            '</div>' +
+            '<div class="txt-hero-sub mt-9 flex flex-wrap gap-x-5 gap-y-2 text-xs">' +
+              '<span><strong class="txt-hero">' + esc(t.bike) + '</strong> · ₹' + rc.bike.base_fare + ' base · ₹' + rc.bike.per_km_rate + '/km</span>' +
+              '<span><strong class="txt-hero">' + esc(t.auto) + '</strong> · ₹' + rc.auto.base_fare + ' base · ₹' + rc.auto.per_km_rate + '/km</span>' +
+              '<span><strong class="txt-hero">' + esc(t.cab) + '</strong> · ₹' + rc.cab.base_fare + ' base · ₹' + rc.cab.per_km_rate + '/km</span>' +
+            '</div>' +
+          '</div>' +
+        '</div>' +
+      '</section>' +
+
+      '<section class="surface-base border-b border-slate-800/70 py-16">' +
+        '<div class="mx-auto grid max-w-6xl items-center gap-8 px-4 lg:grid-cols-12">' +
+          '<div class="lg:col-span-5">' +
+            '<p class="txt-em text-xs font-bold uppercase tracking-wider text-emerald-400">' + esc(t.calcEyebrow) + '</p>' +
+            '<h2 class="txt-main mt-2 text-3xl font-black text-white">' + esc(t.calcTitle) + '</h2>' +
+            '<p class="txt-sub mt-3 text-sm text-slate-400">' + esc(t.calcSub) + '</p>' +
+            '<div class="surface-card mt-6 rounded-2xl border border-slate-800 bg-slate-900 p-5">' +
+              '<div class="flex items-center justify-between"><span class="txt-sub text-xs text-slate-400">Trip Fare</span><span id="calc-fare-val" class="txt-main font-mono text-2xl font-black text-white">₹' + f + '</span></div>' +
+              '<input id="calc-slider" type="range" min="40" max="600" step="10" value="' + f + '" class="crwo-slider mt-4 w-full"/>' +
+              '<div class="mt-2 flex justify-between font-mono text-[10px] text-slate-500"><span>₹40</span><span>₹300</span><span>₹600</span></div>' +
+            '</div>' +
+          '</div>' +
+          '<div class="grid gap-4 sm:grid-cols-2 lg:col-span-7">' +
+            '<div class="surface-card rounded-2xl border border-slate-800 bg-slate-900 p-6">' +
+              '<p class="txt-sub text-xs font-semibold text-slate-400">' + esc(t.otherApp) + '</p>' +
+              '<div class="mt-5 space-y-2.5 text-xs">' +
+                '<div class="flex justify-between"><span class="txt-sub text-slate-400">' + esc(t.pays) + '</span><span id="o-pays" class="txt-main font-mono font-bold text-white">₹' + f + '</span></div>' +
+                '<div class="flex justify-between"><span class="txt-sub text-slate-400">' + esc(t.comm) + '</span><span id="o-cut" class="font-mono font-bold text-red-400">-₹' + cut + '</span></div>' +
+                '<div class="flex justify-between border-t border-slate-800 pt-2.5 text-sm font-bold"><span class="txt-main text-white">' + esc(t.keeps) + '</span><span id="o-keep" class="txt-main font-mono text-white">₹' + keep + '</span></div>' +
+              '</div>' +
+              '<div class="mt-5 h-2 rounded-full bg-slate-800"><div class="h-full w-3/4 rounded-full bg-slate-500"></div></div>' +
+            '</div>' +
+            '<div class="surface-card rounded-2xl border border-emerald-500/45 bg-emerald-500/10 p-6">' +
+              '<p class="txt-em text-xs font-bold text-emerald-400">' + esc(t.crwoApp) + '</p>' +
+              '<div class="mt-5 space-y-2.5 text-xs">' +
+                '<div class="flex justify-between"><span class="txt-sub text-slate-400">' + esc(t.pays) + '</span><span id="c-pays" class="txt-main font-mono font-bold text-white">₹' + f + '</span></div>' +
+                '<div class="flex justify-between"><span class="txt-sub text-slate-400">' + esc(t.comm) + '</span><span class="txt-em font-mono font-bold text-emerald-400">₹0</span></div>' +
+                '<div class="flex justify-between border-t border-slate-800 pt-2.5 text-sm font-bold"><span class="txt-main text-white">' + esc(t.keeps) + '</span><span id="c-keep" class="txt-em font-mono text-emerald-400">₹' + f + '</span></div>' +
+              '</div>' +
+              '<div class="mt-5 h-2 rounded-full bg-emerald-950"><div class="h-full w-full rounded-full bg-emerald-400"></div></div>' +
+              '<p id="c-save" class="txt-em mt-2 text-[11px] font-bold text-emerald-400">+₹' + cut + ' / ride · +₹' + mo.toLocaleString("en-IN") + ' / month (200 rides)</p>' +
+            '</div>' +
+          '</div>' +
+        '</div>' +
+      '</section>' +
+
+      '<section class="surface-base border-b border-slate-800/70 py-16">' +
+        '<div class="mx-auto grid max-w-6xl items-center gap-10 px-4 lg:grid-cols-12">' +
+          '<div class="lg:col-span-5"><img alt="CRWO Verified Owner" class="h-[340px] w-full rounded-3xl border border-emerald-500/20 object-cover shadow-2xl" src="' + CONFIG.OWNER_IMG + '"/></div>' +
+          '<div class="lg:col-span-7">' +
+            '<p class="txt-em text-xs font-bold uppercase tracking-wider text-emerald-400">' + esc(t.howEyebrow) + '</p>' +
+            '<h2 class="txt-main mt-2 text-3xl font-black text-white">' + esc(t.howTitle) + '</h2>' +
+            '<div class="mt-7 divide-y divide-slate-800/80">' +
+              '<div class="flex gap-4 py-4"><span class="txt-em font-mono font-black text-emerald-400">01.</span><div><h3 class="txt-main font-bold text-white">' + esc(t.s1t) + '</h3><p class="txt-sub mt-1 text-xs text-slate-400">' + esc(t.s1d) + '</p></div></div>' +
+              '<div class="flex gap-4 py-4"><span class="txt-em font-mono font-black text-emerald-400">02.</span><div><h3 class="txt-main font-bold text-white">' + esc(t.s2t) + '</h3><p class="txt-sub mt-1 text-xs text-slate-400">' + esc(t.s2d) + '</p></div></div>' +
+              '<div class="flex gap-4 py-4"><span class="txt-em font-mono font-black text-emerald-400">03.</span><div><h3 class="txt-main font-bold text-white">' + esc(t.s3t) + '</h3><p class="txt-sub mt-1 text-xs text-slate-400">' + esc(t.s3d) + '</p></div></div>' +
+            '</div>' +
+          '</div>' +
+        '</div>' +
+      '</section>' +
+
+      '<section class="surface-base py-16">' +
+        '<div class="mx-auto max-w-6xl px-4">' +
+          '<h2 class="txt-main text-3xl font-black text-white">' + esc(t.portals) + '</h2>' +
+          '<div class="mt-7 grid gap-4 md:grid-cols-3">' +
+            '<a href="#/ride" class="surface-card rounded-2xl border border-slate-800 bg-slate-900 p-6 hover:border-emerald-500/50"><p class="txt-em text-[11px] font-bold uppercase text-emerald-400">Customer App</p><h3 class="txt-main mt-3 text-xl font-bold text-white">' + esc(t.book) + '</h3><p class="txt-sub mt-2 text-xs text-slate-400">Live map, transparent fares, OTP safety, direct Cash/UPI, and private chat.</p><span class="txt-em mt-5 inline-block text-xs font-bold text-emerald-400">Open Ride App →</span></a>' +
+            '<a href="#/captain" class="surface-card rounded-2xl border border-slate-800 bg-slate-900 p-6 hover:border-emerald-500/50"><p class="txt-em text-[11px] font-bold uppercase text-emerald-400">Owner / Rider Portal</p><h3 class="txt-main mt-3 text-xl font-bold text-white">Drive &amp; Keep 100%</h3><p class="txt-sub mt-2 text-xs text-slate-400">KYC upload, live GPS dispatch, free navigation, and direct UPI payouts.</p><span class="txt-em mt-5 inline-block text-xs font-bold text-emerald-400">Open Owner Portal →</span></a>' +
+            '<a href="#/admin" class="surface-card rounded-2xl border border-slate-800 bg-slate-900 p-6 hover:border-emerald-500/50"><p class="txt-em text-[11px] font-bold uppercase text-emerald-400">Operations</p><h3 class="txt-main mt-3 text-xl font-bold text-white">Admin Console</h3><p class="txt-sub mt-2 text-xs text-slate-400">Review KYC documents, edit live rate cards, verify owners, and monitor rides.</p><span class="txt-em mt-5 inline-block text-xs font-bold text-emerald-400">Open Admin Console →</span></a>' +
+          '</div>' +
+        '</div>' +
+      '</section>'
+    );
+  }
+
+  // ===================== STATIC INFO & CONTACT PAGES =====================
+  function infoPageView(type) {
+    var t = tr();
+    if (type === "contact") {
+      return (
+        '<div class="mx-auto w-full max-w-4xl px-4 pb-16 pt-10">' +
+          '<a href="#/" class="txt-em inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-400">← Back to Home</a>' +
+          '<div class="mt-5">' +
+            '<span class="inline-flex rounded-full border border-emerald-500/30 bg-emerald-500/10 px-3 py-1 text-[11px] font-bold uppercase tracking-wider text-emerald-300">Contact Us</span>' +
+            '<h1 class="txt-main mt-3 text-3xl font-black tracking-tight text-white sm:text-5xl">We are here to help.</h1>' +
+            '<p class="txt-sub mt-3 text-sm text-slate-400">Reach out for ride support, owner KYC verification help, safety feedback, or city partnerships.</p>' +
+          '</div>' +
+          '<div class="mt-8 grid gap-6 md:grid-cols-5">' +
+            '<div class="space-y-3 md:col-span-2">' +
+              '<div class="surface-card rounded-2xl border border-slate-800 bg-slate-900/70 p-4">' +
+                '<span class="txt-em text-lg">✉️</span>' +
+                '<h2 class="txt-main mt-2 text-sm font-bold text-white">Support Gmail</h2>' +
+                '<a href="mailto:' + CONFIG.SUPPORT_EMAIL + '" class="txt-em mt-1 block break-all text-xs font-semibold text-emerald-400 hover:underline">' + CONFIG.SUPPORT_EMAIL + '</a>' +
+              '</div>' +
+              '<div class="surface-card rounded-2xl border border-slate-800 bg-slate-900/70 p-4">' +
+                '<span class="txt-em text-lg">🕒</span>' +
+                '<h2 class="txt-main mt-2 text-sm font-bold text-white">Support Hours</h2>' +
+                '<p class="txt-sub mt-1 text-xs text-slate-400">Monday – Sunday, 8:00 AM to 10:00 PM IST</p>' +
+              '</div>' +
+              '<div class="rounded-2xl border border-red-500/30 bg-red-500/10 p-4">' +
+                '<span class="text-lg text-red-400">🛡️</span>' +
+                '<h2 class="txt-main mt-2 text-sm font-bold text-white">Emergency Safety</h2>' +
+                '<p class="txt-sub mt-1 text-xs text-slate-300">For immediate on-trip emergencies, dial India\'s national helpline.</p>' +
+                '<a href="tel:112" class="mt-3 inline-flex items-center gap-1.5 rounded-xl bg-red-500 px-3 py-1.5 text-xs font-bold text-white">📞 Call 112</a>' +
+              '</div>' +
+            '</div>' +
+            '<div class="surface-card rounded-3xl border border-emerald-500/20 bg-slate-900/75 p-6 md:col-span-3">' +
+              '<form id="contact-form" class="space-y-3.5">' +
+                '<h2 class="txt-main text-base font-bold text-white">Send a Message</h2>' +
+                '<div class="grid gap-3 sm:grid-cols-2">' +
+                  '<input name="name" required="required" placeholder="Full Name" class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2.5 text-xs text-white focus:border-emerald-500 focus:outline-none"/>' +
+                  '<input name="email" type="email" required="required" placeholder="Email Address" class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2.5 text-xs text-white focus:border-emerald-500 focus:outline-none"/>' +
+                '</div>' +
+                '<select name="topic" class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2.5 text-xs text-white focus:border-emerald-500 focus:outline-none"><option>General Support</option><option>Owner KYC Verification</option><option>Safety Feedback / Report</option><option>City Partnership</option></select>' +
+                '<textarea name="message" rows="4" required="required" placeholder="How can we help?" class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2.5 text-xs text-white focus:border-emerald-500 focus:outline-none"></textarea>' +
+                '<button type="submit" class="w-full rounded-xl bg-emerald-500 py-3 text-xs font-black text-slate-950 hover:bg-emerald-400">Submit Message</button>' +
+                '<p id="contact-status" class="hidden text-xs font-semibold"></p>' +
+              '</form>' +
+            '</div>' +
+          '</div>' +
+        '</div>'
+      );
+    }
+
+    if (type === "about") {
+      var pillars = [
+        { ic: "₹", ti: "100% Direct Earnings", de: "Passengers pay vehicle owners directly via Cash or UPI with zero gateway cuts or locked wallets." },
+        { ic: "🛡️", ti: "Verified Safety First", de: "Mandatory Aadhaar, PAN, and RC verification plus 4-digit ride OTP, live GPS, in-app privacy chat, and 1-tap SOS (112)." },
+        { ic: "📱", ti: "Smart Mapping & Routing", de: "Fast address search, live map previews, accurate road distances, and turn-by-turn navigation keep fares fair and low." },
+        { ic: "🤝", ti: "Community Trust", de: "Passengers can save trusted Favorite Owners for repeat daily commutes in their own neighborhood." }
+      ];
+      return (
+        '<div class="mx-auto w-full max-w-4xl px-4 pb-16 pt-10">' +
+          '<a href="#/" class="txt-em text-xs font-semibold text-emerald-400">← Back to Home</a>' +
+          '<div class="mt-5"><span class="inline-flex rounded-full border border-emerald-500/30 bg-emerald-500/10 px-3 py-1 text-[11px] font-bold uppercase tracking-wider text-emerald-300">' + esc(t.about) + '</span>' +
+          '<h1 class="txt-main mt-3 text-3xl font-black tracking-tight text-white sm:text-5xl">Built so the person driving keeps every rupee.</h1>' +
+          '<p class="txt-sub mt-4 text-base leading-relaxed text-slate-400">CRWO (Commission-free Ride With Owners) connects commuters directly with verified vehicle owners — bikes, autos, and cabs — without surge pricing or heavy platform commissions.</p></div>' +
+          '<div class="surface-card mt-10 rounded-3xl border border-emerald-500/20 bg-slate-900/75 p-6"><h2 class="txt-main text-lg font-bold text-white">🎯 Our Mission</h2><p class="txt-sub mt-3 text-sm leading-relaxed text-slate-300">Traditional ride-hailing platforms deduct 25%–30% on every trip while charging riders surge fees. CRWO replaces that model with direct peer-to-peer rides, 0% commission in the first year, and transparent per-kilometer rate cards.</p></div>' +
+          '<div class="mt-8 grid gap-4 sm:grid-cols-2">' + pillars.map(function (p) {
+            return '<div class="surface-card rounded-2xl border border-slate-800 bg-slate-900/60 p-5"><div class="flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-500/10 text-emerald-400 font-black">' + p.ic + '</div><h3 class="txt-main mt-3 text-base font-bold text-white">' + p.ti + '</h3><p class="txt-sub mt-1.5 text-xs leading-relaxed text-slate-400">' + p.de + '</p></div>';
+          }).join("") + '</div>' +
+        '</div>'
+      );
+    }
+
+    var isPriv = type === "privacy";
+    var secList = isPriv ? [
+      { t: "1. Information We Collect", b: "We collect your name, phone number, email address, ride pickup/drop coordinates, and—for vehicle owners—vehicle type, vehicle number, direct UPI ID, and KYC verification documents (mandatory Aadhaar, PAN, and RC; optional DL, Insurance, and PUC)." },
+      { t: "2. Location & GPS Usage", b: "Customer GPS coordinates are used strictly for pickup detection and route fare estimation. Online owners share live coordinates every 15 seconds solely to match nearby rides and display arrival progress." },
+      { t: "3. KYC Document Protection", b: "Uploaded KYC images are compressed and stored inside encrypted private cloud storage. Administrators view documents strictly through temporary secure verification links." },
+      { t: "4. Payments & Financial Data", b: "CRWO does not process card payments, operate locked wallets, or store banking passwords. Fares are settled directly between passenger and vehicle owner via cash or direct UPI." },
+      { t: "5. Third-Party Sharing & Deletion", b: "We never sell personal data to advertisers. You may request account review or permanent data deletion anytime by emailing " + CONFIG.SUPPORT_EMAIL + "." }
+    ] : [
+      { t: "1. Platform Role", b: "CRWO operates as a direct technology connector between passengers and independent vehicle owners. Owners are responsible for maintaining roadworthy vehicles, lawful operation, and safe driving practices." },
+      { t: "2. 0% First-Year Commission & Direct Settlement", b: "CRWO charges 0% commission on rides during the first year. Passengers settle 100% of the calculated fare directly with the owner via cash or the owner's UPI ID." },
+      { t: "3. Owner KYC & 12-Month Optional Window", b: "Aadhaar, PAN, and Vehicle RC verification are mandatory before going online. Optional compliance documents (DL, Insurance, and PUC) must be uploaded within 12 months of approval." },
+      { t: "4. Trip Safety, OTP & Emergency Use", b: "Passengers must verify the vehicle number and share the 4-digit start OTP only with their assigned owner at pickup. In emergencies, dial 112 immediately." },
+      { t: "5. Cancellations & Account Enforcement", b: "Administrators may suspend or block accounts that submit falsified KYC records or engage in unsafe conduct. For disputes, email " + CONFIG.SUPPORT_EMAIL + "." }
+    ];
+
+    return (
+      '<div class="mx-auto w-full max-w-3xl px-4 pb-16 pt-10">' +
+        '<a href="#/" class="txt-em text-xs font-semibold text-emerald-400">← Back to Home</a>' +
+        '<h1 class="txt-main mt-4 text-3xl font-black tracking-tight text-white sm:text-4xl">CRWO ' + esc(isPriv ? t.privacy : t.terms) + '</h1>' +
+        '<p class="txt-sub mt-2 text-xs text-slate-400">Last updated: December 2026</p>' +
+        '<div class="mt-8 space-y-4">' + secList.map(function (s) {
+          return '<div class="surface-card rounded-2xl border border-slate-800 bg-slate-900/65 p-5"><h2 class="txt-main text-sm font-bold text-white">' + s.t + '</h2><p class="txt-sub mt-2 text-xs leading-relaxed text-slate-400">' + s.b + '</p></div>';
+        }).join("") + '</div>' +
+      '</div>'
+    );
+  }
+
+  // ===================== RIDE PAGE (#/ride) — Customer Only =====================
+  function rideView() {
+    var t = tr();
+    if (!state.authLoaded) return '<div class="py-24 text-center txt-sub text-sm text-slate-400">Loading...</div>';
+    if (!state.profile) return '<div class="mx-auto max-w-xl px-4 py-10">' + authFormHtml("customer", false, "CRWO Ride Login", "0% Commission · Direct Cash / UPI · Customer Only") + '</div>';
+
+    if (state.activeRide) {
+      var r = state.activeRide, own = state.assignedOwner;
+      var steps = ["searching", "accepted", "arrived", "started", "completed"];
+      var idx = steps.indexOf(r.status);
+      return (
+        '<div class="mx-auto w-full max-w-2xl px-4 py-6 space-y-4">' +
+          '<div class="surface-card rounded-3xl border border-emerald-500/25 bg-slate-900 p-5">' +
+            '<div class="flex items-start justify-between gap-2">' +
+              '<div><span class="rounded-full bg-emerald-500/15 px-3 py-1 text-[10px] font-bold uppercase text-emerald-400">' + esc(r.status) + '</span>' +
+              '<h2 class="txt-main mt-2 text-lg font-black text-white">' + (r.status === "completed" ? "100% Transparency Receipt" : "Live Ride Status") + '</h2></div>' +
+              '<a href="tel:112" class="rounded-xl border border-red-500/40 bg-red-500/15 px-3 py-2 text-xs font-bold text-red-400">🚨 SOS 112</a>' +
+            '</div>' +
+            (idx < 3 ? '<div class="mt-4 flex items-center justify-between rounded-2xl border border-emerald-500/30 bg-emerald-950/30 px-4 py-3"><div><p class="txt-em text-[11px] font-bold uppercase text-emerald-300">Start Ride OTP</p><p class="txt-sub text-[10px] text-slate-400">Share only with assigned owner</p></div><p class="txt-em font-mono text-2xl font-black tracking-[0.25em] text-emerald-400">' + esc(r.otp_code) + '</p></div>' : '') +
+            '<div class="mt-4 grid grid-cols-5 gap-1.5">' + steps.map(function (s, i) {
+              return '<div class="text-center"><div class="h-2 rounded-full ' + (i <= idx ? 'bg-emerald-400' : 'bg-slate-800') + '"></div><p class="mt-1 text-[9px] uppercase ' + (i <= idx ? 'txt-em text-emerald-400 font-bold' : 'text-slate-500') + '">' + s + '</p></div>';
+            }).join("") + '</div>' +
+          '</div>' +
+          '<div class="space-y-1.5">' +
+          '<div class="flex items-center justify-between px-1"><span class="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/25 bg-emerald-500/10 px-3 py-1 text-[11px] font-semibold text-emerald-300">📍 Tap anywhere on map to set Drop</span></div>' +
+          '<div id="free-map" class="h-60 w-full cursor-crosshair overflow-hidden rounded-2xl border border-emerald-500/20 bg-slate-900"></div>' +
+        '</div>' +
+          (own ? '<div class="surface-card rounded-3xl border border-slate-800 bg-slate-900 p-4 space-y-3">' +
+            '<div class="flex items-start justify-between"><div><p class="txt-em text-[10px] font-bold uppercase text-emerald-400">Vehicle Owner</p><h3 class="txt-main text-lg font-bold text-white">' + esc(own.full_name) + '</h3><p class="txt-sub text-xs text-slate-400">' + esc(own.vehicle_number || "") + '</p></div>' +
+            '<button id="btn-fav" type="button" class="rounded-xl border border-pink-500/40 px-3 py-1.5 text-xs font-bold text-pink-400">' + (state.isFavorite ? "♥ Favorite" : "♡ Save Owner") + '</button></div>' +
+            '<div class="grid gap-2 sm:grid-cols-2">' +
+              (own.phone ? '<a href="tel:' + esc(own.phone) + '" class="rounded-xl border border-emerald-500/30 bg-emerald-500/10 py-2.5 text-center text-xs font-bold text-emerald-400">📞 Call ' + esc(own.phone) + '</a>' : '') +
+              (own.upi_id ? '<button id="btn-copy-upi" data-upi="' + esc(own.upi_id) + '" type="button" class="surface-base rounded-xl border border-slate-700 bg-slate-950 py-2.5 text-xs font-semibold text-white">Copy ' + esc(own.upi_id) + '</button>' : '') +
+            '</div>' +
+            (own.upi_id ? '<a href="upi://pay?pa=' + encodeURIComponent(own.upi_id) + '&pn=' + encodeURIComponent(own.full_name || "Owner") + '&am=' + Number(r.fare_amount).toFixed(2) + '&cu=INR" class="block w-full rounded-xl bg-emerald-500 py-2.5 text-center text-xs font-black text-slate-950">Direct UPI Pay ₹' + esc(r.fare_amount) + ' (₹0 Fee)</a>' : '') +
+          '</div>' : '') +
+          (own && r.status !== "completed" ? chatBoxHtml() : '') +
+          '<div class="surface-card rounded-3xl border border-slate-800 bg-slate-900 p-4 text-xs space-y-2">' +
+            '<div class="flex justify-between"><span class="txt-sub text-slate-400">Distance</span><span class="txt-main font-bold text-white">' + esc(r.distance_km) + ' km</span></div>' +
+            '<div class="flex justify-between"><span class="txt-sub text-slate-400">Company Commission</span><span class="txt-em font-bold text-emerald-400">₹0 (0%)</span></div>' +
+            '<div class="flex justify-between border-t border-slate-800 pt-2 text-sm font-black"><span class="txt-main text-white">' + (r.status === "completed" ? "Owner Earned (100%)" : "Pay Direct Cash / UPI") + '</span><span class="txt-em text-emerald-400">₹' + esc(r.fare_amount) + '</span></div>' +
+            (r.status === "completed"
+              ? '<button id="btn-new-ride" type="button" class="mt-3 w-full rounded-xl bg-emerald-500 py-3 text-sm font-black text-slate-950">Book Another Ride</button>'
+              : (idx < 3 ? '<button id="btn-cancel-ride" type="button" class="mt-3 w-full rounded-xl border border-red-500/30 bg-red-500/10 py-2.5 text-xs font-bold text-red-400">Cancel Ride</button>' : '')) +
+          '</div>' +
+        '</div>'
+      );
+    }
+
+    var km = state.routeInfo ? state.routeInfo.km : 0;
+    return (
+      '<div class="mx-auto w-full max-w-2xl px-4 py-6 space-y-4">' +
+        (state.profile.role !== "customer"
+          ? '<div class="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-amber-500/30 bg-amber-500/10 px-4 py-2.5 text-xs text-amber-300"><span>Signed in as <strong>' + esc(state.profile.full_name) + '</strong> (' + esc(state.profile.role) + ')</span><button id="btn-switch-cust" type="button" class="rounded-lg bg-emerald-500 px-3 py-1 text-[11px] font-bold text-slate-950">Switch / Sign Up</button></div>'
+          : '') +
+        '<div class="flex items-center justify-between"><div><h1 class="txt-main text-2xl font-black text-white">' + esc(t.whereTo) + '</h1><p class="txt-sub text-xs text-slate-400">100% fair fare directly to owner · ₹0 Commission</p></div><a href="tel:112" class="rounded-xl border border-red-500/30 bg-red-500/10 px-3 py-1.5 text-[11px] font-bold text-red-400">SOS 112</a></div>' +
+        '<div class="surface-card rounded-3xl border border-emerald-500/20 bg-slate-900 p-4 space-y-3">' +
+          '<div><div class="mb-1 flex items-center justify-between"><span class="txt-em text-[11px] font-bold uppercase text-emerald-400">● ' + esc(t.pickup) + '</span><button id="btn-gps" type="button" class="rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 text-[10px] font-bold text-emerald-400">' + esc(t.refreshGps) + '</button></div>' +
+          '<div class="surface-base rounded-xl border border-slate-800 bg-slate-950 px-3 py-2 text-xs txt-main text-white">' + (state.pickup ? esc(state.pickup.address) : 'Tap Refresh GPS to detect pickup') + '</div></div>' +
+          '<div><span class="text-[11px] font-bold uppercase text-red-400">● ' + esc(t.drop) + '</span>' +
+          '<input id="inp-drop" value="' + esc(state.drop ? state.drop.address : "") + '" placeholder="Search destination, landmark, or station..." class="mt-1 w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 text-sm text-white outline-none focus:border-emerald-500"/>' +
+          '<div id="drop-results" class="mt-1 space-y-1"></div></div>' +
+        '</div>' +
+        '<div class="space-y-1.5">' +
+          '<div class="flex items-center justify-between px-1"><span class="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/25 bg-emerald-500/10 px-3 py-1 text-[11px] font-semibold text-emerald-300">📍 Tap anywhere on map to set Drop</span></div>' +
+          '<div id="free-map" class="h-60 w-full cursor-crosshair overflow-hidden rounded-2xl border border-emerald-500/20 bg-slate-900"></div>' +
+        '</div>' +
+        (state.routeInfo ? '<div class="flex justify-between rounded-2xl border border-emerald-500/25 bg-emerald-950/25 px-4 py-2 text-xs"><strong class="txt-main text-white">' + state.routeInfo.km + ' km · ~' + state.routeInfo.min + ' min</strong><span class="txt-em font-semibold text-emerald-400">' + state.routeInfo.src + '</span></div>' : '') +
+        '<div class="space-y-2">' +
+          ["bike", "auto", "cab"].map(function (v) {
+            var c = state.rateCards[v], em = v === "bike" ? "🏍️" : (v === "auto" ? "🛺" : "🚗"), act = state.selectedVehicle === v;
+            var price = state.routeInfo ? calcFare(km, v) : null;
+            return '<button type="button" data-veh="' + v + '" class="surface-card flex w-full items-center justify-between rounded-2xl border p-4 text-left ' + (act ? 'border-emerald-500 bg-emerald-500/15' : 'border-slate-800 bg-slate-900') + '">' +
+              '<div class="flex items-center gap-3"><span class="text-2xl">' + em + '</span><div><p class="txt-main text-sm font-bold text-white">' + esc(t[v]) + ' <span class="ml-1 rounded-full bg-emerald-500/20 px-2 py-0.5 text-[10px] font-bold text-emerald-400">₹0 Comm.</span></p><p class="txt-sub text-[10px] text-slate-400">₹' + c.base_fare + ' + ₹' + c.per_km_rate + '/km (Min ₹' + c.min_fare + ')</p></div></div>' +
+              '<p class="txt-em text-lg font-black text-emerald-400">' + (price !== null ? '₹' + price : 'Min ₹' + c.min_fare) + '</p></button>';
+          }).join("") +
+        '</div>' +
+        '<button id="btn-book" type="button" ' + (!state.pickup || !state.drop || !state.routeInfo ? 'disabled="disabled"' : '') + ' class="w-full rounded-2xl bg-emerald-500 py-4 text-sm font-black text-slate-950 disabled:opacity-50">' +
+          (state.routeInfo ? 'Book ' + esc(t[state.selectedVehicle]) + ' · ₹' + calcFare(km, state.selectedVehicle) + ' (₹0 Comm.)' : 'Select Pickup & Drop Locations') +
+        '</button>' +
+      '</div>'
+    );
+  }
+
+  function chatBoxHtml() {
+    return (
+      '<div class="surface-card rounded-2xl border border-slate-800 bg-slate-900 p-3.5 space-y-2">' +
+        '<div class="flex items-center justify-between"><span class="txt-em text-xs font-bold text-emerald-400">💬 In-App Privacy Chat</span><span class="rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10px] text-emerald-400">Free</span></div>' +
+        '<div id="chat-list" class="surface-base max-h-40 overflow-y-auto space-y-1.5 rounded-xl bg-slate-950 p-2.5">' +
+          (state.chatMsgs.length === 0 ? '<p class="text-center text-xs text-slate-500">Share pickup landmark here.</p>' :
+            state.chatMsgs.map(function (m) {
+              var mine = state.profile && m.sender_id === state.profile.id;
+              return '<div class="flex ' + (mine ? 'justify-end' : 'justify-start') + '"><span class="max-w-[80%] rounded-xl px-3 py-1.5 text-xs ' + (mine ? 'bg-emerald-500 text-slate-950 font-semibold' : 'surface-muted bg-slate-800 text-white') + '">' + esc(m.message) + '</span></div>';
+            }).join("")) +
+        '</div>' +
+        '<form id="chat-form" class="flex gap-2"><input id="chat-inp" placeholder="Message..." class="flex-1 rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white"/><button type="submit" class="rounded-xl bg-emerald-500 px-4 text-xs font-bold text-slate-950">Send</button></form>' +
+      '</div>'
+    );
+  }
+
+  // ===================== CAPTAIN PAGE (#/captain) — Rider Only =====================
+  function captainView() {
+    if (!state.authLoaded) return '<div class="py-24 text-center txt-sub text-sm text-slate-400">Loading...</div>';
+    if (!state.profile) return '<div class="mx-auto max-w-xl px-4 py-10">' + authFormHtml("rider", false, "CRWO Owner / Captain Portal", "0% Commission · Direct UPI · Free Navigation") + '</div>';
+    var p = state.profile;
+    if (p.role !== "rider") {
+      return (
+        '<div class="mx-auto max-w-md px-4 py-12"><div class="surface-card rounded-3xl border border-emerald-500/30 bg-slate-900 p-6 text-center space-y-4">' +
+          '<h2 class="txt-main text-lg font-black text-white">Owner / Captain Account Required</h2>' +
+          '<p class="txt-sub text-xs text-slate-400">Signed in as <strong>' + esc(p.full_name) + '</strong> (' + esc(p.role) + '). Sign out to register or log in as a Vehicle Owner.</p>' +
+          '<button id="btn-cap-signup" type="button" class="w-full rounded-xl bg-emerald-500 py-3 text-sm font-black text-slate-950">Register as Owner (₹0 Cut)</button>' +
+          '<button id="btn-cap-signin" type="button" class="w-full rounded-xl border border-slate-700 py-2.5 text-xs font-bold txt-main text-white">Sign In as Existing Owner</button>' +
+        '</div></div>'
+      );
+    }
+
+    var kyc = state.riderKyc;
+    var needsKyc = !kyc || kyc.kyc_status === "rejected";
+    var kycPending = kyc && kyc.kyc_status === "pending";
+    var kycApproved = kyc && kyc.kyc_status === "approved";
+    var canOnline = Boolean(kycApproved && p.is_verified && p.vehicle_type);
+    var missing = kyc ? [(!kyc.dl_number || !kyc.dl_doc_path) ? "DL" : null, (!kyc.insurance_number || !kyc.insurance_doc_path) ? "Insurance" : null, (!kyc.puc_number || !kyc.puc_doc_path) ? "PUC" : null].filter(Boolean) : [];
+
+    var kycBlock = "";
+    if (needsKyc) {
+      kycBlock =
+        '<form id="kyc-form" class="surface-card rounded-3xl border border-emerald-500/25 bg-slate-900 p-5 space-y-3">' +
+          '<h2 class="txt-main text-lg font-black text-white">Owner KYC Verification</h2>' +
+          (kyc && kyc.kyc_status === "rejected" ? '<div class="rounded-xl border border-red-500/40 bg-red-500/10 p-3 text-xs text-red-400">Rejected: <strong>' + esc(kyc.rejection_reason || "Please re-upload clear documents.") + '</strong></div>' : '') +
+          '<div class="grid gap-2 sm:grid-cols-2"><input name="full_name" required="required" value="' + esc(p.full_name) + '" placeholder="Full Name *" class="rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white"/><input name="father_name" required="required" placeholder="Father\'s Name *" class="rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white"/></div>' +
+          '<input name="dob" type="date" required="required" class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white"/>' +
+          '<div class="rounded-xl border border-emerald-500/20 p-3 space-y-2"><p class="txt-em text-[10px] font-bold uppercase text-emerald-400">Compulsory Documents</p>' +
+            '<input name="aadhaar_number" required="required" placeholder="Aadhaar No. (12 digits)" class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white"/><input name="aadhaar_file" type="file" accept="image/*,application/pdf" required="required" class="text-[11px] text-slate-400"/>' +
+            '<input name="pan_number" required="required" placeholder="PAN No. (ABCDE1234F)" class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs uppercase text-white"/><input name="pan_file" type="file" accept="image/*,application/pdf" required="required" class="text-[11px] text-slate-400"/>' +
+            '<input name="rc_number" required="required" value="' + esc(p.vehicle_number || "") + '" placeholder="Vehicle RC Number" class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs uppercase text-white"/><input name="rc_file" type="file" accept="image/*,application/pdf" required="required" class="text-[11px] text-slate-400"/>' +
+          '</div>' +
+          '<div class="rounded-xl border border-amber-500/20 p-3 space-y-2"><p class="text-[10px] font-bold uppercase text-amber-400">Optional — Update within 12 months</p>' +
+            '<input name="dl_number" placeholder="DL Number (Optional)" class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs uppercase text-white"/><input name="dl_file" type="file" accept="image/*,application/pdf" class="text-[11px] text-slate-400"/>' +
+            '<input name="insurance_number" placeholder="Insurance No. (Optional)" class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs uppercase text-white"/><input name="insurance_file" type="file" accept="image/*,application/pdf" class="text-[11px] text-slate-400"/>' +
+            '<input name="puc_number" placeholder="PUC No. (Optional)" class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs uppercase text-white"/><input name="puc_file" type="file" accept="image/*,application/pdf" class="text-[11px] text-slate-400"/>' +
+          '</div>' +
+          '<button type="submit" class="w-full rounded-xl bg-emerald-500 py-3 text-sm font-black text-slate-950">Submit KYC for Verification</button>' +
+        '</form>';
+    } else if (kycPending) {
+      kycBlock = '<div class="rounded-3xl border border-amber-500/35 bg-amber-500/10 p-5 text-sm text-amber-200"><strong>⏳ आपका KYC वेरिफिकेशन एडमिन चेक कर रहे हैं</strong><p class="mt-1 text-xs">Submitted: ' + fmtDate(kyc.submitted_at) + ' · Approval milte hi aap ONLINE ho sakenge.</p></div>';
+    } else if (kycApproved && missing.length > 0) {
+      kycBlock = '<div class="rounded-2xl border border-amber-500/35 bg-amber-500/10 p-4 text-xs text-amber-200">⚠️ कृपया 12 महीनों के अंदर बचे हुए डॉक्यूमेंट (<strong>' + missing.join(", ") + '</strong>) अपडेट करें (Due: ' + fmtDate(kyc.optional_docs_due_at) + ')</div>';
+    }
+
+    var rideBlock = "";
+    if (state.activeRide) {
+      var ar = state.activeRide;
+      rideBlock =
+        '<div class="surface-card rounded-3xl border border-emerald-500/35 bg-slate-900 p-5 space-y-3">' +
+          '<div class="flex justify-between"><span class="txt-em text-xs font-bold uppercase text-emerald-400">Active · ' + esc(ar.status) + '</span><span class="txt-em text-xl font-black text-emerald-400">₹' + esc(ar.fare_amount) + '</span></div>' +
+          '<div class="surface-base rounded-xl bg-slate-950 p-3 text-xs space-y-1"><p class="txt-em text-emerald-400">● ' + esc(ar.pickup_address) + '</p><p class="txt-main text-white">● ' + esc(ar.drop_address) + ' (' + esc(ar.distance_km) + ' km)</p></div>' +
+          (state.captainCustomer && state.captainCustomer.phone ? '<a href="tel:' + esc(state.captainCustomer.phone) + '" class="block rounded-xl border border-emerald-500/30 bg-emerald-500/10 py-2 text-center text-xs font-bold text-emerald-400">Call ' + esc(state.captainCustomer.full_name) + '</a>' : '') +
+          ((ar.status === "accepted" || ar.status === "arrived") ? '<a target="_blank" href="' + gmapUrl(ar.pickup_lat, ar.pickup_lng) + '" class="block rounded-xl border border-sky-500/40 bg-sky-500/15 py-2.5 text-center text-xs font-bold text-sky-400">Navigate to Pickup (Google Maps)</a>' : '') +
+          (ar.status === "accepted" ? '<button id="btn-arrived" type="button" class="w-full rounded-xl bg-amber-500 py-3 text-sm font-black text-slate-950">Reached Pickup</button>' : '') +
+          (ar.status === "arrived" ? '<div class="flex gap-2"><input id="inp-otp" maxlength="4" placeholder="OTP" class="flex-1 rounded-xl border border-emerald-500/40 bg-slate-950 py-2 text-center font-mono text-lg font-black text-white"/><button id="btn-start-otp" type="button" class="rounded-xl bg-emerald-500 px-5 text-xs font-black text-slate-950">Start</button></div>' : '') +
+          (ar.status === "started" ? '<a target="_blank" href="' + gmapUrl(ar.drop_lat, ar.drop_lng) + '" class="block rounded-xl border border-sky-500/40 bg-sky-500/15 py-2.5 text-center text-xs font-bold text-sky-400">Navigate to Drop (Google Maps)</a><button id="btn-complete" type="button" class="w-full rounded-xl bg-emerald-500 py-3 text-sm font-black text-slate-950">Complete Ride · Collect ₹' + esc(ar.fare_amount) + '</button>' : '') +
+          chatBoxHtml() +
+        '</div>';
+    } else if (kycApproved) {
+      rideBlock = '<div class="space-y-3"><h3 class="txt-sub text-xs font-bold uppercase text-slate-400">Incoming Rides (' + state.incomingRides.length + ')</h3>' +
+        (!p.is_online ? '<div class="surface-card rounded-2xl border border-dashed border-slate-800 p-6 text-center text-xs txt-sub text-slate-400">Go Online to receive live ride requests.</div>' :
+          (state.incomingRides.length === 0 ? '<div class="surface-card rounded-2xl border border-emerald-500/20 p-6 text-center text-xs txt-sub text-slate-400">Waiting for new ride requests...</div>' :
+            state.incomingRides.map(function (ir) {
+              return '<div class="surface-card rounded-2xl border border-emerald-500/35 bg-slate-900 p-4 space-y-2">' +
+                '<p class="txt-em text-xl font-black text-emerald-400">₹' + esc(ir.fare_amount) + ' <span class="txt-sub text-xs font-medium text-slate-400">· ' + esc(ir.distance_km) + ' km · ₹0 Comm.</span></p>' +
+                '<p class="txt-sub text-xs text-slate-300">● ' + esc(ir.pickup_address) + '</p><p class="txt-main text-xs font-semibold text-white">● ' + esc(ir.drop_address) + '</p>' +
+                '<button data-accept="' + esc(ir.id) + '" type="button" class="w-full rounded-xl bg-emerald-500 py-3 text-xs font-black text-slate-950">Accept Ride</button></div>';
+            }).join(""))) + '</div>';
+    }
+
+    return (
+      '<div class="mx-auto w-full max-w-2xl px-4 py-6 space-y-4">' +
+        '<div class="surface-card rounded-3xl border border-emerald-500/20 bg-slate-900 p-5">' +
+          '<div class="flex flex-wrap items-start justify-between gap-3">' +
+            '<div><h1 class="txt-main text-xl font-black text-white">' + esc(p.full_name) + (p.is_verified ? ' ✓' : '') + '</h1><p class="txt-sub text-xs text-slate-400">' + esc(p.vehicle_type || "") + ' · ' + esc(p.vehicle_number || "") + '</p></div>' +
+            '<button id="btn-online" type="button" ' + (!canOnline ? 'disabled="disabled"' : '') + ' class="rounded-xl px-4 py-2.5 text-xs font-black disabled:opacity-40 ' + (p.is_online && canOnline ? 'bg-emerald-500 text-slate-950' : 'border border-slate-700 bg-slate-950 txt-main text-white') + '">' + (p.is_online && canOnline ? '● ONLINE' : 'GO ONLINE') + '</button>' +
+          '</div>' +
+          '<div class="mt-4 grid grid-cols-3 gap-2 text-center">' +
+            '<div class="surface-base rounded-xl bg-slate-950 p-3"><p class="txt-main text-lg font-black text-white">' + state.captainStats.rides + '</p><p class="txt-sub text-[10px] text-slate-400">Rides</p></div>' +
+            '<div class="surface-base rounded-xl bg-slate-950 p-3"><p class="txt-em text-lg font-black text-emerald-400">₹' + state.captainStats.earned + '</p><p class="txt-sub text-[10px] text-slate-400">Earned</p></div>' +
+            '<div class="surface-base rounded-xl bg-slate-950 p-3"><p class="txt-em text-lg font-black text-emerald-400">₹0</p><p class="txt-sub text-[10px] text-slate-400">Comm.</p></div>' +
+          '</div>' +
+        '</div>' +
+        kycBlock + rideBlock +
+      '</div>'
+    );
+  }
+
+  // ===================== ADMIN PAGE (#/admin) — Login Only =====================
+  function adminView() {
+    if (!state.authLoaded) return '<div class="py-24 text-center txt-sub text-sm text-slate-400">Loading...</div>';
+    if (!state.profile) return '<div class="mx-auto max-w-xl px-4 py-10">' + authFormHtml("customer", true, "CRWO Admin Login", "Authorized administrator access only") + '</div>';
+    var isAdm = state.profile.role === "admin" || (state.userEmail && state.userEmail.toLowerCase() === CONFIG.ADMIN_EMAIL.toLowerCase());
+    if (!isAdm) {
+      return '<div class="mx-auto max-w-md px-4 py-12"><div class="surface-card rounded-3xl border border-red-500/35 bg-slate-900 p-6 text-center space-y-3"><h2 class="txt-main text-lg font-black text-white">Access Denied — Admin Only</h2><p class="txt-sub text-xs text-slate-400">Signed in as ' + esc(state.userEmail || state.profile.full_name) + '.</p><button id="btn-adm-logout" type="button" class="w-full rounded-xl bg-slate-800 py-2.5 text-xs font-bold text-white">Sign Out</button></div></div>';
+    }
+
+    var filtered = state.adminKyc.filter(function (k) { return k.kyc_status === state.adminTab; });
+    var pendCount = state.adminKyc.filter(function (k) { return k.kyc_status === "pending"; }).length;
+    var appCount = state.adminKyc.filter(function (k) { return k.kyc_status === "approved"; }).length;
+    var rejCount = state.adminKyc.filter(function (k) { return k.kyc_status === "rejected"; }).length;
+    var onlineCount = state.adminOwners.filter(function (o) { return o.is_online && o.is_verified; }).length;
+    var activeRidesCount = state.adminRides.filter(function (r) { return ["searching", "accepted", "arrived", "started"].indexOf(r.status) > -1; }).length;
+    var tabCounts = { pending: pendCount, approved: appCount, rejected: rejCount };
+
+    var statusCls = {
+      searching: "bg-amber-500/15 text-amber-300 border-amber-500/30",
+      accepted: "bg-sky-500/15 text-sky-300 border-sky-500/30",
+      arrived: "bg-indigo-500/15 text-indigo-300 border-indigo-500/30",
+      started: "bg-emerald-500/15 text-emerald-300 border-emerald-500/30",
+      completed: "bg-emerald-500/20 text-emerald-200 border-emerald-500/40",
+      cancelled: "bg-red-500/15 text-red-300 border-red-500/30"
+    };
+
+    return (
+      '<div class="mx-auto w-full max-w-5xl px-4 pb-16 pt-6 space-y-6">' +
+        '<div class="flex flex-wrap items-center justify-between gap-3">' +
+          '<div><h1 class="txt-main text-2xl font-black tracking-tight text-white">Admin Control Panel</h1><p class="txt-sub text-xs text-slate-400">KYC Queue · Live Rate Cards · Owners · Ride Monitor</p></div>' +
+          '<button id="btn-adm-refresh" type="button" class="inline-flex items-center gap-1.5 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3.5 py-2 text-xs font-bold text-emerald-300 hover:bg-emerald-500/20"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/></svg>Refresh</button>' +
+        '</div>' +
+
+        '<div class="grid grid-cols-2 gap-3 sm:grid-cols-4">' +
+          '<div class="surface-card rounded-2xl border border-slate-800 bg-slate-900/80 p-4"><div class="flex items-center justify-between txt-sub text-slate-400"><span class="text-[11px] font-medium">Total Owners</span><svg width="15" height="15" class="text-emerald-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg></div><p class="txt-main mt-2 text-xl font-black text-white">' + state.adminOwners.length + '</p></div>' +
+          '<div class="surface-card rounded-2xl border border-slate-800 bg-slate-900/80 p-4"><div class="flex items-center justify-between txt-sub text-slate-400"><span class="text-[11px] font-medium">Online Now</span><svg width="15" height="15" class="text-emerald-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="2"/><path d="M16.24 7.76a6 6 0 0 1 0 8.49m-8.48-.01a6 6 0 0 1 0-8.49m11.31-2.82a10 10 0 0 1 0 14.14m-14.14 0a10 10 0 0 1 0-14.14"/></svg></div><p class="txt-em mt-2 text-xl font-black text-emerald-400">' + onlineCount + '</p></div>' +
+          '<div class="surface-card rounded-2xl border border-slate-800 bg-slate-900/80 p-4"><div class="flex items-center justify-between txt-sub text-slate-400"><span class="text-[11px] font-medium">Pending KYC</span><svg width="15" height="15" class="text-emerald-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg></div><p class="mt-2 text-xl font-black text-amber-300">' + pendCount + '</p></div>' +
+          '<div class="surface-card rounded-2xl border border-slate-800 bg-slate-900/80 p-4"><div class="flex items-center justify-between txt-sub text-slate-400"><span class="text-[11px] font-medium">Rides · Commission</span><span class="text-xs font-bold text-emerald-400">₹</span></div><p class="txt-em mt-2 text-xl font-black text-emerald-400">' + state.adminRides.length + ' (' + activeRidesCount + ') · ₹0</p></div>' +
+        '</div>' +
+
+        '<section class="surface-card rounded-3xl border border-emerald-500/25 bg-slate-900/85 p-5 space-y-3">' +
+          '<div class="flex flex-wrap items-center justify-between gap-2"><div><h2 class="txt-main text-lg font-bold text-white">📢 Moving Notification Ticker</h2><p class="txt-sub text-xs text-slate-400">Runs left-to-right across every page. Delete anytime to restore the default 8-language welcome greeting.</p></div><span class="rounded-full bg-emerald-500/15 px-3 py-1 text-[10px] font-bold text-emerald-300">' + (state.tickerSetting ? "Custom Active" : "Default Welcome Active") + '</span></div>' +
+          '<div class="flex flex-col gap-2.5 sm:flex-row">' +
+            '<select id="ticker-lang" class="rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 text-xs font-semibold text-white sm:w-44">' +
+              '<option value="all"' + (state.tickerEditLang === "all" ? ' selected="selected"' : '') + '>All Languages</option>' +
+              LANGS.map(function (l) { return '<option value="' + l.code + '"' + (state.tickerEditLang === l.code ? ' selected="selected"' : '') + '>' + esc(l.label) + '</option>'; }).join("") +
+            '</select>' +
+            '<input id="ticker-inp" value="' + esc(state.tickerEditLang === "all" ? ((state.tickerSetting && state.tickerSetting.ticker_message) || "") : ((state.tickerSetting && state.tickerSetting.ticker_i18n && state.tickerSetting.ticker_i18n[state.tickerEditLang]) || "")) + '" placeholder="' + esc(state.tickerEditLang === "all" ? WELCOME_TICKER.en : (WELCOME_TICKER[state.tickerEditLang] || WELCOME_TICKER.en)) + '" class="flex-1 rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2.5 text-xs text-white"/>' +
+          '</div>' +
+          '<div class="flex flex-wrap gap-2">' +
+            '<button id="btn-ticker-save" type="button" class="rounded-xl bg-emerald-500 px-4 py-2 text-xs font-black text-slate-950 hover:bg-emerald-400">Publish Live Notice</button>' +
+            '<button id="btn-ticker-del" type="button" class="rounded-xl border border-red-500/35 bg-red-500/10 px-4 py-2 text-xs font-bold text-red-300 hover:bg-red-500/20">Delete &amp; Restore Welcome</button>' +
+          '</div>' +
+        '</section>' +
+
+        '<section class="surface-card rounded-3xl border border-emerald-500/25 bg-slate-900/85 p-5 space-y-4">' +
+          '<div class="flex flex-wrap items-center justify-between gap-3"><div><h2 class="txt-main text-lg font-bold text-white">🛡️ KYC Approval Queue</h2><p class="txt-sub text-xs text-slate-400">Compulsory: Aadhaar + PAN + RC · Optional (12m): DL / Insurance / PUC</p></div>' +
+            '<div class="surface-base flex rounded-xl border border-slate-800 bg-slate-950 p-1">' +
+              ["pending", "approved", "rejected"].map(function (tab) {
+                return '<button data-ktab="' + tab + '" type="button" class="rounded-lg px-3 py-1.5 text-xs font-bold capitalize ' + (state.adminTab === tab ? 'bg-emerald-500 text-slate-950' : 'txt-sub text-slate-400 hover:text-white') + '">' + tab + ' (' + tabCounts[tab] + ')</button>';
+              }).join("") +
+            '</div>' +
+          '</div>' +
+          (filtered.length === 0 ? '<div class="rounded-2xl border border-dashed border-slate-800 p-8 text-center text-xs txt-sub text-slate-500">No KYC records in this tab.</div>' :
+            filtered.map(function (k) {
+              var docs = [
+                { l: "Aadhaar", n: k.aadhaar_number, p: k.aadhaar_doc_path },
+                { l: "PAN", n: k.pan_number, p: k.pan_doc_path },
+                { l: "RC", n: k.rc_number, p: k.rc_doc_path },
+                { l: "DL", n: k.dl_number, p: k.dl_doc_path },
+                { l: "Insurance", n: k.insurance_number, p: k.insurance_doc_path },
+                { l: "PUC", n: k.puc_number, p: k.puc_doc_path }
+              ];
+              return '<div class="surface-base rounded-2xl border border-slate-800 bg-slate-950 p-4 space-y-3">' +
+                '<div><h3 class="txt-main text-sm font-bold text-white">' + esc(k.full_name) + '</h3><p class="txt-sub text-xs text-slate-400">Father: ' + esc(k.father_name) + ' · DOB: ' + fmtDate(k.dob) + '</p></div>' +
+                '<div class="grid gap-2 sm:grid-cols-3">' + docs.map(function (d) {
+                  if (!d.n || !d.p) return '<div class="surface-card rounded-xl border border-slate-800 p-2.5 text-[11px] txt-sub text-slate-500"><strong>' + d.l + '</strong><br/>Pending (12m)</div>';
+                  return '<div class="surface-card rounded-xl border border-emerald-500/20 p-2.5 text-[11px]"><strong class="txt-main text-white">' + d.l + '</strong><br/><span class="font-mono txt-sub text-slate-400">' + esc(d.n) + '</span><br/><button data-vdoc="' + esc(d.p) + '" data-vtitle="' + esc(k.full_name + ' - ' + d.l) + '" type="button" class="mt-1.5 rounded-lg bg-emerald-500/15 px-2.5 py-1 text-[10px] font-bold text-emerald-400">View Doc</button></div>';
+                }).join("") + '</div>' +
+                '<div class="flex flex-wrap gap-2">' +
+                  (k.kyc_status !== "approved" ? '<button data-kapp="' + esc(k.rider_id) + '" type="button" class="rounded-xl bg-emerald-500 px-4 py-2 text-xs font-black text-slate-950">✅ Approve KYC</button>' : '') +
+                  '<button data-krej="' + esc(k.rider_id) + '" type="button" class="rounded-xl border border-red-500/40 bg-red-500/10 px-4 py-2 text-xs font-bold text-red-400">❌ Reject</button>' +
+                '</div>' +
+              '</div>';
+            }).join("")) +
+        '</section>' +
+
+        '<section class="surface-card rounded-3xl border border-emerald-500/20 bg-slate-900/80 p-5 space-y-4">' +
+          '<div class="flex items-center justify-between"><div><h2 class="txt-main text-lg font-bold text-white">Live Rate Card Editor</h2><p class="txt-sub text-xs text-slate-400">Updated fares apply directly to the customer ride app.</p></div><span class="rounded-full bg-emerald-500/15 px-3 py-1 text-[10px] font-bold text-emerald-300">₹0 Commission</span></div>' +
+          '<div class="grid gap-3 md:grid-cols-3">' + ["bike", "auto", "cab"].map(function (v) {
+            var c = state.rateCards[v], em = v === "bike" ? "🏍️" : (v === "auto" ? "🛺" : "🚗");
+            return '<div class="surface-base rounded-2xl border border-slate-800 bg-slate-950/80 p-4 space-y-3"><p class="txt-main text-sm font-bold capitalize text-white">' + em + ' ' + v + '</p>' +
+              '<div class="grid grid-cols-3 gap-2 text-[11px]"><label class="txt-sub text-slate-400">Base (₹)<input id="rc-b-' + v + '" type="number" value="' + c.base_fare + '" class="mt-1 w-full rounded-lg border border-slate-700 bg-slate-900 px-2 py-1.5 font-mono text-white"/></label><label class="txt-sub text-slate-400">Per km<input id="rc-k-' + v + '" type="number" value="' + c.per_km_rate + '" class="mt-1 w-full rounded-lg border border-slate-700 bg-slate-900 px-2 py-1.5 font-mono text-white"/></label><label class="txt-sub text-slate-400">Min (₹)<input id="rc-m-' + v + '" type="number" value="' + c.min_fare + '" class="mt-1 w-full rounded-lg border border-slate-700 bg-slate-900 px-2 py-1.5 font-mono text-white"/></label></div>' +
+              '<button data-saverate="' + v + '" type="button" class="w-full rounded-xl bg-emerald-500 py-2 text-xs font-bold text-slate-950 hover:bg-emerald-400">Save Rate</button></div>';
+          }).join("") + '</div>' +
+        '</section>' +
+
+        '<section class="surface-card rounded-3xl border border-slate-800 bg-slate-900/80 p-5 space-y-3">' +
+          '<h2 class="txt-main text-lg font-bold text-white">All Registered Owners (' + state.adminOwners.length + ')</h2>' +
+          (state.adminOwners.length === 0 ? '<div class="rounded-2xl border border-dashed border-slate-800 p-8 text-center text-xs txt-sub text-slate-500">No registered owners yet.</div>' :
+            state.adminOwners.map(function (o) {
+              return '<div class="surface-base flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-800 bg-slate-950 p-4">' +
+                '<div><p class="txt-main text-sm font-bold text-white">' + esc(o.full_name) + ' <span class="ml-1 rounded-full px-2 py-0.5 text-[10px] ' + (o.is_verified ? 'bg-emerald-500/15 text-emerald-300' : 'bg-amber-500/15 text-amber-300') + '">' + (o.is_verified ? 'Verified' : 'Pending') + '</span>' + (o.is_online ? ' <span class="rounded-full bg-emerald-500/20 px-2 py-0.5 text-[10px] text-emerald-300">● Online</span>' : '') + '</p>' +
+                '<p class="txt-sub mt-0.5 text-xs text-slate-400">' + esc(o.phone || "—") + ' · ' + esc(o.vehicle_type || "—") + ' · ' + esc(o.vehicle_number || "—") + ' · UPI: ' + esc(o.upi_id || "—") + '</p></div>' +
+                '<button data-togowner="' + esc(o.id) + '" data-curver="' + (o.is_verified ? '1' : '0') + '" type="button" class="rounded-xl px-4 py-2 text-xs font-bold ' + (o.is_verified ? 'border border-red-500/35 bg-red-500/10 text-red-300' : 'bg-emerald-500 text-slate-950') + '">' + (o.is_verified ? 'Block' : 'Approve') + '</button>' +
+              '</div>';
+            }).join("")) +
+        '</section>' +
+
+        '<section class="surface-card rounded-3xl border border-slate-800 bg-slate-900/80 p-5 space-y-3">' +
+          '<h2 class="txt-main text-lg font-bold text-white">Recent &amp; Active Rides (' + state.adminRides.length + ')</h2>' +
+          (state.adminRides.length === 0 ? '<div class="rounded-2xl border border-dashed border-slate-800 p-8 text-center text-xs txt-sub text-slate-500">No rides recorded yet.</div>' :
+            '<div class="overflow-x-auto"><table class="w-full min-w-[600px] text-left text-xs"><thead><tr class="border-b border-slate-800 text-[11px] uppercase txt-sub text-slate-400"><th class="pb-2 pr-3">Vehicle</th><th class="pb-2 pr-3">Route</th><th class="pb-2 pr-3">Dist.</th><th class="pb-2 pr-3">Fare</th><th class="pb-2 pr-3">Comm.</th><th class="pb-2 pr-3">Status</th><th class="pb-2">Time</th></tr></thead><tbody class="divide-y divide-slate-800/70">' +
+              state.adminRides.map(function (r) {
+                return '<tr><td class="py-3 pr-3 font-semibold txt-main text-white capitalize">' + esc(r.vehicle_type) + '</td><td class="max-w-[220px] py-3 pr-3"><p class="truncate txt-em text-emerald-300">' + esc(r.pickup_address) + '</p><p class="truncate txt-sub text-slate-400">→ ' + esc(r.drop_address) + '</p></td><td class="py-3 pr-3 txt-sub">' + esc(r.distance_km) + ' km</td><td class="py-3 pr-3 font-bold txt-main text-white">₹' + esc(r.fare_amount) + '</td><td class="py-3 pr-3 font-bold txt-em text-emerald-400">₹' + esc(r.company_commission || 0) + '</td><td class="py-3 pr-3"><span class="rounded-full border px-2 py-0.5 text-[10px] font-bold uppercase ' + (statusCls[r.status] || 'border-slate-700 text-slate-300') + '">' + esc(r.status) + '</span></td><td class="py-3 txt-sub text-slate-500">' + new Date(r.created_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) + '</td></tr>';
+              }).join("") +
+            '</tbody></table></div>') +
+        '</section>' +
+
+        '<section class="surface-card rounded-3xl border border-slate-800 bg-slate-900/80 p-5 space-y-3">' +
+          '<div class="flex flex-wrap items-center justify-between gap-2"><h2 class="txt-main text-lg font-bold text-white">✉️ Support Inbox</h2><span class="txt-em text-xs font-semibold text-emerald-400">' + CONFIG.SUPPORT_EMAIL + '</span></div>' +
+          '<div class="rounded-2xl border border-emerald-500/20 bg-emerald-950/20 p-5 text-center text-xs txt-sub text-slate-300">Contact Us messages are delivered directly to <strong class="txt-em text-emerald-400">' + CONFIG.SUPPORT_EMAIL + '</strong>.</div>' +
+        '</section>' +
+      '</div>'
+    );
+  }
+
+  // ===================== MAP RENDERER =====================
+  function mountMap() {
+    var el = document.getElementById("free-map");
+    if (!el || !window.L) return;
+    if (state.map) { try { state.map.remove(); } catch (e) {} state.map = null; state.riderMarker = null; state.riderVeh = null; }
+    var p = state.activeRide ? { lat: state.activeRide.pickup_lat, lng: state.activeRide.pickup_lng } : state.pickup;
+    var d = state.activeRide ? { lat: state.activeRide.drop_lat, lng: state.activeRide.drop_lng } : state.drop;
+    var center = p ? [p.lat, p.lng] : [28.6139, 77.209];
+    var map = window.L.map(el).setView(center, 13);
+    window.L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", { attribution: "&copy; OpenStreetMap contributors", maxZoom: 19 }).addTo(map);
+    var pts = [];
+    function pin(col, ch) {
+      return window.L.divIcon({ className: "crwo-div-icon", html: '<div style="width:26px;height:26px;border-radius:99px;background:' + col + ';border:2.5px solid #020617;color:#020617;font-weight:900;font-size:11px;display:flex;align-items:center;justify-content:center;box-shadow:0 4px 12px rgba(0,0,0,0.45);">' + ch + '</div>', iconSize: [26, 26], iconAnchor: [13, 13] });
+    }
+    function riderIcon(veh) {
+      var em = veh === "cab" ? "🚗" : (veh === "auto" ? "🛺" : "🛵");
+      return window.L.divIcon({ className: "crwo-div-icon", html: '<div style="position:relative;width:34px;height:34px;display:flex;align-items:center;justify-content:center;"><span style="position:absolute;inset:0;border-radius:99px;background:#f59e0b;opacity:0.35;animation:crwo-ping 1.4s infinite;"></span><div style="position:relative;width:28px;height:28px;border-radius:99px;background:#fbbf24;border:2.5px solid #020617;display:flex;align-items:center;justify-content:center;font-size:14px;">' + em + '</div></div>', iconSize: [34, 34], iconAnchor: [17, 17] });
+    }
+    if (p) { window.L.marker([p.lat, p.lng], { icon: pin("#10b981", "P") }).addTo(map); pts.push([p.lat, p.lng]); }
+    if (d) { window.L.marker([d.lat, d.lng], { icon: pin("#ef4444", "D") }).addTo(map); pts.push([d.lat, d.lng]); }
+    if (p && d) {
+      var line = (state.routeInfo && state.routeInfo.coords) ? state.routeInfo.coords : [[p.lat, p.lng], [d.lat, d.lng]];
+      window.L.polyline(line, { color: "#10b981", weight: 4, dashArray: "8,8" }).addTo(map);
+    }
+    if (pts.length > 1) map.fitBounds(window.L.latLngBounds(pts), { padding: [32, 32] });
+
+    if (!state.activeRide) {
+      map.on("click", async function (ev) {
+        var lat = ev.latlng.lat, lng = ev.latlng.lng;
+        var lbl = lat.toFixed(5) + ", " + lng.toFixed(5);
+        state.drop = { lat: lat, lng: lng, address: lbl };
+        if (state.pickup) await calcRoute();
+        render();
+        var rev = await reverseAddr(lat, lng);
+        if (state.drop && state.drop.lat === lat && state.drop.lng === lng) {
+          state.drop.address = rev;
+          var inp = document.getElementById("inp-drop");
+          if (inp) inp.value = rev;
+        }
+      });
+    }
+
+    if (state.activeRide && state.assignedOwner && state.assignedOwner.current_lat != null && state.assignedOwner.current_lng != null && ["accepted", "arrived", "started"].indexOf(state.activeRide.status) > -1) {
+      state.riderVeh = state.activeRide.vehicle_type;
+      state.riderMarker = window.L.marker([state.assignedOwner.current_lat, state.assignedOwner.current_lng], { icon: riderIcon(state.riderVeh) }).addTo(map);
+    }
+    state.map = map;
+  }
+
+  function updateRiderMarkerOnly() {
+    if (!state.map || !state.activeRide || !state.assignedOwner || state.assignedOwner.current_lat == null || state.assignedOwner.current_lng == null) return;
+    if (state.riderMarker) {
+      state.riderMarker.setLatLng([state.assignedOwner.current_lat, state.assignedOwner.current_lng]);
+    } else {
+      mountMap();
+    }
+  }
+
+  // ===================== MAIN RENDER & EVENT BINDING =====================
+  function render() {
+    var root = document.getElementById("crwo-root");
+    if (!root) return;
+    var body = "";
+    if (state.route === "/") body = landingView();
+    else if (state.route === "/ride") body = rideView();
+    else if (state.route === "/captain") body = captainView();
+    else if (state.route === "/admin") body = adminView();
+    else if (state.route === "/about") body = infoPageView("about");
+    else if (state.route === "/contact") body = infoPageView("contact");
+    else if (state.route === "/privacy") body = infoPageView("privacy");
+    else if (state.route === "/terms") body = infoPageView("terms");
+    else body = landingView();
+
+    root.innerHTML = headerHtml() + '<main class="flex-1">' + body + '</main>' + footerHtml();
+    bindEvents();
+    if (state.route === "/ride" && state.profile) setTimeout(mountMap, 50);
+  }
+
+  function bindEvents() {
+    var bTheme = document.getElementById("btn-theme");
+    if (bTheme) bTheme.onclick = function () { state.theme = state.theme === "dark" ? "light" : "dark"; applyTheme(); render(); };
+
+    var sLang = document.getElementById("sel-lang");
+    if (sLang) sLang.onchange = function (e) { state.lang = e.target.value; localStorage.setItem("crwo_lang", state.lang); document.documentElement.lang = state.lang; render(); };
+
+    var bOut = document.getElementById("btn-signout");
+    if (bOut) bOut.onclick = doSignOut;
+    var bAdmOut = document.getElementById("btn-adm-logout");
+    if (bAdmOut) bAdmOut.onclick = doSignOut;
+    var bSwCust = document.getElementById("btn-switch-cust");
+    if (bSwCust) bSwCust.onclick = function () { state.authMode = "signup"; doSignOut(); };
+    var bCapUp = document.getElementById("btn-cap-signup");
+    if (bCapUp) bCapUp.onclick = function () { state.authMode = "signup"; doSignOut(); };
+    var bCapIn = document.getElementById("btn-cap-signin");
+    if (bCapIn) bCapIn.onclick = function () { state.authMode = "signin"; doSignOut(); };
+
+    // Calculator slider
+    var sl = document.getElementById("calc-slider");
+    if (sl) sl.oninput = function (e) {
+      var v = Number(e.target.value); state.sampleFare = v;
+      var c = Math.round(v * 0.25);
+      document.getElementById("calc-fare-val").textContent = "₹" + v;
+      document.getElementById("o-pays").textContent = "₹" + v;
+      document.getElementById("o-cut").textContent = "-₹" + c;
+      document.getElementById("o-keep").textContent = "₹" + (v - c);
+      document.getElementById("c-pays").textContent = "₹" + v;
+      document.getElementById("c-keep").textContent = "₹" + v;
+      document.getElementById("c-save").textContent = "+₹" + c + " / ride · +₹" + (c * 200).toLocaleString("en-IN") + " / month (200 rides)";
+    };
+
+    // Auth mode tabs
+    document.querySelectorAll("[data-authmode]").forEach(function (btn) {
+      btn.onclick = function () { state.authMode = btn.getAttribute("data-authmode"); render(); };
+    });
+
+    // Auth form submit
+    var af = document.getElementById("auth-form");
+    if (af) af.onsubmit = handleAuthSubmit;
+
+    // Contact form submit
+    var cf = document.getElementById("contact-form");
+    if (cf) cf.onsubmit = handleContactSubmit;
+
+    // Ride actions
+    var bGps = document.getElementById("btn-gps");
+    if (bGps) bGps.onclick = detectGps;
+
+    var iDrop = document.getElementById("inp-drop");
+    if (iDrop) {
+      var dt;
+      iDrop.oninput = function (e) {
+        clearTimeout(dt);
+        var q = e.target.value.trim();
+        if (q.length < 3) return;
+        dt = setTimeout(async function () {
+          try {
+            var list = await searchPlaces(q);
+            var box = document.getElementById("drop-results");
+            if (!box) return;
+            box.innerHTML = list.map(function (it) {
+              return '<button type="button" data-dlat="' + it.lat + '" data-dlng="' + it.lng + '" data-dlbl="' + esc(it.label) + '" class="surface-base flex w-full items-start justify-between gap-2 rounded-xl border border-slate-800 bg-slate-950 px-3 py-2.5 text-left text-xs text-white hover:border-emerald-500"><span class="min-w-0"><strong class="block truncate">' + esc(it.mainText) + '</strong><span class="block truncate text-[11px] txt-sub text-slate-400">' + esc(it.subText || it.label) + '</span></span>' + (it.distanceKm != null ? '<span class="shrink-0 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 font-mono text-[10px] font-bold text-emerald-300">' + it.distanceKm.toFixed(1) + ' km</span>' : '') + '</button>';
+            }).join("");
+            box.querySelectorAll("[data-dlat]").forEach(function (b) {
+              b.onclick = async function () {
+                state.drop = { lat: Number(b.getAttribute("data-dlat")), lng: Number(b.getAttribute("data-dlng")), address: b.getAttribute("data-dlbl") };
+                if (state.pickup) await calcRoute();
+                render();
+              };
+            });
+          } catch (err) {}
+        }, 200);
+      };
+    }
+
+    document.querySelectorAll("[data-veh]").forEach(function (b) {
+      b.onclick = function () { state.selectedVehicle = b.getAttribute("data-veh"); render(); };
+    });
+
+    var bBook = document.getElementById("btn-book");
+    if (bBook) bBook.onclick = handleBookRide;
+    var bCancel = document.getElementById("btn-cancel-ride");
+    if (bCancel) bCancel.onclick = async function () { await sb.from("rides").update({ status: "cancelled" }).eq("id", state.activeRide.id); state.activeRide = null; state.assignedOwner = null; render(); };
+    var bNew = document.getElementById("btn-new-ride");
+    if (bNew) bNew.onclick = function () { state.activeRide = null; state.drop = null; state.routeInfo = null; render(); };
+    var bCopy = document.getElementById("btn-copy-upi");
+    if (bCopy) bCopy.onclick = function () { navigator.clipboard.writeText(bCopy.getAttribute("data-upi")); toast("UPI ID copied!"); };
+    var bFav = document.getElementById("btn-fav");
+    if (bFav) bFav.onclick = toggleFavorite;
+
+    // Chat form
+    var chf = document.getElementById("chat-form");
+    if (chf) chf.onsubmit = handleSendChat;
+
+    // Captain actions
+    var kf = document.getElementById("kyc-form");
+    if (kf) kf.onsubmit = handleKycSubmit;
+    var bOn = document.getElementById("btn-online");
+    if (bOn) bOn.onclick = toggleCaptainOnline;
+    document.querySelectorAll("[data-accept]").forEach(function (b) { b.onclick = function () { acceptRide(b.getAttribute("data-accept")); }; });
+    var bArr = document.getElementById("btn-arrived");
+    if (bArr) bArr.onclick = async function () { var r = await sb.from("rides").update({ status: "arrived" }).eq("id", state.activeRide.id).select("*").single(); if (r.data) { state.activeRide = r.data; render(); } };
+    var bStart = document.getElementById("btn-start-otp");
+    if (bStart) bStart.onclick = async function () {
+      var val = (document.getElementById("inp-otp") || {}).value || "";
+      if (val.trim() !== state.activeRide.otp_code) { toast("Wrong OTP! Ask customer again."); return; }
+      var r = await sb.from("rides").update({ status: "started", started_at: new Date().toISOString() }).eq("id", state.activeRide.id).select("*").single();
+      if (r.data) { state.activeRide = r.data; render(); }
+    };
+    var bComp = document.getElementById("btn-complete");
+    if (bComp) bComp.onclick = async function () {
+      await sb.from("rides").update({ status: "completed", completed_at: new Date().toISOString() }).eq("id", state.activeRide.id);
+      state.activeRide = null; state.captainCustomer = null; await loadCaptainData(); render();
+    };
+
+    // Admin actions
+    var bAdmRef = document.getElementById("btn-adm-refresh");
+    if (bAdmRef) bAdmRef.onclick = function () { loadAdminData().then(render); };
+    document.querySelectorAll("[data-ktab]").forEach(function (b) { b.onclick = function () { state.adminTab = b.getAttribute("data-ktab"); render(); }; });
+    document.querySelectorAll("[data-vdoc]").forEach(function (b) { b.onclick = function () { openDocPreview(b.getAttribute("data-vdoc"), b.getAttribute("data-vtitle")); }; });
+    document.querySelectorAll("[data-kapp]").forEach(function (b) { b.onclick = function () { approveKyc(b.getAttribute("data-kapp")); }; });
+    document.querySelectorAll("[data-krej]").forEach(function (b) { b.onclick = function () { rejectKyc(b.getAttribute("data-krej")); }; });
+    document.querySelectorAll("[data-saverate]").forEach(function (b) { b.onclick = function () { saveRate(b.getAttribute("data-saverate")); }; });
+    document.querySelectorAll("[data-togowner]").forEach(function (b) {
+      b.onclick = async function () {
+        var oid = b.getAttribute("data-togowner");
+        var next = b.getAttribute("data-curver") !== "1";
+        await sb.from("profiles").update({ is_verified: next, is_online: next ? undefined : false }).eq("id", oid);
+        toast(next ? "✅ Owner approved!" : "Owner blocked.");
+        await loadAdminData(); render();
+      };
+    });
+    var tLangSel = document.getElementById("ticker-lang");
+    if (tLangSel) tLangSel.onchange = function (e) { state.tickerEditLang = e.target.value; render(); };
+    var bTkSave = document.getElementById("btn-ticker-save");
+    if (bTkSave) bTkSave.onclick = saveTicker;
+    var bTkDel = document.getElementById("btn-ticker-del");
+    if (bTkDel) bTkDel.onclick = resetTicker;
+  }
+
+  // ===================== ASYNC ACTIONS =====================
+  async function loadTicker() {
+    try {
+      var savedLocal = localStorage.getItem("crwo_ticker_custom");
+      if (savedLocal) state.tickerSetting = JSON.parse(savedLocal);
+    } catch (e) {}
+    try {
+      var r = await sb.from("site_settings").select("*").eq("id", "announcement").maybeSingle();
+      if (!r.error) {
+        state.tickerSetting = r.data || null;
+        if (r.data) localStorage.setItem("crwo_ticker_custom", JSON.stringify(r.data));
+        else localStorage.removeItem("crwo_ticker_custom");
+      }
+    } catch (e) {}
+  }
+
+  async function saveTicker() {
+    var inp = document.getElementById("ticker-inp");
+    var txt = inp ? inp.value.trim() : "";
+    if (!txt) { toast("Please enter a notice message."); return; }
+    var prev = state.tickerSetting || { id: "announcement", ticker_message: null, ticker_i18n: {} };
+    var i18n = Object.assign({}, prev.ticker_i18n || {});
+    var payload = {
+      id: "announcement",
+      ticker_message: state.tickerEditLang === "all" ? txt : (prev.ticker_message || null),
+      ticker_i18n: state.tickerEditLang === "all" ? i18n : Object.assign(i18n, (function () { var o = {}; o[state.tickerEditLang] = txt; return o; })()),
+      updated_at: new Date().toISOString()
+    };
+    state.tickerSetting = payload;
+    try { localStorage.setItem("crwo_ticker_custom", JSON.stringify(payload)); } catch (e) {}
+    var r = await sb.from("site_settings").upsert(payload, { onConflict: "id" }).select("*").single();
+    if (!r.error && r.data) state.tickerSetting = r.data;
+    toast("📢 Moving ticker updated!");
+    render();
+  }
+
+  async function resetTicker() {
+    state.tickerSetting = null;
+    try { localStorage.removeItem("crwo_ticker_custom"); } catch (e) {}
+    try { await sb.from("site_settings").delete().eq("id", "announcement"); } catch (e) {}
+    toast("✨ Default 8-language welcome message restored!");
+    render();
+  }
+
+  async function loadRates() {
+    var r = await sb.from("rate_cards").select("*");
+    if (r.data && r.data.length) {
+      r.data.forEach(function (row) {
+        if (state.rateCards[row.vehicle_type]) {
+          state.rateCards[row.vehicle_type] = { vehicle_type: row.vehicle_type, base_fare: Number(row.base_fare), per_km_rate: Number(row.per_km_rate), min_fare: Number(row.min_fare) };
+        }
+      });
+    }
+  }
+
+  async function doSignOut() {
+    if (state.profile && state.profile.is_online) {
+      await sb.from("profiles").update({ is_online: false }).eq("id", state.profile.id);
+    }
+    clearChannels();
+    clearInterval(state.gpsTimer);
+    await sb.auth.signOut();
+    state.profile = null; state.userEmail = ""; state.activeRide = null; state.assignedOwner = null; state.riderKyc = null;
+    render();
+  }
+
+  async function handleAuthSubmit(e) {
+    e.preventDefault();
+    var form = e.target, fd = new FormData(form), errEl = document.getElementById("auth-err");
+    var roleType = form.getAttribute("data-role"), mode = form.getAttribute("data-mode");
+    errEl.classList.add("hidden");
+    try {
+      var email = String(fd.get("email") || "").trim();
+      var password = String(fd.get("password") || "");
+      if (mode === "signin") {
+        var si = await sb.auth.signInWithPassword({ email: email, password: password });
+        if (si.error) throw si.error;
+        state.userEmail = si.data.user.email || email;
+        var pr = await sb.from("profiles").select("*").eq("id", si.data.user.id).maybeSingle();
+        if (!pr.data) {
+          var cr = await sb.from("profiles").insert({ id: si.data.user.id, role: roleType, full_name: email.split("@")[0], phone: "", is_verified: roleType === "customer", is_online: false }).select("*").single();
+          state.profile = cr.data;
+        } else state.profile = pr.data;
+      } else {
+        var su = await sb.auth.signUp({ email: email, password: password });
+        if (su.error) throw su.error;
+        if (!su.data.session) throw new Error("Please verify your email and sign in.");
+        state.userEmail = su.data.user.email || email;
+        var payload = {
+          id: su.data.user.id, role: roleType,
+          full_name: String(fd.get("full_name") || "").trim(),
+          phone: String(fd.get("phone") || "").trim(),
+          vehicle_type: roleType === "rider" ? String(fd.get("vehicle_type") || "bike") : null,
+          vehicle_number: roleType === "rider" ? String(fd.get("vehicle_number") || "").toUpperCase() : null,
+          upi_id: roleType === "rider" ? String(fd.get("upi_id") || "").trim() : null,
+          is_verified: roleType === "customer", is_online: false
+        };
+        var up = await sb.from("profiles").upsert(payload, { onConflict: "id" }).select("*").single();
+        if (up.error) throw up.error;
+        state.profile = up.data;
+      }
+      await onRouteDataLoad();
+      render();
+    } catch (err) {
+      errEl.textContent = err.message || "Authentication failed.";
+      errEl.classList.remove("hidden");
+    }
+  }
+
+  async function handleContactSubmit(e) {
+    e.preventDefault();
+    var fd = new FormData(e.target), st = document.getElementById("contact-status");
+    st.className = "text-xs font-semibold text-emerald-400"; st.textContent = "Sending...";
+    try {
+      var res = await fetch(CONFIG.GMAIL_WEBHOOK, {
+        method: "POST",
+        headers: { "Content-Type": "text/plain;charset=utf-8" },
+        body: JSON.stringify({ target: "contact", to: CONFIG.SUPPORT_EMAIL, name: fd.get("name"), email: fd.get("email"), topic: fd.get("topic"), message: fd.get("message"), received_at: new Date().toISOString() }),
+        redirect: "follow"
+      });
+      if (!res.ok) throw new Error("Failed");
+      st.textContent = "✅ Message delivered directly to " + CONFIG.SUPPORT_EMAIL + "!";
+      e.target.reset();
+    } catch (err) {
+      st.className = "text-xs font-semibold text-red-400";
+      st.textContent = "Could not send automatically. Please email " + CONFIG.SUPPORT_EMAIL;
+    }
+  }
+
+  async function reverseAddr(lat, lng) {
+    if (CONFIG.OLA_MAPS_KEY) {
+      try {
+        var or = await fetch("https://api.olamaps.io/places/v1/reverse-geocode?latlng=" + lat + "," + lng + "&api_key=" + encodeURIComponent(CONFIG.OLA_MAPS_KEY));
+        var oj = await or.json();
+        if (oj.results && oj.results[0] && oj.results[0].formatted_address) return oj.results[0].formatted_address;
+      } catch (e) {}
+    }
+    try {
+      var r = await fetch("https://photon.komoot.io/reverse?lat=" + lat + "&lon=" + lng);
+      var d = await r.json(), p = d.features && d.features[0] && d.features[0].properties;
+      if (p) return [p.name, p.suburb, p.city, p.state].filter(Boolean).join(", ");
+    } catch (e) {}
+    return lat.toFixed(5) + ", " + lng.toFixed(5);
+  }
+
+  async function searchPlaces(q) {
+    var nearLat = state.pickup ? state.pickup.lat : null, nearLng = state.pickup ? state.pickup.lng : null;
+    if (CONFIG.OLA_MAPS_KEY) {
+      try {
+        var u = "https://api.olamaps.io/places/v1/autocomplete?input=" + encodeURIComponent(q) + "&api_key=" + encodeURIComponent(CONFIG.OLA_MAPS_KEY) + (nearLat != null ? "&location=" + nearLat + "," + nearLng : "");
+        var res = await fetch(u), j = await res.json();
+        var preds = (j.predictions || []).slice(0, 6).map(function (pr) {
+          var loc = pr.geometry && pr.geometry.location;
+          if (!loc) return null;
+          var sf = pr.structured_formatting || {};
+          return { label: pr.description, mainText: sf.main_text || pr.description, subText: sf.secondary_text || "", lat: loc.lat, lng: loc.lng, distanceKm: typeof pr.distance_meters === "number" ? Number((pr.distance_meters / 1000).toFixed(1)) : (nearLat != null ? haversineKm(nearLat, nearLng, loc.lat, loc.lng) : null) };
+        }).filter(Boolean);
+        if (preds.length > 0) return preds;
+      } catch (e) {}
+    }
+    var r = await fetch("https://photon.komoot.io/api/?limit=6&bbox=68.1,6.5,97.4,37.1&zoom=16&q=" + encodeURIComponent(q) + (nearLat != null ? "&lat=" + nearLat + "&lon=" + nearLng : ""));
+    var d = await r.json();
+    return (d.features || []).map(function (ft) {
+      var pr = ft.properties || {}, co = ft.geometry.coordinates;
+      var main = pr.name || pr.street || pr.suburb || pr.city || "Place";
+      var sub = [pr.suburb, pr.city, pr.state].filter(Boolean).join(", ");
+      return { label: [main, sub].filter(Boolean).join(", "), mainText: main, subText: sub, lat: co[1], lng: co[0], distanceKm: nearLat != null ? haversineKm(nearLat, nearLng, co[1], co[0]) : null };
+    });
+  }
+
+  function detectGps() {
+    if (!navigator.geolocation) { toast("GPS not supported."); return; }
+    toast("Detecting GPS...");
+    navigator.geolocation.getCurrentPosition(async function (pos) {
+      var lat = pos.coords.latitude, lng = pos.coords.longitude;
+      var addr = await reverseAddr(lat, lng);
+      state.pickup = { lat: lat, lng: lng, address: addr };
+      if (state.drop) await calcRoute();
+      render();
+    }, function () { toast("Location permission denied."); });
+  }
+
+  async function calcRoute() {
+    var p = state.pickup, d = state.drop;
+    if (!p || !d) return;
+    var fb = haversineKm(p.lat, p.lng, d.lat, d.lng);
+    state.routeInfo = { km: fb, min: Math.max(3, Math.round(fb / 26 * 60)), src: "Est." };
+    try {
+      var r = await fetch("https://router.project-osrm.org/route/v1/driving/" + p.lng + "," + p.lat + ";" + d.lng + "," + d.lat + "?overview=simplified&geometries=geojson");
+      var j = await r.json(), rt = j.routes && j.routes[0];
+      if (rt) state.routeInfo = { km: Number((rt.distance / 1000).toFixed(2)), min: Math.max(1, Math.round(rt.duration / 60)), src: "Road", coords: rt.geometry.coordinates.map(function (c) { return [c[1], c[0]]; }) };
+    } catch (e) {}
+  }
+
+  async function handleBookRide() {
+    if (!state.profile || !state.pickup || !state.drop || !state.routeInfo) return;
+    var otp = String(Math.floor(1000 + Math.random() * 9000));
+    var r = await sb.from("rides").insert({
+      customer_id: state.profile.id, vehicle_type: state.selectedVehicle,
+      pickup_address: state.pickup.address, pickup_lat: state.pickup.lat, pickup_lng: state.pickup.lng,
+      drop_address: state.drop.address, drop_lat: state.drop.lat, drop_lng: state.drop.lng,
+      distance_km: state.routeInfo.km, fare_amount: calcFare(state.routeInfo.km, state.selectedVehicle),
+      company_commission: 0, otp_code: otp, status: "searching"
+    }).select("*").single();
+    if (r.error) { toast(r.error.message); return; }
+    state.activeRide = r.data; subscribeCustomerRide(r.data.id); render();
+  }
+
+  async function handleSendChat(e) {
+    e.preventDefault();
+    var inp = document.getElementById("chat-inp"), txt = inp.value.trim();
+    if (!txt || !state.activeRide || !state.profile) return;
+    inp.value = "";
+    var r = await sb.from("ride_messages").insert({ ride_id: state.activeRide.id, sender_id: state.profile.id, message: txt }).select("*").single();
+    if (r.data) { state.chatMsgs.push(r.data); render(); }
+  }
+
+  async function toggleFavorite() {
+    if (!state.profile || !state.assignedOwner) return;
+    if (state.isFavorite) { await sb.from("favorite_riders").delete().eq("customer_id", state.profile.id).eq("rider_id", state.assignedOwner.id); state.isFavorite = false; }
+    else { await sb.from("favorite_riders").insert({ customer_id: state.profile.id, rider_id: state.assignedOwner.id }); state.isFavorite = true; }
+    render();
+  }
+
+  async function uploadKyc(key, file) {
+    var comp = await compressImage(file);
+    var ext = comp.type === "application/pdf" ? "pdf" : "jpg";
+    var path = state.profile.id + "/" + key + "_" + Date.now() + "." + ext;
+    var up = await sb.storage.from("kyc-docs").upload(path, comp, { contentType: comp.type || "image/jpeg", upsert: true });
+    if (up.error) throw up.error;
+    return path;
+  }
+
+  async function handleKycSubmit(e) {
+    e.preventDefault();
+    var fd = new FormData(e.target);
+    try {
+      toast("Compressing & uploading KYC...");
+      var ap = await uploadKyc("aadhaar", fd.get("aadhaar_file"));
+      var pp = await uploadKyc("pan", fd.get("pan_file"));
+      var rp = await uploadKyc("rc", fd.get("rc_file"));
+      var df = fd.get("dl_file"), inf = fd.get("insurance_file"), puf = fd.get("puc_file");
+      var dlp = (df && df.size > 0) ? await uploadKyc("dl", df) : null;
+      var inp = (inf && inf.size > 0) ? await uploadKyc("insurance", inf) : null;
+      var pup = (puf && puf.size > 0) ? await uploadKyc("puc", puf) : null;
+      var now = new Date().toISOString();
+      var res = await sb.from("rider_kyc").upsert({
+        rider_id: state.profile.id, full_name: String(fd.get("full_name")).trim(), father_name: String(fd.get("father_name")).trim(), dob: String(fd.get("dob")),
+        aadhaar_number: String(fd.get("aadhaar_number")).replace(/\s+/g, ""), aadhaar_doc_path: ap,
+        pan_number: String(fd.get("pan_number")).toUpperCase(), pan_doc_path: pp,
+        rc_number: String(fd.get("rc_number")).toUpperCase(), rc_doc_path: rp,
+        dl_number: String(fd.get("dl_number") || "").toUpperCase() || null, dl_doc_path: dlp,
+        insurance_number: String(fd.get("insurance_number") || "").toUpperCase() || null, insurance_doc_path: inp,
+        puc_number: String(fd.get("puc_number") || "").toUpperCase() || null, puc_doc_path: pup,
+        kyc_status: "pending", rejection_reason: null, submitted_at: now, updated_at: now
+      }, { onConflict: "rider_id" }).select("*").single();
+      if (res.error) throw res.error;
+      state.riderKyc = res.data; toast("KYC submitted!"); render();
+    } catch (err) { toast(err.message || "KYC upload error"); }
+  }
+
+  async function toggleCaptainOnline() {
+    var next = !state.profile.is_online;
+    var r = await sb.from("profiles").update({ is_online: next }).eq("id", state.profile.id).select("*").single();
+    if (r.data) {
+      state.profile = r.data;
+      if (next) { playBeep(); startGpsLoop(); await loadCaptainData(); }
+      else clearInterval(state.gpsTimer);
+      render();
+    }
+  }
+
+  function startGpsLoop() {
+    clearInterval(state.gpsTimer);
+    var push = function () {
+      if (!navigator.geolocation || !state.profile || !state.profile.is_online) return;
+      navigator.geolocation.getCurrentPosition(function (pos) {
+        sb.from("profiles").update({ current_lat: pos.coords.latitude, current_lng: pos.coords.longitude, last_location_at: new Date().toISOString() }).eq("id", state.profile.id);
+      });
+    };
+    push(); state.gpsTimer = setInterval(push, 15000);
+  }
+
+  async function acceptRide(id) {
+    var r = await sb.from("rides").update({ rider_id: state.profile.id, status: "accepted", accepted_at: new Date().toISOString() }).eq("id", id).eq("status", "searching").select("*").maybeSingle();
+    if (!r.data) { toast("Ride already accepted by another owner."); await loadCaptainData(); render(); return; }
+    state.activeRide = r.data;
+    var c = await sb.from("profiles").select("*").eq("id", r.data.customer_id).maybeSingle();
+    state.captainCustomer = c.data;
+    await loadChat(r.data.id);
+    render();
+  }
+
+  async function loadChat(rideId) {
+    var m = await sb.from("ride_messages").select("*").eq("ride_id", rideId).order("created_at", { ascending: true });
+    state.chatMsgs = m.data || [];
+    var ch = sb.channel("chat-" + rideId).on("postgres_changes", { event: "INSERT", schema: "public", table: "ride_messages", filter: "ride_id=eq." + rideId }, function (pl) {
+      if (!state.chatMsgs.some(function (x) { return x.id === pl.new.id; })) { state.chatMsgs.push(pl.new); render(); }
+    }).subscribe();
+    state.activeChannels.push(ch);
+  }
+
+  function subscribeOwnerLive(riderId) {
+    var ch = sb.channel("owner-gps-" + riderId).on("postgres_changes", { event: "UPDATE", schema: "public", table: "profiles", filter: "id=eq." + riderId }, function (pl) {
+      state.assignedOwner = pl.new;
+      updateRiderMarkerOnly();
+    }).subscribe();
+    state.activeChannels.push(ch);
+  }
+
+  function subscribeCustomerRide(rideId) {
+    var ch = sb.channel("cust-ride-" + rideId).on("postgres_changes", { event: "UPDATE", schema: "public", table: "rides", filter: "id=eq." + rideId }, async function (pl) {
+      state.activeRide = pl.new;
+      if (pl.new.rider_id) {
+        var o = await sb.from("profiles").select("*").eq("id", pl.new.rider_id).maybeSingle();
+        state.assignedOwner = o.data;
+        subscribeOwnerLive(pl.new.rider_id);
+        await loadChat(rideId);
+      }
+      render();
+    }).subscribe();
+    state.activeChannels.push(ch);
+  }
+
+  async function loadCaptainData() {
+    if (!state.profile || state.profile.role !== "rider") return;
+    var k = await sb.from("rider_kyc").select("*").eq("rider_id", state.profile.id).maybeSingle();
+    state.riderKyc = k.data || null;
+    var st = await sb.from("rides").select("fare_amount").eq("rider_id", state.profile.id).eq("status", "completed");
+    state.captainStats = { rides: (st.data || []).length, earned: (st.data || []).reduce(function (a, b) { return a + Number(b.fare_amount || 0); }, 0) };
+    var act = await sb.from("rides").select("*").eq("rider_id", state.profile.id).in("status", ["accepted", "arrived", "started"]).limit(1).maybeSingle();
+    state.activeRide = act.data || null;
+    if (act.data) {
+      var cp = await sb.from("profiles").select("*").eq("id", act.data.customer_id).maybeSingle();
+      state.captainCustomer = cp.data;
+      await loadChat(act.data.id);
+    }
+    if (state.profile.vehicle_type) {
+      var inc = await sb.from("rides").select("*").eq("status", "searching").eq("vehicle_type", state.profile.vehicle_type).order("created_at", { ascending: false });
+      state.incomingRides = inc.data || [];
+    }
+  }
+
+  async function loadAdminData() {
+    var o = await sb.from("profiles").select("*").eq("role", "rider").order("created_at", { ascending: false });
+    var k = await sb.from("rider_kyc").select("*").order("submitted_at", { ascending: false });
+    var r = await sb.from("rides").select("*").order("created_at", { ascending: false }).limit(30);
+    state.adminOwners = o.data || []; state.adminKyc = k.data || []; state.adminRides = r.data || [];
+  }
+
+  async function openDocPreview(path, title) {
+    var s = await sb.storage.from("kyc-docs").createSignedUrl(path, 60);
+    if (s.error) { toast(s.error.message); return; }
+    var m = document.getElementById("crwo-modal");
+    var isPdf = path.toLowerCase().endsWith(".pdf");
+    m.innerHTML = '<div class="w-full max-w-2xl rounded-3xl border border-emerald-500/30 bg-slate-900 p-4 space-y-3"><div class="flex items-center justify-between"><div><p class="text-sm font-bold text-white">' + esc(title) + '</p><p class="text-[11px] text-amber-300">Secure Preview · 60s</p></div><button id="m-close" type="button" class="rounded-lg border border-slate-700 px-3 py-1 text-xs text-white">Close</button></div><div class="max-h-[70vh] overflow-auto rounded-xl bg-slate-950 p-2">' + (isPdf ? '<iframe src="' + esc(s.data.signedUrl) + '" class="h-[60vh] w-full"></iframe>' : '<img src="' + esc(s.data.signedUrl) + '" class="mx-auto max-h-[65vh] rounded-lg"/>') + '</div></div>';
+    m.classList.remove("hidden");
+    document.getElementById("m-close").onclick = function () { m.classList.add("hidden"); };
+  }
+
+  async function approveKyc(riderId) {
+    var now = new Date().toISOString();
+    await sb.from("rider_kyc").update({ kyc_status: "approved", rejection_reason: null, reviewed_at: now, updated_at: now }).eq("rider_id", riderId);
+    await sb.from("profiles").update({ is_verified: true }).eq("id", riderId);
+    toast("✅ KYC Approved!"); await loadAdminData(); render();
+  }
+
+  async function rejectKyc(riderId) {
+    var reason = window.prompt("Rejection reason:");
+    if (!reason) return;
+    var now = new Date().toISOString();
+    await sb.from("rider_kyc").update({ kyc_status: "rejected", rejection_reason: reason, reviewed_at: now, updated_at: now }).eq("rider_id", riderId);
+    await sb.from("profiles").update({ is_verified: false, is_online: false }).eq("id", riderId);
+    toast("❌ KYC Rejected."); await loadAdminData(); render();
+  }
+
+  async function saveRate(v) {
+    var b = Number(document.getElementById("rc-b-" + v).value);
+    var k = Number(document.getElementById("rc-k-" + v).value);
+    var m = Number(document.getElementById("rc-m-" + v).value);
+    var res = await sb.from("rate_cards").upsert({ vehicle_type: v, base_fare: b, per_km_rate: k, min_fare: m, updated_at: new Date().toISOString() }, { onConflict: "vehicle_type" });
+    if (res.error) toast(res.error.message);
+    else { state.rateCards[v] = { vehicle_type: v, base_fare: b, per_km_rate: k, min_fare: m }; toast("✅ " + v.toUpperCase() + " rate saved!"); }
+  }
+
+  async function onRouteDataLoad() {
+    clearChannels();
+    await loadRates();
+    if (!state.profile) return;
+    if (state.route === "/ride") {
+      var act = await sb.from("rides").select("*").eq("customer_id", state.profile.id).in("status", ["searching", "accepted", "arrived", "started"]).order("created_at", { ascending: false }).limit(1).maybeSingle();
+      if (act.data) {
+        state.activeRide = act.data;
+        if (act.data.rider_id) {
+          var o = await sb.from("profiles").select("*").eq("id", act.data.rider_id).maybeSingle();
+          state.assignedOwner = o.data;
+          await loadChat(act.data.id);
+        }
+        subscribeCustomerRide(act.data.id);
+      }
+    } else if (state.route === "/captain") {
+      await loadCaptainData();
+      if (state.profile.role === "rider" && state.profile.vehicle_type) {
+        var rc = sb.channel("cap-live-" + state.profile.vehicle_type).on("postgres_changes", { event: "*", schema: "public", table: "rides" }, function () {
+          loadCaptainData().then(render);
+        }).subscribe();
+        state.activeChannels.push(rc);
+      }
+    } else if (state.route === "/admin") {
+      if (state.profile.role === "admin" || state.userEmail.toLowerCase() === CONFIG.ADMIN_EMAIL.toLowerCase()) {
+        await loadAdminData();
+      }
+    }
+  }
+
+  // ===================== BOOT =====================
+  async function boot() {
+    applyTheme();
+    document.documentElement.lang = state.lang;
+    // Render landing UI immediately so screen is never blank while loading session/rates
+    render();
+    window.addEventListener("hashchange", async function () {
+      state.route = (location.hash.replace(/^#/, "") || "/").split("?")[0];
+      await onRouteDataLoad();
+      render();
+      window.scrollTo(0, 0);
+    });
+    try {
+      await Promise.all([loadRates(), loadTicker()]);
+    } catch (e) {}
+    try {
+      var sess = await sb.auth.getSession();
+      if (sess.data && sess.data.session && sess.data.session.user) {
+        var u = sess.data.session.user;
+        state.userEmail = u.email || "";
+        var pr = await sb.from("profiles").select("*").eq("id", u.id).maybeSingle();
+        state.profile = pr.data || null;
+      }
+    } catch (e) {}
+    state.authLoaded = true;
+    try {
+      await onRouteDataLoad();
+    } catch (e) {}
+    render();
+  }
+
+  boot().catch(function (err) {
+    var root = document.getElementById("crwo-root");
+    if (root) {
+      root.innerHTML = '<div style="max-width:480px;margin:80px auto;padding:24px;border-radius:16px;background:#0f172a;border:1px solid #ef4444;color:#fca5a5;font-family:sans-serif;text-align:center;"><h2>Loading error</h2><p style="font-size:13px;">' + String(err && err.message ? err.message : err) + '</p></div>';
+    }
+  });
+})();
+</script>
+</body>
+</html>
