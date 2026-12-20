@@ -116,7 +116,7 @@
     GMAIL_WEBHOOK: "https://script.google.com/macros/s/AKfycbw26uFd59r5B3mRNv1ijWOq3DLptCBXCAWsS_r9XdYFKoASr6me0upGT-IjtTXjXoZ3/exec",
     HERO_IMG: "https://cdn.jsdelivr.net/gh/undercoverking360-svg/CRWO-RIDE@main/public/images/hero-street.jpg",
     OWNER_IMG: "https://cdn.jsdelivr.net/gh/undercoverking360-svg/CRWO-RIDE@main/public/images/owner-scooter.jpg",
-    OLA_MAPS_KEY: "" // Optional: paste domain-restricted Ola Maps key before uploading to Blogger
+    OLA_MAPS_KEY: "BUR5fftIqYf1j9squRHhoXTOpL0BKR2BJlRZFrKb" // Domain-restricted to crworider.blogspot.com & localhost
   };
 
   var sb = window.supabase.createClient(CONFIG.SUPABASE_URL, CONFIG.SUPABASE_KEY, {
