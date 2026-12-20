@@ -474,6 +474,7 @@
             }).join("") +
           '</nav>' +
           '<div class="flex items-center gap-1 sm:gap-1.5 shrink-0">' +
+            '<button id="btn-dl-apps" type="button" title="Download Android Apps" class="inline-flex h-7 sm:h-8 items-center gap-1 rounded-xl border border-emerald-500/40 bg-emerald-500/15 px-2 text-[11px] font-bold text-emerald-300 hover:bg-emerald-500 hover:text-slate-950"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg><span class="hidden sm:inline">Apps</span></button>' +
             '<button id="btn-theme" type="button" title="Dark / Light" class="surface-card inline-flex h-7 w-7 sm:h-8 sm:w-8 items-center justify-center rounded-xl border border-emerald-500/30 bg-slate-900 text-emerald-300">' +
               (state.theme === "light"
                 ? '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>'
@@ -1391,6 +1392,25 @@
   }
 
   function bindEvents() {
+    var bDl = document.getElementById("btn-dl-apps");
+    if (bDl) bDl.onclick = function () {
+      var m = document.getElementById("crwo-modal");
+      if (!m) return;
+      m.classList.remove("hidden");
+      m.innerHTML =
+        '<div class="surface-card w-full max-w-md rounded-3xl border border-emerald-500/30 bg-slate-900 p-5 shadow-2xl space-y-4">' +
+          '<div class="flex items-center justify-between"><div><h3 class="txt-main text-sm font-black text-white">Download CRWO Android Apps</h3><p class="text-[11px] text-emerald-400">Direct GitHub APK · 0% Commission</p></div><button id="dl-x" type="button" class="text-xs font-bold text-slate-400">Close</button></div>' +
+          '<div class="surface-base rounded-2xl border border-slate-800 bg-slate-950 p-4 space-y-2.5">' +
+            '<div><p class="txt-main text-sm font-black text-white">CRWO User (Customer App)</p><p class="txt-sub text-[11px] text-slate-400">Ola Maps · Privacy Mode · 5-Star Rating · 5.09 MB</p></div>' +
+            '<a href="https://github.com/undercoverking360-svg/CRWO-RIDE/releases/download/v1.0-customer/CRWO-Customer.apk" target="_blank" rel="noopener" class="block w-full rounded-xl bg-emerald-500 py-2.5 text-center text-xs font-black text-slate-950">⬇ Download CRWO-Customer.apk</a>' +
+          '</div>' +
+          '<div class="surface-base rounded-2xl border border-slate-800 bg-slate-950 p-4 space-y-2.5">' +
+            '<div><p class="txt-main text-sm font-black text-white">CRWO Rider (Captain App)</p><p class="txt-sub text-[11px] text-slate-400">Native Bell Alerts · UPI QR · Wallet Graph · 4.74 MB</p></div>' +
+            '<a href="https://github.com/undercoverking360-svg/CRWO-RIDE/releases/download/v1.0-rider/CRWO-Rider.apk" target="_blank" rel="noopener" class="block w-full rounded-xl bg-amber-400 py-2.5 text-center text-xs font-black text-slate-950">⬇ Download CRWO-Rider.apk</a>' +
+          '</div>' +
+        '</div>';
+      var dx = document.getElementById("dl-x"); if (dx) dx.onclick = function () { m.classList.add("hidden"); };
+    };
     var bTheme = document.getElementById("btn-theme");
     if (bTheme) bTheme.onclick = function () { state.theme = state.theme === "dark" ? "light" : "dark"; applyTheme(); render(); };
 
