@@ -292,12 +292,20 @@
     var val = Math.cos(a * r) * Math.cos(c * r) * Math.cos((d - b) * r) + Math.sin(a * r) * Math.sin(c * r);
     return Number((6371 * Math.acos(Math.min(1, Math.max(-1, val))) * 1.3).toFixed(2));
   }
+  var sharedAudioCtx = null;
+  function getAudioCtx() {
+    var Ctx = window.AudioContext || window.webkitAudioContext;
+    if (!Ctx) return null;
+    if (!sharedAudioCtx) sharedAudioCtx = new Ctx();
+    if (sharedAudioCtx.state === "suspended") sharedAudioCtx.resume();
+    return sharedAudioCtx;
+  }
+  window.addEventListener("pointerdown", function () { getAudioCtx(); }, { once: true });
+
   function playBeep() {
     try {
-      var Ctx = window.AudioContext || window.webkitAudioContext;
-      if (!Ctx) return;
-      var ctx = new Ctx();
-      if (ctx.state === "suspended") ctx.resume();
+      var ctx = getAudioCtx();
+      if (!ctx) return;
       var harmonics = [
         { f: 528, a: 0.45, d: 2.2 },
         { f: 1056, a: 0.28, d: 1.7 },
@@ -1456,10 +1464,18 @@
     var bCopyUpi = document.getElementById("btn-copy-upi");
     if (bCopyUpi) bCopyUpi.onclick = function () { if (state.profile && state.profile.upi_id) { navigator.clipboard.writeText(state.profile.upi_id); toast("UPI ID copied!"); } };
     document.querySelectorAll("[data-ctab]").forEach(function (b) {
-      b.onclick = function () { state.custTab = b.getAttribute("data-ctab"); if (state.custTab !== "book") loadCustomerExtras().then(render); else render(); };
+      b.onclick = function () {
+        state.custTab = b.getAttribute("data-ctab");
+        render();
+        if (state.custTab !== "book") loadCustomerExtras().then(render);
+      };
     });
     document.querySelectorAll("[data-captab]").forEach(function (b) {
-      b.onclick = function () { state.capTab = b.getAttribute("data-captab"); if (state.capTab === "wallet" || state.capTab === "history") loadCaptainData().then(render); else render(); };
+      b.onclick = function () {
+        state.capTab = b.getAttribute("data-captab");
+        render();
+        if (state.capTab === "wallet" || state.capTab === "history") loadCaptainData().then(render);
+      };
     });
     var bChRef = document.getElementById("btn-chist-ref");
     if (bChRef) bChRef.onclick = function () { loadCustomerExtras().then(render); };

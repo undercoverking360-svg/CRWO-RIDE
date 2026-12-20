@@ -57,8 +57,8 @@ export default function CustomerPanelExtras({
   const [saving, setSaving] = useState(false);
   const [savedMsg, setSavedMsg] = useState<string | null>(null);
 
-  const loadData = useCallback(async () => {
-    setLoading(true);
+  const loadData = useCallback(async (showSpinner = false) => {
+    if (showSpinner) setLoading(true);
     const [rRes, fRes] = await Promise.all([
       supabase
         .from("rides")
@@ -80,8 +80,9 @@ export default function CustomerPanelExtras({
   }, [profile.id]);
 
   useEffect(() => {
-    void loadData();
-  }, [loadData]);
+    void loadData(rides.length === 0);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [profile.id]);
 
   async function saveProfile(e: React.FormEvent) {
     e.preventDefault();

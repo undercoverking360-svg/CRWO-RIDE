@@ -55,8 +55,8 @@ export default function RiderWalletProfile({
   const [saving, setSaving] = useState(false);
   const [savedMsg, setSavedMsg] = useState<string | null>(null);
 
-  const loadRides = useCallback(async () => {
-    setLoading(true);
+  const loadRides = useCallback(async (showSpinner = false) => {
+    if (showSpinner) setLoading(true);
     const { data } = await supabase
       .from("rides")
       .select("*")
@@ -69,8 +69,9 @@ export default function RiderWalletProfile({
   }, [profile.id]);
 
   useEffect(() => {
-    void loadRides();
-  }, [loadRides]);
+    void loadRides(rides.length === 0);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [profile.id]);
 
   async function saveProfile(e: React.FormEvent) {
     e.preventDefault();

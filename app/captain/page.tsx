@@ -40,15 +40,24 @@ import {
 import { formatIndianDate, getMissingOptionalDocs } from "@/lib/kyc";
 import { getGoogleMapsNavUrl } from "@/lib/maps";
 
+let sharedAudioCtx: AudioContext | null = null;
+
+function getSharedAudioCtx(): AudioContext | null {
+  if (typeof window === "undefined") return null;
+  const AudioCtx =
+    window.AudioContext ||
+    (window as unknown as { webkitAudioContext: typeof AudioContext })
+      .webkitAudioContext;
+  if (!AudioCtx) return null;
+  if (!sharedAudioCtx) sharedAudioCtx = new AudioCtx();
+  if (sharedAudioCtx.state === "suspended") void sharedAudioCtx.resume();
+  return sharedAudioCtx;
+}
+
 function playAlertBeep() {
   try {
-    const AudioCtx =
-      window.AudioContext ||
-      (window as unknown as { webkitAudioContext: typeof AudioContext })
-        .webkitAudioContext;
-    if (!AudioCtx) return;
-    const ctx = new AudioCtx();
-    if (ctx.state === "suspended") void ctx.resume();
+    const ctx = getSharedAudioCtx();
+    if (!ctx) return;
 
     // Rich resonant brass Temple Bell (Ghanti) harmonics — 2 loud chimes
     const harmonics = [
@@ -116,6 +125,14 @@ export default function CaptainPage() {
   useEffect(() => {
     soundRef.current = soundEnabled;
   }, [soundEnabled]);
+
+  useEffect(() => {
+    const unlock = () => {
+      getSharedAudioCtx();
+    };
+    window.addEventListener("pointerdown", unlock, { once: true });
+    return () => window.removeEventListener("pointerdown", unlock);
+  }, []);
 
   const loadStats = useCallback(async (riderId: string) => {
     const { data } = await supabase
