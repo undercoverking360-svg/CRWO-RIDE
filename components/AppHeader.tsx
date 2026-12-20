@@ -30,11 +30,11 @@ export default function AppHeader({ userName, onSignOut }: AppHeaderProps) {
           <span className="flex h-7 w-7 items-center justify-center rounded-xl bg-emerald-500 text-slate-950 shadow-lg shadow-emerald-500/25 sm:h-8 sm:w-8">
             <Zap className="h-3.5 w-3.5 fill-current sm:h-4 sm:w-4" />
           </span>
-          <div className="leading-tight">
-            <span className="block text-xs font-extrabold tracking-tight text-white sm:text-sm">
+          <div className="hidden leading-tight sm:block">
+            <span className="block text-sm font-extrabold tracking-tight text-white">
               CRWO
             </span>
-            <span className="hidden text-[10px] font-medium text-emerald-400 sm:block">
+            <span className="block text-[10px] font-medium text-emerald-400">
               {t.brandTagline}
             </span>
           </div>
@@ -59,7 +59,7 @@ export default function AppHeader({ userName, onSignOut }: AppHeaderProps) {
           })}
         </nav>
 
-        <div className="flex shrink-0 items-center gap-1.5">
+        <div className="flex shrink-0 items-center gap-1 sm:gap-1.5">
           <ThemeToggle />
           <LanguageSwitcher />
           {userName && (
@@ -73,7 +73,7 @@ export default function AppHeader({ userName, onSignOut }: AppHeaderProps) {
               onClick={onSignOut}
               title={t.signOut}
               aria-label={t.signOut}
-              className="inline-flex h-8 w-8 items-center justify-center rounded-xl border border-slate-800 bg-slate-900 text-slate-400 transition hover:border-red-500/40 hover:text-red-400"
+              className="inline-flex h-7 w-7 items-center justify-center rounded-xl border border-slate-800 bg-slate-900 text-slate-400 transition hover:border-red-500/40 hover:text-red-400 sm:h-8 sm:w-8"
             >
               <LogOut className="h-3.5 w-3.5" />
             </button>
