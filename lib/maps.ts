@@ -2,9 +2,12 @@ import type { RateCard } from "./supabase";
 
 export interface PlaceSuggestion {
   label: string;
-  shortName: string;
+  shortName?: string;
+  mainText?: string;
+  subText?: string;
   lat: number;
   lng: number;
+  distanceKm?: number | null;
 }
 
 export interface RouteEstimate {
@@ -14,118 +17,61 @@ export interface RouteEstimate {
   routeCoords?: [number, number][];
 }
 
-interface PhotonFeature {
-  geometry?: {
-    coordinates?: [number, number];
-  };
-  properties?: {
-    name?: string;
-    street?: string;
-    housenumber?: string;
-    suburb?: string;
-    district?: string;
-    city?: string;
-    town?: string;
-    village?: string;
-    county?: string;
-    state?: string;
-    postcode?: string;
-    country?: string;
-  };
-}
-
-function formatPhotonFeature(feature: PhotonFeature): PlaceSuggestion | null {
-  const coords = feature.geometry?.coordinates;
-  if (!coords || coords.length < 2) return null;
-
-  const [lng, lat] = coords;
-  if (typeof lat !== "number" || typeof lng !== "number") return null;
-
-  const p = feature.properties ?? {};
-  const streetLine = [p.housenumber, p.street].filter(Boolean).join(" ").trim();
-  const primary = p.name || streetLine || p.suburb || p.city || p.town || "";
-  const locality = [
-    primary !== streetLine ? streetLine : "",
-    p.suburb !== primary ? p.suburb : "",
-    p.district && p.district !== p.suburb ? p.district : "",
-    p.city || p.town || p.village || p.county || "",
-    p.state || "",
-  ]
-    .filter(Boolean)
-    .filter((item, idx, arr) => arr.indexOf(item) === idx)
-    .slice(0, 3)
-    .join(", ");
-
-  const label = [primary, locality].filter(Boolean).join(", ") || `${lat.toFixed(5)}, ${lng.toFixed(5)}`;
-  const shortName = primary || label.split(",")[0] || "Pinned Location";
-
-  return {
-    label,
-    shortName,
-    lat,
-    lng,
-  };
-}
-
 /**
- * OpenStreetMap Photon autocomplete search (zero-cost, no API key).
+ * Search Indian POIs, flats, colonies, and landmarks via server-side
+ * /api/places proxy (Ola Maps when configured, automatic OSM fallback).
  */
 export async function searchAddress(
   query: string,
-  biasLat?: number | null,
-  biasLng?: number | null
+  nearLat?: number | null,
+  nearLng?: number | null,
+  signal?: AbortSignal
 ): Promise<PlaceSuggestion[]> {
   const trimmed = query.trim();
   if (trimmed.length < 3) return [];
 
-  const params = new URLSearchParams({
-    q: trimmed,
-    limit: "6",
-    lang: "en",
-  });
-
-  if (typeof biasLat === "number" && typeof biasLng === "number") {
-    params.set("lat", biasLat.toString());
-    params.set("lon", biasLng.toString());
+  const params = new URLSearchParams({ q: trimmed });
+  if (typeof nearLat === "number" && Number.isFinite(nearLat)) {
+    params.set("lat", nearLat.toString());
+  }
+  if (typeof nearLng === "number" && Number.isFinite(nearLng)) {
+    params.set("lng", nearLng.toString());
   }
 
   try {
-    const res = await fetch(`https://photon.komoot.io/api/?${params.toString()}`, {
+    const res = await fetch(`/api/places?${params.toString()}`, {
       method: "GET",
       headers: { Accept: "application/json" },
+      signal,
     });
     if (!res.ok) return [];
-    const data = (await res.json()) as { features?: PhotonFeature[] };
-    const features = Array.isArray(data.features) ? data.features : [];
-    const results: PlaceSuggestion[] = [];
-    for (const f of features) {
-      const parsed = formatPhotonFeature(f);
-      if (parsed) results.push(parsed);
+    const data = (await res.json()) as { results?: PlaceSuggestion[] };
+    return Array.isArray(data.results) ? data.results : [];
+  } catch (err) {
+    if (err instanceof DOMException && err.name === "AbortError") {
+      throw err;
     }
-    return results;
-  } catch {
     return [];
   }
 }
 
 /**
- * OpenStreetMap Photon reverse geocoding for GPS pickup detection.
+ * Reverse geocode coordinates via server-side /api/places?mode=reverse.
  */
 export async function reverseGeocode(lat: number, lng: number): Promise<string> {
   try {
     const res = await fetch(
-      `https://photon.komoot.io/reverse?lon=${encodeURIComponent(lng)}&lat=${encodeURIComponent(lat)}`,
+      `/api/places?mode=reverse&lat=${encodeURIComponent(
+        lat
+      )}&lng=${encodeURIComponent(lng)}`,
       {
         method: "GET",
         headers: { Accept: "application/json" },
       }
     );
     if (!res.ok) return `${lat.toFixed(5)}, ${lng.toFixed(5)}`;
-    const data = (await res.json()) as { features?: PhotonFeature[] };
-    const first = data.features?.[0];
-    if (!first) return `${lat.toFixed(5)}, ${lng.toFixed(5)}`;
-    const parsed = formatPhotonFeature(first);
-    return parsed?.label ?? `${lat.toFixed(5)}, ${lng.toFixed(5)}`;
+    const data = (await res.json()) as { label?: string };
+    return data.label?.trim() || `${lat.toFixed(5)}, ${lng.toFixed(5)}`;
   } catch {
     return `${lat.toFixed(5)}, ${lng.toFixed(5)}`;
   }

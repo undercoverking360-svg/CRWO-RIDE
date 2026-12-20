@@ -6,6 +6,7 @@ import { LogOut, Zap } from "lucide-react";
 import { useLanguage } from "./LanguageProvider";
 import LanguageSwitcher from "./LanguageSwitcher";
 import ThemeToggle from "./ThemeToggle";
+import AnnouncementBar from "./AnnouncementBar";
 
 interface AppHeaderProps {
   userName?: string | null;
@@ -79,6 +80,7 @@ export default function AppHeader({ userName, onSignOut }: AppHeaderProps) {
           )}
         </div>
       </div>
+      <AnnouncementBar />
     </header>
   );
 }

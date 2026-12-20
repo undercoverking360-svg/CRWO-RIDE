@@ -13,6 +13,7 @@ import { useLanguage } from "@/components/LanguageProvider";
 import LanguageSwitcher from "@/components/LanguageSwitcher";
 import ThemeToggle from "@/components/ThemeToggle";
 import SiteFooter from "@/components/SiteFooter";
+import AnnouncementBar from "@/components/AnnouncementBar";
 import {
   DEFAULT_RATE_CARDS,
   isSupabaseConfigured,
@@ -101,6 +102,7 @@ export default function HomePage() {
             </Link>
           </div>
         </div>
+        <AnnouncementBar />
       </header>
 
       <main>

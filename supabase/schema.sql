@@ -473,5 +473,48 @@ create policy "contact_messages_update_authenticated"
   using (true)
   with check (true);
 
+-- 11. SITE SETTINGS TABLE (Live Moving Announcement Bar / Ticker)
+create table if not exists public.site_settings (
+  id text primary key,
+  ticker_message text,
+  ticker_i18n jsonb not null default '{}'::jsonb,
+  updated_at timestamptz not null default now()
+);
+
+do $$
+begin
+  alter publication supabase_realtime add table public.site_settings;
+exception
+  when duplicate_object then null;
+  when undefined_object then null;
+end $$;
+
+alter table public.site_settings enable row level security;
+
+drop policy if exists "site_settings_select_all" on public.site_settings;
+create policy "site_settings_select_all"
+  on public.site_settings for select
+  to anon, authenticated
+  using (true);
+
+drop policy if exists "site_settings_write_authenticated" on public.site_settings;
+create policy "site_settings_write_authenticated"
+  on public.site_settings for insert
+  to authenticated
+  with check (true);
+
+drop policy if exists "site_settings_update_authenticated" on public.site_settings;
+create policy "site_settings_update_authenticated"
+  on public.site_settings for update
+  to authenticated
+  using (true)
+  with check (true);
+
+drop policy if exists "site_settings_delete_authenticated" on public.site_settings;
+create policy "site_settings_delete_authenticated"
+  on public.site_settings for delete
+  to authenticated
+  using (true);
+
 -- Also allow anon read on profiles/rides? No — Admin/Ride/Captain require auth in MVP,
 -- while rate_cards remain readable publicly for price previews.

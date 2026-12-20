@@ -261,3 +261,31 @@ input[type="range"].crwo-slider::-moz-range-thumb {
     opacity: 0;
   }
 }
+
+/* Smooth highlighted left-to-right moving announcement ticker */
+@keyframes crwo-marquee-ltr {
+  0% {
+    transform: translateX(-50%);
+  }
+  100% {
+    transform: translateX(0%);
+  }
+}
+
+.crwo-ticker-track {
+  animation: crwo-marquee-ltr 24s linear infinite;
+  will-change: transform;
+}
+
+.crwo-ticker-bar:hover .crwo-ticker-track {
+  animation-play-state: paused;
+}
+
+html.light .crwo-ticker-bar {
+  background: linear-gradient(90deg, #047857, #059669, #047857) !important;
+  border-color: #10b981 !important;
+}
+
+html.light .crwo-ticker-bar span {
+  color: #ffffff !important;
+}

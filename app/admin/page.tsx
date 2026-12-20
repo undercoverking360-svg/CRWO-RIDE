@@ -14,11 +14,13 @@ import {
   IndianRupee,
   Loader2,
   Mail,
+  Megaphone,
   Radio,
   RefreshCw,
   Save,
   ShieldAlert,
   ShieldCheck,
+  Trash2,
   Users,
   X,
   XCircle,
@@ -26,7 +28,11 @@ import {
 import AppHeader from "@/components/AppHeader";
 import AuthPanel from "@/components/AuthPanel";
 import { useLanguage } from "@/components/LanguageProvider";
-import { getVehicleLabel } from "@/lib/i18n";
+import {
+  DEFAULT_WELCOME_TICKER,
+  type SiteAnnouncement,
+} from "@/lib/announcement";
+import { LANGUAGES, getVehicleLabel, type LangCode } from "@/lib/i18n";
 import {
   DEFAULT_RATE_CARDS,
   VEHICLE_META,
@@ -96,6 +102,10 @@ export default function AdminPage() {
 
   const [savingRate, setSavingRate] = useState<VehicleType | null>(null);
   const [savedRate, setSavedRate] = useState<VehicleType | null>(null);
+  const [tickerDraft, setTickerDraft] = useState("");
+  const [tickerLang, setTickerLang] = useState<"all" | LangCode>("all");
+  const [tickerData, setTickerData] = useState<SiteAnnouncement | null>(null);
+  const [tickerBusy, setTickerBusy] = useState(false);
   const [togglingOwner, setTogglingOwner] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -112,28 +122,34 @@ export default function AdminPage() {
     setError(null);
 
     try {
-      const [ownersRes, kycRes, ridesRes, ratesRes, msgRes] = await Promise.all([
-        supabase
-          .from("profiles")
-          .select("*")
-          .eq("role", "rider")
-          .order("created_at", { ascending: false }),
-        supabase
-          .from("rider_kyc")
-          .select("*")
-          .order("submitted_at", { ascending: false }),
-        supabase
-          .from("rides")
-          .select("*")
-          .order("created_at", { ascending: false })
-          .limit(30),
-        supabase.from("rate_cards").select("*"),
-        supabase
-          .from("contact_messages")
-          .select("*")
-          .order("created_at", { ascending: false })
-          .limit(30),
-      ]);
+      const [ownersRes, kycRes, ridesRes, ratesRes, msgRes, tickerRes] =
+        await Promise.all([
+          supabase
+            .from("profiles")
+            .select("*")
+            .eq("role", "rider")
+            .order("created_at", { ascending: false }),
+          supabase
+            .from("rider_kyc")
+            .select("*")
+            .order("submitted_at", { ascending: false }),
+          supabase
+            .from("rides")
+            .select("*")
+            .order("created_at", { ascending: false })
+            .limit(30),
+          supabase.from("rate_cards").select("*"),
+          supabase
+            .from("contact_messages")
+            .select("*")
+            .order("created_at", { ascending: false })
+            .limit(30),
+          supabase
+            .from("site_settings")
+            .select("*")
+            .eq("id", "announcement")
+            .maybeSingle(),
+        ]);
 
       if (ownersRes.error) throw ownersRes.error;
       if (ridesRes.error) throw ridesRes.error;
@@ -143,6 +159,11 @@ export default function AdminPage() {
       if (ridesRes.data) setRides(ridesRes.data as Ride[]);
       if (!msgRes.error && msgRes.data) {
         setContactMsgs(msgRes.data as ContactMessage[]);
+      }
+      if (!tickerRes.error) {
+        const ann = (tickerRes.data as SiteAnnouncement) ?? null;
+        setTickerData(ann);
+        setTickerDraft(ann?.ticker_message ?? "");
       }
       if (ratesRes.data && ratesRes.data.length > 0) {
         const next: Record<VehicleType, RateCard> = { ...DEFAULT_RATE_CARDS };
@@ -522,6 +543,62 @@ export default function AdminPage() {
     }
   }
 
+  async function handleSaveTicker() {
+    const clean = tickerDraft.trim();
+    if (!clean) {
+      setError("Please enter an announcement message.");
+      return;
+    }
+    setTickerBusy(true);
+    setError(null);
+    const existingI18n: Partial<Record<LangCode, string>> = {
+      ...(tickerData?.ticker_i18n ?? {}),
+    };
+    const payload: SiteAnnouncement = {
+      id: "announcement",
+      ticker_message:
+        tickerLang === "all" ? clean : (tickerData?.ticker_message ?? null),
+      ticker_i18n:
+        tickerLang === "all"
+          ? existingI18n
+          : { ...existingI18n, [tickerLang]: clean },
+      updated_at: new Date().toISOString(),
+    };
+
+    const { data, error: saveErr } = await supabase
+      .from("site_settings")
+      .upsert(payload, { onConflict: "id" })
+      .select("*")
+      .single();
+
+    if (saveErr) {
+      setError(saveErr.message);
+    } else if (data) {
+      setTickerData(data as SiteAnnouncement);
+      showToast("Announcement ticker updated live!");
+    }
+    setTickerBusy(false);
+  }
+
+  async function handleResetTicker() {
+    setTickerBusy(true);
+    setError(null);
+    const { error: delErr } = await supabase
+      .from("site_settings")
+      .delete()
+      .eq("id", "announcement");
+
+    if (delErr) {
+      setError(delErr.message);
+    } else {
+      setTickerData(null);
+      setTickerDraft("");
+      setTickerLang("all");
+      showToast("Reset to default Welcome message (all 8 languages)!");
+    }
+    setTickerBusy(false);
+  }
+
   async function handleSignOut() {
     await supabase.auth.signOut();
     setProfile(null);
@@ -680,6 +757,84 @@ export default function AdminPage() {
                   </div>
                 );
               })}
+            </section>
+
+            {/* Live Moving Announcement Bar Editor */}
+            <section className="rounded-3xl border border-emerald-500/25 bg-slate-900/85 p-5 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h2 className="flex items-center gap-2 text-lg font-bold text-white">
+                    <Megaphone className="h-5 w-5 text-emerald-400" />
+                    Moving Notification Ticker
+                  </h2>
+                  <p className="text-xs text-slate-400">
+                    Runs left-to-right across every page. Delete anytime to
+                    restore the default 8-language welcome greeting.
+                  </p>
+                </div>
+                <span className="rounded-full bg-emerald-500/15 px-3 py-1 text-[10px] font-bold text-emerald-300">
+                  {tickerData ? "Custom Active" : "Default Welcome Active"}
+                </span>
+              </div>
+
+              <div className="flex flex-col gap-2.5 sm:flex-row">
+                <select
+                  value={tickerLang}
+                  onChange={(e) => {
+                    const next = e.target.value as "all" | LangCode;
+                    setTickerLang(next);
+                    if (next === "all") {
+                      setTickerDraft(tickerData?.ticker_message ?? "");
+                    } else {
+                      setTickerDraft(tickerData?.ticker_i18n?.[next] ?? "");
+                    }
+                  }}
+                  className="rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 text-xs font-semibold text-white focus:border-emerald-500 focus:outline-none sm:w-44"
+                >
+                  <option value="all">All Languages</option>
+                  {LANGUAGES.map((l) => (
+                    <option key={l.code} value={l.code}>
+                      {l.nativeLabel} ({l.englishName})
+                    </option>
+                  ))}
+                </select>
+                <input
+                  type="text"
+                  value={tickerDraft}
+                  onChange={(e) => setTickerDraft(e.target.value)}
+                  placeholder={
+                    tickerLang === "all"
+                      ? DEFAULT_WELCOME_TICKER.en
+                      : DEFAULT_WELCOME_TICKER[tickerLang]
+                  }
+                  className="flex-1 rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2.5 text-xs text-white placeholder:text-slate-500 focus:border-emerald-500 focus:outline-none"
+                />
+              </div>
+
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  disabled={tickerBusy}
+                  onClick={handleSaveTicker}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-500 px-4 py-2 text-xs font-black text-slate-950 hover:bg-emerald-400 disabled:opacity-60"
+                >
+                  {tickerBusy ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <Save className="h-3.5 w-3.5" />
+                  )}
+                  Publish Live Notice
+                </button>
+                <button
+                  type="button"
+                  disabled={tickerBusy}
+                  onClick={handleResetTicker}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-red-500/35 bg-red-500/10 px-4 py-2 text-xs font-bold text-red-300 hover:bg-red-500/20 disabled:opacity-60"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                  Delete &amp; Restore Welcome
+                </button>
+              </div>
             </section>
 
             {/* ================= KYC APPROVAL QUEUE ================= */}
