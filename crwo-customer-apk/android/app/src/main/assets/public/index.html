@@ -1,0 +1,889 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#020617" />
+  <title>CRWO — Book 0% Commission Ride</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <style>
+    :root { --sat: env(safe-area-inset-top, 0px); --sab: env(safe-area-inset-bottom, 0px); }
+    html, body {
+      margin: 0; padding: 0; width: 100%; overflow-x: hidden;
+      background: #020617; color: #f1f5f9; color-scheme: dark;
+      font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+      -webkit-tap-highlight-color: transparent;
+      overscroll-behavior-y: contain;
+    }
+    .safe-top { padding-top: var(--sat); }
+    .safe-bottom { padding-bottom: var(--sab); }
+    button, a[href], [role="button"], select {
+      cursor: pointer; touch-action: manipulation; -webkit-tap-highlight-color: transparent;
+      transition: transform 0.14s cubic-bezier(0.22, 1, 0.36, 1), background-color 0.18s ease, border-color 0.18s ease, opacity 0.15s ease;
+    }
+    button:active, a[href]:active { transform: scale(0.96); }
+    input:-webkit-autofill {
+      -webkit-box-shadow: 0 0 0 1000px #020617 inset !important;
+      -webkit-text-fill-color: #f8fafc !important;
+    }
+    html.light, html.light body { background: #f8fafc !important; color: #0f172a !important; color-scheme: light; }
+    html.light .surface-base { background: #ffffff !important; border-color: #cbd5e1 !important; }
+    html.light .surface-card { background: #f8fafc !important; border-color: #cbd5e1 !important; }
+    html.light .text-white, html.light .text-slate-100, html.light .text-slate-200 { color: #0f172a !important; }
+    html.light .text-slate-300, html.light .text-slate-400 { color: #334155 !important; }
+    html.light .text-slate-500 { color: #64748b !important; }
+    html.light .text-emerald-200, html.light .text-emerald-300, html.light .text-emerald-400 { color: #047857 !important; }
+    html.light .text-amber-200, html.light .text-amber-300, html.light .text-amber-400 { color: #b45309 !important; }
+    html.light .text-sky-300, html.light .text-sky-400 { color: #0369a1 !important; }
+    html.light .text-red-300, html.light .text-red-400 { color: #b91c1c !important; }
+    html.light .bg-slate-950, html.light .bg-slate-950\/95, html.light .bg-slate-950\/90 { background-color: #ffffff !important; }
+    html.light .bg-slate-900, html.light .bg-slate-900\/90, html.light .bg-slate-900\/80 { background-color: #f8fafc !important; }
+    html.light .bg-slate-800 { background-color: #e2e8f0 !important; }
+    html.light .border-slate-800, html.light .border-slate-700 { border-color: #cbd5e1 !important; }
+    html.light .bg-emerald-500, html.light .bg-emerald-500 * { color: #020617 !important; }
+    html.light .bg-red-500, html.light .bg-red-500 * { color: #ffffff !important; }
+    html.light input, html.light select, html.light textarea { background: #ffffff !important; color: #0f172a !important; border-color: #cbd5e1 !important; }
+    html.light .leaflet-tile-pane { filter: none !important; }
+    .leaflet-container { background: #0f172a; font-family: inherit; z-index: 1; }
+    .leaflet-tile-pane { filter: brightness(0.86) contrast(1.06) saturate(0.88); }
+    .crwo-div-icon { background: transparent; border: none; }
+    @keyframes crwo-ping { 75%, 100% { transform: scale(2); opacity: 0; } }
+    .hidden { display: none !important; }
+  </style>
+</head>
+<body class="bg-slate-950 text-slate-100">
+  <div id="app" class="flex min-h-screen flex-col"></div>
+  <div id="modal" class="hidden fixed inset-0 z-[9999] flex items-center justify-center bg-black/80 p-3 backdrop-blur-sm"></div>
+  <div id="toast" class="hidden fixed bottom-20 left-1/2 -translate-x-1/2 z-[9999] rounded-2xl border border-emerald-500/40 bg-slate-900 px-4 py-2.5 text-xs font-semibold text-emerald-200 shadow-2xl"></div>
+
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script>
+  (function () {
+    "use strict";
+
+    var CONFIG = {
+      SUPABASE_URL: "https://fkwncejhcahnqfmvbban.supabase.co",
+      SUPABASE_KEY: "sb_publishable_ougFJF3b3r8NXwn3b53LxQ_jcjZwPpW",
+      OLA_MAPS_KEY: "BUR5fftIqYf1j9squRHhoXTOpL0BKR2BJlRZFrKb",
+      GMAIL_WEBHOOK: "https://script.google.com/macros/s/AKfycbw26uFd59r5B3mRNv1ijWOq3DLptCBXCAWsS_r9XdYFKoASr6me0upGT-IjtTXjXoZ3/exec",
+      SUPPORT_EMAIL: "crwosupport@gmail.com"
+    };
+
+    var sb = window.supabase.createClient(CONFIG.SUPABASE_URL, CONFIG.SUPABASE_KEY, {
+      auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: false }
+    });
+
+    var Cap = window.Capacitor || null;
+    var isNative = Boolean(Cap && Cap.isNativePlatform && Cap.isNativePlatform());
+    var Plugins = (Cap && Cap.Plugins) ? Cap.Plugins : {};
+
+    var LANGS = [
+      { code: "en", label: "English" },
+      { code: "hi", label: "हिन्दी" },
+      { code: "or", label: "ଓଡ଼ିଆ" },
+      { code: "bn", label: "বাংলা" },
+      { code: "gu", label: "ગુજરાતી" },
+      { code: "ta", label: "தமிழ்" },
+      { code: "te", label: "తెలుగు" },
+      { code: "mr", label: "मराठी" }
+    ];
+
+    var I18N = {
+      en: {
+        book: "Book", history: "History", profile: "Profile",
+        whereTo: "Where would you like to go?", sub: "0% Commission • Direct Cash or UPI",
+        pickup: "PICKUP (GPS)", drop: "DROP LOCATION", refreshGps: "Refresh GPS",
+        bookBtn: "Book", pickLoc: "Select Pickup & Drop", zeroComm: "₹0 Comm.",
+        bike: "Bike", auto: "Auto", cab: "Cab", signIn: "Sign In", signUp: "Create Account",
+        cancel: "Cancel Ride", another: "Book Another Ride"
+      },
+      hi: {
+        book: "बुक करें", history: "इतिहास", profile: "प्रोफ़ाइल",
+        whereTo: "आप कहाँ जाना चाहते हैं?", sub: "0% कमीशन • सीधा नकद या यूपीआई",
+        pickup: "पिकअप (जीपीएस)", drop: "गंतव्य स्थान", refreshGps: "जीपीएस ताज़ा करें",
+        bookBtn: "बुक करें", pickLoc: "पिकअप और गंतव्य चुनें", zeroComm: "₹0 कमीशन",
+        bike: "बाइक", auto: "ऑटो", cab: "कैब", signIn: "लॉग इन", signUp: "नया खाता",
+        cancel: "यात्रा रद्द करें", another: "नई सवारी बुक करें"
+      }
+    };
+    function tr() { return I18N[state.lang] || I18N.en; }
+
+    var state = {
+      lang: localStorage.getItem("crwo_lang") || "en",
+      theme: localStorage.getItem("crwo_theme") || "dark",
+      tab: "book",
+      authLoaded: false,
+      authMode: "signin",
+      authBusy: false,
+      profile: null,
+      rateCards: {
+        bike: { vehicle_type: "bike", base_fare: 15, per_km_rate: 6, min_fare: 20 },
+        auto: { vehicle_type: "auto", base_fare: 25, per_km_rate: 10, min_fare: 30 },
+        cab: { vehicle_type: "cab", base_fare: 45, per_km_rate: 14, min_fare: 60 }
+      },
+      pickup: null,
+      editPickup: false,
+      drop: null,
+      routeInfo: null,
+      vehicle: "bike",
+      activeRide: null,
+      assignedOwner: null,
+      chatMsgs: [],
+      isFavorite: false,
+      history: [],
+      favs: [],
+      map: null,
+      mapLayer: null,
+      riderMarker: null,
+      ridePoll: null,
+      channels: [],
+      lastNotifiedStatus: null,
+      lastNotifiedMsgId: null
+    };
+
+    function esc(s) {
+      return String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+    }
+    function toast(msg) {
+      var el = document.getElementById("toast");
+      if (!el) return;
+      el.textContent = msg;
+      el.classList.remove("hidden");
+      clearTimeout(toast._t);
+      toast._t = setTimeout(function () { el.classList.add("hidden"); }, 3000);
+    }
+    function haversineKm(a1, o1, a2, o2) {
+      var R = Math.PI / 180, d1 = a1 * R, d2 = a2 * R, dl = (o2 - o1) * R;
+      var v = Math.sin(d1) * Math.sin(d2) + Math.cos(d1) * Math.cos(d2) * Math.cos(dl);
+      return Number((6371 * Math.acos(Math.min(1, Math.max(-1, v))) * 1.3).toFixed(2));
+    }
+    function calcFare(km, v) {
+      var c = state.rateCards[v] || state.rateCards.bike;
+      return Math.round(Math.max(Number(c.min_fare), Number(c.base_fare) + km * Number(c.per_km_rate)));
+    }
+    function gmapUrl(lat, lng) {
+      return "https://www.google.com/maps/dir/?api=1&destination=" + encodeURIComponent(lat + "," + lng) + "&travelmode=driving";
+    }
+    function fmtDate(iso) {
+      if (!iso) return "—";
+      var d = new Date(iso);
+      return isNaN(d.getTime()) ? "—" : d.toLocaleDateString("en-IN", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" });
+    }
+
+    // ===================== NATIVE CAPACITOR SETUP =====================
+    async function initNative() {
+      if (!isNative) return;
+      try {
+        if (Plugins.StatusBar) {
+          await Plugins.StatusBar.setBackgroundColor({ color: state.theme === "light" ? "#ffffff" : "#020617" });
+          await Plugins.StatusBar.setStyle({ style: state.theme === "light" ? "LIGHT" : "DARK" });
+        }
+        if (Plugins.Geolocation && Plugins.Geolocation.requestPermissions) {
+          await Plugins.Geolocation.requestPermissions();
+        }
+        if (Plugins.LocalNotifications) {
+          await Plugins.LocalNotifications.requestPermissions();
+          if (Plugins.LocalNotifications.createChannel) {
+            await Plugins.LocalNotifications.createChannel({
+              id: "crwo_ride_alerts",
+              name: "CRWO Ride Alerts",
+              description: "Live ride status & rider chat alerts",
+              importance: 5,
+              visibility: 1,
+              vibration: true
+            });
+          }
+        }
+        if (Plugins.App) {
+          Plugins.App.addListener("backButton", function () {
+            var m = document.getElementById("modal");
+            if (m && !m.classList.contains("hidden")) { m.classList.add("hidden"); return; }
+            if (state.tab !== "book") { state.tab = "book"; render(); return; }
+            Plugins.App.exitApp();
+          });
+        }
+      } catch (e) {}
+    }
+
+    async function notifyNative(title, body) {
+      if (!isNative || !Plugins.LocalNotifications) return;
+      try {
+        await Plugins.LocalNotifications.schedule({
+          notifications: [{
+            id: Math.floor(Date.now() % 1000000),
+            title: title,
+            body: body,
+            channelId: "crwo_ride_alerts",
+            schedule: { at: new Date(Date.now() + 100) }
+          }]
+        });
+      } catch (e) {}
+    }
+
+    function applyTheme() {
+      document.documentElement.classList.toggle("light", state.theme === "light");
+      document.documentElement.classList.toggle("dark", state.theme !== "light");
+      if (isNative && Plugins.StatusBar) {
+        Plugins.StatusBar.setBackgroundColor({ color: state.theme === "light" ? "#ffffff" : "#020617" }).catch(function () {});
+        Plugins.StatusBar.setStyle({ style: state.theme === "light" ? "LIGHT" : "DARK" }).catch(function () {});
+      }
+    }
+
+    // ===================== MAPS & SEARCH (OLA + OSM FALLBACK) =====================
+    async function reverseAddr(lat, lng) {
+      if (CONFIG.OLA_MAPS_KEY) {
+        try {
+          var or = await fetch("https://api.olamaps.io/places/v1/reverse-geocode?latlng=" + lat + "," + lng + "&api_key=" + encodeURIComponent(CONFIG.OLA_MAPS_KEY));
+          var oj = await or.json();
+          if (oj.results && oj.results[0] && oj.results[0].formatted_address) return oj.results[0].formatted_address;
+        } catch (e) {}
+      }
+      try {
+        var r = await fetch("https://photon.komoot.io/reverse?lat=" + lat + "&lon=" + lng);
+        var d = await r.json(), p = d.features && d.features[0] && d.features[0].properties;
+        if (p) return [p.name, p.suburb, p.city, p.state].filter(Boolean).join(", ");
+      } catch (e) {}
+      try {
+        var nr = await fetch("https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=" + lat + "&lon=" + lng);
+        var nd = await nr.json();
+        if (nd && nd.display_name) return nd.display_name.split(",").slice(0, 4).join(",").trim();
+      } catch (e) {}
+      return lat.toFixed(5) + ", " + lng.toFixed(5);
+    }
+
+    async function searchPlaces(q) {
+      var nearLat = state.pickup ? state.pickup.lat : null, nearLng = state.pickup ? state.pickup.lng : null;
+      if (CONFIG.OLA_MAPS_KEY) {
+        try {
+          var u = "https://api.olamaps.io/places/v1/autocomplete?input=" + encodeURIComponent(q) + "&api_key=" + encodeURIComponent(CONFIG.OLA_MAPS_KEY) + (nearLat != null ? "&location=" + nearLat + "," + nearLng : "");
+          var res = await fetch(u), j = await res.json();
+          var preds = (j.predictions || []).slice(0, 6).map(function (pr) {
+            var loc = pr.geometry && pr.geometry.location;
+            if (!loc) return null;
+            var sf = pr.structured_formatting || {};
+            return { label: pr.description, mainText: sf.main_text || pr.description, subText: sf.secondary_text || "", lat: loc.lat, lng: loc.lng, distanceKm: typeof pr.distance_meters === "number" ? Number((pr.distance_meters / 1000).toFixed(1)) : (nearLat != null ? haversineKm(nearLat, nearLng, loc.lat, loc.lng) : null) };
+          }).filter(Boolean);
+          if (preds.length > 0) return preds;
+        } catch (e) {}
+      }
+      var out = [];
+      try {
+        var r = await fetch("https://photon.komoot.io/api/?limit=6&bbox=68.1,6.5,97.4,37.1&zoom=16&q=" + encodeURIComponent(q) + (nearLat != null ? "&lat=" + nearLat + "&lon=" + nearLng : ""));
+        var d = await r.json();
+        out = (d.features || []).map(function (ft) {
+          var pr = ft.properties || {}, co = ft.geometry.coordinates;
+          var main = pr.name || pr.street || pr.suburb || pr.city || "Place";
+          var sub = [pr.suburb, pr.city, pr.state].filter(Boolean).join(", ");
+          return { label: [main, sub].filter(Boolean).join(", "), mainText: main, subText: sub, lat: co[1], lng: co[0], distanceKm: nearLat != null ? haversineKm(nearLat, nearLng, co[1], co[0]) : null };
+        });
+      } catch (e) {}
+      if (out.length === 0) {
+        try {
+          var nr = await fetch("https://nominatim.openstreetmap.org/search?format=jsonv2&countrycodes=in&limit=6&q=" + encodeURIComponent(q));
+          var nd = await nr.json();
+          out = (nd || []).map(function (it) {
+            var parts = String(it.display_name || "").split(",").map(function (s) { return s.trim(); });
+            return { label: parts.slice(0, 4).join(", "), mainText: parts[0] || q, subText: parts.slice(1, 4).join(", "), lat: Number(it.lat), lng: Number(it.lon), distanceKm: nearLat != null ? haversineKm(nearLat, nearLng, Number(it.lat), Number(it.lon)) : null };
+          });
+        } catch (e) {}
+      }
+      if (nearLat != null) out.sort(function (a, b) { return (a.distanceKm || 9999) - (b.distanceKm || 9999); });
+      return out;
+    }
+
+    async function detectGps() {
+      toast("Detecting exact GPS...");
+      async function setCoords(lat, lng) {
+        var addr = await reverseAddr(lat, lng);
+        state.pickup = { lat: lat, lng: lng, address: addr };
+        if (state.drop) await calcRoute();
+        render();
+      }
+      if (isNative && Plugins.Geolocation) {
+        try {
+          var pos = await Plugins.Geolocation.getCurrentPosition({ enableHighAccuracy: true, timeout: 8000 });
+          if (pos && pos.coords) { await setCoords(pos.coords.latitude, pos.coords.longitude); return; }
+        } catch (e) {}
+      }
+      if (!navigator.geolocation) { toast("GPS unavailable."); return; }
+      navigator.geolocation.getCurrentPosition(
+        function (p) { setCoords(p.coords.latitude, p.coords.longitude); },
+        function () {
+          navigator.geolocation.getCurrentPosition(
+            function (p) { setCoords(p.coords.latitude, p.coords.longitude); },
+            function () { toast("Location permission denied."); },
+            { enableHighAccuracy: false, timeout: 8000, maximumAge: 60000 }
+          );
+        },
+        { enableHighAccuracy: true, timeout: 6000, maximumAge: 15000 }
+      );
+    }
+
+    async function calcRoute() {
+      var p = state.pickup, d = state.drop;
+      if (!p || !d) return;
+      var fb = haversineKm(p.lat, p.lng, d.lat, d.lng);
+      state.routeInfo = { km: fb, min: Math.max(3, Math.round(fb / 26 * 60)), src: "Est." };
+      try {
+        var r = await fetch("https://router.project-osrm.org/route/v1/driving/" + p.lng + "," + p.lat + ";" + d.lng + "," + d.lat + "?overview=simplified&geometries=geojson");
+        var j = await r.json(), rt = j.routes && j.routes[0];
+        if (rt && rt.distance) {
+          state.routeInfo = { km: Number((rt.distance / 1000).toFixed(2)), min: Math.max(2, Math.round(rt.duration / 60)), src: "Road" };
+        }
+      } catch (e) {}
+    }
+
+    // ===================== LEAFLET MAP =====================
+    function updateRiderMarkerOnly() {
+      if (!state.map || !window.L) return;
+      var own = state.assignedOwner;
+      if (!own || own.current_lat == null || own.current_lng == null) return;
+      var em = own.vehicle_type === "auto" ? "🛺" : (own.vehicle_type === "cab" ? "🚗" : "🛵");
+      var icon = L.divIcon({
+        className: "crwo-div-icon",
+        html: '<div style="position:relative;display:flex;align-items:center;justify-content:center;width:36px;height:36px;"><span style="position:absolute;inset:0;border-radius:9999px;background:rgba(16,185,129,0.35);animation:crwo-ping 1.5s infinite;"></span><span style="position:relative;width:30px;height:30px;border-radius:9999px;background:#020617;border:2px solid #34d399;display:flex;align-items:center;justify-content:center;font-size:16px;">' + em + '</span></div>',
+        iconSize: [36, 36], iconAnchor: [18, 18]
+      });
+      if (!state.riderMarker) state.riderMarker = L.marker([own.current_lat, own.current_lng], { icon: icon }).addTo(state.map);
+      else state.riderMarker.setLatLng([own.current_lat, own.current_lng]);
+    }
+
+    function renderMap() {
+      var box = document.getElementById("free-map");
+      if (!box || !window.L) return;
+      var p = state.activeRide ? { lat: state.activeRide.pickup_lat, lng: state.activeRide.pickup_lng } : state.pickup;
+      var d = state.activeRide ? { lat: state.activeRide.drop_lat, lng: state.activeRide.drop_lng } : state.drop;
+      if (state.map) { try { state.map.remove(); } catch (e) {} state.map = null; state.riderMarker = null; }
+      var center = p ? [p.lat, p.lng] : [28.6139, 77.209];
+      var map = L.map(box, { zoomControl: true, attributionControl: false }).setView(center, 14);
+      L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19 }).addTo(map);
+      var pts = [];
+      if (p) {
+        L.marker([p.lat, p.lng], { icon: L.divIcon({ className: "crwo-div-icon", html: '<div style="width:26px;height:26px;border-radius:9999px;background:#10b981;color:#020617;font-weight:900;font-size:12px;display:flex;align-items:center;justify-content:center;border:2px solid #020617;">P</div>', iconSize: [26, 26], iconAnchor: [13, 13] }) }).addTo(map);
+        pts.push([p.lat, p.lng]);
+      }
+      if (d) {
+        L.marker([d.lat, d.lng], { icon: L.divIcon({ className: "crwo-div-icon", html: '<div style="width:26px;height:26px;border-radius:9999px;background:#ef4444;color:#fff;font-weight:900;font-size:12px;display:flex;align-items:center;justify-content:center;border:2px solid #fff;">D</div>', iconSize: [26, 26], iconAnchor: [13, 13] }) }).addTo(map);
+        pts.push([d.lat, d.lng]);
+      }
+      if (p && d) {
+        L.polyline([[p.lat, p.lng], [d.lat, d.lng]], { color: "#10b981", weight: 4, dashArray: "8, 8" }).addTo(map);
+        map.fitBounds(pts, { padding: [36, 36], maxZoom: 15 });
+      }
+      if (!state.activeRide) {
+        map.on("click", async function (ev) {
+          var lat = ev.latlng.lat, lng = ev.latlng.lng;
+          toast("Setting Drop...");
+          var lbl = await reverseAddr(lat, lng);
+          state.drop = { lat: lat, lng: lng, address: lbl };
+          if (state.pickup) await calcRoute();
+          render();
+        });
+      }
+      state.map = map;
+      updateRiderMarkerOnly();
+    }
+
+    // ===================== UI RENDERERS =====================
+    function headerHtml() {
+      return (
+        '<header class="safe-top surface-base sticky top-0 z-50 border-b border-emerald-500/15 bg-slate-950/95 backdrop-blur-lg">' +
+          '<div class="flex h-14 w-full items-center justify-between gap-2 px-3">' +
+            '<div class="flex items-center gap-2">' +
+              '<span class="flex h-8 w-8 items-center justify-center rounded-xl bg-emerald-500 text-slate-950 font-black">⚡</span>' +
+              '<div><span class="block text-sm font-black text-white leading-tight">CRWO</span><span class="block text-[10px] font-semibold text-emerald-400">0% Commission</span></div>' +
+            '</div>' +
+            '<div class="flex items-center gap-1.5">' +
+              '<a href="tel:112" class="rounded-xl border border-red-500/35 bg-red-500/10 px-2.5 py-1.5 text-[11px] font-bold text-red-400">SOS 112</a>' +
+              '<button id="btn-theme" type="button" class="surface-card inline-flex h-8 w-8 items-center justify-center rounded-xl border border-emerald-500/30 bg-slate-900 text-emerald-300">' + (state.theme === "light" ? "🌙" : "☀️") + '</button>' +
+              '<select id="sel-lang" class="surface-card h-8 max-w-[78px] truncate rounded-xl border border-emerald-500/30 bg-slate-900 px-2 text-[11px] font-semibold text-emerald-300 outline-none">' +
+                LANGS.map(function (l) { return '<option value="' + l.code + '"' + (state.lang === l.code ? ' selected="selected"' : '') + '>' + esc(l.label) + '</option>'; }).join("") +
+              '</select>' +
+              (state.profile ? '<button id="btn-logout" type="button" title="Sign Out" class="surface-card inline-flex h-8 w-8 items-center justify-center rounded-xl border border-slate-800 bg-slate-900 text-slate-400">⏻</button>' : '') +
+            '</div>' +
+          '</div>' +
+        '</header>'
+      );
+    }
+
+    function bottomNavHtml() {
+      if (!state.profile || state.activeRide) return "";
+      var t = tr();
+      var tabs = [
+        { id: "book", icon: "🧭", label: t.book },
+        { id: "history", icon: "🕘", label: t.history },
+        { id: "profile", icon: "👤", label: t.profile }
+      ];
+      return (
+        '<nav class="safe-bottom surface-base fixed bottom-0 left-0 right-0 z-50 border-t border-slate-800 bg-slate-950/95 backdrop-blur-lg">' +
+          '<div class="grid grid-cols-3 h-14">' +
+            tabs.map(function (tb) {
+              var act = state.tab === tb.id;
+              return '<button type="button" data-tab="' + tb.id + '" class="flex flex-col items-center justify-center gap-0.5 text-[11px] font-bold ' + (act ? 'text-emerald-400' : 'text-slate-400') + '"><span class="text-base leading-none">' + tb.icon + '</span><span>' + esc(tb.label) + '</span></button>';
+            }).join("") +
+          '</div>' +
+        '</nav>'
+      );
+    }
+
+    function authHtml() {
+      var t = tr(), m = state.authMode;
+      return (
+        '<div class="mx-auto w-full max-w-md px-4 py-10">' +
+          '<div class="surface-card rounded-3xl border border-emerald-500/25 bg-slate-900/90 p-6 shadow-2xl space-y-5">' +
+            '<div class="text-center">' +
+              '<div class="relative mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-full border border-emerald-500/30 bg-emerald-500/15 text-xl">' +
+                (state.authBusy ? '<span class="absolute -inset-1 animate-spin rounded-full border-2 border-emerald-400 border-t-transparent"></span>' : '') +
+                '🛡️' +
+              '</div>' +
+              '<h1 class="text-xl font-black text-white">CRWO Ride Login</h1>' +
+              '<p class="mt-1 text-xs text-slate-400">0% Commission • Direct Cash or UPI • Fair Fares</p>' +
+            '</div>' +
+            '<div class="grid grid-cols-2 rounded-xl border border-slate-800 bg-slate-950 p-1">' +
+              '<button type="button" data-amode="signin" class="rounded-lg py-2 text-xs font-bold ' + (m === "signin" ? 'bg-emerald-500 text-slate-950' : 'text-slate-400') + '">' + esc(t.signIn) + '</button>' +
+              '<button type="button" data-amode="signup" class="rounded-lg py-2 text-xs font-bold ' + (m === "signup" ? 'bg-emerald-500 text-slate-950' : 'text-slate-400') + '">' + esc(t.signUp) + '</button>' +
+            '</div>' +
+            '<form id="auth-form" class="space-y-3">' +
+              (m === "signup"
+                ? '<input name="full_name" required placeholder="Full Name" class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2.5 text-sm text-white"/>' +
+                  '<input name="phone" type="tel" required placeholder="Mobile Number (10 digits)" class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2.5 text-sm text-white"/>'
+                : '') +
+              '<input name="email" type="email" required placeholder="Email Address" class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2.5 text-sm text-white"/>' +
+              '<input name="password" type="password" minlength="6" required placeholder="Password (min 6 chars)" class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2.5 text-sm text-white"/>' +
+              '<p id="auth-err" class="hidden rounded-xl border border-red-500/30 bg-red-500/10 px-3 py-2 text-xs text-red-400"></p>' +
+              '<button type="submit" ' + (state.authBusy ? 'disabled' : '') + ' class="flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-500 py-3 text-sm font-black text-slate-950">' +
+                (state.authBusy ? '<span class="h-4 w-4 animate-spin rounded-full border-2 border-slate-950 border-t-transparent"></span><span>Please wait...</span>' : (m === "signin" ? esc(t.signIn) : esc(t.signUp))) +
+              '</button>' +
+            '</form>' +
+          '</div>' +
+        '</div>'
+      );
+    }
+
+    function activeRideHtml() {
+      var r = state.activeRide, own = state.assignedOwner, t = tr();
+      var steps = ["searching", "accepted", "arrived", "started", "completed"];
+      var idx = steps.indexOf(r.status);
+      return (
+        '<div class="mx-auto w-full max-w-xl px-3 py-4 pb-10 space-y-4">' +
+          '<div class="surface-card rounded-3xl border border-emerald-500/25 bg-slate-900 p-4 space-y-3">' +
+            '<div class="flex items-center justify-between"><span class="rounded-full bg-emerald-500/15 px-3 py-1 text-[10px] font-bold uppercase text-emerald-400">' + esc(r.status) + '</span><span class="font-mono text-lg font-black text-emerald-400">₹' + esc(r.fare_amount) + '</span></div>' +
+            (idx < 3 ? '<div class="flex items-center justify-between rounded-2xl border border-emerald-500/30 bg-emerald-950/30 px-4 py-3"><div><p class="text-[11px] font-bold uppercase text-emerald-300">Start Ride OTP</p><p class="text-[10px] text-slate-400">Share only with assigned owner</p></div><p class="font-mono text-2xl font-black tracking-[0.25em] text-emerald-400">' + esc(r.otp_code) + '</p></div>' : '') +
+            '<div class="grid grid-cols-5 gap-1.5">' + steps.map(function (s, i) {
+              return '<div class="text-center"><div class="h-2 rounded-full ' + (i <= idx ? 'bg-emerald-400' : 'bg-slate-800') + '"></div><p class="mt-1 text-[9px] uppercase ' + (i <= idx ? 'text-emerald-400 font-bold' : 'text-slate-500') + '">' + s + '</p></div>';
+            }).join("") + '</div>' +
+          '</div>' +
+          '<div id="free-map" class="h-56 w-full overflow-hidden rounded-2xl border border-emerald-500/20 bg-slate-900"></div>' +
+          (own ? '<div class="surface-card rounded-3xl border border-slate-800 bg-slate-900 p-4 space-y-3">' +
+            '<div class="flex items-start justify-between"><div><p class="text-[10px] font-bold uppercase text-emerald-400">Vehicle Owner</p><h3 class="text-lg font-bold text-white">' + esc(own.full_name) + '</h3><p class="text-xs text-slate-400">' + esc(own.vehicle_type || "") + ' • ' + esc(own.vehicle_number || "") + '</p></div>' +
+            '<button id="btn-fav" type="button" class="rounded-xl border border-pink-500/40 px-3 py-1.5 text-xs font-bold text-pink-400">' + (state.isFavorite ? "♥ Favorite" : "♡ Save") + '</button></div>' +
+            '<div class="grid grid-cols-2 gap-2">' +
+              (own.phone ? '<a href="tel:' + esc(own.phone) + '" class="rounded-xl border border-emerald-500/30 bg-emerald-500/10 py-2.5 text-center text-xs font-bold text-emerald-400">📞 Call</a>' : '') +
+              (own.upi_id ? '<button id="btn-copy-upi" type="button" class="surface-base rounded-xl border border-slate-700 bg-slate-950 py-2.5 text-xs font-semibold text-white truncate px-2">' + esc(own.upi_id) + '</button>' : '') +
+            '</div>' +
+            ((r.status === "arrived" || r.status === "started") ? '<a href="' + gmapUrl(r.drop_lat, r.drop_lng) + '" class="block w-full rounded-xl border border-sky-500/40 bg-sky-500/15 py-2.5 text-center text-xs font-bold text-sky-400">🧭 Navigate to Drop (Google Maps)</a>' : '') +
+            (own.upi_id ? '<a href="upi://pay?pa=' + encodeURIComponent(own.upi_id) + '&pn=' + encodeURIComponent(own.full_name || "Owner") + '&am=' + Number(r.fare_amount).toFixed(2) + '&cu=INR" class="block w-full rounded-xl bg-emerald-500 py-3 text-center text-xs font-black text-slate-950">Direct UPI Pay ₹' + esc(r.fare_amount) + ' (₹0 Fee)</a>' : '') +
+          '</div>' : '') +
+          (own && r.status !== "completed" ? '<div class="surface-card rounded-3xl border border-slate-800 bg-slate-900 p-4 space-y-2"><p class="text-xs font-bold text-white">💬 In-App Privacy Chat</p><div id="chat-box" class="max-h-36 overflow-y-auto space-y-1.5 text-xs">' + (state.chatMsgs.length === 0 ? '<p class="text-slate-500">Say hello...</p>' : state.chatMsgs.map(function (m) { var me = state.profile && m.sender_id === state.profile.id; return '<div class="' + (me ? 'text-right' : 'text-left') + '"><span class="inline-block rounded-xl px-3 py-1.5 ' + (me ? 'bg-emerald-500 text-slate-950 font-semibold' : 'surface-base bg-slate-950 text-white') + '">' + esc(m.message) + '</span></div>'; }).join("")) + '</div><form id="chat-form" class="flex gap-2"><input id="chat-inp" placeholder="Type message..." class="flex-1 rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white"/><button type="submit" class="rounded-xl bg-emerald-500 px-3.5 text-xs font-black text-slate-950">Send</button></form></div>' : '') +
+          '<div class="surface-card rounded-3xl border border-slate-800 bg-slate-900 p-4 text-xs space-y-2">' +
+            '<div class="flex justify-between"><span class="text-slate-400">Distance</span><span class="font-bold text-white">' + esc(r.distance_km) + ' km</span></div>' +
+            '<div class="flex justify-between"><span class="text-slate-400">Company Commission</span><span class="font-bold text-emerald-400">₹0 (0%)</span></div>' +
+            (r.status === "completed"
+              ? '<button id="btn-new-ride" type="button" class="mt-2 w-full rounded-xl bg-emerald-500 py-3 text-sm font-black text-slate-950">' + esc(t.another) + '</button><button id="btn-q-done" type="button" class="w-full rounded-xl border border-amber-500/35 bg-amber-500/10 py-2.5 text-xs font-bold text-amber-300">Help / Raise Query</button>'
+              : (idx < 3 ? '<button id="btn-cancel-ride" type="button" class="mt-2 w-full rounded-xl border border-red-500/35 bg-red-500/10 py-2.5 text-xs font-bold text-red-400">' + esc(t.cancel) + '</button>' : '')) +
+          '</div>' +
+        '</div>'
+      );
+    }
+
+    function mainTabsHtml() {
+      var t = tr();
+      if (state.tab === "history") {
+        var doneCnt = state.history.filter(function (x) { return x.status === "completed"; }).length;
+        var spent = state.history.filter(function (x) { return x.status === "completed"; }).reduce(function (s, x) { return s + Number(x.fare_amount || 0); }, 0);
+        return (
+          '<div class="mx-auto w-full max-w-xl px-3 py-4 pb-20 space-y-4">' +
+            '<div class="grid grid-cols-2 gap-3">' +
+              '<div class="surface-card rounded-2xl border border-slate-800 bg-slate-900 p-4"><p class="text-[10px] font-bold uppercase text-slate-400">Completed Rides</p><p class="mt-1 font-mono text-2xl font-black text-emerald-400">' + doneCnt + '</p></div>' +
+              '<div class="surface-card rounded-2xl border border-slate-800 bg-slate-900 p-4"><p class="text-[10px] font-bold uppercase text-slate-400">Total Spent</p><p class="mt-1 font-mono text-2xl font-black text-white">₹' + spent + '</p></div>' +
+            '</div>' +
+            '<div class="surface-card rounded-3xl border border-slate-800 bg-slate-900 p-4 space-y-3">' +
+              '<div class="flex items-center justify-between"><h2 class="text-sm font-bold text-white">Ride History (' + state.history.length + ')</h2><button id="btn-hist-ref" type="button" class="text-xs font-bold text-emerald-400">Refresh</button></div>' +
+              (state.history.length === 0 ? '<p class="py-8 text-center text-xs text-slate-500">No rides yet.</p>' :
+                state.history.map(function (hr) {
+                  var isD = hr.status === "completed";
+                  return '<div class="surface-base rounded-2xl border border-slate-800 bg-slate-950 p-3.5 space-y-1.5">' +
+                    '<div class="flex items-center justify-between"><span class="rounded-full px-2 py-0.5 text-[10px] font-bold uppercase ' + (isD ? 'bg-emerald-500/15 text-emerald-300' : 'bg-red-500/15 text-red-300') + '">' + esc(hr.status) + ' · ' + esc(hr.vehicle_type) + '</span><span class="font-mono text-sm font-black text-emerald-400">₹' + esc(hr.fare_amount) + '</span></div>' +
+                    '<p class="text-xs text-slate-400 truncate">● ' + esc(hr.pickup_address) + '</p>' +
+                    '<p class="text-xs text-white truncate">● ' + esc(hr.drop_address) + '</p>' +
+                    '<div class="flex items-center justify-between pt-2 border-t border-slate-800 text-[11px] text-slate-400"><span>' + fmtDate(hr.created_at) + ' · ' + Number(hr.distance_km).toFixed(1) + ' km</span><div class="flex gap-1.5"><button type="button" data-qride="' + esc(hr.id) + '" class="rounded-lg border border-amber-500/30 bg-amber-500/10 px-2.5 py-1 font-bold text-amber-300">Help / Query</button><button type="button" data-rebook="' + esc(hr.id) + '" class="rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1 font-bold text-emerald-300">Rebook</button></div></div>' +
+                  '</div>';
+                }).join("")) +
+            '</div>' +
+          '</div>'
+        );
+      }
+      if (state.tab === "profile") {
+        return (
+          '<div class="mx-auto w-full max-w-xl px-3 py-4 pb-20 space-y-4">' +
+            '<form id="prof-form" class="surface-card rounded-3xl border border-slate-800 bg-slate-900 p-5 space-y-3">' +
+              '<div class="flex items-center justify-between"><h2 class="text-base font-bold text-white">My Profile</h2><span class="rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-0.5 text-[10px] font-bold text-emerald-300">0% Comm. Member</span></div>' +
+              '<input name="full_name" required value="' + esc(state.profile.full_name) + '" placeholder="Full Name" class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 text-sm text-white"/>' +
+              '<input name="phone" required value="' + esc(state.profile.phone) + '" placeholder="Phone" class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 text-sm text-white"/>' +
+              '<button type="submit" class="rounded-xl bg-emerald-500 px-4 py-2 text-xs font-black text-slate-950">Save Profile</button>' +
+            '</form>' +
+            '<div class="surface-card rounded-3xl border border-slate-800 bg-slate-900 p-5 space-y-2">' +
+              '<h3 class="text-sm font-bold text-white">Favorite Owners (' + state.favs.length + ')</h3>' +
+              (state.favs.length === 0 ? '<p class="text-xs text-slate-500">Save trusted owners after any ride.</p>' :
+                state.favs.map(function (fv) {
+                  var o = fv.profiles || {};
+                  return '<div class="surface-base flex items-center justify-between rounded-xl border border-slate-800 bg-slate-950 px-3 py-2 text-xs"><div><strong class="text-white">' + esc(o.full_name || "Owner") + '</strong><p class="text-[11px] text-slate-400">' + esc(o.vehicle_type || "") + ' · ' + esc(o.vehicle_number || "") + '</p></div><button type="button" data-delfav="' + esc(fv.id) + '" class="text-red-400 font-bold text-[11px]">Remove</button></div>';
+                }).join("")) +
+            '</div>' +
+          '</div>'
+        );
+      }
+      var km = state.routeInfo ? state.routeInfo.km : 0;
+      return (
+        '<div class="mx-auto w-full max-w-xl px-3 py-4 pb-20 space-y-3">' +
+          '<div><h1 class="text-xl font-black text-white">' + esc(t.whereTo) + '</h1><p class="text-xs text-slate-400">' + esc(t.sub) + '</p></div>' +
+          '<div class="surface-card rounded-3xl border border-emerald-500/20 bg-slate-900 p-4 space-y-3">' +
+            '<div><div class="mb-1 flex items-center justify-between"><span class="text-[11px] font-bold uppercase text-emerald-400">● ' + esc(t.pickup) + '</span><div class="flex gap-2"><button id="btn-edit-pick" type="button" class="text-[11px] font-semibold text-slate-400">' + (state.editPickup ? 'Done' : 'Edit') + '</button><button id="btn-gps" type="button" class="rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 text-[10px] font-bold text-emerald-400">' + esc(t.refreshGps) + '</button></div></div>' +
+            (!state.editPickup
+              ? '<div class="surface-base rounded-xl border border-slate-800 bg-slate-950 px-3 py-2 text-xs text-white truncate">' + (state.pickup ? esc(state.pickup.address) : 'Detecting GPS...') + '</div>'
+              : '<input id="inp-pick" value="' + esc(state.pickup ? state.pickup.address : "") + '" placeholder="Search pickup..." class="w-full rounded-xl border border-emerald-500/40 bg-slate-950 px-3 py-2 text-sm text-white"/><div id="pick-res" class="mt-1 space-y-1"></div>') + '</div>' +
+            '<div><span class="text-[11px] font-bold uppercase text-red-400">● ' + esc(t.drop) + '</span>' +
+            '<input id="inp-drop" value="' + esc(state.drop ? state.drop.address : "") + '" placeholder="Search destination, mall, flat..." class="mt-1 w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 text-sm text-white"/>' +
+            '<div id="drop-res" class="mt-1 space-y-1"></div></div>' +
+          '</div>' +
+          '<div class="space-y-1"><span class="inline-flex rounded-full border border-emerald-500/25 bg-emerald-500/10 px-3 py-0.5 text-[10px] font-semibold text-emerald-300">📍 Tap anywhere on map to set Drop</span><div id="free-map" class="h-52 w-full overflow-hidden rounded-2xl border border-emerald-500/20 bg-slate-900"></div></div>' +
+          (state.routeInfo ? '<div class="flex justify-between rounded-2xl border border-emerald-500/25 bg-emerald-950/25 px-4 py-2 text-xs"><strong class="text-white">' + state.routeInfo.km + ' km · ~' + state.routeInfo.min + ' min</strong><span class="font-semibold text-emerald-400">' + state.routeInfo.src + '</span></div>' : '') +
+          '<div class="space-y-2">' +
+            ["bike", "auto", "cab"].map(function (v) {
+              var c = state.rateCards[v], em = v === "bike" ? "🏍️" : (v === "auto" ? "🛺" : "🚗"), act = state.vehicle === v;
+              var price = state.routeInfo ? calcFare(km, v) : null;
+              return '<button type="button" data-veh="' + v + '" class="surface-card flex w-full items-center justify-between rounded-2xl border p-3.5 text-left ' + (act ? 'border-emerald-500 bg-emerald-500/15' : 'border-slate-800 bg-slate-900') + '">' +
+                '<div class="flex items-center gap-3"><span class="text-2xl">' + em + '</span><div><p class="text-sm font-bold text-white">' + esc(t[v]) + ' <span class="ml-1 rounded-full bg-emerald-500/20 px-2 py-0.5 text-[10px] font-bold text-emerald-400">' + esc(t.zeroComm) + '</span></p><p class="text-[10px] text-slate-400">₹' + c.base_fare + ' + ₹' + c.per_km_rate + '/km (Min ₹' + c.min_fare + ')</p></div></div>' +
+                '<p class="text-base font-black text-emerald-400">' + (price != null ? '₹' + price : 'Min ₹' + c.min_fare) + '</p></button>';
+            }).join("") +
+          '</div>' +
+          '<button id="btn-book" type="button" ' + (!state.pickup || !state.drop || !state.routeInfo ? 'disabled' : '') + ' class="w-full rounded-2xl bg-emerald-500 py-4 text-base font-black text-slate-950 shadow-xl disabled:opacity-50">' +
+            (state.routeInfo ? esc(t.bookBtn) + ' ' + esc(t[state.vehicle]) + ' · ₹' + calcFare(km, state.vehicle) : esc(t.pickLoc)) +
+          '</button>' +
+        '</div>'
+      );
+    }
+
+    function render() {
+      var app = document.getElementById("app");
+      if (!app) return;
+      var body = !state.authLoaded ? '<div class="py-24 text-center text-sm text-slate-400">Loading CRWO...</div>' :
+        (!state.profile ? authHtml() : (state.activeRide ? activeRideHtml() : mainTabsHtml()));
+      app.innerHTML = headerHtml() + '<main class="flex-1">' + body + '</main>' + bottomNavHtml();
+      bindEvents();
+      if (state.profile && (state.activeRide || state.tab === "book")) setTimeout(renderMap, 40);
+    }
+
+    function bindEvents() {
+      var bt = document.getElementById("btn-theme");
+      if (bt) bt.onclick = function () { state.theme = state.theme === "dark" ? "light" : "dark"; localStorage.setItem("crwo_theme", state.theme); applyTheme(); render(); };
+      var sl = document.getElementById("sel-lang");
+      if (sl) sl.onchange = function (e) { state.lang = e.target.value; localStorage.setItem("crwo_lang", state.lang); render(); };
+      var lo = document.getElementById("btn-logout");
+      if (lo) lo.onclick = async function () { await sb.auth.signOut(); state.profile = null; state.activeRide = null; state.assignedOwner = null; render(); };
+
+      document.querySelectorAll("[data-tab]").forEach(function (b) {
+        b.onclick = function () {
+          state.tab = b.getAttribute("data-tab");
+          render();
+          if (state.tab !== "book" && !state.histLoaded) { state.histLoaded = true; loadExtras().then(render); }
+        };
+      });
+      document.querySelectorAll("[data-amode]").forEach(function (b) { b.onclick = function () { state.authMode = b.getAttribute("data-amode"); render(); }; });
+      var af = document.getElementById("auth-form");
+      if (af) af.onsubmit = handleAuth;
+
+      var bg = document.getElementById("btn-gps");
+      if (bg) bg.onclick = detectGps;
+      var be = document.getElementById("btn-edit-pick");
+      if (be) be.onclick = function () { state.editPickup = !state.editPickup; render(); };
+
+      var ip = document.getElementById("inp-pick");
+      if (ip) {
+        var pt;
+        ip.oninput = function (e) {
+          clearTimeout(pt);
+          var q = e.target.value.trim();
+          if (q.length < 3) return;
+          pt = setTimeout(async function () {
+            var list = await searchPlaces(q), box = document.getElementById("pick-res");
+            if (!box) return;
+            box.innerHTML = list.map(function (it) { return '<button type="button" data-plat="' + it.lat + '" data-plng="' + it.lng + '" data-plbl="' + esc(it.label) + '" class="surface-base w-full rounded-xl border border-slate-800 bg-slate-950 px-3 py-2 text-left text-xs text-white"><strong class="block truncate">' + esc(it.mainText) + '</strong><span class="block truncate text-[10px] text-slate-400">' + esc(it.subText || it.label) + '</span></button>'; }).join("");
+            box.querySelectorAll("[data-plat]").forEach(function (b) {
+              b.onclick = async function () {
+                state.pickup = { lat: Number(b.getAttribute("data-plat")), lng: Number(b.getAttribute("data-plng")), address: b.getAttribute("data-plbl") };
+                state.editPickup = false;
+                if (state.drop) await calcRoute();
+                render();
+              };
+            });
+          }, 220);
+        };
+      }
+
+      var idr = document.getElementById("inp-drop");
+      if (idr) {
+        var dt;
+        idr.oninput = function (e) {
+          clearTimeout(dt);
+          var q = e.target.value.trim();
+          if (q.length < 3) return;
+          dt = setTimeout(async function () {
+            var list = await searchPlaces(q), box = document.getElementById("drop-res");
+            if (!box) return;
+            box.innerHTML = list.map(function (it) { return '<button type="button" data-dlat="' + it.lat + '" data-dlng="' + it.lng + '" data-dlbl="' + esc(it.label) + '" class="surface-base flex w-full items-start justify-between gap-2 rounded-xl border border-slate-800 bg-slate-950 px-3 py-2 text-left text-xs text-white"><span class="min-w-0"><strong class="block truncate">' + esc(it.mainText) + '</strong><span class="block truncate text-[10px] text-slate-400">' + esc(it.subText || it.label) + '</span></span>' + (it.distanceKm != null ? '<span class="shrink-0 rounded-full bg-emerald-500/15 px-2 py-0.5 font-mono text-[10px] text-emerald-300">' + it.distanceKm.toFixed(1) + ' km</span>' : '') + '</button>'; }).join("");
+            box.querySelectorAll("[data-dlat]").forEach(function (b) {
+              b.onclick = async function () {
+                state.drop = { lat: Number(b.getAttribute("data-dlat")), lng: Number(b.getAttribute("data-dlng")), address: b.getAttribute("data-dlbl") };
+                if (state.pickup) await calcRoute();
+                render();
+              };
+            });
+          }, 220);
+        };
+      }
+
+      document.querySelectorAll("[data-veh]").forEach(function (b) { b.onclick = function () { state.vehicle = b.getAttribute("data-veh"); render(); }; });
+      var bb = document.getElementById("btn-book");
+      if (bb) bb.onclick = handleBook;
+
+      var bc = document.getElementById("btn-cancel-ride");
+      if (bc) bc.onclick = async function () {
+        if (!state.activeRide || bc.disabled) return;
+        bc.disabled = true; bc.textContent = "Cancelling...";
+        clearInterval(state.ridePoll);
+        var res = await sb.from("rides").update({ status: "cancelled" }).eq("id", state.activeRide.id);
+        if (res.error) { bc.disabled = false; bc.textContent = tr().cancel; toast(res.error.message); return; }
+        state.activeRide = null; state.assignedOwner = null;
+        toast("Ride cancelled."); render();
+      };
+      var bn = document.getElementById("btn-new-ride");
+      if (bn) bn.onclick = function () { state.activeRide = null; state.assignedOwner = null; state.drop = null; state.routeInfo = null; render(); };
+
+      var bcu = document.getElementById("btn-copy-upi");
+      if (bcu) bcu.onclick = function () { if (state.assignedOwner && state.assignedOwner.upi_id) { navigator.clipboard.writeText(state.assignedOwner.upi_id); toast("UPI Copied!"); } };
+
+      var bfav = document.getElementById("btn-fav");
+      if (bfav) bfav.onclick = async function () {
+        if (!state.profile || !state.assignedOwner) return;
+        if (state.isFavorite) {
+          await sb.from("favorite_riders").delete().eq("customer_id", state.profile.id).eq("rider_id", state.assignedOwner.id);
+          state.isFavorite = false;
+        } else {
+          await sb.from("favorite_riders").upsert({ customer_id: state.profile.id, rider_id: state.assignedOwner.id }, { onConflict: "customer_id,rider_id" });
+          state.isFavorite = true;
+        }
+        render();
+      };
+
+      var cf = document.getElementById("chat-form");
+      if (cf) cf.onsubmit = async function (e) {
+        e.preventDefault();
+        var inp = document.getElementById("chat-inp"), txt = inp ? inp.value.trim() : "";
+        if (!txt || !state.activeRide || !state.profile) return;
+        inp.value = "";
+        await sb.from("ride_messages").insert({ ride_id: state.activeRide.id, sender_id: state.profile.id, message: txt });
+      };
+
+      var bhr = document.getElementById("btn-hist-ref");
+      if (bhr) bhr.onclick = function () { loadExtras().then(render); };
+      document.querySelectorAll("[data-rebook]").forEach(function (b) {
+        b.onclick = async function () {
+          var hr = state.history.find(function (x) { return x.id === b.getAttribute("data-rebook"); });
+          if (!hr) return;
+          state.pickup = { lat: hr.pickup_lat, lng: hr.pickup_lng, address: hr.pickup_address };
+          state.drop = { lat: hr.drop_lat, lng: hr.drop_lng, address: hr.drop_address };
+          state.vehicle = hr.vehicle_type; state.tab = "book";
+          await calcRoute(); render();
+        };
+      });
+      document.querySelectorAll("[data-delfav]").forEach(function (b) {
+        b.onclick = async function () { await sb.from("favorite_riders").delete().eq("id", b.getAttribute("data-delfav")); await loadExtras(); render(); };
+      });
+      var pf = document.getElementById("prof-form");
+      if (pf) pf.onsubmit = async function (e) {
+        e.preventDefault();
+        var fd = new FormData(pf);
+        var r = await sb.from("profiles").update({ full_name: String(fd.get("full_name")).trim(), phone: String(fd.get("phone")).trim() }).eq("id", state.profile.id).select("*").single();
+        if (r.data) { state.profile = r.data; toast("Profile updated!"); render(); }
+      };
+
+      var qd = document.getElementById("btn-q-done");
+      if (qd && state.activeRide) qd.onclick = function () { openQueryModal(state.activeRide.id); };
+      document.querySelectorAll("[data-qride]").forEach(function (b) { b.onclick = function () { openQueryModal(b.getAttribute("data-qride")); }; });
+    }
+
+    function openQueryModal(rideId) {
+      var m = document.getElementById("modal");
+      m.innerHTML =
+        '<div class="surface-card w-full max-w-md rounded-3xl border border-emerald-500/30 bg-slate-900 p-5 space-y-3">' +
+          '<div class="flex items-center justify-between"><h3 class="text-sm font-bold text-white">Help &amp; Support</h3><button id="mq-x" type="button" class="text-xs text-slate-400">Close</button></div>' +
+          '<form id="mq-form" class="space-y-2.5">' +
+            '<input name="email" type="email" required placeholder="Your Gmail (for Admin reply)" class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white"/>' +
+            '<textarea name="message" rows="3" required placeholder="Describe your ride issue..." class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white"></textarea>' +
+            '<button type="submit" class="w-full rounded-xl bg-emerald-500 py-2.5 text-xs font-black text-slate-950">Send to CRWO Support</button>' +
+          '</form>' +
+        '</div>';
+      m.classList.remove("hidden");
+      document.getElementById("mq-x").onclick = function () { m.classList.add("hidden"); };
+      document.getElementById("mq-form").onsubmit = async function (e) {
+        e.preventDefault();
+        var fd = new FormData(e.target);
+        var em = String(fd.get("email")).trim(), ms = String(fd.get("message")).trim();
+        await sb.from("support_messages").insert({ user_id: state.profile.id, ride_id: rideId, sender_role: "customer", name: state.profile.full_name, email: em, topic: "Ride Help (" + rideId.slice(0, 8) + ")", message: ms, status: "open" });
+        fetch(CONFIG.GMAIL_WEBHOOK, { method: "POST", mode: "no-cors", headers: { "Content-Type": "text/plain;charset=utf-8" }, body: JSON.stringify({ target: "contact", to: CONFIG.SUPPORT_EMAIL, name: state.profile.full_name, email: em, topic: "Ride Help", message: ms }) }).catch(function () {});
+        m.classList.add("hidden"); toast("✅ Query sent!");
+      };
+    }
+
+    async function handleAuth(e) {
+      e.preventDefault();
+      var fd = new FormData(e.target), err = document.getElementById("auth-err");
+      if (err) err.classList.add("hidden");
+      state.authBusy = true; render();
+      try {
+        var em = String(fd.get("email")).trim(), pw = String(fd.get("password"));
+        if (state.authMode === "signin") {
+          var si = await sb.auth.signInWithPassword({ email: em, password: pw });
+          if (si.error) throw si.error;
+          var pr = await sb.from("profiles").select("*").eq("id", si.data.user.id).maybeSingle();
+          state.profile = pr.data || (await sb.from("profiles").insert({ id: si.data.user.id, role: "customer", full_name: em.split("@")[0], phone: "", is_verified: true, is_online: false }).select("*").single()).data;
+        } else {
+          var su = await sb.auth.signUp({ email: em, password: pw });
+          if (su.error) throw su.error;
+          var up = await sb.from("profiles").upsert({ id: su.data.user.id, role: "customer", full_name: String(fd.get("full_name")).trim(), phone: String(fd.get("phone")).trim(), is_verified: true, is_online: false }, { onConflict: "id" }).select("*").single();
+          state.profile = up.data;
+        }
+        state.authBusy = false;
+        await onLoggedIn();
+        render();
+      } catch (ex) {
+        state.authBusy = false; render();
+        var e2 = document.getElementById("auth-err");
+        if (e2) { e2.textContent = ex.message || "Auth error"; e2.classList.remove("hidden"); }
+      }
+    }
+
+    async function handleBook() {
+      if (!state.profile || !state.pickup || !state.drop || !state.routeInfo) return;
+      var fare = calcFare(state.routeInfo.km, state.vehicle);
+      var otp = String(Math.floor(1000 + Math.random() * 9000));
+      var r = await sb.from("rides").insert({
+        customer_id: state.profile.id, vehicle_type: state.vehicle,
+        pickup_address: state.pickup.address, pickup_lat: state.pickup.lat, pickup_lng: state.pickup.lng,
+        drop_address: state.drop.address, drop_lat: state.drop.lat, drop_lng: state.drop.lng,
+        distance_km: state.routeInfo.km, fare_amount: fare, company_commission: 0, otp_code: otp, status: "searching"
+      }).select("*").single();
+      if (r.error) { toast(r.error.message); return; }
+      state.activeRide = r.data;
+      state.lastNotifiedStatus = "searching";
+      subscribeRide(r.data.id);
+      render();
+    }
+
+    function subscribeRide(rideId) {
+      clearInterval(state.ridePoll);
+      var ch = sb.channel("apk-ride-" + rideId).on("postgres_changes", { event: "UPDATE", schema: "public", table: "rides", filter: "id=eq." + rideId }, async function (pl) {
+        handleRideUpdate(pl.new);
+      }).subscribe();
+      state.channels.push(ch);
+
+      state.ridePoll = setInterval(async function () {
+        if (!state.activeRide || state.activeRide.id !== rideId) { clearInterval(state.ridePoll); return; }
+        var rr = await sb.from("rides").select("*").eq("id", rideId).maybeSingle();
+        if (rr.data) await handleRideUpdate(rr.data);
+      }, 2500);
+    }
+
+    async function handleRideUpdate(latest) {
+      var prev = state.activeRide ? state.activeRide.status : null;
+      state.activeRide = latest;
+      if (latest.status !== prev && latest.status !== state.lastNotifiedStatus) {
+        state.lastNotifiedStatus = latest.status;
+        var titles = { accepted: "Owner Accepted Your Ride!", arrived: "Owner Arrived at Pickup!", started: "Ride Started!", completed: "Ride Completed!" };
+        if (titles[latest.status]) notifyNative(titles[latest.status], "Fare: ₹" + latest.fare_amount + " (0% Commission)");
+      }
+      if (latest.rider_id) {
+        var o = await sb.from("profiles").select("*").eq("id", latest.rider_id).maybeSingle();
+        if (o.data) { state.assignedOwner = o.data; updateRiderMarkerOnly(); }
+        var ms = await sb.from("ride_messages").select("*").eq("ride_id", latest.id).order("created_at", { ascending: true });
+        if (ms.data && ms.data.length !== state.chatMsgs.length) {
+          var lastM = ms.data[ms.data.length - 1];
+          if (lastM && lastM.id !== state.lastNotifiedMsgId && state.profile && lastM.sender_id !== state.profile.id) {
+            state.lastNotifiedMsgId = lastM.id;
+            notifyNative("New Message from Rider", lastM.message);
+          }
+          state.chatMsgs = ms.data;
+          if (latest.status === prev) { render(); return; }
+        }
+      }
+      if (latest.status === "completed" || latest.status === "cancelled") {
+        clearInterval(state.ridePoll);
+        if (latest.status === "completed") {
+          setTimeout(function () {
+            if (state.activeRide && state.activeRide.id === latest.id && state.activeRide.status === "completed") {
+              state.activeRide = null; state.assignedOwner = null; state.drop = null; state.routeInfo = null;
+              render();
+            }
+          }, 6000);
+        }
+      }
+      if (latest.status !== prev) render();
+    }
+
+    async function loadExtras() {
+      if (!state.profile) return;
+      var r = await sb.from("rides").select("*").eq("customer_id", state.profile.id).in("status", ["completed", "cancelled"]).order("created_at", { ascending: false }).limit(40);
+      state.history = r.data || [];
+      var f = await sb.from("favorite_riders").select("id, rider_id, profiles:rider_id(id, full_name, vehicle_type, vehicle_number)").eq("customer_id", state.profile.id);
+      state.favs = f.data || [];
+    }
+
+    async function onLoggedIn() {
+      var rc = await sb.from("rate_cards").select("*");
+      (rc.data || []).forEach(function (x) { state.rateCards[x.vehicle_type] = x; });
+      if (!state.profile) return;
+      var act = await sb.from("rides").select("*").eq("customer_id", state.profile.id).in("status", ["searching", "accepted", "arrived", "started"]).order("created_at", { ascending: false }).limit(1).maybeSingle();
+      if (act.data) {
+        state.activeRide = act.data;
+        state.lastNotifiedStatus = act.data.status;
+        if (act.data.rider_id) {
+          var o = await sb.from("profiles").select("*").eq("id", act.data.rider_id).maybeSingle();
+          state.assignedOwner = o.data;
+        }
+        subscribeRide(act.data.id);
+      } else if (!state.pickup) {
+        detectGps();
+      }
+    }
+
+    async function boot() {
+      applyTheme();
+      await initNative();
+      render();
+      var s = await sb.auth.getSession();
+      if (s.data && s.data.session && s.data.session.user) {
+        var pr = await sb.from("profiles").select("*").eq("id", s.data.session.user.id).maybeSingle();
+        state.profile = pr.data;
+      }
+      state.authLoaded = true;
+      if (state.profile) await onLoggedIn();
+      render();
+    }
+    boot();
+  })();
+  </script>
+</body>
+</html>
