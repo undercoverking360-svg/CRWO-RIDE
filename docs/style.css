@@ -1,2 +1,16 @@
 /* Required Blogger theme skin block */
     body { margin: 0; padding: 0; background: #020617; color: #f1f5f9; font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; }
+
+@keyframes crwoDonateGlow {
+  0%, 100% {
+    box-shadow: 0 0 6px rgba(251, 191, 36, 0.25), 0 0 12px rgba(244, 63, 94, 0.15);
+    border-color: rgba(251, 191, 36, 0.45);
+  }
+  50% {
+    box-shadow: 0 0 14px rgba(251, 191, 36, 0.75), 0 0 26px rgba(244, 63, 94, 0.45);
+    border-color: rgba(251, 191, 36, 0.95);
+  }
+}
+.crwo-donate-glow {
+  animation: crwoDonateGlow 2.8s ease-in-out infinite;
+}

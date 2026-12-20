@@ -3,7 +3,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Download, LogOut, Smartphone, X, Zap } from "lucide-react";
+import { Download, Heart, LogOut, Smartphone, X, Zap } from "lucide-react";
 import { useLanguage } from "./LanguageProvider";
 import LanguageSwitcher from "./LanguageSwitcher";
 import ThemeToggle from "./ThemeToggle";
@@ -62,6 +62,15 @@ export default function AppHeader({ userName, onSignOut }: AppHeaderProps) {
         </nav>
 
         <div className="flex shrink-0 items-center gap-1 sm:gap-1.5">
+          <Link
+            href="/donate"
+            title="Support / Donate CRWO"
+            aria-label="Support / Donate CRWO"
+            className="crwo-donate-glow inline-flex h-7 items-center gap-1 rounded-xl border border-amber-400/50 bg-amber-500/15 px-2 text-[11px] font-bold text-amber-300 transition hover:bg-amber-400 hover:text-slate-950 sm:h-8 sm:px-2.5 sm:text-xs"
+          >
+            <Heart className="h-3.5 w-3.5 fill-current text-rose-400" />
+            <span className="hidden sm:inline">Donate</span>
+          </Link>
           <button
             type="button"
             onClick={() => setShowAppsModal(true)}

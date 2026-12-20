@@ -30,6 +30,11 @@
     button:active, a[href]:active, [role="button"]:active { transform: scale(0.96); }
     @keyframes crwo-fade-up { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: translateY(0); } }
     .crwo-anim-in { animation: crwo-fade-up 0.22s ease-out; }
+    @keyframes crwoDonateGlow {
+      0%, 100% { box-shadow: 0 0 6px rgba(251, 191, 36, 0.25), 0 0 12px rgba(244, 63, 94, 0.15); border-color: rgba(251, 191, 36, 0.45); }
+      50% { box-shadow: 0 0 14px rgba(251, 191, 36, 0.75), 0 0 26px rgba(244, 63, 94, 0.45); border-color: rgba(251, 191, 36, 0.95); }
+    }
+    .crwo-donate-glow { animation: crwoDonateGlow 2.8s ease-in-out infinite; }
     input:-webkit-autofill, input:-webkit-autofill:hover, input:-webkit-autofill:focus {
       -webkit-box-shadow: 0 0 0 1000px #020617 inset !important;
       -webkit-text-fill-color: #f8fafc !important;
@@ -324,6 +329,7 @@
     chatMsgs: [],
     ownerStats: null,
     ratedRides: {},
+    donateAmt: "101",
     isFavorite: false,
     riderKyc: null,
     incomingRides: [],
@@ -567,6 +573,7 @@
             }).join("") +
           '</nav>' +
           '<div class="flex items-center gap-1 sm:gap-1.5 shrink-0">' +
+            '<a href="#/donate" title="Support / Donate CRWO" class="crwo-donate-glow inline-flex h-7 sm:h-8 items-center gap-1 rounded-xl border border-amber-400/50 bg-amber-500/15 px-2 text-[11px] font-bold text-amber-300 hover:bg-amber-400 hover:text-slate-950"><span class="text-rose-400">♥</span><span class="hidden sm:inline">Donate</span></a>' +
             '<button id="btn-dl-apps" type="button" title="Download Android Apps" class="inline-flex h-7 sm:h-8 items-center gap-1 rounded-xl border border-emerald-500/40 bg-emerald-500/15 px-2 text-[11px] font-bold text-emerald-300 hover:bg-emerald-500 hover:text-slate-950"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg><span class="hidden sm:inline">Apps</span></button>' +
             '<button id="btn-theme" type="button" title="Dark / Light" class="surface-card inline-flex h-7 w-7 sm:h-8 sm:w-8 items-center justify-center rounded-xl border border-emerald-500/30 bg-slate-900 text-emerald-300">' +
               (state.theme === "light"
@@ -586,6 +593,48 @@
         '</div>' +
         tickerHtml() +
       '</header>'
+    );
+  }
+
+  function donateView() {
+    var amtNum = Number(state.donateAmt);
+    var hasAmt = isFinite(amtNum) && amtNum > 0;
+    var upiId = "ritikgurumzp@axl";
+    var upiUri = "upi://pay?pa=" + encodeURIComponent(upiId) + "&pn=" + encodeURIComponent("CRWO Support") + (hasAmt ? "&am=" + amtNum.toFixed(2) : "") + "&cu=INR&tn=" + encodeURIComponent("CRWO 0% Commission Support");
+    var qrUrl = "https://api.qrserver.com/v1/create-qr-code/?size=240x240&data=" + encodeURIComponent(upiUri);
+    return (
+      '<div class="mx-auto max-w-xl px-4 py-8 space-y-6">' +
+        '<div class="surface-card rounded-3xl border border-amber-500/30 bg-slate-900 p-6 text-center space-y-3">' +
+          '<span class="inline-flex items-center gap-1.5 rounded-full border border-amber-400/40 bg-amber-500/15 px-3 py-1 text-[11px] font-bold text-amber-300"><span class="text-rose-400">♥</span> Support / Donate CRWO</span>' +
+          '<h1 class="txt-main text-2xl font-black text-white">Keep CRWO 0% Commission Forever</h1>' +
+          '<p class="txt-sub text-xs leading-relaxed text-slate-300">CRWO takes <strong>₹0 commission</strong> from bike, auto &amp; cab owners. Your voluntary support helps us cover Play Store registration, maps &amp; servers.</p>' +
+        '</div>' +
+        '<div class="surface-card rounded-3xl border border-emerald-500/25 bg-slate-900 p-5 space-y-5">' +
+          '<div class="space-y-2">' +
+            '<p class="txt-sub text-[11px] font-bold uppercase tracking-wider text-slate-400">Choose Support Amount (Optional)</p>' +
+            '<div class="grid grid-cols-4 gap-2">' +
+              [51, 101, 251, 501].map(function (p) {
+                var act = state.donateAmt === String(p);
+                return '<button type="button" data-damt="' + p + '" class="rounded-xl border py-2 text-xs font-black ' + (act ? 'border-emerald-400 bg-emerald-500 text-slate-950' : 'border-slate-700 bg-slate-950 text-slate-200') + '">₹' + p + '</button>';
+              }).join("") +
+            '</div>' +
+            '<div class="flex gap-2">' +
+              '<input id="inp-damt" type="number" min="1" value="' + esc(state.donateAmt) + '" placeholder="Custom amount (₹) or blank" class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white"/>' +
+              '<button id="btn-damt-any" type="button" class="rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs font-bold text-slate-400">Any</button>' +
+            '</div>' +
+          '</div>' +
+          '<div class="surface-base rounded-2xl border border-slate-800 bg-slate-950 p-5 text-center space-y-3">' +
+            '<p class="txt-em text-xs font-bold text-emerald-300">Scan QR Code from Another Device</p>' +
+            '<div class="mx-auto inline-block rounded-2xl bg-white p-3 shadow-lg"><img id="img-donate-qr" src="' + qrUrl + '" alt="CRWO UPI QR" class="h-48 w-48 rounded-lg"/></div>' +
+            '<div class="flex items-center justify-center gap-2">' +
+              '<span class="rounded-xl border border-slate-800 bg-slate-900 px-3 py-1.5 font-mono text-xs font-bold text-white">' + upiId + '</span>' +
+              '<button id="btn-copy-donate-upi" type="button" class="rounded-xl border border-emerald-500/35 bg-emerald-500/15 px-3 py-1.5 text-xs font-bold text-emerald-300">Copy UPI</button>' +
+            '</div>' +
+          '</div>' +
+          '<a id="lnk-donate-upi" href="' + upiUri + '" class="block w-full rounded-2xl bg-emerald-500 py-3.5 text-center text-sm font-black text-slate-950 shadow-lg">Direct Pay via UPI Apps' + (hasAmt ? ' (₹' + amtNum + ')' : '') + '</a>' +
+          '<p class="txt-sub text-center text-[11px] text-slate-400">Works with PhonePe, Google Pay, Paytm, BHIM &amp; all UPI apps</p>' +
+        '</div>' +
+      '</div>'
     );
   }
 
@@ -1477,6 +1526,7 @@
     else if (state.route === "/contact") body = infoPageView("contact");
     else if (state.route === "/privacy") body = infoPageView("privacy");
     else if (state.route === "/terms") body = infoPageView("terms");
+    else if (state.route === "/donate") body = donateView();
     else body = landingView();
 
     root.innerHTML = headerHtml() + '<main class="flex-1">' + body + '</main>' + footerHtml();
@@ -1485,6 +1535,24 @@
   }
 
   function bindEvents() {
+    document.querySelectorAll("[data-damt]").forEach(function (b) {
+      b.onclick = function () { state.donateAmt = b.getAttribute("data-damt") || ""; render(); };
+    });
+    var inpDamt = document.getElementById("inp-damt");
+    if (inpDamt) inpDamt.oninput = function () {
+      state.donateAmt = inpDamt.value;
+      var n = Number(state.donateAmt);
+      var hasA = isFinite(n) && n > 0;
+      var uri = "upi://pay?pa=" + encodeURIComponent("ritikgurumzp@axl") + "&pn=" + encodeURIComponent("CRWO Support") + (hasA ? "&am=" + n.toFixed(2) : "") + "&cu=INR&tn=" + encodeURIComponent("CRWO 0% Commission Support");
+      var img = document.getElementById("img-donate-qr");
+      var lnk = document.getElementById("lnk-donate-upi");
+      if (img) img.src = "https://api.qrserver.com/v1/create-qr-code/?size=240x240&data=" + encodeURIComponent(uri);
+      if (lnk) { lnk.href = uri; lnk.textContent = "Direct Pay via UPI Apps" + (hasA ? " (₹" + n + ")" : ""); }
+    };
+    var bDany = document.getElementById("btn-damt-any");
+    if (bDany) bDany.onclick = function () { state.donateAmt = ""; render(); };
+    var bCopyD = document.getElementById("btn-copy-donate-upi");
+    if (bCopyD) bCopyD.onclick = function () { navigator.clipboard.writeText("ritikgurumzp@axl"); toast("UPI ID copied: ritikgurumzp@axl"); };
     var bDl = document.getElementById("btn-dl-apps");
     if (bDl) bDl.onclick = function () {
       var m = document.getElementById("crwo-modal");
