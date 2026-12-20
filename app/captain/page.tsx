@@ -54,42 +54,79 @@ function getSharedAudioCtx(): AudioContext | null {
   return sharedAudioCtx;
 }
 
-function playAlertBeep() {
+let ringTimer: ReturnType<typeof setInterval> | null = null;
+let ringStopTimer: ReturnType<typeof setTimeout> | null = null;
+
+function stopIncomingRingtone() {
+  if (ringTimer) {
+    clearInterval(ringTimer);
+    ringTimer = null;
+  }
+  if (ringStopTimer) {
+    clearTimeout(ringStopTimer);
+    ringStopTimer = null;
+  }
+}
+
+function playOnlineClickTone() {
+  try {
+    const ctx = getSharedAudioCtx();
+    if (!ctx) return;
+    const t0 = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = "sine";
+    osc.frequency.setValueAtTime(880, t0);
+    osc.frequency.exponentialRampToValueAtTime(1180, t0 + 0.08);
+    gain.gain.setValueAtTime(0.001, t0);
+    gain.gain.exponentialRampToValueAtTime(0.28, t0 + 0.015);
+    gain.gain.exponentialRampToValueAtTime(0.001, t0 + 0.14);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(t0);
+    osc.stop(t0 + 0.15);
+  } catch {
+    // Ignore audio restriction
+  }
+}
+
+function strikeTempleBell() {
   try {
     const ctx = getSharedAudioCtx();
     if (!ctx) return;
 
-    // Rich resonant brass Temple Bell (Ghanti) harmonics — 2 loud chimes
     const harmonics = [
-      { freq: 528, amp: 0.45, decay: 2.2 },
-      { freq: 1056, amp: 0.28, decay: 1.7 },
-      { freq: 1584, amp: 0.16, decay: 1.2 },
-      { freq: 2112, amp: 0.1, decay: 0.8 },
-      { freq: 2640, amp: 0.06, decay: 0.5 },
+      { freq: 528, amp: 0.45, decay: 1.5 },
+      { freq: 1056, amp: 0.28, decay: 1.2 },
+      { freq: 1584, amp: 0.16, decay: 0.9 },
+      { freq: 2112, amp: 0.1, decay: 0.6 },
+      { freq: 2640, amp: 0.06, decay: 0.4 },
     ];
 
-    const strikeBell = (startOffset: number) => {
-      const t0 = ctx.currentTime + startOffset;
-      harmonics.forEach((h) => {
-        const osc = ctx.createOscillator();
-        const gain = ctx.createGain();
-        osc.type = "sine";
-        osc.frequency.setValueAtTime(h.freq, t0);
-        gain.gain.setValueAtTime(0.001, t0);
-        gain.gain.exponentialRampToValueAtTime(h.amp, t0 + 0.012);
-        gain.gain.exponentialRampToValueAtTime(0.0008, t0 + h.decay);
-        osc.connect(gain);
-        gain.connect(ctx.destination);
-        osc.start(t0);
-        osc.stop(t0 + h.decay + 0.05);
-      });
-    };
-
-    strikeBell(0);
-    strikeBell(0.75);
+    const t0 = ctx.currentTime;
+    harmonics.forEach((h) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = "sine";
+      osc.frequency.setValueAtTime(h.freq, t0);
+      gain.gain.setValueAtTime(0.001, t0);
+      gain.gain.exponentialRampToValueAtTime(h.amp, t0 + 0.012);
+      gain.gain.exponentialRampToValueAtTime(0.0008, t0 + h.decay);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(t0);
+      osc.stop(t0 + h.decay + 0.05);
+    });
   } catch {
     // Ignore autoplay restriction if user hasn't interacted yet
   }
+}
+
+function startIncomingRingtone() {
+  stopIncomingRingtone();
+  strikeTempleBell();
+  ringTimer = setInterval(strikeTempleBell, 1250);
+  ringStopTimer = setTimeout(stopIncomingRingtone, 15000);
 }
 
 export default function CaptainPage() {
@@ -360,7 +397,7 @@ export default function CaptainPage() {
                   : [newRide, ...prev]
               );
               if (soundRef.current && isOnline && isVerified) {
-                playAlertBeep();
+                startIncomingRingtone();
               }
             }
           } else if (payload.eventType === "UPDATE") {
@@ -405,9 +442,10 @@ export default function CaptainPage() {
     } else if (data) {
       setProfile(data as Profile);
       if (nextState && data.vehicle_type) {
+        if (soundEnabled) playOnlineClickTone();
         await loadIncomingRides(data.vehicle_type);
-        if (soundEnabled) playAlertBeep();
       } else {
+        stopIncomingRingtone();
         setGpsStatus("Offline");
       }
     }
@@ -417,6 +455,7 @@ export default function CaptainPage() {
   // Race-condition safe Accept (.eq('status', 'searching'))
   async function handleAcceptRide(ride: Ride) {
     if (!profile || acceptingId) return;
+    stopIncomingRingtone();
     setActionError(null);
     setAcceptingId(ride.id);
 
@@ -697,7 +736,8 @@ export default function CaptainPage() {
                     onClick={() => {
                       const next = !soundEnabled;
                       setSoundEnabled(next);
-                      if (next) playAlertBeep();
+                      if (next) playOnlineClickTone();
+                      else stopIncomingRingtone();
                     }}
                     title="Toggle Beep Alert"
                     className={`flex h-10 w-10 items-center justify-center rounded-xl border transition ${
@@ -1201,11 +1241,12 @@ export default function CaptainPage() {
                       <div className="mt-4 grid grid-cols-3 gap-2">
                         <button
                           type="button"
-                          onClick={() =>
+                          onClick={() => {
+                            stopIncomingRingtone();
                             setRejectedIds((prev) =>
                               prev.includes(ride.id) ? prev : [...prev, ride.id]
-                            )
-                          }
+                            );
+                          }}
                           className="rounded-xl border border-red-500/35 bg-red-500/10 py-3.5 text-xs font-bold text-red-300 transition hover:bg-red-500/20"
                         >
                           Reject

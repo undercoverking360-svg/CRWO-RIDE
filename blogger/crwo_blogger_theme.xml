@@ -382,30 +382,49 @@
   }
   window.addEventListener("pointerdown", function () { getAudioCtx(); }, { once: true });
 
-  function playBeep() {
+  var ringTimer = null, ringStopTimer = null;
+  function stopRingtone() {
+    if (ringTimer) { clearInterval(ringTimer); ringTimer = null; }
+    if (ringStopTimer) { clearTimeout(ringStopTimer); ringStopTimer = null; }
+  }
+  function playOnlineTone() {
+    try {
+      var ctx = getAudioCtx();
+      if (!ctx) return;
+      var t0 = ctx.currentTime, o = ctx.createOscillator(), g = ctx.createGain();
+      o.type = "sine"; o.frequency.setValueAtTime(880, t0); o.frequency.exponentialRampToValueAtTime(1180, t0 + 0.08);
+      g.gain.setValueAtTime(0.001, t0); g.gain.exponentialRampToValueAtTime(0.28, t0 + 0.015); g.gain.exponentialRampToValueAtTime(0.001, t0 + 0.14);
+      o.connect(g); g.connect(ctx.destination); o.start(t0); o.stop(t0 + 0.15);
+    } catch (e) {}
+  }
+  function strikeBell() {
     try {
       var ctx = getAudioCtx();
       if (!ctx) return;
       var harmonics = [
-        { f: 528, a: 0.45, d: 2.2 },
-        { f: 1056, a: 0.28, d: 1.7 },
-        { f: 1584, a: 0.16, d: 1.2 },
-        { f: 2112, a: 0.1, d: 0.8 },
-        { f: 2640, a: 0.06, d: 0.5 }
+        { f: 528, a: 0.45, d: 1.5 },
+        { f: 1056, a: 0.28, d: 1.2 },
+        { f: 1584, a: 0.16, d: 0.9 },
+        { f: 2112, a: 0.1, d: 0.6 },
+        { f: 2640, a: 0.06, d: 0.4 }
       ];
-      [0, 0.75].forEach(function (off) {
-        var t0 = ctx.currentTime + off;
-        harmonics.forEach(function (h) {
-          var o = ctx.createOscillator(), g = ctx.createGain();
-          o.type = "sine"; o.frequency.setValueAtTime(h.f, t0);
-          g.gain.setValueAtTime(0.001, t0);
-          g.gain.exponentialRampToValueAtTime(h.a, t0 + 0.012);
-          g.gain.exponentialRampToValueAtTime(0.0008, t0 + h.d);
-          o.connect(g); g.connect(ctx.destination);
-          o.start(t0); o.stop(t0 + h.d + 0.05);
-        });
+      var t0 = ctx.currentTime;
+      harmonics.forEach(function (h) {
+        var o = ctx.createOscillator(), g = ctx.createGain();
+        o.type = "sine"; o.frequency.setValueAtTime(h.f, t0);
+        g.gain.setValueAtTime(0.001, t0);
+        g.gain.exponentialRampToValueAtTime(h.a, t0 + 0.012);
+        g.gain.exponentialRampToValueAtTime(0.0008, t0 + h.d);
+        o.connect(g); g.connect(ctx.destination);
+        o.start(t0); o.stop(t0 + h.d + 0.05);
       });
     } catch (e) {}
+  }
+  function playBeep() {
+    stopRingtone();
+    strikeBell();
+    ringTimer = setInterval(strikeBell, 1250);
+    ringStopTimer = setTimeout(stopRingtone, 15000);
   }
   function compressImage(file) {
     return new Promise(function (resolve) {
@@ -1471,6 +1490,7 @@
     document.querySelectorAll("[data-accept]").forEach(function (b) { b.onclick = function () { acceptRide(b.getAttribute("data-accept")); }; });
     document.querySelectorAll("[data-reject]").forEach(function (b) {
       b.onclick = function () {
+        stopRingtone();
         var rid = b.getAttribute("data-reject");
         if (state.rejectedIds.indexOf(rid) === -1) state.rejectedIds.push(rid);
         toast("Ride skipped.");
@@ -1933,8 +1953,8 @@
     var r = await sb.from("profiles").update({ is_online: next }).eq("id", state.profile.id).select("*").single();
     if (r.data) {
       state.profile = r.data;
-      if (next) { playBeep(); startGpsLoop(); await loadCaptainData(); }
-      else clearInterval(state.gpsTimer);
+      if (next) { playOnlineTone(); startGpsLoop(); await loadCaptainData(); }
+      else { stopRingtone(); clearInterval(state.gpsTimer); }
       render();
     }
   }
@@ -1955,6 +1975,7 @@
   }
 
   async function acceptRide(id) {
+    stopRingtone();
     var r = await sb.from("rides").update({ rider_id: state.profile.id, status: "accepted", accepted_at: new Date().toISOString() }).eq("id", id).eq("status", "searching").select("*").maybeSingle();
     if (!r.data) { toast("Ride already accepted by another owner."); await loadCaptainData(); render(); return; }
     state.activeRide = r.data;
