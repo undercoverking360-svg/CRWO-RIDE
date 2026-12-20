@@ -896,12 +896,25 @@ function mainTabsHtml(): string {
   }
 
   if (state.tab === "profile") {
+    const savedPhone =
+      state.profile.phone ||
+      localStorage.getItem(`crwo_saved_phone_${state.profile.id}`) ||
+      "";
+    const isPhoneHidden =
+      localStorage.getItem(`crwo_hide_phone_${state.profile.id}`) === "1" || !state.profile.phone;
     return `
       <div class="mx-auto w-full max-w-xl px-3 py-4 space-y-4">
         <form id="prof-form" class="surface-card rounded-3xl border border-slate-800 bg-slate-900 p-5 space-y-3">
           <div class="flex items-center justify-between"><h2 class="text-base font-bold text-white">My Profile</h2><span class="rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-0.5 text-[10px] font-bold text-emerald-300">0% Comm. Member</span></div>
           <input name="full_name" required value="${esc(state.profile.full_name)}" placeholder="Full Name" class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 text-sm text-white"/>
-          <input name="phone" required value="${esc(state.profile.phone)}" placeholder="Phone" class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 text-sm text-white"/>
+          <input name="phone" value="${esc(savedPhone)}" placeholder="Phone" class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 text-sm text-white"/>
+          <label class="surface-base flex items-start gap-3 rounded-2xl border ${isPhoneHidden ? "border-emerald-500/50 bg-emerald-500/10" : "border-slate-800 bg-slate-950"} p-3 cursor-pointer">
+            <input id="chk-hide-phone" name="hide_phone" type="checkbox" ${isPhoneHidden ? "checked" : ""} class="mt-0.5 h-4 w-4 accent-emerald-500 rounded"/>
+            <div class="text-xs leading-snug">
+              <p class="font-bold text-white">Hide Mobile Number from Riders (Privacy Mode)</p>
+              <p class="mt-0.5 text-[11px] text-slate-400">ON करने पर राइडर को आपका नंबर और Call बटन नहीं दिखेगा — सिर्फ सुरक्षित इन-ऐप चैट काम करेगी।</p>
+            </div>
+          </label>
           <button type="submit" class="rounded-xl bg-emerald-500 px-4 py-2 text-xs font-black text-slate-950">Save Profile</button>
         </form>
         <div class="surface-card rounded-3xl border border-slate-800 bg-slate-900 p-5 space-y-2">
@@ -1237,20 +1250,44 @@ function bindEvents() {
 
   const pf = document.getElementById("prof-form") as HTMLFormElement | null;
   if (pf) {
-    pf.onsubmit = async (e) => {
-      e.preventDefault();
-      const fd = new FormData(pf);
+    const saveProfileData = async (fullName: string, rawPhone: string, hidePhone: boolean) => {
+      if (rawPhone) {
+        localStorage.setItem(`crwo_saved_phone_${state.profile.id}`, rawPhone);
+      }
+      localStorage.setItem(`crwo_hide_phone_${state.profile.id}`, hidePhone ? "1" : "0");
+      await sb.auth.updateUser({ data: { phone: rawPhone, hide_phone: hidePhone } }).catch(() => {});
       const r = await sb
         .from("profiles")
-        .update({ full_name: String(fd.get("full_name")).trim(), phone: String(fd.get("phone")).trim() })
+        .update({ full_name: fullName, phone: hidePhone ? null : rawPhone || null })
         .eq("id", state.profile.id)
         .select("*")
         .single();
       if (r.data) {
         state.profile = r.data;
-        toast("Profile updated!");
+        toast(hidePhone ? "Privacy Mode ON — Number hidden from riders!" : "Profile updated!");
         render();
+      } else if (r.error) {
+        toast(r.error.message);
       }
+    };
+
+    const chkHide = document.getElementById("chk-hide-phone") as HTMLInputElement | null;
+    if (chkHide) {
+      chkHide.onchange = () => {
+        const fd = new FormData(pf);
+        void saveProfileData(
+          String(fd.get("full_name") || state.profile.full_name || "").trim(),
+          String(fd.get("phone") || "").trim(),
+          chkHide.checked
+        );
+      };
+    }
+
+    pf.onsubmit = async (e) => {
+      e.preventDefault();
+      const fd = new FormData(pf);
+      const hidePhone = (document.getElementById("chk-hide-phone") as HTMLInputElement | null)?.checked ?? false;
+      await saveProfileData(String(fd.get("full_name") || "").trim(), String(fd.get("phone") || "").trim(), hidePhone);
     };
   }
 
