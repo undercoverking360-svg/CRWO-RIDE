@@ -907,13 +907,13 @@
           (ar.status === "accepted" ? '<button id="btn-arrived" type="button" class="w-full rounded-xl bg-amber-500 py-3 text-sm font-black text-slate-950">Reached Pickup</button>' : '') +
           (ar.status === "arrived" ? '<div class="flex gap-2"><input id="inp-otp" maxlength="4" placeholder="OTP" class="flex-1 rounded-xl border border-emerald-500/40 bg-slate-950 py-2 text-center font-mono text-lg font-black text-white"/><button id="btn-start-otp" type="button" class="rounded-xl bg-emerald-500 px-5 text-xs font-black text-slate-950">Start</button></div>' : '') +
           (ar.status === "started" ? '<a target="_blank" href="' + gmapUrl(ar.drop_lat, ar.drop_lng) + '" class="block rounded-xl border border-sky-500/40 bg-sky-500/15 py-2.5 text-center text-xs font-bold text-sky-400">Navigate to Drop (Google Maps)</a>' +
-            '<div class="surface-base rounded-2xl border border-emerald-500/30 bg-slate-950 p-3.5 space-y-3">' +
-              '<div class="flex items-center justify-between"><div><p class="txt-main text-xs font-bold text-white">Collect ₹' + esc(ar.fare_amount) + ' (₹0 Comm.)</p><p class="txt-sub text-[11px] text-slate-400">Direct UPI QR ya Cash collect karein</p></div>' +
-                (p.upi_id ? '<button id="btn-cap-qr" type="button" class="rounded-xl border border-emerald-500/40 bg-emerald-500/15 px-2.5 py-1.5 text-[11px] font-bold text-emerald-300">' + (state.showCapQr ? 'Hide QR' : 'UPI QR') + '</button>' : '') +
-              '</div>' +
-              (state.showCapQr && p.upi_id ? '<div class="flex flex-col items-center rounded-2xl bg-white p-3 text-slate-900"><img src="https://api.qrserver.com/v1/create-qr-code/?size=200x200&amp;data=' + encodeURIComponent("upi://pay?pa=" + p.upi_id + "&pn=" + p.full_name + "&am=" + ar.fare_amount + "&cu=INR&tn=CRWO+Ride") + '" alt="UPI QR" class="h-44 w-44 rounded-lg"/><p class="mt-2 text-xs font-black">Scan &amp; Pay ₹' + esc(ar.fare_amount) + '</p><p class="font-mono text-[11px] text-slate-600">' + esc(p.upi_id) + '</p></div>' : '') +
-              '<div class="grid grid-cols-2 gap-2"><button id="btn-complete-cash" type="button" class="rounded-xl border border-amber-400/40 bg-amber-500/15 py-3 text-xs font-black text-amber-200">💵 Cash ₹' + esc(ar.fare_amount) + '</button><button id="btn-complete" type="button" class="rounded-xl bg-emerald-500 py-3 text-xs font-black text-slate-950">✅ UPI Paid ₹' + esc(ar.fare_amount) + '</button></div>' +
-            '</div>' : '') +
+            (!state.showCapQr
+              ? '<button id="btn-cap-qr" type="button" class="w-full rounded-xl bg-emerald-500 py-3.5 text-sm font-black text-slate-950">📍 Reached Drop (Show QR &amp; Collect ₹' + esc(ar.fare_amount) + ')</button>'
+              : '<div class="surface-base rounded-2xl border border-emerald-500/35 bg-slate-950 p-4 space-y-3">' +
+                  '<div class="text-center"><p class="txt-em text-xs font-bold uppercase text-emerald-400">Reached Drop · Collect ₹' + esc(ar.fare_amount) + ' (₹0 Comm.)</p><p class="txt-sub text-[11px] text-slate-400">UPI QR scan karein ya Cash dein — niche Collect Cash dabayein</p></div>' +
+                  (p.upi_id ? '<div class="flex flex-col items-center rounded-2xl bg-white p-3 text-slate-900"><img src="https://api.qrserver.com/v1/create-qr-code/?size=200x200&amp;data=' + encodeURIComponent("upi://pay?pa=" + p.upi_id + "&pn=" + p.full_name + "&am=" + ar.fare_amount + "&cu=INR&tn=CRWO+Ride") + '" alt="UPI QR" class="h-44 w-44 rounded-lg"/><p class="mt-2 text-xs font-black">Scan &amp; Pay ₹' + esc(ar.fare_amount) + '</p><p class="font-mono text-[11px] text-slate-600">' + esc(p.upi_id) + '</p></div>' : '') +
+                  '<button id="btn-complete-cash" type="button" class="w-full rounded-xl bg-emerald-500 py-3.5 text-sm font-black text-slate-950">💵 Collect Cash ₹' + esc(ar.fare_amount) + '</button>' +
+                '</div>') : '') +
           chatBoxHtml() +
         '</div>';
     } else if (kycApproved) {
@@ -1333,22 +1333,16 @@
       var r = await sb.from("rides").update({ status: "started", started_at: new Date().toISOString() }).eq("id", state.activeRide.id).select("*").single();
       if (r.data) { state.activeRide = r.data; render(); }
     };
-    var bComp = document.getElementById("btn-complete");
-    if (bComp) bComp.onclick = async function () {
-      var amt = Number(state.activeRide.fare_amount || 0);
-      await sb.from("rides").update({ status: "completed", completed_at: new Date().toISOString() }).eq("id", state.activeRide.id);
-      state.activeRide = null; state.captainCustomer = null; state.showCapQr = false; state.lastCollected = { amount: amt, method: "UPI" };
-      await loadCaptainData(); render();
-    };
     var bCompCash = document.getElementById("btn-complete-cash");
     if (bCompCash) bCompCash.onclick = async function () {
       var amt = Number(state.activeRide.fare_amount || 0);
-      await sb.from("rides").update({ status: "completed", completed_at: new Date().toISOString() }).eq("id", state.activeRide.id);
-      state.activeRide = null; state.captainCustomer = null; state.showCapQr = false; state.lastCollected = { amount: amt, method: "Cash" };
+      var res = await sb.from("rides").update({ status: "completed", completed_at: new Date().toISOString() }).eq("id", state.activeRide.id);
+      if (res.error) { toast(res.error.message); return; }
+      state.activeRide = null; state.captainCustomer = null; state.showCapQr = false; state.lastCollected = { amount: amt, method: "Cash / UPI" };
       await loadCaptainData(); render();
     };
     var bCapQr = document.getElementById("btn-cap-qr");
-    if (bCapQr) bCapQr.onclick = function () { state.showCapQr = !state.showCapQr; render(); };
+    if (bCapQr) bCapQr.onclick = function () { state.showCapQr = true; render(); };
     var bColDim = document.getElementById("btn-col-dim");
     if (bColDim) bColDim.onclick = function () { state.lastCollected = null; render(); };
     var bCopyUpi = document.getElementById("btn-copy-upi");

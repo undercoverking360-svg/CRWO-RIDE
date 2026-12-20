@@ -17,7 +17,6 @@ import {
   Navigation,
   Phone,
   Power,
-  QrCode,
   ShieldCheck,
   Upload,
   Wallet,
@@ -1022,67 +1021,55 @@ export default function CaptainPage() {
                           {t.capNavDrop}
                         </a>
 
-                        <div className="rounded-2xl border border-emerald-500/30 bg-slate-950/90 p-3.5 space-y-3">
-                          <div className="flex items-center justify-between">
-                            <div>
-                              <p className="text-xs font-bold text-white">
-                                Collect ₹{activeRide.fare_amount} ({t.zeroComm})
+                        {!showQrPanel ? (
+                          <button
+                            type="button"
+                            onClick={() => setShowQrPanel(true)}
+                            className="flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-500 py-3.5 text-sm font-black text-slate-950 shadow-lg shadow-emerald-500/25 transition hover:bg-emerald-400"
+                          >
+                            <MapPin className="h-4 w-4" />
+                            Reached Drop (Show QR &amp; Collect ₹{activeRide.fare_amount})
+                          </button>
+                        ) : (
+                          <div className="rounded-2xl border border-emerald-500/35 bg-slate-950/90 p-4 space-y-3">
+                            <div className="text-center">
+                              <p className="text-xs font-bold uppercase tracking-wider text-emerald-400">
+                                Reached Drop • Collect ₹{activeRide.fare_amount} (₹0 Comm.)
                               </p>
                               <p className="text-[11px] text-slate-400">
-                                Direct UPI QR ya Cash collect karke ride complete karein
+                                Customer UPI QR scan karein ya Cash dein — dono ke liye niche Collect Cash dabayein
                               </p>
                             </div>
+
                             {profile.upi_id && (
-                              <button
-                                type="button"
-                                onClick={() => setShowQrPanel((v) => !v)}
-                                className="inline-flex items-center gap-1 rounded-xl border border-emerald-500/40 bg-emerald-500/15 px-2.5 py-1.5 text-[11px] font-bold text-emerald-300 hover:bg-emerald-500/25"
-                              >
-                                <QrCode className="h-3.5 w-3.5" />
-                                {showQrPanel ? "Hide QR" : "UPI QR"}
-                              </button>
+                              <div className="flex flex-col items-center rounded-2xl border border-emerald-500/25 bg-white p-3 text-slate-900">
+                                <img
+                                  src={`https://api.qrserver.com/v1/create-qr-code/?size=200x200&data=${encodeURIComponent(
+                                    `upi://pay?pa=${profile.upi_id}&pn=${profile.full_name}&am=${activeRide.fare_amount}&cu=INR&tn=CRWO+Ride`
+                                  )}`}
+                                  alt="UPI Payment QR"
+                                  className="h-44 w-44 rounded-lg"
+                                />
+                                <p className="mt-2 text-xs font-black">
+                                  Scan &amp; Pay ₹{activeRide.fare_amount}
+                                </p>
+                                <p className="font-mono text-[11px] text-slate-600">
+                                  {profile.upi_id}
+                                </p>
+                              </div>
                             )}
-                          </div>
 
-                          {showQrPanel && profile.upi_id && (
-                            <div className="flex flex-col items-center rounded-2xl border border-emerald-500/25 bg-white p-3 text-slate-900">
-                              <img
-                                src={`https://api.qrserver.com/v1/create-qr-code/?size=200x200&data=${encodeURIComponent(
-                                  `upi://pay?pa=${profile.upi_id}&pn=${profile.full_name}&am=${activeRide.fare_amount}&cu=INR&tn=CRWO+Ride`
-                                )}`}
-                                alt="UPI Payment QR"
-                                className="h-44 w-44 rounded-lg"
-                              />
-                              <p className="mt-2 text-xs font-black">
-                                Scan &amp; Pay ₹{activeRide.fare_amount}
-                              </p>
-                              <p className="font-mono text-[11px] text-slate-600">
-                                {profile.upi_id}
-                              </p>
-                            </div>
-                          )}
-
-                          <div className="grid grid-cols-2 gap-2">
                             <button
                               type="button"
                               disabled={actionBusy}
                               onClick={() => void handleCompleteRide("Cash")}
-                              className="flex items-center justify-center gap-1.5 rounded-xl border border-amber-400/40 bg-amber-500/15 py-3 text-xs font-black text-amber-200 transition hover:bg-amber-500/25 disabled:opacity-60"
+                              className="flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-500 py-3.5 text-sm font-black text-slate-950 shadow-lg shadow-emerald-500/25 transition hover:bg-emerald-400 disabled:opacity-60"
                             >
-                              <Banknote className="h-4 w-4" />
+                              <Banknote className="h-5 w-5" />
                               Collect Cash ₹{activeRide.fare_amount}
                             </button>
-                            <button
-                              type="button"
-                              disabled={actionBusy}
-                              onClick={() => void handleCompleteRide("UPI")}
-                              className="flex items-center justify-center gap-1.5 rounded-xl bg-emerald-500 py-3 text-xs font-black text-slate-950 shadow-lg shadow-emerald-500/25 transition hover:bg-emerald-400 disabled:opacity-60"
-                            >
-                              <CheckCircle2 className="h-4 w-4" />
-                              UPI Paid ₹{activeRide.fare_amount}
-                            </button>
                           </div>
-                        </div>
+                        )}
                       </>
                     )}
                   </div>
