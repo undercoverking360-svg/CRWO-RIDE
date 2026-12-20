@@ -1,0 +1,8 @@
+{
+	"appId": "in.crwo.rider",
+	"appName": "CRWO Rider",
+	"webDir": "dist",
+	"server": {
+		"androidScheme": "https"
+	}
+}

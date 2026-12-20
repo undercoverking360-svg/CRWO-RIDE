@@ -1,0 +1,1319 @@
+import "./style.css";
+import { createClient, type RealtimeChannel, type User } from "@supabase/supabase-js";
+import { Capacitor } from "@capacitor/core";
+import { Geolocation } from "@capacitor/geolocation";
+import { LocalNotifications } from "@capacitor/local-notifications";
+import { App as CapApp } from "@capacitor/app";
+import { StatusBar, Style } from "@capacitor/status-bar";
+import QRCode from "qrcode";
+import { ICONS } from "./icons";
+import {
+  playOnlineTapTone,
+  startIncomingBellRingtone,
+  stopIncomingBellRingtone,
+  unlockRingtoneAudio,
+} from "./ringtone";
+
+type VehicleType = "bike" | "auto" | "cab";
+type TabId = "home" | "wallet" | "history" | "profile";
+
+const CONFIG = {
+  SUPABASE_URL: "https://fkwncejhcahnqfmvbban.supabase.co",
+  SUPABASE_KEY: "sb_publishable_ougFJF3b3r8NXwn3b53LxQ_jcjZwPpW",
+  GMAIL_WEBHOOK:
+    "https://script.google.com/macros/s/AKfycbw26uFd59r5B3mRNv1ijWOq3DLptCBXCAWsS_r9XdYFKoASr6me0upGT-IjtTXjXoZ3/exec",
+  SUPPORT_EMAIL: "crwosupport@gmail.com",
+};
+
+const sb = createClient(CONFIG.SUPABASE_URL, CONFIG.SUPABASE_KEY, {
+  auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: false },
+});
+
+const isNative = Capacitor.isNativePlatform();
+let notifIdSeq = 200;
+
+interface State {
+  theme: "dark" | "light";
+  lang: "en" | "hi";
+  tab: TabId;
+  authMode: "signin" | "signup";
+  authBusy: boolean;
+  user: User | null;
+  profile: any | null;
+  kyc: any | null;
+  gps: { lat: number; lng: number } | null;
+  gpsStatus: string;
+  soundEnabled: boolean;
+  togglingOnline: boolean;
+  incomingRides: any[];
+  rejectedIds: string[];
+  activeRide: any | null;
+  customerProfile: any | null;
+  messages: any[];
+  history: any[];
+  qrDataUrl: string | null;
+  showCollectQr: boolean;
+  otpInput: string;
+  kycSubmitting: boolean;
+  kycError: string | null;
+  ridesCh: RealtimeChannel | null;
+  chatCh: RealtimeChannel | null;
+  gpsTimer: number | null;
+  pollTimer: number | null;
+}
+
+const state: State = {
+  theme: (localStorage.getItem("crwo_theme") as "dark" | "light") || "dark",
+  lang: (localStorage.getItem("crwo_lang") as "en" | "hi") || "en",
+  tab: "home",
+  authMode: "signin",
+  authBusy: false,
+  user: null,
+  profile: null,
+  kyc: null,
+  gps: null,
+  gpsStatus: "Ready",
+  soundEnabled: true,
+  togglingOnline: false,
+  incomingRides: [],
+  rejectedIds: [],
+  activeRide: null,
+  customerProfile: null,
+  messages: [],
+  history: [],
+  qrDataUrl: null,
+  showCollectQr: false,
+  otpInput: "",
+  kycSubmitting: false,
+  kycError: null,
+  ridesCh: null,
+  chatCh: null,
+  gpsTimer: null,
+  pollTimer: null,
+};
+
+const TR = {
+  en: {
+    signIn: "Sign In",
+    signUp: "Rider Sign Up",
+    online: "ONLINE",
+    offline: "OFFLINE",
+    home: "Home",
+    wallet: "Wallet",
+    history: "History",
+    profile: "Profile",
+    waiting: "Waiting for nearby ride requests...",
+    accept: "Accept Ride",
+    reject: "Reject",
+  },
+  hi: {
+    signIn: "लॉग इन",
+    signUp: "राइडर साइन अप",
+    online: "ऑनलाइन",
+    offline: "ऑफलाइन",
+    home: "होम",
+    wallet: "वॉलेट",
+    history: "इतिहास",
+    profile: "प्रोफ़ाइल",
+    waiting: "आस-पास की नई राइड का इंतज़ार...",
+    accept: "राइड स्वीकार करें",
+    reject: "अस्वीकार",
+  },
+};
+
+function tr() {
+  return TR[state.lang] || TR.en;
+}
+
+function esc(s: unknown): string {
+  return String(s ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+function toast(msg: string) {
+  const el = document.getElementById("toast");
+  if (!el) return;
+  el.textContent = msg;
+  el.classList.remove("hidden");
+  window.setTimeout(() => el.classList.add("hidden"), 2800);
+}
+
+function haversineKm(lat1: number, lng1: number, lat2: number, lng2: number): number {
+  const R = 6371;
+  const dLat = ((lat2 - lat1) * Math.PI) / 180;
+  const dLng = ((lng2 - lng1) * Math.PI) / 180;
+  const a =
+    Math.sin(dLat / 2) ** 2 +
+    Math.cos((lat1 * Math.PI) / 180) * Math.cos((lat2 * Math.PI) / 180) * Math.sin(dLng / 2) ** 2;
+  return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+}
+
+function navUrl(lat: number, lng: number): string {
+  return `https://www.google.com/maps/dir/?api=1&destination=${lat},${lng}&travelmode=driving`;
+}
+
+function applyTheme() {
+  document.documentElement.classList.toggle("light", state.theme === "light");
+  document.documentElement.classList.toggle("dark", state.theme !== "light");
+  if (isNative) {
+    StatusBar.setBackgroundColor({ color: state.theme === "light" ? "#ffffff" : "#020617" }).catch(() => {});
+    StatusBar.setStyle({ style: state.theme === "light" ? Style.Light : Style.Dark }).catch(() => {});
+  }
+}
+
+async function initNative(): Promise<void> {
+  if (!isNative) return;
+  try {
+    await StatusBar.setOverlaysWebView({ overlay: false }).catch(() => {});
+    applyTheme();
+    await LocalNotifications.requestPermissions().catch(() => {});
+    await LocalNotifications.createChannel({
+      id: "crwo_rider_alerts",
+      name: "CRWO Ride Requests",
+      description: "High priority incoming ride & chat alerts",
+      importance: 5,
+      visibility: 1,
+      sound: "default",
+      vibration: true,
+    }).catch(() => {});
+    await Geolocation.requestPermissions().catch(() => {});
+    CapApp.addListener("backButton", () => {
+      const m = document.getElementById("modal");
+      if (m && !m.classList.contains("hidden")) {
+        m.classList.add("hidden");
+        return;
+      }
+      if (state.tab !== "home") {
+        state.tab = "home";
+        render();
+        return;
+      }
+      void CapApp.minimizeApp();
+    });
+  } catch {}
+}
+
+async function notifyNative(title: string, body: string): Promise<void> {
+  if (!isNative) return;
+  try {
+    await LocalNotifications.schedule({
+      notifications: [
+        {
+          id: ++notifIdSeq,
+          title,
+          body,
+          channelId: "crwo_rider_alerts",
+          smallIcon: "ic_launcher_foreground",
+          schedule: { at: new Date(Date.now() + 80) },
+        },
+      ],
+    });
+  } catch {}
+}
+
+async function getFastGps(): Promise<{ lat: number; lng: number } | null> {
+  const tryWeb = (highAcc: boolean, timeout: number): Promise<{ lat: number; lng: number } | null> =>
+    new Promise((resolve) => {
+      if (!navigator.geolocation) return resolve(null);
+      navigator.geolocation.getCurrentPosition(
+        (p) => resolve({ lat: p.coords.latitude, lng: p.coords.longitude }),
+        () => resolve(null),
+        { enableHighAccuracy: highAcc, timeout, maximumAge: highAcc ? 0 : 60000 }
+      );
+    });
+
+  if (isNative) {
+    try {
+      const p = await Geolocation.getCurrentPosition({ enableHighAccuracy: false, timeout: 4500, maximumAge: 60000 });
+      return { lat: p.coords.latitude, lng: p.coords.longitude };
+    } catch {
+      try {
+        const p2 = await Geolocation.getCurrentPosition({ enableHighAccuracy: true, timeout: 8000 });
+        return { lat: p2.coords.latitude, lng: p2.coords.longitude };
+      } catch {}
+    }
+  }
+  return (await tryWeb(false, 4500)) || (await tryWeb(true, 8000));
+}
+
+async function pushGpsToProfile(): Promise<void> {
+  if (!state.profile) return;
+  const pos = await getFastGps();
+  if (!pos) {
+    state.gpsStatus = "GPS Unavailable";
+    return;
+  }
+  state.gps = pos;
+  state.gpsStatus = `${pos.lat.toFixed(4)}, ${pos.lng.toFixed(4)}`;
+  if (state.profile.is_online) {
+    await sb
+      .from("profiles")
+      .update({
+        current_lat: pos.lat,
+        current_lng: pos.lng,
+        last_location_at: new Date().toISOString(),
+      })
+      .eq("id", state.profile.id);
+  }
+}
+
+async function compressImage(file: File): Promise<Blob> {
+  const img = new Image();
+  const url = URL.createObjectURL(file);
+  try {
+    await new Promise<void>((res, rej) => {
+      img.onload = () => res();
+      img.onerror = () => rej(new Error("Invalid image"));
+      img.src = url;
+    });
+    const maxW = 1000;
+    const scale = img.width > maxW ? maxW / img.width : 1;
+    const w = Math.round(img.width * scale);
+    const h = Math.round(img.height * scale);
+    const canvas = document.createElement("canvas");
+    canvas.width = w;
+    canvas.height = h;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return file;
+    ctx.drawImage(img, 0, 0, w, h);
+    const blob = await new Promise<Blob | null>((res) => canvas.toBlob((b) => res(b), "image/jpeg", 0.65));
+    return blob || file;
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+
+async function uploadKycFile(riderId: string, name: string, file: File): Promise<string> {
+  const compressed = await compressImage(file);
+  const path = `${riderId}/${name}_${Date.now()}.jpg`;
+  const up = await sb.storage.from("kyc-docs").upload(path, compressed, {
+    contentType: "image/jpeg",
+    upsert: true,
+  });
+  if (up.error) throw new Error(up.error.message);
+  return path;
+}
+
+async function fetchQrForRide(ride: any): Promise<void> {
+  const upi = state.profile?.upi_id;
+  if (!upi || !ride) {
+    state.qrDataUrl = null;
+    return;
+  }
+  const name = encodeURIComponent(state.profile?.full_name || "CRWO Captain");
+  const amt = Number(ride.fare_amount || 0).toFixed(2);
+  const uri = `upi://pay?pa=${encodeURIComponent(upi)}&pn=${name}&am=${amt}&cu=INR&tn=${encodeURIComponent("CRWO Ride Fare")}`;
+  try {
+    state.qrDataUrl = await QRCode.toDataURL(uri, { width: 220, margin: 1 });
+  } catch {
+    state.qrDataUrl = null;
+  }
+}
+
+// ===================== RENDER =====================
+function headerHtml(): string {
+  return `
+    <header class="surface-base safe-top sticky top-0 z-40 border-b border-emerald-500/20 bg-slate-950/95 backdrop-blur-md">
+      <div class="mx-auto flex max-w-xl items-center justify-between gap-2 px-3 py-2.5">
+        <div class="flex items-center gap-2 min-w-0">
+          <div class="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-emerald-500 text-slate-950 shadow-md shadow-emerald-500/30">${ICONS.bolt}</div>
+          <div class="min-w-0 leading-tight">
+            <span class="block text-sm font-black tracking-tight text-white">CRWO Rider</span>
+            <span class="block text-[9px] font-bold text-emerald-400">0% Commission</span>
+          </div>
+        </div>
+        <div class="flex items-center gap-1.5">
+          <a href="tel:112" class="rounded-xl border border-red-500/35 bg-red-500/10 px-2.5 py-1.5 text-[11px] font-bold text-red-400">SOS 112</a>
+          <button id="btn-sound" type="button" aria-label="Toggle Ringtone" class="surface-card inline-flex h-8 w-8 items-center justify-center rounded-xl border ${
+            state.soundEnabled ? "border-emerald-500/40 bg-emerald-500/15 text-emerald-300" : "border-slate-800 bg-slate-900 text-slate-500"
+          }">${state.soundEnabled ? ICONS.bell : ICONS.bellOff}</button>
+          <button id="btn-theme" type="button" aria-label="Toggle Theme" class="surface-card inline-flex h-8 w-8 items-center justify-center rounded-xl border border-emerald-500/30 bg-slate-900 text-emerald-300">
+            ${state.theme === "light" ? ICONS.moon : ICONS.sun}
+          </button>
+          <select id="sel-lang" aria-label="Language" class="surface-card h-8 max-w-[72px] truncate rounded-xl border border-emerald-500/30 bg-slate-900 px-1.5 text-[11px] font-semibold text-emerald-300 outline-none">
+            <option value="en"${state.lang === "en" ? " selected" : ""}>EN</option>
+            <option value="hi"${state.lang === "hi" ? " selected" : ""}>HI</option>
+          </select>
+          ${
+            state.user
+              ? `<button id="btn-logout" type="button" aria-label="Sign Out" class="surface-card inline-flex h-8 w-8 items-center justify-center rounded-xl border border-slate-800 bg-slate-900 text-slate-400">${ICONS.logout}</button>`
+              : ""
+          }
+        </div>
+      </div>
+    </header>
+  `;
+}
+
+function bottomNavHtml(): string {
+  if (!state.user || !state.profile) return "";
+  const t = tr();
+  const tabs: { id: TabId; label: string; icon: string }[] = [
+    { id: "home", label: t.home, icon: ICONS.home },
+    { id: "wallet", label: t.wallet, icon: ICONS.wallet },
+    { id: "history", label: t.history, icon: ICONS.history },
+    { id: "profile", label: t.profile, icon: ICONS.user },
+  ];
+  return `
+    <nav class="surface-base safe-bottom fixed inset-x-0 bottom-0 z-40 border-t border-emerald-500/20 bg-slate-950/95 backdrop-blur-md">
+      <div class="mx-auto grid h-16 max-w-xl grid-cols-4">
+        ${tabs
+          .map((tb) => {
+            const act = state.tab === tb.id;
+            return `<button type="button" data-tab="${tb.id}" class="flex flex-col items-center justify-center gap-0.5 text-[11px] font-bold ${
+              act ? "text-emerald-400" : "text-slate-400"
+            }">${tb.icon}<span>${esc(tb.label)}</span></button>`;
+          })
+          .join("")}
+      </div>
+    </nav>
+  `;
+}
+
+function authHtml(): string {
+  const t = tr();
+  const m = state.authMode;
+  return `
+    <div class="mx-auto w-full max-w-md px-4 py-6">
+      <div class="surface-card rounded-3xl border border-emerald-500/25 bg-slate-900/90 p-5 shadow-2xl space-y-4">
+        <div class="text-center">
+          <div class="relative mx-auto mb-2.5 flex h-12 w-12 items-center justify-center rounded-full border border-emerald-500/30 bg-emerald-500/15 text-emerald-400">
+            ${state.authBusy ? '<span class="absolute -inset-1 animate-spin rounded-full border-2 border-emerald-400 border-t-transparent"></span>' : ""}
+            ${ICONS.bolt}
+          </div>
+          <h1 class="text-xl font-black text-white">CRWO Rider Portal</h1>
+          <p class="mt-1 text-xs text-slate-400">100% Fare to Owner • ₹0 Commission • Direct Cash/UPI</p>
+        </div>
+        <div class="grid grid-cols-2 rounded-xl border border-slate-800 bg-slate-950 p-1">
+          <button type="button" data-amode="signin" class="rounded-lg py-2 text-xs font-bold ${m === "signin" ? "bg-emerald-500 text-slate-950" : "text-slate-400"}">${esc(t.signIn)}</button>
+          <button type="button" data-amode="signup" class="rounded-lg py-2 text-xs font-bold ${m === "signup" ? "bg-emerald-500 text-slate-950" : "text-slate-400"}">${esc(t.signUp)}</button>
+        </div>
+        <form id="auth-form" class="space-y-2.5">
+          ${
+            m === "signup"
+              ? `
+                <input name="full_name" required placeholder="Full Name" class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2.5 text-sm text-white"/>
+                <input name="phone" type="tel" required placeholder="Mobile Number (10 digits)" class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2.5 text-sm text-white"/>
+                <div class="grid grid-cols-2 gap-2">
+                  <select name="vehicle_type" class="rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 text-sm text-white">
+                    <option value="bike">Bike</option>
+                    <option value="auto">Auto</option>
+                    <option value="cab">Cab</option>
+                  </select>
+                  <input name="vehicle_number" required placeholder="UP63BK4372" class="rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 text-sm text-white uppercase"/>
+                </div>
+                <input name="upi_id" required placeholder="Your UPI ID (e.g. name@ybl)" class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2.5 text-sm text-white"/>
+              `
+              : ""
+          }
+          <input name="email" type="email" required placeholder="Email Address" class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2.5 text-sm text-white"/>
+          <input name="password" type="password" minlength="6" required placeholder="Password (min 6 chars)" class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2.5 text-sm text-white"/>
+          <p id="auth-err" class="hidden rounded-xl border border-red-500/30 bg-red-500/10 px-3 py-2 text-xs text-red-400"></p>
+          <button type="submit" ${state.authBusy ? "disabled" : ""} class="flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-500 py-3 text-sm font-black text-slate-950">
+            ${
+              state.authBusy
+                ? '<span class="h-4 w-4 animate-spin rounded-full border-2 border-slate-950 border-t-transparent"></span><span>Please wait...</span>'
+                : m === "signin"
+                  ? esc(t.signIn)
+                  : esc(t.signUp)
+            }
+          </button>
+        </form>
+      </div>
+
+      <div class="surface-card mt-4 rounded-3xl border border-emerald-500/20 bg-slate-900/75 p-4 space-y-2.5">
+        <div class="flex items-center justify-between">
+          <div class="flex items-center gap-2">
+            <span class="inline-flex h-7 w-7 items-center justify-center rounded-xl bg-amber-500/15 text-amber-400 border border-amber-500/30">${ICONS.shield}</span>
+            <div>
+              <p class="text-xs font-extrabold text-white">Safe &amp; Slow Ride • Captain Care</p>
+              <p class="text-[10px] text-emerald-400 font-semibold">सुरक्षित सवारी • 100% कमाई आपकी</p>
+            </div>
+          </div>
+          <span class="rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-0.5 text-[10px] font-bold text-emerald-300">₹0 Comm.</span>
+        </div>
+        <div class="grid grid-cols-2 gap-2 text-[10px]">
+          <div class="surface-base rounded-2xl border border-slate-800 bg-slate-950/80 p-2.5">
+            <p class="font-bold text-amber-300">Drive Slow &amp; Safe</p>
+            <p class="mt-0.5 text-slate-400">धीमी और सुरक्षित रफ्तार रखें — ट्रैफिक सिग्नल का पालन करें।</p>
+          </div>
+          <div class="surface-base rounded-2xl border border-slate-800 bg-slate-950/80 p-2.5">
+            <p class="font-bold text-emerald-300">Helmet &amp; Direct Pay</p>
+            <p class="mt-0.5 text-slate-400">हेलमेट पहनें और पूरा किराया सीधे Cash या अपने UPI पर लें।</p>
+          </div>
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+function kycFormHtml(): string {
+  const k = state.kyc;
+  const rej = k?.kyc_status === "rejected" ? k.rejection_reason : null;
+  return `
+    <div class="mx-auto max-w-xl px-3 py-4 space-y-4">
+      <div class="surface-card rounded-3xl border border-amber-500/30 bg-slate-900 p-4 space-y-3">
+        <h2 class="text-base font-black text-white">Captain KYC Verification</h2>
+        <p class="text-xs text-slate-400">Compulsory documents upload karein (images automatically compress hongi). DL, Insurance &amp; PUC 12 mahine mein update kar sakte hain.</p>
+        ${rej ? `<div class="rounded-xl border border-red-500/40 bg-red-500/15 p-3 text-xs text-red-300"><b>Rejected:</b> ${esc(rej)}</div>` : ""}
+        <form id="kyc-form" class="space-y-3 text-xs">
+          <div class="grid grid-cols-2 gap-2">
+            <input name="full_name" value="${esc(state.profile?.full_name || "")}" required placeholder="Full Name *" class="rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-white"/>
+            <input name="father_name" required placeholder="Father's Name *" class="rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-white"/>
+          </div>
+          <div class="grid grid-cols-2 gap-2">
+            <input name="dob" type="date" required class="rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-white"/>
+            <input name="aadhaar_number" required placeholder="Aadhaar Number *" class="rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-white"/>
+          </div>
+          <div class="grid grid-cols-2 gap-2">
+            <label class="surface-base rounded-xl border border-slate-700 bg-slate-950 p-2 text-slate-300">Aadhaar Front *<input name="aadhaar_front" type="file" accept="image/*" required class="mt-1 w-full text-[10px]"/></label>
+            <label class="surface-base rounded-xl border border-slate-700 bg-slate-950 p-2 text-slate-300">Aadhaar Back *<input name="aadhaar_back" type="file" accept="image/*" required class="mt-1 w-full text-[10px]"/></label>
+          </div>
+          <input name="pan_number" required placeholder="PAN Number *" class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-white uppercase"/>
+          <div class="grid grid-cols-2 gap-2">
+            <label class="surface-base rounded-xl border border-slate-700 bg-slate-950 p-2 text-slate-300">PAN Front *<input name="pan_front" type="file" accept="image/*" required class="mt-1 w-full text-[10px]"/></label>
+            <label class="surface-base rounded-xl border border-slate-700 bg-slate-950 p-2 text-slate-300">PAN Back *<input name="pan_back" type="file" accept="image/*" required class="mt-1 w-full text-[10px]"/></label>
+          </div>
+          <div class="grid grid-cols-2 gap-2">
+            <label class="surface-base rounded-xl border border-slate-700 bg-slate-950 p-2 text-slate-300">RC Front *<input name="rc_front" type="file" accept="image/*" required class="mt-1 w-full text-[10px]"/></label>
+            <label class="surface-base rounded-xl border border-slate-700 bg-slate-950 p-2 text-slate-300">RC Back *<input name="rc_back" type="file" accept="image/*" required class="mt-1 w-full text-[10px]"/></label>
+          </div>
+          <p class="pt-1 text-[11px] font-bold text-amber-300">Optional (12 Month Window)</p>
+          <div class="grid grid-cols-2 gap-2">
+            <input name="dl_number" placeholder="DL Number (Optional)" class="rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-white"/>
+            <label class="surface-base rounded-xl border border-slate-700 bg-slate-950 p-2 text-slate-300">DL Photo<input name="dl_photo" type="file" accept="image/*" class="mt-1 w-full text-[10px]"/></label>
+          </div>
+          ${state.kycError ? `<p class="text-xs text-red-400">${esc(state.kycError)}</p>` : ""}
+          <button type="submit" ${state.kycSubmitting ? "disabled" : ""} class="w-full rounded-xl bg-emerald-500 py-3 text-sm font-black text-slate-950">
+            ${state.kycSubmitting ? "Compressing & Uploading..." : "Submit KYC for Approval"}
+          </button>
+        </form>
+      </div>
+    </div>
+  `;
+}
+
+function activeRideHtml(): string {
+  const r = state.activeRide;
+  const cust = state.customerProfile;
+  const st = String(r.status || "accepted").toLowerCase();
+  const pickKm =
+    state.gps && r.pickup_lat && r.pickup_lng
+      ? haversineKm(state.gps.lat, state.gps.lng, Number(r.pickup_lat), Number(r.pickup_lng)).toFixed(2)
+      : null;
+
+  return `
+    <div class="space-y-3">
+      <div class="surface-card rounded-3xl border border-emerald-500/35 bg-slate-900 p-4 space-y-3">
+        <div class="flex items-center justify-between">
+          <span class="rounded-full bg-emerald-500/15 px-3 py-1 text-[11px] font-black uppercase text-emerald-300">${esc(st)}</span>
+          <span class="text-lg font-black text-emerald-400">₹${esc(r.fare_amount)} <span class="text-[10px] text-slate-400">(0% Comm)</span></span>
+        </div>
+
+        <div class="surface-base rounded-2xl border border-slate-800 bg-slate-950 p-3 space-y-1.5 text-xs">
+          <p class="text-emerald-300 font-bold">Pickup ${pickKm ? `(${pickKm} km away)` : ""}</p>
+          <p class="text-white">${esc(r.pickup_address)}</p>
+          <p class="pt-1 text-red-300 font-bold">Drop (${Number(r.distance_km || 0).toFixed(2)} km trip)</p>
+          <p class="text-white">${esc(r.drop_address)}</p>
+        </div>
+
+        <div class="flex items-center justify-between rounded-2xl border border-slate-800 bg-slate-950 p-3">
+          <div>
+            <p class="text-sm font-bold text-white">${esc(cust?.full_name || "Customer")}</p>
+            <p class="text-[11px] text-slate-400">${esc(cust?.phone || "CRWO Passenger")}</p>
+          </div>
+          ${
+            cust?.phone
+              ? `<a href="tel:${esc(cust.phone)}" class="inline-flex items-center gap-1.5 rounded-xl bg-emerald-500 px-3 py-2 text-xs font-black text-slate-950">${ICONS.phone} Call</a>`
+              : ""
+          }
+        </div>
+
+        <div class="grid grid-cols-2 gap-2">
+          <a href="${navUrl(Number(r.pickup_lat), Number(r.pickup_lng))}" target="_blank" rel="noopener" class="flex items-center justify-center gap-1.5 rounded-xl border border-sky-500/40 bg-sky-500/15 py-2.5 text-xs font-bold text-sky-300">${ICONS.nav} Nav Pickup</a>
+          <a href="${navUrl(Number(r.drop_lat), Number(r.drop_lng))}" target="_blank" rel="noopener" class="flex items-center justify-center gap-1.5 rounded-xl border border-emerald-500/40 bg-emerald-500/15 py-2.5 text-xs font-bold text-emerald-300">${ICONS.nav} Nav Drop</a>
+        </div>
+
+        ${
+          st === "accepted"
+            ? `<button id="btn-arrived" type="button" class="w-full rounded-xl bg-emerald-500 py-3 text-sm font-black text-slate-950">Reached Pickup</button>`
+            : ""
+        }
+
+        ${
+          st === "arrived"
+            ? `
+              <div class="flex gap-2">
+                <input id="inp-otp" maxlength="4" inputmode="numeric" value="${esc(state.otpInput)}" placeholder="4-Digit OTP" class="w-36 rounded-xl border border-emerald-500/40 bg-slate-950 px-3 py-2.5 text-center text-base font-black tracking-widest text-white"/>
+                <button id="btn-start-ride" type="button" class="flex-1 rounded-xl bg-emerald-500 py-2.5 text-sm font-black text-slate-950">Verify &amp; Start</button>
+              </div>
+            `
+            : ""
+        }
+
+        ${
+          st === "started"
+            ? `
+              <button id="btn-show-qr" type="button" class="w-full rounded-xl bg-amber-400 py-3 text-sm font-black text-slate-950">Reached Drop • Collect ₹${esc(r.fare_amount)}</button>
+            `
+            : ""
+        }
+
+        ${
+          state.showCollectQr && st === "started"
+            ? `
+              <div class="surface-base rounded-2xl border border-emerald-500/35 bg-slate-950 p-4 text-center space-y-3">
+                <p class="text-xs font-bold text-emerald-300">Customer UPI Scan / Cash Collect</p>
+                ${
+                  state.qrDataUrl
+                    ? `<img src="${state.qrDataUrl}" alt="UPI QR" class="mx-auto h-44 w-44 rounded-2xl bg-white p-2"/>`
+                    : `<p class="text-xs text-slate-400">UPI ID: ${esc(state.profile?.upi_id || "Not set")}</p>`
+                }
+                <p class="text-sm font-black text-white">Collect ₹${esc(r.fare_amount)} (${esc(state.profile?.upi_id || "Cash")})</p>
+                <button id="btn-complete-ride" type="button" class="w-full rounded-xl bg-emerald-500 py-3 text-sm font-black text-slate-950">Collect Cash / Payment Received</button>
+              </div>
+            `
+            : ""
+        }
+
+        <div class="surface-base rounded-2xl border border-slate-800 bg-slate-950 p-3 space-y-2">
+          <p class="text-[11px] font-bold text-slate-400">IN-APP PRIVACY CHAT</p>
+          <div id="chat-box" class="max-h-32 overflow-y-auto space-y-1 text-xs">
+            ${
+              state.messages.length
+                ? state.messages
+                    .map((m) => {
+                      const me = m.sender_id === state.profile?.id;
+                      return `<div class="${me ? "text-right" : "text-left"}"><span class="inline-block rounded-xl px-3 py-1.5 ${
+                        me ? "bg-emerald-500 text-slate-950 font-semibold" : "bg-slate-800 text-slate-100"
+                      }">${esc(m.message)}</span></div>`;
+                    })
+                    .join("")
+                : `<p class="text-slate-500">No messages yet.</p>`
+            }
+          </div>
+          <form id="chat-form" class="flex gap-2">
+            <input id="chat-inp" placeholder="Message customer..." class="flex-1 rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-white"/>
+            <button type="submit" class="rounded-xl bg-emerald-500 px-3 py-2 text-xs font-black text-slate-950">Send</button>
+          </form>
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+function homeHtml(): string {
+  const p = state.profile;
+  if (!p) return "";
+  if (!state.kyc || state.kyc.kyc_status === "rejected") return kycFormHtml();
+  if (state.kyc.kyc_status === "pending" && !p.is_verified) {
+    return `
+      <div class="mx-auto max-w-xl px-3 py-6">
+        <div class="surface-card rounded-3xl border border-amber-500/35 bg-slate-900 p-6 text-center space-y-3">
+          <p class="text-2xl">⏳</p>
+          <h2 class="text-base font-black text-white">KYC Verification Pending</h2>
+          <p class="text-xs text-slate-400">आपका KYC वेरिफिकेशन एडमिन चेक कर रहे हैं। अप्रूव होते ही आप ऑनलाइन जाकर राइड ले पाएंगे।</p>
+          <button id="btn-refresh-kyc" type="button" class="rounded-xl border border-emerald-500/40 bg-emerald-500/15 px-4 py-2 text-xs font-bold text-emerald-300">Check Status</button>
+        </div>
+      </div>
+    `;
+  }
+
+  const t = tr();
+  const visibleIncoming = state.incomingRides.filter((r) => {
+    if (state.rejectedIds.includes(r.id)) return false;
+    if (state.gps && r.pickup_lat && r.pickup_lng) {
+      return haversineKm(state.gps.lat, state.gps.lng, Number(r.pickup_lat), Number(r.pickup_lng)) <= 5.5;
+    }
+    return true;
+  });
+
+  return `
+    <div class="mx-auto max-w-xl px-3 py-3 space-y-3">
+      <div class="surface-card rounded-3xl border border-emerald-500/25 bg-slate-900 p-4 flex items-center justify-between gap-3">
+        <div>
+          <p class="text-base font-black text-white">${esc(p.full_name)} ${p.is_verified ? "✓" : ""}</p>
+          <p class="text-[11px] text-slate-400 uppercase">${esc(p.vehicle_type)} • ${esc(p.vehicle_number || "")}</p>
+          <p class="mt-0.5 flex items-center gap-1 text-[10px] text-emerald-400">${ICONS.gps} ${esc(state.gpsStatus)}</p>
+        </div>
+        <button id="btn-online" type="button" ${state.togglingOnline ? "disabled" : ""} class="rounded-2xl px-4 py-2.5 text-xs font-black shadow-lg ${
+          p.is_online ? "bg-emerald-500 text-slate-950" : "border border-slate-700 bg-slate-950 text-slate-300"
+        }">${p.is_online ? `● ${esc(t.online)}` : esc(t.offline)}</button>
+      </div>
+
+      ${
+        state.activeRide
+          ? activeRideHtml()
+          : `
+            <div class="space-y-2.5">
+              <div class="flex items-center justify-between px-1">
+                <h2 class="text-xs font-extrabold uppercase tracking-wider text-slate-400">Incoming Rides (${visibleIncoming.length})</h2>
+                <button id="btn-ref-rides" type="button" class="text-xs font-bold text-emerald-400">Refresh</button>
+              </div>
+              ${
+                !p.is_online
+                  ? `<div class="surface-card rounded-3xl border border-slate-800 bg-slate-900 p-6 text-center text-xs text-slate-400">Go <b>ONLINE</b> to receive instant ride alerts with ringtone &amp; pop-up.</div>`
+                  : visibleIncoming.length === 0
+                    ? `<div class="surface-card rounded-3xl border border-slate-800 bg-slate-900 p-6 text-center text-xs text-slate-400">${esc(t.waiting)}</div>`
+                    : visibleIncoming
+                        .map((r) => {
+                          const pKm =
+                            state.gps && r.pickup_lat && r.pickup_lng
+                              ? haversineKm(state.gps.lat, state.gps.lng, Number(r.pickup_lat), Number(r.pickup_lng)).toFixed(2)
+                              : null;
+                          return `
+                            <div class="surface-card rounded-3xl border border-emerald-500/35 bg-slate-900 p-4 space-y-3 shadow-xl">
+                              <div class="flex items-center justify-between">
+                                <span class="text-xl font-black text-emerald-400">₹${esc(r.fare_amount)}</span>
+                                <div class="flex gap-1.5 text-[10px] font-bold">
+                                  ${pKm ? `<span class="rounded-full bg-sky-500/15 px-2.5 py-0.5 text-sky-300">Pickup: ${pKm} km</span>` : ""}
+                                  <span class="rounded-full bg-emerald-500/15 px-2.5 py-0.5 text-emerald-300">Trip: ${Number(r.distance_km || 0).toFixed(2)} km</span>
+                                </div>
+                              </div>
+                              <div class="space-y-1 text-xs">
+                                <p class="text-emerald-300 font-semibold">● ${esc(r.pickup_address)}</p>
+                                <p class="text-red-300 font-semibold">● ${esc(r.drop_address)}</p>
+                              </div>
+                              <div class="grid grid-cols-3 gap-2">
+                                <button type="button" data-rej="${esc(r.id)}" class="rounded-xl border border-red-500/35 bg-red-500/10 py-2.5 text-xs font-bold text-red-300">${esc(t.reject)}</button>
+                                <button type="button" data-acc="${esc(r.id)}" class="col-span-2 rounded-xl bg-emerald-500 py-2.5 text-xs font-black text-slate-950">${esc(t.accept)}</button>
+                              </div>
+                            </div>
+                          `;
+                        })
+                        .join("")
+              }
+            </div>
+          `
+      }
+    </div>
+  `;
+}
+
+function walletHtml(): string {
+  const now = new Date();
+  const startOfDay = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+  const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1).getTime();
+  const startOfYear = new Date(now.getFullYear(), 0, 1).getTime();
+
+  const completed = state.history.filter((r) => r.status === "completed");
+  const sumSince = (ts: number) =>
+    completed
+      .filter((r) => new Date(r.completed_at || r.created_at).getTime() >= ts)
+      .reduce((acc, r) => ({ amt: acc.amt + Number(r.fare_amount || 0), cnt: acc.cnt + 1 }), { amt: 0, cnt: 0 });
+
+  const today = sumSince(startOfDay);
+  const month = sumSince(startOfMonth);
+  const year = sumSince(startOfYear);
+  const total = sumSince(0);
+
+  return `
+    <div class="mx-auto max-w-xl px-3 py-4 space-y-3">
+      <div class="surface-card rounded-3xl border border-emerald-500/30 bg-slate-900 p-5 text-center space-y-1">
+        <p class="text-[11px] font-bold uppercase tracking-wider text-emerald-400">Today's Earnings (Resets Daily)</p>
+        <p class="text-3xl font-black text-white">₹${today.amt}</p>
+        <p class="text-xs text-slate-400">${today.cnt} Rides • ₹0 Commission Paid</p>
+      </div>
+      <div class="grid grid-cols-3 gap-2.5 text-center">
+        <div class="surface-card rounded-2xl border border-slate-800 bg-slate-900 p-3">
+          <p class="text-[10px] text-slate-400 font-bold">This Month</p>
+          <p class="mt-1 text-base font-black text-emerald-400">₹${month.amt}</p>
+          <p class="text-[10px] text-slate-500">${month.cnt} rides</p>
+        </div>
+        <div class="surface-card rounded-2xl border border-slate-800 bg-slate-900 p-3">
+          <p class="text-[10px] text-slate-400 font-bold">This Year</p>
+          <p class="mt-1 text-base font-black text-sky-400">₹${year.amt}</p>
+          <p class="text-[10px] text-slate-500">${year.cnt} rides</p>
+        </div>
+        <div class="surface-card rounded-2xl border border-slate-800 bg-slate-900 p-3">
+          <p class="text-[10px] text-slate-400 font-bold">All Time</p>
+          <p class="mt-1 text-base font-black text-white">₹${total.amt}</p>
+          <p class="text-[10px] text-slate-500">${total.cnt} rides</p>
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+function historyHtml(): string {
+  return `
+    <div class="mx-auto max-w-xl px-3 py-4 space-y-3">
+      <div class="flex items-center justify-between">
+        <h2 class="text-sm font-bold text-white">Ride History (${state.history.length})</h2>
+        <button id="btn-hist-ref" type="button" class="text-xs font-bold text-emerald-400">Refresh</button>
+      </div>
+      ${
+        state.history.length === 0
+          ? `<div class="surface-card rounded-3xl border border-slate-800 bg-slate-900 p-6 text-center text-xs text-slate-400">No rides yet.</div>`
+          : state.history
+              .map(
+                (r) => `
+                  <div class="surface-card rounded-2xl border border-slate-800 bg-slate-900 p-3.5 space-y-2">
+                    <div class="flex items-center justify-between">
+                      <span class="rounded-full px-2 py-0.5 text-[10px] font-bold uppercase ${
+                        r.status === "completed" ? "bg-emerald-500/15 text-emerald-300" : "bg-red-500/15 text-red-300"
+                      }">${esc(r.status)}</span>
+                      <span class="text-sm font-black text-white">₹${esc(r.fare_amount)}</span>
+                    </div>
+                    <p class="text-xs text-slate-300 truncate">${esc(r.pickup_address)}</p>
+                    <p class="text-xs text-slate-400 truncate">→ ${esc(r.drop_address)}</p>
+                    <button type="button" data-qride="${esc(r.id)}" class="rounded-xl border border-amber-500/35 bg-amber-500/10 px-3 py-1.5 text-[11px] font-bold text-amber-300">Help / Raise Query</button>
+                  </div>
+                `
+              )
+              .join("")
+      }
+    </div>
+  `;
+}
+
+function profileHtml(): string {
+  const p = state.profile || {};
+  return `
+    <div class="mx-auto max-w-xl px-3 py-4 space-y-4">
+      <form id="prof-form" class="surface-card rounded-3xl border border-slate-800 bg-slate-900 p-5 space-y-3">
+        <h2 class="text-base font-black text-white">Captain Profile</h2>
+        <input name="full_name" value="${esc(p.full_name || "")}" required placeholder="Full Name" class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2.5 text-sm text-white"/>
+        <input name="phone" value="${esc(p.phone || "")}" required placeholder="Mobile Number" class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2.5 text-sm text-white"/>
+        <div class="grid grid-cols-2 gap-2">
+          <select name="vehicle_type" class="rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 text-sm text-white">
+            <option value="bike"${p.vehicle_type === "bike" ? " selected" : ""}>Bike</option>
+            <option value="auto"${p.vehicle_type === "auto" ? " selected" : ""}>Auto</option>
+            <option value="cab"${p.vehicle_type === "cab" ? " selected" : ""}>Cab</option>
+          </select>
+          <input name="vehicle_number" value="${esc(p.vehicle_number || "")}" required placeholder="Vehicle Number" class="rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 text-sm text-white uppercase"/>
+        </div>
+        <input name="upi_id" value="${esc(p.upi_id || "")}" required placeholder="UPI ID (for QR payments)" class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2.5 text-sm text-white"/>
+        <button type="submit" class="w-full rounded-xl bg-emerald-500 py-3 text-sm font-black text-slate-950">Save Profile</button>
+      </form>
+      <button id="btn-prof-support" type="button" class="w-full rounded-2xl border border-amber-500/35 bg-amber-500/10 py-3 text-xs font-bold text-amber-300">Contact CRWO Support (${esc(CONFIG.SUPPORT_EMAIL)})</button>
+    </div>
+  `;
+}
+
+function render() {
+  applyTheme();
+  const root = document.getElementById("app");
+  if (!root) return;
+  let body = "";
+  if (!state.user) body = authHtml();
+  else if (state.tab === "wallet") body = walletHtml();
+  else if (state.tab === "history") body = historyHtml();
+  else if (state.tab === "profile") body = profileHtml();
+  else body = homeHtml();
+
+  root.innerHTML = `${headerHtml()}<main class="crwo-main">${body}</main>${bottomNavHtml()}`;
+  bindEvents();
+}
+
+// ===================== ACTIONS & REALTIME =====================
+function openQueryModal(rideId?: string) {
+  const m = document.getElementById("modal");
+  if (!m) return;
+  m.classList.remove("hidden");
+  m.innerHTML = `
+    <div class="surface-card w-full max-w-md rounded-3xl border border-slate-800 bg-slate-900 p-5 space-y-3">
+      <div class="flex items-center justify-between"><h3 class="text-sm font-bold text-white">Help &amp; Support</h3><button id="mq-x" type="button" class="text-xs text-slate-400">Close</button></div>
+      <form id="mq-form" class="space-y-2.5">
+        <input name="topic" value="${rideId ? `Captain Query (Ride ${esc(rideId.slice(0, 8))})` : "Captain Support"}" required class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white"/>
+        <textarea name="message" rows="4" required placeholder="Describe your issue..." class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white"></textarea>
+        <button type="submit" class="w-full rounded-xl bg-emerald-500 py-2.5 text-xs font-black text-slate-950">Send to Support</button>
+      </form>
+    </div>
+  `;
+  document.getElementById("mq-x")?.addEventListener("click", () => m.classList.add("hidden"));
+  document.getElementById("mq-form")?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const fd = new FormData(e.target as HTMLFormElement);
+    const topic = String(fd.get("topic") || "Support");
+    const msg = String(fd.get("message") || "");
+    await sb.from("support_messages").insert({
+      user_id: state.profile?.id ?? null,
+      sender_role: "rider",
+      name: state.profile?.full_name || "CRWO Captain",
+      email: state.user?.email || CONFIG.SUPPORT_EMAIL,
+      topic,
+      message: msg,
+    });
+    fetch(CONFIG.GMAIL_WEBHOOK, {
+      method: "POST",
+      mode: "no-cors",
+      headers: { "Content-Type": "text/plain" },
+      body: JSON.stringify({
+        type: "support",
+        name: state.profile?.full_name || "CRWO Captain",
+        email: state.user?.email || CONFIG.SUPPORT_EMAIL,
+        topic,
+        message: msg,
+      }),
+    }).catch(() => {});
+    m.classList.add("hidden");
+    toast("Support query sent!");
+  });
+}
+
+async function loadIncomingRides() {
+  if (!state.profile?.vehicle_type || !state.profile?.is_online) {
+    state.incomingRides = [];
+    return;
+  }
+  const res = await sb
+    .from("rides")
+    .select("*")
+    .eq("status", "searching")
+    .eq("vehicle_type", state.profile.vehicle_type)
+    .order("created_at", { ascending: false })
+    .limit(15);
+  if (res.data) {
+    const prevIds = new Set(state.incomingRides.map((x) => x.id));
+    const hasNew = res.data.some((x) => !prevIds.has(x.id) && !state.rejectedIds.includes(x.id));
+    state.incomingRides = res.data;
+    if (hasNew && state.soundEnabled && !state.activeRide) {
+      startIncomingBellRingtone(15000);
+      const first = res.data[0];
+      void notifyNative("New CRWO Ride Request!", `Fare: ₹${first.fare_amount} • ${first.pickup_address}`);
+    }
+  }
+}
+
+async function loadHistory() {
+  if (!state.profile) return;
+  const r = await sb
+    .from("rides")
+    .select("*")
+    .eq("rider_id", state.profile.id)
+    .in("status", ["completed", "cancelled"])
+    .order("created_at", { ascending: false })
+    .limit(60);
+  state.history = r.data || [];
+}
+
+function subscribeChat(rideId: string) {
+  if (state.chatCh) sb.removeChannel(state.chatCh);
+  state.chatCh = sb
+    .channel(`cap-chat-${rideId}`)
+    .on(
+      "postgres_changes",
+      { event: "INSERT", schema: "public", table: "ride_messages", filter: `ride_id=eq.${rideId}` },
+      (payload) => {
+        const msg = payload.new as any;
+        if (!state.messages.some((m) => m.id === msg.id)) {
+          state.messages.push(msg);
+          if (msg.sender_id !== state.profile?.id) {
+            void notifyNative("Customer Message", msg.message);
+          }
+          render();
+        }
+      }
+    )
+    .subscribe();
+}
+
+async function syncActiveRide(ride: any) {
+  state.activeRide = ride;
+  if (!ride) {
+    state.customerProfile = null;
+    state.messages = [];
+    state.showCollectQr = false;
+    state.qrDataUrl = null;
+    if (state.chatCh) {
+      sb.removeChannel(state.chatCh);
+      state.chatCh = null;
+    }
+    return;
+  }
+  if (ride.customer_id && (!state.customerProfile || state.customerProfile.id !== ride.customer_id)) {
+    const c = await sb.from("profiles").select("id, full_name, phone").eq("id", ride.customer_id).maybeSingle();
+    state.customerProfile = c.data;
+  }
+  const m = await sb.from("ride_messages").select("*").eq("ride_id", ride.id).order("created_at", { ascending: true });
+  state.messages = m.data || [];
+  subscribeChat(ride.id);
+}
+
+async function onLoggedIn() {
+  if (!state.user) return;
+  const p = await sb.from("profiles").select("*").eq("id", state.user.id).maybeSingle();
+  state.profile = p.data;
+  const k = await sb.from("rider_kyc").select("*").eq("rider_id", state.user.id).maybeSingle();
+  state.kyc = k.data;
+
+  if (state.profile) {
+    const act = await sb
+      .from("rides")
+      .select("*")
+      .eq("rider_id", state.profile.id)
+      .in("status", ["accepted", "arrived", "started"])
+      .order("created_at", { ascending: false })
+      .limit(1)
+      .maybeSingle();
+    if (act.data) await syncActiveRide(act.data);
+    await loadHistory();
+    await pushGpsToProfile();
+    if (state.profile.is_online) await loadIncomingRides();
+  }
+
+  if (state.ridesCh) sb.removeChannel(state.ridesCh);
+  state.ridesCh = sb
+    .channel("cap-rides-rt")
+    .on("postgres_changes", { event: "*", schema: "public", table: "rides" }, async () => {
+      await loadIncomingRides();
+      render();
+    })
+    .subscribe();
+
+  if (state.pollTimer) clearInterval(state.pollTimer);
+  state.pollTimer = window.setInterval(async () => {
+    if (state.profile?.is_online && !state.activeRide) {
+      await loadIncomingRides();
+      render();
+    }
+  }, 3500);
+
+  if (state.gpsTimer) clearInterval(state.gpsTimer);
+  state.gpsTimer = window.setInterval(() => {
+    if (state.profile?.is_online) void pushGpsToProfile();
+  }, 12000);
+}
+
+function bindEvents() {
+  document.getElementById("btn-theme")?.addEventListener("click", () => {
+    state.theme = state.theme === "dark" ? "light" : "dark";
+    localStorage.setItem("crwo_theme", state.theme);
+    render();
+  });
+
+  document.getElementById("btn-sound")?.addEventListener("click", () => {
+    state.soundEnabled = !state.soundEnabled;
+    unlockRingtoneAudio();
+    if (state.soundEnabled) playOnlineTapTone();
+    else stopIncomingBellRingtone();
+    render();
+  });
+
+  document.getElementById("sel-lang")?.addEventListener("change", (e) => {
+    state.lang = (e.target as HTMLSelectElement).value as "en" | "hi";
+    localStorage.setItem("crwo_lang", state.lang);
+    render();
+  });
+
+  document.getElementById("btn-logout")?.addEventListener("click", async () => {
+    stopIncomingBellRingtone();
+    await sb.auth.signOut();
+    state.user = null;
+    state.profile = null;
+    state.activeRide = null;
+    render();
+  });
+
+  document.querySelectorAll<HTMLElement>("[data-tab]").forEach((el) => {
+    el.onclick = () => {
+      state.tab = (el.dataset.tab as TabId) || "home";
+      render();
+    };
+  });
+
+  document.querySelectorAll<HTMLElement>("[data-amode]").forEach((el) => {
+    el.onclick = () => {
+      state.authMode = (el.dataset.amode as "signin" | "signup") || "signin";
+      render();
+    };
+  });
+
+  document.getElementById("auth-form")?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    unlockRingtoneAudio();
+    const fd = new FormData(e.target as HTMLFormElement);
+    const email = String(fd.get("email") || "").trim();
+    const password = String(fd.get("password") || "");
+    state.authBusy = true;
+    render();
+    try {
+      if (state.authMode === "signin") {
+        const res = await sb.auth.signInWithPassword({ email, password });
+        if (res.error) throw res.error;
+        state.user = res.data.user;
+      } else {
+        const res = await sb.auth.signUp({ email, password });
+        if (res.error) throw res.error;
+        if (!res.data.user) throw new Error("Sign up failed");
+        state.user = res.data.user;
+        await sb.from("profiles").upsert({
+          id: res.data.user.id,
+          role: "rider",
+          full_name: String(fd.get("full_name") || "").trim(),
+          phone: String(fd.get("phone") || "").trim(),
+          vehicle_type: String(fd.get("vehicle_type") || "bike") as VehicleType,
+          vehicle_number: String(fd.get("vehicle_number") || "").trim().toUpperCase(),
+          upi_id: String(fd.get("upi_id") || "").trim(),
+          is_verified: false,
+          is_online: false,
+        });
+      }
+      await onLoggedIn();
+    } catch (err: any) {
+      const errEl = document.getElementById("auth-err");
+      if (errEl) {
+        errEl.textContent = err?.message || "Authentication failed";
+        errEl.classList.remove("hidden");
+      }
+    } finally {
+      state.authBusy = false;
+      render();
+    }
+  });
+
+  document.getElementById("kyc-form")?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    if (!state.user) return;
+    state.kycSubmitting = true;
+    state.kycError = null;
+    render();
+    try {
+      const form = e.target as HTMLFormElement;
+      const fd = new FormData(form);
+      const getFile = (n: string) => (form.elements.namedItem(n) as HTMLInputElement | null)?.files?.[0] || null;
+      const af = getFile("aadhaar_front");
+      const ab = getFile("aadhaar_back");
+      const pf = getFile("pan_front");
+      const pb = getFile("pan_back");
+      const rf = getFile("rc_front");
+      const rb = getFile("rc_back");
+      if (!af || !ab || !pf || !pb || !rf || !rb) throw new Error("Please upload all compulsory Front & Back photos.");
+
+      const id = state.user.id;
+      const [aadhaarPath, panPath, rcPath] = await Promise.all([
+        uploadKycFile(id, "aadhaar_front", af),
+        uploadKycFile(id, "pan_front", pf),
+        uploadKycFile(id, "rc_front", rf),
+      ]);
+      await Promise.all([
+        uploadKycFile(id, "aadhaar_back", ab),
+        uploadKycFile(id, "pan_back", pb),
+        uploadKycFile(id, "rc_back", rb),
+      ]);
+      const dlFile = getFile("dl_photo");
+      const dlPath = dlFile ? await uploadKycFile(id, "dl_photo", dlFile) : null;
+
+      const up = await sb
+        .from("rider_kyc")
+        .upsert({
+          rider_id: id,
+          full_name: String(fd.get("full_name") || ""),
+          father_name: String(fd.get("father_name") || ""),
+          dob: String(fd.get("dob") || ""),
+          aadhaar_number: String(fd.get("aadhaar_number") || ""),
+          aadhaar_doc_path: aadhaarPath,
+          pan_number: String(fd.get("pan_number") || "").toUpperCase(),
+          pan_doc_path: panPath,
+          rc_number: state.profile?.vehicle_number || "RC-UPLOADED",
+          rc_doc_path: rcPath,
+          dl_number: String(fd.get("dl_number") || "") || null,
+          dl_doc_path: dlPath,
+          kyc_status: "pending",
+          submitted_at: new Date().toISOString(),
+        })
+        .select("*")
+        .single();
+      if (up.error) throw up.error;
+      state.kyc = up.data;
+      toast("KYC submitted for approval!");
+    } catch (err: any) {
+      state.kycError = err?.message || "KYC upload failed";
+    } finally {
+      state.kycSubmitting = false;
+      render();
+    }
+  });
+
+  document.getElementById("btn-refresh-kyc")?.addEventListener("click", async () => {
+    await onLoggedIn();
+    render();
+  });
+
+  document.getElementById("btn-online")?.addEventListener("click", async () => {
+    if (!state.profile || state.togglingOnline) return;
+    unlockRingtoneAudio();
+    state.togglingOnline = true;
+    const next = !state.profile.is_online;
+    const pos = next ? await getFastGps() : null;
+    if (pos) state.gps = pos;
+    const up = await sb
+      .from("profiles")
+      .update({
+        is_online: next,
+        ...(pos ? { current_lat: pos.lat, current_lng: pos.lng, last_location_at: new Date().toISOString() } : {}),
+      })
+      .eq("id", state.profile.id)
+      .select("*")
+      .single();
+    if (up.data) state.profile = up.data;
+    if (next) {
+      if (state.soundEnabled) playOnlineTapTone();
+      await loadIncomingRides();
+    } else {
+      stopIncomingBellRingtone();
+      state.incomingRides = [];
+    }
+    state.togglingOnline = false;
+    render();
+  });
+
+  document.getElementById("btn-ref-rides")?.addEventListener("click", async () => {
+    await loadIncomingRides();
+    render();
+  });
+
+  document.querySelectorAll<HTMLElement>("[data-rej]").forEach((el) => {
+    el.onclick = () => {
+      stopIncomingBellRingtone();
+      const id = el.dataset.rej;
+      if (id && !state.rejectedIds.includes(id)) state.rejectedIds.push(id);
+      render();
+    };
+  });
+
+  document.querySelectorAll<HTMLElement>("[data-acc]").forEach((el) => {
+    el.onclick = async () => {
+      if (!state.profile || !el.dataset.acc) return;
+      stopIncomingBellRingtone();
+      const res = await sb
+        .from("rides")
+        .update({
+          rider_id: state.profile.id,
+          status: "accepted",
+          accepted_at: new Date().toISOString(),
+        })
+        .eq("id", el.dataset.acc)
+        .eq("status", "searching")
+        .select("*")
+        .maybeSingle();
+      if (res.error || !res.data) {
+        toast("Ride already taken or unavailable.");
+        await loadIncomingRides();
+        render();
+        return;
+      }
+      await syncActiveRide(res.data);
+      render();
+    };
+  });
+
+  document.getElementById("btn-arrived")?.addEventListener("click", async () => {
+    if (!state.activeRide) return;
+    const res = await sb
+      .from("rides")
+      .update({ status: "arrived" })
+      .eq("id", state.activeRide.id)
+      .select("*")
+      .single();
+    if (res.data) state.activeRide = res.data;
+    render();
+  });
+
+  document.getElementById("inp-otp")?.addEventListener("input", (e) => {
+    state.otpInput = (e.target as HTMLInputElement).value;
+  });
+
+  document.getElementById("btn-start-ride")?.addEventListener("click", async () => {
+    if (!state.activeRide) return;
+    if (state.otpInput.trim() !== String(state.activeRide.otp_code)) {
+      toast("Invalid 4-digit OTP!");
+      return;
+    }
+    const res = await sb
+      .from("rides")
+      .update({ status: "started", started_at: new Date().toISOString() })
+      .eq("id", state.activeRide.id)
+      .select("*")
+      .single();
+    if (res.data) {
+      state.activeRide = res.data;
+      state.otpInput = "";
+    }
+    render();
+  });
+
+  document.getElementById("btn-show-qr")?.addEventListener("click", async () => {
+    if (!state.activeRide) return;
+    state.showCollectQr = true;
+    await fetchQrForRide(state.activeRide);
+    render();
+  });
+
+  document.getElementById("btn-complete-ride")?.addEventListener("click", async () => {
+    if (!state.activeRide) return;
+    const res = await sb
+      .from("rides")
+      .update({ status: "completed", completed_at: new Date().toISOString() })
+      .eq("id", state.activeRide.id)
+      .select("*")
+      .single();
+    if (res.data) {
+      await syncActiveRide(null);
+      await loadHistory();
+      toast("Ride completed! 100% fare earned.");
+    }
+    render();
+  });
+
+  document.getElementById("chat-form")?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const inp = document.getElementById("chat-inp") as HTMLInputElement | null;
+    const text = inp?.value.trim() || "";
+    if (!text || !state.activeRide || !state.profile) return;
+    if (inp) inp.value = "";
+    await sb.from("ride_messages").insert({
+      ride_id: state.activeRide.id,
+      sender_id: state.profile.id,
+      message: text,
+    });
+  });
+
+  document.getElementById("btn-hist-ref")?.addEventListener("click", async () => {
+    await loadHistory();
+    render();
+  });
+
+  document.querySelectorAll<HTMLElement>("[data-qride]").forEach((el) => {
+    el.onclick = () => openQueryModal(el.dataset.qride);
+  });
+
+  document.getElementById("btn-prof-support")?.addEventListener("click", () => openQueryModal());
+
+  document.getElementById("prof-form")?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    if (!state.profile) return;
+    const fd = new FormData(e.target as HTMLFormElement);
+    const up = await sb
+      .from("profiles")
+      .update({
+        full_name: String(fd.get("full_name") || "").trim(),
+        phone: String(fd.get("phone") || "").trim(),
+        vehicle_type: String(fd.get("vehicle_type") || "bike") as VehicleType,
+        vehicle_number: String(fd.get("vehicle_number") || "").trim().toUpperCase(),
+        upi_id: String(fd.get("upi_id") || "").trim(),
+      })
+      .eq("id", state.profile.id)
+      .select("*")
+      .single();
+    if (up.data) state.profile = up.data;
+    toast("Profile saved!");
+    render();
+  });
+}
+
+async function boot() {
+  applyTheme();
+  void initNative();
+  const sess = await sb.auth.getSession();
+  state.user = sess.data.session?.user ?? null;
+  if (state.user) await onLoggedIn();
+  render();
+}
+
+void boot();
