@@ -117,7 +117,7 @@ export default function HomePage() {
           <div className="absolute inset-0 bg-gradient-to-r from-slate-950 via-slate-950/88 to-slate-950/45" />
           <div className="absolute inset-0 bg-gradient-to-t from-slate-950 via-transparent to-slate-950/35" />
 
-          <div className="relative z-10 mx-auto max-w-6xl px-4 pb-16 pt-20 sm:pb-24 sm:pt-28">
+          <div className="relative z-10 w-full px-3 pb-10 pt-8 sm:px-6 sm:pb-14 sm:pt-12">
             <div className="max-w-2xl">
               <p className="inline-flex items-center gap-2 rounded-full border border-emerald-400/30 bg-emerald-500/10 px-3.5 py-1 text-xs font-semibold text-emerald-300 backdrop-blur">
                 <span className="h-2 w-2 rounded-full bg-emerald-400 animate-pulse" />
