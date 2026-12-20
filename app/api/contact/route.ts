@@ -108,6 +108,35 @@ export async function POST(request: Request) {
     });
     clearTimeout(timer);
 
+    // Best-effort save into Supabase support_messages for Admin Inbox
+    let savedToDb = false;
+    const sbUrl = (process.env.NEXT_PUBLIC_SUPABASE_URL ?? "").trim();
+    const sbKey = (
+      process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY ||
+      process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ||
+      ""
+    ).trim();
+    if (sbUrl && sbKey) {
+      const dbRes = await fetch(`${sbUrl}/rest/v1/support_messages`, {
+        method: "POST",
+        headers: {
+          apikey: sbKey,
+          Authorization: `Bearer ${sbKey}`,
+          "Content-Type": "application/json",
+          Prefer: "return=minimal",
+        },
+        body: JSON.stringify({
+          sender_role: "guest",
+          name,
+          email,
+          topic,
+          message,
+          status: "open",
+        }),
+      }).catch(() => null);
+      if (dbRes && dbRes.ok) savedToDb = true;
+    }
+
     if (!hookRes.ok) {
       console.warn(
         `[contact] Google Apps Script returned HTTP ${hookRes.status}`
@@ -153,7 +182,7 @@ export async function POST(request: Request) {
     return NextResponse.json({
       ok: true,
       to: toEmail,
-      savedToDb: false,
+      savedToDb,
       emailSent: true,
       deliveryMethod: "webhook",
     });

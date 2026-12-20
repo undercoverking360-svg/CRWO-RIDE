@@ -42,6 +42,7 @@ export default function RiderWalletProfile({
   const [rides, setRides] = useState<Ride[]>([]);
   const [loading, setLoading] = useState(true);
   const [copiedUpi, setCopiedUpi] = useState(false);
+  const [queryRide, setQueryRide] = useState<Ride | null>(null);
 
   const [fullName, setFullName] = useState(profile.full_name);
   const [phone, setPhone] = useState(profile.phone);
@@ -341,18 +342,40 @@ export default function RiderWalletProfile({
                       <span className="line-clamp-1">{r.drop_address}</span>
                     </p>
                   </div>
-                  <p className="mt-2.5 border-t border-slate-800/80 pt-2 text-[11px] text-slate-400">
-                    {new Date(r.created_at).toLocaleString("en-IN", {
-                      day: "2-digit",
-                      month: "short",
-                      hour: "2-digit",
-                      minute: "2-digit",
-                    })}{" "}
-                    • {Number(r.distance_km).toFixed(1)} km
-                  </p>
+                  <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 border-t border-slate-800/80 pt-2 text-[11px] text-slate-400">
+                    <span>
+                      {new Date(r.created_at).toLocaleString("en-IN", {
+                        day: "2-digit",
+                        month: "short",
+                        hour: "2-digit",
+                        minute: "2-digit",
+                      })}{" "}
+                      • {Number(r.distance_km).toFixed(1)} km
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setQueryRide(r)}
+                      className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-2.5 py-1 font-semibold text-amber-300 hover:bg-amber-500/20"
+                    >
+                      Help / Query
+                    </button>
+                  </div>
                 </div>
               );
             })}
+          </div>
+        )}
+
+        {queryRide && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 p-3 backdrop-blur-sm">
+            <div className="w-full max-w-md">
+              <HelpSupportBox
+                profile={profile}
+                rideId={queryRide.id}
+                rideSummary={`Ride ₹${queryRide.fare_amount} • ${queryRide.pickup_address} → ${queryRide.drop_address}`}
+                onClose={() => setQueryRide(null)}
+              />
+            </div>
           </div>
         )}
       </div>
@@ -477,7 +500,6 @@ export default function RiderWalletProfile({
         </button>
       </div>
     </form>
-    <HelpSupportBox profile={profile} />
     </div>
   );
 }

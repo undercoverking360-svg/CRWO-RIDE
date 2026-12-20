@@ -6,6 +6,7 @@ import { supabase } from "@/lib/supabase";
 
 interface SupportTicket {
   id: string;
+  ride_id: string | null;
   sender_role: string;
   name: string;
   email: string;
@@ -17,8 +18,28 @@ interface SupportTicket {
   created_at: string;
 }
 
+interface RidePartyInfo {
+  ride: {
+    id: string;
+    pickup_address: string;
+    drop_address: string;
+    fare_amount: number;
+    distance_km: number;
+    status: string;
+    vehicle_type: string;
+  };
+  customer?: { full_name: string; phone: string } | null;
+  rider?: {
+    full_name: string;
+    phone: string;
+    vehicle_type: string | null;
+    vehicle_number: string | null;
+  } | null;
+}
+
 export default function AdminSupportInbox() {
   const [tickets, setTickets] = useState<SupportTicket[]>([]);
+  const [rideDetails, setRideDetails] = useState<Record<string, RidePartyInfo>>({});
   const [loading, setLoading] = useState(true);
   const [replyDrafts, setReplyDrafts] = useState<Record<string, string>>({});
   const [sendingId, setSendingId] = useState<string | null>(null);
@@ -31,7 +52,59 @@ export default function AdminSupportInbox() {
       .select("*")
       .order("created_at", { ascending: false })
       .limit(40);
-    if (data) setTickets(data as SupportTicket[]);
+    if (data) {
+      const list = data as SupportTicket[];
+      setTickets(list);
+      const rideIds = Array.from(
+        new Set(list.map((x) => x.ride_id).filter(Boolean) as string[])
+      );
+      if (rideIds.length > 0) {
+        const { data: ridesData } = await supabase
+          .from("rides")
+          .select(
+            "id, customer_id, rider_id, pickup_address, drop_address, fare_amount, distance_km, status, vehicle_type"
+          )
+          .in("id", rideIds);
+        if (ridesData && ridesData.length > 0) {
+          const userIds = Array.from(
+            new Set(
+              ridesData
+                .flatMap((r) => [r.customer_id, r.rider_id])
+                .filter(Boolean) as string[]
+            )
+          );
+          const profMap: Record<
+            string,
+            {
+              full_name: string;
+              phone: string;
+              vehicle_type: string | null;
+              vehicle_number: string | null;
+            }
+          > = {};
+          if (userIds.length > 0) {
+            const { data: profs } = await supabase
+              .from("profiles")
+              .select("id, full_name, phone, vehicle_type, vehicle_number")
+              .in("id", userIds);
+            if (profs) {
+              for (const p of profs) {
+                profMap[p.id] = p;
+              }
+            }
+          }
+          const nextMap: Record<string, RidePartyInfo> = {};
+          for (const r of ridesData) {
+            nextMap[r.id] = {
+              ride: r,
+              customer: r.customer_id ? profMap[r.customer_id] ?? null : null,
+              rider: r.rider_id ? profMap[r.rider_id] ?? null : null,
+            };
+          }
+          setRideDetails(nextMap);
+        }
+      }
+    }
     setLoading(false);
   }, []);
 
@@ -143,6 +216,41 @@ export default function AdminSupportInbox() {
                 {t.topic}
               </p>
               <p className="text-xs text-slate-300">{t.message}</p>
+
+              {t.ride_id && rideDetails[t.ride_id] && (
+                <div className="rounded-xl border border-amber-500/25 bg-amber-950/20 p-3 text-[11px] space-y-1">
+                  <p className="font-bold text-amber-300">
+                    Order #{t.ride_id.slice(0, 8)} • ₹
+                    {rideDetails[t.ride_id].ride.fare_amount} (
+                    {rideDetails[t.ride_id].ride.distance_km} km •{" "}
+                    {rideDetails[t.ride_id].ride.status})
+                  </p>
+                  <p className="text-slate-300">
+                    {rideDetails[t.ride_id].ride.pickup_address} →{" "}
+                    {rideDetails[t.ride_id].ride.drop_address}
+                  </p>
+                  <div className="flex flex-wrap gap-x-4 gap-y-1 pt-1 text-slate-200">
+                    <span>
+                      👤 Customer:{" "}
+                      <strong>
+                        {rideDetails[t.ride_id].customer?.full_name ?? "—"}
+                      </strong>{" "}
+                      ({rideDetails[t.ride_id].customer?.phone ?? "—"})
+                    </span>
+                    <span>
+                      🏍️ Rider:{" "}
+                      <strong>
+                        {rideDetails[t.ride_id].rider?.full_name ?? "Unassigned"}
+                      </strong>{" "}
+                      ({rideDetails[t.ride_id].rider?.phone ?? "—"}{" "}
+                      {rideDetails[t.ride_id].rider?.vehicle_number
+                        ? `• ${rideDetails[t.ride_id].rider?.vehicle_number}`
+                        : ""}
+                      )
+                    </span>
+                  </div>
+                </div>
+              )}
 
               {t.admin_reply && (
                 <div className="rounded-xl border border-emerald-500/20 bg-emerald-950/25 px-3 py-2 text-xs text-emerald-200">

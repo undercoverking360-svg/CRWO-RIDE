@@ -51,6 +51,7 @@ export default function CustomerPanelExtras({
   const [rides, setRides] = useState<Ride[]>([]);
   const [favs, setFavs] = useState<FavRow[]>([]);
   const [loading, setLoading] = useState(true);
+  const [queryRide, setQueryRide] = useState<Ride | null>(null);
 
   const [fullName, setFullName] = useState(profile.full_name);
   const [phone, setPhone] = useState(profile.phone);
@@ -202,7 +203,7 @@ export default function CustomerPanelExtras({
                       </p>
                     </div>
 
-                    <div className="mt-3 flex items-center justify-between border-t border-slate-800/80 pt-2.5 text-[11px] text-slate-400">
+                    <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-slate-800/80 pt-2.5 text-[11px] text-slate-400">
                       <span>
                         {new Date(r.created_at).toLocaleString("en-IN", {
                           day: "2-digit",
@@ -212,14 +213,23 @@ export default function CustomerPanelExtras({
                         })}{" "}
                         • {Number(r.distance_km).toFixed(1)} km
                       </span>
-                      <button
-                        type="button"
-                        onClick={() => onRebookRoute(r)}
-                        className="inline-flex items-center gap-1 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1 font-semibold text-emerald-300 hover:bg-emerald-500/20"
-                      >
-                        <RotateCcw className="h-3 w-3" />
-                        Rebook
-                      </button>
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => setQueryRide(r)}
+                          className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-2.5 py-1 font-semibold text-amber-300 hover:bg-amber-500/20"
+                        >
+                          Help / Query
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => onRebookRoute(r)}
+                          className="inline-flex items-center gap-1 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1 font-semibold text-emerald-300 hover:bg-emerald-500/20"
+                        >
+                          <RotateCcw className="h-3 w-3" />
+                          Rebook
+                        </button>
+                      </div>
                     </div>
                   </div>
                 );
@@ -227,6 +237,19 @@ export default function CustomerPanelExtras({
             </div>
           )}
         </div>
+
+        {queryRide && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 p-3 backdrop-blur-sm">
+            <div className="w-full max-w-md">
+              <HelpSupportBox
+                profile={profile}
+                rideId={queryRide.id}
+                rideSummary={`Ride ₹${queryRide.fare_amount} • ${queryRide.pickup_address} → ${queryRide.drop_address}`}
+                onClose={() => setQueryRide(null)}
+              />
+            </div>
+          </div>
+        )}
       </div>
     );
   }
@@ -345,8 +368,6 @@ export default function CustomerPanelExtras({
           </div>
         )}
       </div>
-
-      <HelpSupportBox profile={profile} />
 
       <div className="flex items-center justify-between rounded-2xl border border-red-500/30 bg-red-950/20 p-4">
         <div className="flex items-center gap-2.5">

@@ -524,6 +524,7 @@ create policy "site_settings_delete_authenticated"
 create table if not exists public.support_messages (
   id uuid primary key default gen_random_uuid(),
   user_id uuid references public.profiles(id) on delete set null,
+  ride_id uuid references public.rides(id) on delete set null,
   sender_role text not null default 'guest',
   name text not null,
   email text not null,
@@ -534,6 +535,8 @@ create table if not exists public.support_messages (
   replied_at timestamptz,
   created_at timestamptz not null default now()
 );
+
+alter table public.support_messages add column if not exists ride_id uuid references public.rides(id) on delete set null;
 
 alter table public.support_messages enable row level security;
 

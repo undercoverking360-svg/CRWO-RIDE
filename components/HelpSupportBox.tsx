@@ -7,13 +7,17 @@ import { supabase, type Profile } from "@/lib/supabase";
 interface HelpSupportBoxProps {
   profile: Profile;
   rideId?: string | null;
+  rideSummary?: string | null;
   compact?: boolean;
+  onClose?: () => void;
 }
 
 export default function HelpSupportBox({
   profile,
   rideId,
+  rideSummary,
   compact = false,
+  onClose,
 }: HelpSupportBoxProps) {
   const [open, setOpen] = useState(!compact);
   const [email, setEmail] = useState("");
@@ -34,6 +38,7 @@ export default function HelpSupportBox({
     try {
       await supabase.from("support_messages").insert({
         user_id: profile.id,
+        ride_id: rideId ?? null,
         sender_role: profile.role,
         name: profile.full_name,
         email: senderEmail,
@@ -84,16 +89,25 @@ export default function HelpSupportBox({
             Help &amp; Support
           </h3>
         </div>
-        {compact && (
+        {(compact || onClose) && (
           <button
             type="button"
-            onClick={() => setOpen(false)}
+            onClick={() => {
+              setOpen(false);
+              onClose?.();
+            }}
             className="rounded-lg p-1 text-slate-400 hover:text-white"
           >
             <X className="h-4 w-4" />
           </button>
         )}
       </div>
+
+      {rideSummary && (
+        <p className="rounded-xl border border-slate-800 bg-slate-950 px-3 py-2 text-[11px] text-slate-300">
+          {rideSummary}
+        </p>
+      )}
 
       <form onSubmit={handleSubmit} className="space-y-2.5">
         <div className="grid gap-2 sm:grid-cols-2">

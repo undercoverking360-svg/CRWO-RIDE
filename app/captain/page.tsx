@@ -23,7 +23,6 @@ import {
 } from "lucide-react";
 import AppHeader from "@/components/AppHeader";
 import AuthPanel from "@/components/AuthPanel";
-import HelpSupportBox from "@/components/HelpSupportBox";
 import RideChat from "@/components/RideChat";
 import RiderKycForm from "@/components/RiderKycForm";
 import RiderWalletProfile from "@/components/RiderWalletProfile";
@@ -38,7 +37,7 @@ import {
   type RiderKyc,
 } from "@/lib/supabase";
 import { formatIndianDate, getMissingOptionalDocs } from "@/lib/kyc";
-import { getGoogleMapsNavUrl } from "@/lib/maps";
+import { approxRoadDistanceKm, getGoogleMapsNavUrl } from "@/lib/maps";
 import {
   playOnlineTapTone,
   startIncomingBellRingtone,
@@ -1098,8 +1097,6 @@ export default function CaptainPage() {
                   currentUserId={profile.id}
                   peerName={customerProfile?.full_name ?? "Customer"}
                 />
-
-                <HelpSupportBox profile={profile} rideId={activeRide.id} compact />
               </div>
             ) : !needsKycForm && !isKycPending ? (
               /* ================= INCOMING REQUESTS ================= */
@@ -1136,17 +1133,34 @@ export default function CaptainPage() {
                 ) : (
                   incomingRides
                     .filter((ride) => !rejectedIds.includes(ride.id))
-                    .map((ride) => (
+                    .map((ride) => {
+                      const pickupAwayKm =
+                        profile.current_lat != null && profile.current_lng != null
+                          ? approxRoadDistanceKm(
+                              profile.current_lat,
+                              profile.current_lng,
+                              ride.pickup_lat,
+                              ride.pickup_lng
+                            )
+                          : null;
+                      return (
                     <div
                       key={ride.id}
                       className="rounded-3xl border border-emerald-500/35 bg-slate-900/90 p-5 shadow-xl shadow-emerald-950/30"
                     >
                       <div className="flex items-start justify-between">
                         <div>
-                          <span className="rounded-full bg-emerald-500/15 px-2.5 py-0.5 text-[10px] font-bold uppercase text-emerald-300">
-                            {VEHICLE_META[ride.vehicle_type].emoji}{" "}
-                            {ride.distance_km} km • {t.zeroComm}
-                          </span>
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            {pickupAwayKm != null && (
+                              <span className="rounded-full border border-sky-500/30 bg-sky-500/15 px-2.5 py-0.5 text-[10px] font-bold text-sky-300">
+                                📍 Pickup: {pickupAwayKm} km away
+                              </span>
+                            )}
+                            <span className="rounded-full bg-emerald-500/15 px-2.5 py-0.5 text-[10px] font-bold uppercase text-emerald-300">
+                              {VEHICLE_META[ride.vehicle_type].emoji} Drop Trip:{" "}
+                              {ride.distance_km} km • {t.zeroComm}
+                            </span>
+                          </div>
                           <p className="mt-2 text-2xl font-black text-emerald-400">
                             ₹{ride.fare_amount}
                             <span className="ml-1.5 text-xs font-medium text-slate-400">
@@ -1205,7 +1219,8 @@ export default function CaptainPage() {
                         </button>
                       </div>
                     </div>
-                  ))
+                      );
+                    })
                 )}
               </div>
             ) : null}

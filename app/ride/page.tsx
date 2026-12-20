@@ -422,6 +422,21 @@ export default function RidePage() {
     };
   }, [assignedOwnerId]);
 
+  // Auto-return customer to fresh booking screen 6s after ride completes
+  const activeRideStatus = activeRide?.status;
+  useEffect(() => {
+    if (activeRideStatus !== "completed") return;
+    const timer = setTimeout(() => {
+      setActiveRide(null);
+      setAssignedOwner(null);
+      setDrop(null);
+      setDropQuery("");
+      setRoute(null);
+      setActionError(null);
+    }, 6000);
+    return () => clearTimeout(timer);
+  }, [activeRideStatus]);
+
   const fareByVehicle = useMemo(() => {
     const km = route?.distanceKm ?? 0;
     return {
@@ -860,7 +875,14 @@ export default function RidePage() {
               )}
             </div>
 
-            <HelpSupportBox profile={profile} rideId={activeRide.id} compact />
+            {activeRide.status === "completed" && (
+              <HelpSupportBox
+                profile={profile}
+                rideId={activeRide.id}
+                rideSummary={`Ride ₹${activeRide.fare_amount} • ${activeRide.pickup_address} → ${activeRide.drop_address}`}
+                compact
+              />
+            )}
           </div>
         ) : (
           /* ================= BOOKING / HISTORY / PROFILE ================= */
