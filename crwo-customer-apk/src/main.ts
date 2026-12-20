@@ -607,8 +607,10 @@ function mountMap() {
     },
   });
 
-  map.on("error", () => {
-    if (!fellBack) {
+  map.on("error", (ev: any) => {
+    const st = ev?.error?.status;
+    const isFatalStyle = !map.isStyleLoaded() && (st === 401 || st === 403 || st === 404 || st >= 500 || !st);
+    if (!fellBack && isFatalStyle) {
       fellBack = true;
       try {
         map.setStyle(getOsmRasterStyle());
@@ -724,6 +726,38 @@ function authHtml(): string {
             }
           </button>
         </form>
+      </div>
+
+      <div class="surface-card mt-5 rounded-3xl border border-emerald-500/20 bg-slate-900/75 p-4 space-y-3">
+        <div class="flex items-center justify-between">
+          <div class="flex items-center gap-2">
+            <span class="inline-flex h-7 w-7 items-center justify-center rounded-xl bg-amber-500/15 text-amber-400 border border-amber-500/30">${ICONS.shield}</span>
+            <div>
+              <p class="text-xs font-extrabold text-white tracking-wide">Safe &amp; Slow Ride Alert</p>
+              <p class="text-[10px] text-emerald-400 font-semibold">सुरक्षित सफर • ट्रैफिक नियमों का पालन करें</p>
+            </div>
+          </div>
+          <span class="rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-0.5 text-[10px] font-bold text-emerald-300">CRWO Care</span>
+        </div>
+
+        <div class="grid grid-cols-2 gap-2.5 text-[11px]">
+          <div class="surface-base rounded-2xl border border-slate-800 bg-slate-950/80 p-3 space-y-1">
+            <p class="font-bold text-amber-300">Slow Ride, Safe Life</p>
+            <p class="text-[10px] leading-relaxed text-slate-400">धीमी और सुरक्षित रफ्तार रखें — जल्दी से ज़्यादा आपकी सुरक्षा ज़रूरी है।</p>
+          </div>
+          <div class="surface-base rounded-2xl border border-slate-800 bg-slate-950/80 p-3 space-y-1">
+            <p class="font-bold text-emerald-300">Helmet &amp; Seatbelt</p>
+            <p class="text-[10px] leading-relaxed text-slate-400">बाइक पर हेलमेट और कैब में सीटबेल्ट ज़रूर लगाएं, हर राइड में।</p>
+          </div>
+          <div class="surface-base rounded-2xl border border-slate-800 bg-slate-950/80 p-3 space-y-1">
+            <p class="font-bold text-sky-300">Traffic Signal Rules</p>
+            <p class="text-[10px] leading-relaxed text-slate-400">रेड लाइट न तोड़ें, रॉन्ग साइड न चलें और पैदल यात्रियों को रास्ता दें।</p>
+          </div>
+          <div class="surface-base rounded-2xl border border-slate-800 bg-slate-950/80 p-3 space-y-1">
+            <p class="font-bold text-pink-300">100% Fair &amp; SOS 112</p>
+            <p class="text-[10px] leading-relaxed text-slate-400">₹0 कमीशन सीधा ओनर को • किसी भी इमरजेंसी में 1-Tap SOS 112।</p>
+          </div>
+        </div>
       </div>
     </div>
   `;
