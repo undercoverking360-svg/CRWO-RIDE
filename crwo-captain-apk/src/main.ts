@@ -56,6 +56,8 @@ interface State {
   otpInput: string;
   kycSubmitting: boolean;
   kycError: string | null;
+  walletRange: "daily" | "weekly" | "monthly" | "yearly";
+  docsUploading: boolean;
   ridesCh: RealtimeChannel | null;
   chatCh: RealtimeChannel | null;
   gpsTimer: number | null;
@@ -86,6 +88,8 @@ const state: State = {
   otpInput: "",
   kycSubmitting: false,
   kycError: null,
+  walletRange: "daily",
+  docsUploading: false,
   ridesCh: null,
   chatCh: null,
   gpsTimer: null,
@@ -697,6 +701,7 @@ function homeHtml(): string {
 function walletHtml(): string {
   const now = new Date();
   const startOfDay = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+  const startOfWeek = startOfDay - ((now.getDay() + 6) % 7) * 86400000;
   const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1).getTime();
   const startOfYear = new Date(now.getFullYear(), 0, 1).getTime();
 
@@ -707,9 +712,78 @@ function walletHtml(): string {
       .reduce((acc, r) => ({ amt: acc.amt + Number(r.fare_amount || 0), cnt: acc.cnt + 1 }), { amt: 0, cnt: 0 });
 
   const today = sumSince(startOfDay);
+  const week = sumSince(startOfWeek);
   const month = sumSince(startOfMonth);
   const year = sumSince(startOfYear);
-  const total = sumSince(0);
+
+  type Bucket = { label: string; amt: number; cnt: number };
+  const buckets: Bucket[] = [];
+  const wr = state.walletRange;
+
+  if (wr === "daily") {
+    for (let i = 6; i >= 0; i--) {
+      const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() - i);
+      const s = d.getTime();
+      const e = s + 86400000;
+      const items = completed.filter((r) => {
+        const t = new Date(r.completed_at || r.created_at).getTime();
+        return t >= s && t < e;
+      });
+      buckets.push({
+        label: i === 0 ? "Today" : d.toLocaleDateString("en-IN", { weekday: "short" }),
+        amt: items.reduce((a, r) => a + Number(r.fare_amount || 0), 0),
+        cnt: items.length,
+      });
+    }
+  } else if (wr === "weekly") {
+    for (let i = 3; i >= 0; i--) {
+      const s = startOfWeek - i * 7 * 86400000;
+      const e = s + 7 * 86400000;
+      const items = completed.filter((r) => {
+        const t = new Date(r.completed_at || r.created_at).getTime();
+        return t >= s && t < e;
+      });
+      buckets.push({
+        label: i === 0 ? "This Wk" : `W-${i}`,
+        amt: items.reduce((a, r) => a + Number(r.fare_amount || 0), 0),
+        cnt: items.length,
+      });
+    }
+  } else if (wr === "monthly") {
+    for (let i = 5; i >= 0; i--) {
+      const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
+      const s = d.getTime();
+      const e = new Date(d.getFullYear(), d.getMonth() + 1, 1).getTime();
+      const items = completed.filter((r) => {
+        const t = new Date(r.completed_at || r.created_at).getTime();
+        return t >= s && t < e;
+      });
+      buckets.push({
+        label: d.toLocaleDateString("en-IN", { month: "short" }),
+        amt: items.reduce((a, r) => a + Number(r.fare_amount || 0), 0),
+        cnt: items.length,
+      });
+    }
+  } else {
+    for (let i = 2; i >= 0; i--) {
+      const yr = now.getFullYear() - i;
+      const s = new Date(yr, 0, 1).getTime();
+      const e = new Date(yr + 1, 0, 1).getTime();
+      const items = completed.filter((r) => {
+        const t = new Date(r.completed_at || r.created_at).getTime();
+        return t >= s && t < e;
+      });
+      buckets.push({
+        label: String(yr),
+        amt: items.reduce((a, r) => a + Number(r.fare_amount || 0), 0),
+        cnt: items.length,
+      });
+    }
+  }
+
+  const maxAmt = Math.max(100, ...buckets.map((b) => b.amt));
+  const rangeTotal = buckets.reduce((a, b) => a + b.amt, 0);
+  const rangeRides = buckets.reduce((a, b) => a + b.cnt, 0);
 
   return `
     <div class="mx-auto max-w-xl px-3 py-4 space-y-3">
@@ -718,7 +792,13 @@ function walletHtml(): string {
         <p class="text-3xl font-black text-white">₹${today.amt}</p>
         <p class="text-xs text-slate-400">${today.cnt} Rides • ₹0 Commission Paid</p>
       </div>
-      <div class="grid grid-cols-3 gap-2.5 text-center">
+
+      <div class="grid grid-cols-3 gap-2 text-center">
+        <div class="surface-card rounded-2xl border border-slate-800 bg-slate-900 p-3">
+          <p class="text-[10px] text-slate-400 font-bold">This Week</p>
+          <p class="mt-1 text-base font-black text-amber-300">₹${week.amt}</p>
+          <p class="text-[10px] text-slate-500">${week.cnt} rides</p>
+        </div>
         <div class="surface-card rounded-2xl border border-slate-800 bg-slate-900 p-3">
           <p class="text-[10px] text-slate-400 font-bold">This Month</p>
           <p class="mt-1 text-base font-black text-emerald-400">₹${month.amt}</p>
@@ -729,10 +809,43 @@ function walletHtml(): string {
           <p class="mt-1 text-base font-black text-sky-400">₹${year.amt}</p>
           <p class="text-[10px] text-slate-500">${year.cnt} rides</p>
         </div>
-        <div class="surface-card rounded-2xl border border-slate-800 bg-slate-900 p-3">
-          <p class="text-[10px] text-slate-400 font-bold">All Time</p>
-          <p class="mt-1 text-base font-black text-white">₹${total.amt}</p>
-          <p class="text-[10px] text-slate-500">${total.cnt} rides</p>
+      </div>
+
+      <div class="surface-card rounded-3xl border border-emerald-500/25 bg-slate-900 p-4 space-y-3">
+        <div class="flex items-center justify-between gap-2">
+          <div>
+            <h3 class="text-xs font-extrabold uppercase tracking-wider text-white">Earnings Statistics</h3>
+            <p class="text-[10px] text-slate-400">₹${rangeTotal} across ${rangeRides} rides</p>
+          </div>
+          <div class="flex rounded-xl border border-slate-800 bg-slate-950 p-0.5 text-[10px] font-bold">
+            ${(["daily", "weekly", "monthly", "yearly"] as const)
+              .map(
+                (r) =>
+                  `<button type="button" data-wrange="${r}" class="rounded-lg px-2 py-1 capitalize ${
+                    wr === r ? "bg-emerald-500 text-slate-950" : "text-slate-400"
+                  }">${r}</button>`
+              )
+              .join("")}
+          </div>
+        </div>
+
+        <div class="surface-base rounded-2xl border border-slate-800 bg-slate-950 p-3">
+          <div class="grid gap-2 items-end h-36" style="grid-template-columns: repeat(${buckets.length}, minmax(0, 1fr));">
+            ${buckets
+              .map((b) => {
+                const pct = b.amt > 0 ? Math.max(12, Math.round((b.amt / maxAmt) * 100)) : 4;
+                return `
+                  <div class="flex flex-col items-center justify-end h-full gap-1">
+                    <span class="text-[9px] font-bold text-emerald-300 truncate">${b.amt > 0 ? `₹${b.amt}` : ""}</span>
+                    <div class="w-full max-w-[30px] rounded-t-lg ${
+                      b.amt > 0 ? "bg-gradient-to-t from-emerald-600 to-emerald-400" : "bg-slate-800"
+                    }" style="height: ${pct}%;"></div>
+                    <span class="text-[9px] font-semibold text-slate-400 truncate">${esc(b.label)}</span>
+                  </div>
+                `;
+              })
+              .join("")}
+          </div>
         </div>
       </div>
     </div>
@@ -773,6 +886,14 @@ function historyHtml(): string {
 
 function profileHtml(): string {
   const p = state.profile || {};
+  const k = state.kyc || {};
+  const dueStr = k.optional_docs_due_at
+    ? new Date(k.optional_docs_due_at).toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" })
+    : "12 Months";
+  const hasDl = Boolean(k.dl_doc_path);
+  const hasIns = Boolean(k.insurance_doc_path);
+  const hasPuc = Boolean(k.puc_doc_path);
+  const pendingCount = [!hasDl, !hasIns, !hasPuc].filter(Boolean).length;
   return `
     <div class="mx-auto max-w-xl px-3 py-4 space-y-4">
       <form id="prof-form" class="surface-card rounded-3xl border border-slate-800 bg-slate-900 p-5 space-y-3">
@@ -790,6 +911,50 @@ function profileHtml(): string {
         <input name="upi_id" value="${esc(p.upi_id || "")}" required placeholder="UPI ID (for QR payments)" class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2.5 text-sm text-white"/>
         <button type="submit" class="w-full rounded-xl bg-emerald-500 py-3 text-sm font-black text-slate-950">Save Profile</button>
       </form>
+
+      <form id="pending-docs-form" class="surface-card rounded-3xl border ${pendingCount > 0 ? "border-amber-500/35" : "border-emerald-500/30"} bg-slate-900 p-5 space-y-3 text-xs">
+        <div class="flex items-center justify-between gap-2">
+          <div>
+            <h3 class="text-sm font-black text-white">Incomplete / Optional Documents</h3>
+            <p class="text-[10px] text-slate-400">Due within 12 months (${esc(dueStr)})</p>
+          </div>
+          <span class="rounded-full px-2.5 py-0.5 text-[10px] font-bold ${
+            pendingCount > 0 ? "bg-amber-500/15 text-amber-300" : "bg-emerald-500/15 text-emerald-300"
+          }">${pendingCount > 0 ? `${pendingCount} Pending` : "All Complete ✓"}</span>
+        </div>
+
+        <div class="surface-base rounded-2xl border border-slate-800 bg-slate-950 p-3 space-y-2">
+          <div class="flex items-center justify-between">
+            <span class="font-bold text-white">Driving License (DL)</span>
+            <span class="text-[10px] font-bold ${hasDl ? "text-emerald-400" : "text-amber-300"}">${hasDl ? "Uploaded ✓" : "Pending"}</span>
+          </div>
+          <input name="dl_number" value="${esc(k.dl_number || "")}" placeholder="DL Number" class="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-white uppercase"/>
+          <input name="dl_photo" type="file" accept="image/*" class="w-full text-[11px] text-slate-300"/>
+        </div>
+
+        <div class="surface-base rounded-2xl border border-slate-800 bg-slate-950 p-3 space-y-2">
+          <div class="flex items-center justify-between">
+            <span class="font-bold text-white">Vehicle Insurance</span>
+            <span class="text-[10px] font-bold ${hasIns ? "text-emerald-400" : "text-amber-300"}">${hasIns ? "Uploaded ✓" : "Pending"}</span>
+          </div>
+          <input name="insurance_number" value="${esc(k.insurance_number || "")}" placeholder="Insurance Policy Number" class="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-white uppercase"/>
+          <input name="insurance_photo" type="file" accept="image/*" class="w-full text-[11px] text-slate-300"/>
+        </div>
+
+        <div class="surface-base rounded-2xl border border-slate-800 bg-slate-950 p-3 space-y-2">
+          <div class="flex items-center justify-between">
+            <span class="font-bold text-white">Pollution Certificate (PUC)</span>
+            <span class="text-[10px] font-bold ${hasPuc ? "text-emerald-400" : "text-amber-300"}">${hasPuc ? "Uploaded ✓" : "Pending"}</span>
+          </div>
+          <input name="puc_number" value="${esc(k.puc_number || "")}" placeholder="PUC Certificate Number" class="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-white uppercase"/>
+          <input name="puc_photo" type="file" accept="image/*" class="w-full text-[11px] text-slate-300"/>
+        </div>
+
+        <button type="submit" ${state.docsUploading ? "disabled" : ""} class="w-full rounded-xl bg-amber-400 py-2.5 text-xs font-black text-slate-950">
+          ${state.docsUploading ? "Compressing & Uploading..." : "Upload / Update Pending Docs"}
+        </button>
+      </form>
+
       <button id="btn-prof-support" type="button" class="w-full rounded-2xl border border-amber-500/35 bg-amber-500/10 py-3 text-xs font-bold text-amber-300">Contact CRWO Support (${esc(CONFIG.SUPPORT_EMAIL)})</button>
     </div>
   `;
@@ -1281,6 +1446,52 @@ function bindEvents() {
 
   document.querySelectorAll<HTMLElement>("[data-qride]").forEach((el) => {
     el.onclick = () => openQueryModal(el.dataset.qride);
+  });
+
+  document.querySelectorAll<HTMLElement>("[data-wrange]").forEach((el) => {
+    el.onclick = () => {
+      state.walletRange = (el.dataset.wrange as "daily" | "weekly" | "monthly" | "yearly") || "daily";
+      render();
+    };
+  });
+
+  document.getElementById("pending-docs-form")?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    if (!state.user || state.docsUploading) return;
+    state.docsUploading = true;
+    render();
+    try {
+      const form = e.target as HTMLFormElement;
+      const fd = new FormData(form);
+      const getFile = (n: string) => (form.elements.namedItem(n) as HTMLInputElement | null)?.files?.[0] || null;
+      const updates: Record<string, any> = {
+        dl_number: String(fd.get("dl_number") || "").trim().toUpperCase() || null,
+        insurance_number: String(fd.get("insurance_number") || "").trim().toUpperCase() || null,
+        puc_number: String(fd.get("puc_number") || "").trim().toUpperCase() || null,
+        updated_at: new Date().toISOString(),
+      };
+      const dlF = getFile("dl_photo");
+      const insF = getFile("insurance_photo");
+      const pucF = getFile("puc_photo");
+      if (dlF) updates.dl_doc_path = await uploadKycFile(state.user.id, "dl_photo", dlF);
+      if (insF) updates.insurance_doc_path = await uploadKycFile(state.user.id, "insurance_photo", insF);
+      if (pucF) updates.puc_doc_path = await uploadKycFile(state.user.id, "puc_photo", pucF);
+
+      const res = await sb
+        .from("rider_kyc")
+        .update(updates)
+        .eq("rider_id", state.user.id)
+        .select("*")
+        .maybeSingle();
+      if (res.error) throw res.error;
+      if (res.data) state.kyc = res.data;
+      toast("Documents updated!");
+    } catch (err: any) {
+      toast(err?.message || "Document upload failed");
+    } finally {
+      state.docsUploading = false;
+      render();
+    }
   });
 
   document.getElementById("btn-prof-support")?.addEventListener("click", () => openQueryModal());
