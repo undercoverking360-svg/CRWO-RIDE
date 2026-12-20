@@ -293,10 +293,27 @@
     try {
       var Ctx = window.AudioContext || window.webkitAudioContext;
       if (!Ctx) return;
-      var ctx = new Ctx(), o = ctx.createOscillator(), g = ctx.createGain();
-      o.type = "triangle"; o.frequency.setValueAtTime(880, ctx.currentTime);
-      g.gain.setValueAtTime(0.18, ctx.currentTime); g.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.35);
-      o.connect(g); g.connect(ctx.destination); o.start(); o.stop(ctx.currentTime + 0.36);
+      var ctx = new Ctx();
+      if (ctx.state === "suspended") ctx.resume();
+      var harmonics = [
+        { f: 528, a: 0.45, d: 2.2 },
+        { f: 1056, a: 0.28, d: 1.7 },
+        { f: 1584, a: 0.16, d: 1.2 },
+        { f: 2112, a: 0.1, d: 0.8 },
+        { f: 2640, a: 0.06, d: 0.5 }
+      ];
+      [0, 0.75].forEach(function (off) {
+        var t0 = ctx.currentTime + off;
+        harmonics.forEach(function (h) {
+          var o = ctx.createOscillator(), g = ctx.createGain();
+          o.type = "sine"; o.frequency.setValueAtTime(h.f, t0);
+          g.gain.setValueAtTime(0.001, t0);
+          g.gain.exponentialRampToValueAtTime(h.a, t0 + 0.012);
+          g.gain.exponentialRampToValueAtTime(0.0008, t0 + h.d);
+          o.connect(g); g.connect(ctx.destination);
+          o.start(t0); o.stop(t0 + h.d + 0.05);
+        });
+      });
     } catch (e) {}
   }
   function compressImage(file) {
@@ -1837,8 +1854,10 @@
       await loadChat(act.data.id);
     }
     if (state.profile.vehicle_type) {
+      var prevIncCount = (state.incomingRides || []).length;
       var inc = await sb.from("rides").select("*").eq("status", "searching").eq("vehicle_type", state.profile.vehicle_type).order("created_at", { ascending: false });
       state.incomingRides = inc.data || [];
+      if (state.profile.is_online && state.incomingRides.length > prevIncCount) playBeep();
     }
   }
 

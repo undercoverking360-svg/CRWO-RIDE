@@ -47,17 +47,36 @@ function playAlertBeep() {
         .webkitAudioContext;
     if (!AudioCtx) return;
     const ctx = new AudioCtx();
-    const osc = ctx.createOscillator();
-    const gain = ctx.createGain();
-    osc.type = "triangle";
-    osc.frequency.setValueAtTime(880, ctx.currentTime);
-    osc.frequency.exponentialRampToValueAtTime(1180, ctx.currentTime + 0.14);
-    gain.gain.setValueAtTime(0.18, ctx.currentTime);
-    gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.35);
-    osc.connect(gain);
-    gain.connect(ctx.destination);
-    osc.start();
-    osc.stop(ctx.currentTime + 0.36);
+    if (ctx.state === "suspended") void ctx.resume();
+
+    // Rich resonant brass Temple Bell (Ghanti) harmonics — 2 loud chimes
+    const harmonics = [
+      { freq: 528, amp: 0.45, decay: 2.2 },
+      { freq: 1056, amp: 0.28, decay: 1.7 },
+      { freq: 1584, amp: 0.16, decay: 1.2 },
+      { freq: 2112, amp: 0.1, decay: 0.8 },
+      { freq: 2640, amp: 0.06, decay: 0.5 },
+    ];
+
+    const strikeBell = (startOffset: number) => {
+      const t0 = ctx.currentTime + startOffset;
+      harmonics.forEach((h) => {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = "sine";
+        osc.frequency.setValueAtTime(h.freq, t0);
+        gain.gain.setValueAtTime(0.001, t0);
+        gain.gain.exponentialRampToValueAtTime(h.amp, t0 + 0.012);
+        gain.gain.exponentialRampToValueAtTime(0.0008, t0 + h.decay);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(t0);
+        osc.stop(t0 + h.decay + 0.05);
+      });
+    };
+
+    strikeBell(0);
+    strikeBell(0.75);
   } catch {
     // Ignore autoplay restriction if user hasn't interacted yet
   }
