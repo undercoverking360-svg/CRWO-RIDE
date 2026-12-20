@@ -120,7 +120,7 @@ export default function AppHeader({ userName, onSignOut }: AppHeaderProps) {
                 <div className="flex items-center justify-between">
                   <div>
                     <p className="text-sm font-black text-white">CRWO User (Customer App)</p>
-                    <p className="text-[11px] text-slate-400">Ola Maps • Privacy Mode • 5-Star Rating • 5.09 MB</p>
+                    <p className="text-[11px] text-slate-400">0% Commission Ride App • 5.09 MB</p>
                   </div>
                 </div>
                 <a
@@ -138,7 +138,7 @@ export default function AppHeader({ userName, onSignOut }: AppHeaderProps) {
                 <div className="flex items-center justify-between">
                   <div>
                     <p className="text-sm font-black text-white">CRWO Rider (Captain App)</p>
-                    <p className="text-[11px] text-slate-400">Native Bell Alerts • UPI QR • Wallet Graph • 4.74 MB</p>
+                    <p className="text-[11px] text-slate-400">0% Commission Rider App • 4.74 MB</p>
                   </div>
                 </div>
                 <a
