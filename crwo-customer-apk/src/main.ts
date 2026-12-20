@@ -1258,7 +1258,7 @@ function bindEvents() {
       await sb.auth.updateUser({ data: { phone: rawPhone, hide_phone: hidePhone } }).catch(() => {});
       const r = await sb
         .from("profiles")
-        .update({ full_name: fullName, phone: hidePhone ? null : rawPhone || null })
+        .update({ full_name: fullName, phone: hidePhone ? "" : rawPhone })
         .eq("id", state.profile.id)
         .select("*")
         .single();
