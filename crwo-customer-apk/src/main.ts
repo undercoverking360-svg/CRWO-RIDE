@@ -1463,6 +1463,13 @@ async function handleAuth(e: Event) {
 
 async function handleBook() {
   if (!state.profile || !state.pickup || !state.drop || !state.routeInfo) return;
+  try {
+    const vchk = await sb.rpc("is_app_version_allowed", { p_app_key: "customer", p_version: APP_VERSION });
+    if (vchk.data === false) {
+      await checkAppUpdate();
+      return;
+    }
+  } catch {}
   const fare = calcFare(state.routeInfo.km, state.vehicle);
   const otp = String(Math.floor(1000 + Math.random() * 9000));
   const r = await sb
@@ -1696,10 +1703,23 @@ function showForceUpdateOverlay(info: {
 
 async function checkAppUpdate() {
   try {
-    const res = await fetch(`${VERSION_MANIFEST_URL}?t=${Date.now()}`, { cache: "no-store" });
-    if (!res.ok) return;
-    const data = await res.json();
-    const info = data?.customer;
+    let info: any = null;
+    const dbRes = await sb.from("app_config").select("*").eq("app_key", "customer").maybeSingle();
+    if (dbRes.data) {
+      info = {
+        latestVersion: dbRes.data.latest_version,
+        minSupportedVersion: dbRes.data.min_supported_version,
+        forceUpdate: dbRes.data.force_update,
+        apkUrl: dbRes.data.apk_url,
+        notes: dbRes.data.notes,
+      };
+    } else {
+      const res = await fetch(`${VERSION_MANIFEST_URL}?t=${Date.now()}`, { cache: "no-store" });
+      if (res.ok) {
+        const data = await res.json();
+        info = data?.customer;
+      }
+    }
     if (!info?.latestVersion || !info?.apkUrl) return;
     const belowLatest = compareSemver(APP_VERSION, info.latestVersion) < 0;
     if (!belowLatest) {
