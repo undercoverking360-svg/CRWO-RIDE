@@ -57,6 +57,7 @@ export default function RiderWalletProfile({
   const [upiId, setUpiId] = useState(profile.upi_id ?? "");
   const [saving, setSaving] = useState(false);
   const [savedMsg, setSavedMsg] = useState<string | null>(null);
+  const [chartRange, setChartRange] = useState<"daily" | "weekly" | "monthly" | "yearly">("daily");
 
   const loadRides = useCallback(async (showSpinner = false) => {
     if (showSpinner) setLoading(true);
@@ -218,40 +219,138 @@ export default function RiderWalletProfile({
           ))}
         </div>
 
-        {/* 7-Day Daily Income Chart */}
-        <div className="rounded-3xl border border-slate-800 bg-slate-900/80 p-5">
-          <div className="mb-4 flex items-center justify-between">
-            <h3 className="flex items-center gap-2 text-sm font-bold text-white">
-              <IndianRupee className="h-4 w-4 text-emerald-400" />
-              Last 7 Days Income
-            </h3>
-            <span className="text-[11px] text-slate-400">0% Cut</span>
-          </div>
-          <div className="grid grid-cols-7 items-end gap-2 h-28">
-            {earn.last7Days.map((d) => {
-              const pct = Math.max(8, Math.round((d.amount / maxDayAmt) * 100));
-              return (
-                <div
-                  key={d.label}
-                  className="flex h-full flex-col items-center justify-end gap-1"
-                >
-                  <span className="font-mono text-[10px] text-emerald-300">
-                    {d.amount > 0 ? `₹${d.amount}` : "0"}
-                  </span>
-                  <div
-                    className={`w-full rounded-t-lg transition-all ${
-                      d.amount > 0 ? "bg-emerald-500" : "bg-slate-800"
-                    }`}
-                    style={{ height: `${pct}%` }}
-                  />
-                  <span className="text-[10px] font-semibold text-slate-400">
-                    {d.label}
-                  </span>
+        {/* Earnings Statistics Graph with Daily / Weekly / Monthly / Yearly Filter */}
+        {(() => {
+          const now = new Date();
+          const startOfDay = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+          const startOfWeek = startOfDay - ((now.getDay() + 6) % 7) * 86400000;
+          const completed = rides.filter((r) => r.status === "completed");
+          const buckets: { label: string; amount: number; count: number }[] = [];
+
+          if (chartRange === "daily") {
+            for (let i = 6; i >= 0; i--) {
+              const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() - i);
+              const s = d.getTime();
+              const e = s + 86400000;
+              const items = completed.filter((r) => {
+                const t = new Date(r.completed_at || r.created_at).getTime();
+                return t >= s && t < e;
+              });
+              buckets.push({
+                label: i === 0 ? "Today" : d.toLocaleDateString("en-IN", { weekday: "short" }),
+                amount: items.reduce((a, r) => a + Number(r.fare_amount || 0), 0),
+                count: items.length,
+              });
+            }
+          } else if (chartRange === "weekly") {
+            for (let i = 3; i >= 0; i--) {
+              const s = startOfWeek - i * 7 * 86400000;
+              const e = s + 7 * 86400000;
+              const items = completed.filter((r) => {
+                const t = new Date(r.completed_at || r.created_at).getTime();
+                return t >= s && t < e;
+              });
+              buckets.push({
+                label: i === 0 ? "This Wk" : `W-${i}`,
+                amount: items.reduce((a, r) => a + Number(r.fare_amount || 0), 0),
+                count: items.length,
+              });
+            }
+          } else if (chartRange === "monthly") {
+            for (let i = 5; i >= 0; i--) {
+              const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
+              const s = d.getTime();
+              const e = new Date(d.getFullYear(), d.getMonth() + 1, 1).getTime();
+              const items = completed.filter((r) => {
+                const t = new Date(r.completed_at || r.created_at).getTime();
+                return t >= s && t < e;
+              });
+              buckets.push({
+                label: d.toLocaleDateString("en-IN", { month: "short" }),
+                amount: items.reduce((a, r) => a + Number(r.fare_amount || 0), 0),
+                count: items.length,
+              });
+            }
+          } else {
+            for (let i = 2; i >= 0; i--) {
+              const yr = now.getFullYear() - i;
+              const s = new Date(yr, 0, 1).getTime();
+              const e = new Date(yr + 1, 0, 1).getTime();
+              const items = completed.filter((r) => {
+                const t = new Date(r.completed_at || r.created_at).getTime();
+                return t >= s && t < e;
+              });
+              buckets.push({
+                label: String(yr),
+                amount: items.reduce((a, r) => a + Number(r.fare_amount || 0), 0),
+                count: items.length,
+              });
+            }
+          }
+
+          const maxAmt = Math.max(100, ...buckets.map((b) => b.amount));
+          const rangeTotal = buckets.reduce((a, b) => a + b.amount, 0);
+          const rangeCount = buckets.reduce((a, b) => a + b.count, 0);
+
+          return (
+            <div className="rounded-3xl border border-slate-800 bg-slate-900/80 p-5">
+              <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h3 className="flex items-center gap-2 text-sm font-bold text-white">
+                    <IndianRupee className="h-4 w-4 text-emerald-400" />
+                    Earnings Statistics
+                  </h3>
+                  <p className="text-[11px] text-slate-400">
+                    ₹{rangeTotal} across {rangeCount} rides • 0% Cut
+                  </p>
                 </div>
-              );
-            })}
-          </div>
-        </div>
+                <div className="flex rounded-xl border border-slate-800 bg-slate-950 p-0.5 text-[11px] font-bold">
+                  {(["daily", "weekly", "monthly", "yearly"] as const).map((r) => (
+                    <button
+                      key={r}
+                      type="button"
+                      onClick={() => setChartRange(r)}
+                      className={`rounded-lg px-2.5 py-1 capitalize transition ${
+                        chartRange === r
+                          ? "bg-emerald-500 text-slate-950"
+                          : "text-slate-400 hover:text-white"
+                      }`}
+                    >
+                      {r}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <div
+                className="grid items-end gap-2 h-32"
+                style={{ gridTemplateColumns: `repeat(${buckets.length}, minmax(0, 1fr))` }}
+              >
+                {buckets.map((d) => {
+                  const pct = d.amount > 0 ? Math.max(10, Math.round((d.amount / maxAmt) * 100)) : 4;
+                  return (
+                    <div
+                      key={d.label}
+                      className="flex h-full flex-col items-center justify-end gap-1"
+                    >
+                      <span className="font-mono text-[10px] text-emerald-300">
+                        {d.amount > 0 ? `₹${d.amount}` : "0"}
+                      </span>
+                      <div
+                        className={`w-full max-w-[36px] rounded-t-lg transition-all ${
+                          d.amount > 0 ? "bg-emerald-500" : "bg-slate-800"
+                        }`}
+                        style={{ height: `${pct}%` }}
+                      />
+                      <span className="text-[10px] font-semibold text-slate-400">
+                        {d.label}
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          );
+        })()}
 
         {/* Direct UPI ID Box */}
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-emerald-500/25 bg-slate-900/80 p-4">

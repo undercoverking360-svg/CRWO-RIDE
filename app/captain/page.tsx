@@ -62,6 +62,8 @@ export default function CaptainPage() {
   const [customerProfile, setCustomerProfile] = useState<Profile | null>(null);
 
   const [stats, setStats] = useState({ totalRides: 0, totalEarned: 0 });
+  const [riderRatingStats, setRiderRatingStats] = useState<{ avg: number; count: number } | null>(null);
+  const [ratingModalRideId, setRatingModalRideId] = useState<string | null>(null);
   const [liveGps, setLiveGps] = useState<{ lat: number; lng: number } | null>(null);
   const [gpsStatus, setGpsStatus] = useState<string>("GPS Standby");
   const [togglingOnline, setTogglingOnline] = useState(false);
@@ -91,7 +93,7 @@ export default function CaptainPage() {
   const loadStats = useCallback(async (riderId: string) => {
     const { data } = await supabase
       .from("rides")
-      .select("fare_amount, status")
+      .select("id, fare_amount, status")
       .eq("rider_id", riderId)
       .eq("status", "completed");
 
@@ -101,6 +103,25 @@ export default function CaptainPage() {
         0
       );
       setStats({ totalRides: data.length, totalEarned });
+      const ids = data.map((r: { id: string }) => r.id);
+      if (ids.length > 0) {
+        const { data: rm } = await supabase
+          .from("ride_messages")
+          .select("message")
+          .in("ride_id", ids.slice(0, 100))
+          .neq("sender_id", riderId)
+          .like("message", "__CRWO_RATING__:%");
+        const vals = (rm ?? [])
+          .map((x: { message: string }) => Number(String(x.message).split(":")[1]))
+          .filter((n: number) => n >= 1 && n <= 5);
+        const cnt = vals.length;
+        setRiderRatingStats({
+          avg: cnt > 0 ? vals.reduce((a: number, b: number) => a + b, 0) / cnt : 0,
+          count: cnt,
+        });
+      } else {
+        setRiderRatingStats({ avg: 0, count: 0 });
+      }
     }
   }, []);
 
@@ -338,6 +359,22 @@ export default function CaptainPage() {
       .subscribe();
 
     const pollIncoming = setInterval(async () => {
+      if (activeRide?.id) {
+        const { data: ar } = await supabase
+          .from("rides")
+          .select("*")
+          .eq("id", activeRide.id)
+          .maybeSingle();
+        if (ar) {
+          if (ar.status === "cancelled") {
+            setActiveRide(null);
+            setCustomerProfile(null);
+            setActionError("Customer cancelled the ride.");
+          } else if (ar.status !== activeRide.status) {
+            setActiveRide(ar as Ride);
+          }
+        }
+      }
       if (!isOnline || !isVerified) return;
       const { data } = await supabase
         .from("rides")
@@ -518,12 +555,34 @@ export default function CaptainPage() {
     if (error) {
       setActionError(error.message);
     } else {
+      const doneId = activeRide.id;
       await loadStats(profile.id);
       setActiveRide(null);
       setCustomerProfile(null);
       setShowQrPanel(false);
       setLastCollected({ amount: fareAmt, method });
+      setRatingModalRideId(doneId);
       if (profile.vehicle_type) await loadIncomingRides(profile.vehicle_type);
+    }
+    setActionBusy(false);
+  }
+
+  async function handleCaptainCancelRide() {
+    if (!activeRide || actionBusy) return;
+    setActionBusy(true);
+    setActionError(null);
+    const { error } = await supabase
+      .from("rides")
+      .update({ status: "cancelled" })
+      .eq("id", activeRide.id)
+      .in("status", ["accepted", "arrived"]);
+    if (error) {
+      setActionError(error.message);
+    } else {
+      setActiveRide(null);
+      setCustomerProfile(null);
+      setShowQrPanel(false);
+      if (profile?.vehicle_type) await loadIncomingRides(profile.vehicle_type);
     }
     setActionBusy(false);
   }
@@ -701,6 +760,15 @@ export default function CaptainPage() {
                   {profile.upi_id && (
                     <p className="mt-1 inline-flex items-center gap-1 text-[11px] text-emerald-300">
                       <Wallet className="h-3 w-3" /> UPI: {profile.upi_id}
+                    </p>
+                  )}
+                  {riderRatingStats && (
+                    <p className="mt-1 inline-flex items-center gap-1 rounded-full border border-amber-500/30 bg-amber-500/10 px-2.5 py-0.5 text-[10px] font-bold text-amber-300">
+                      ★{" "}
+                      {riderRatingStats.count > 0
+                        ? `${riderRatingStats.avg.toFixed(1)} (${riderRatingStats.count})`
+                        : "New"}{" "}
+                      • {stats.totalRides} Completed Rides
                     </p>
                   )}
                 </div>
@@ -985,8 +1053,13 @@ export default function CaptainPage() {
                         <p className="text-sm font-bold text-white">
                           {customerProfile.full_name}
                         </p>
+                        {!customerProfile.phone?.trim() && (
+                          <p className="text-[10px] text-slate-400">
+                            Number Hidden (Privacy Mode)
+                          </p>
+                        )}
                       </div>
-                      {customerProfile.phone && (
+                      {customerProfile.phone?.trim() ? (
                         <a
                           href={`tel:${customerProfile.phone}`}
                           className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-500/15 px-3 py-2 text-xs font-bold text-emerald-300 ring-1 ring-emerald-500/30 hover:bg-emerald-500 hover:text-slate-950"
@@ -994,6 +1067,10 @@ export default function CaptainPage() {
                           <Phone className="h-3.5 w-3.5" />
                           {t.rideCall}
                         </a>
+                      ) : (
+                        <span className="rounded-xl border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-[10px] font-bold text-slate-400">
+                          Chat Only
+                        </span>
                       )}
                     </div>
                   )}
@@ -1045,6 +1122,18 @@ export default function CaptainPage() {
                           <Loader2 className="h-4 w-4 animate-spin" />
                         )}
                         {t.capReachedPickup}
+                      </button>
+                    )}
+
+                    {(activeRide.status === "accepted" ||
+                      activeRide.status === "arrived") && (
+                      <button
+                        type="button"
+                        disabled={actionBusy}
+                        onClick={() => void handleCaptainCancelRide()}
+                        className="flex w-full items-center justify-center gap-2 rounded-xl border border-red-500/35 bg-red-500/10 py-2.5 text-xs font-bold text-red-300 transition hover:bg-red-500/20"
+                      >
+                        Cancel Ride
                       </button>
                     )}
 
@@ -1341,6 +1430,45 @@ export default function CaptainPage() {
                 );
               }}
             />
+          </div>
+        </div>
+      )}
+
+      {/* 5-Star Rate Customer Modal */}
+      {ratingModalRideId && profile && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 p-4 backdrop-blur-sm">
+          <div className="w-full max-w-sm rounded-3xl border border-amber-500/35 bg-slate-900 p-6 text-center space-y-4">
+            <h3 className="text-base font-black text-white">Rate Customer</h3>
+            <p className="text-xs text-slate-400">
+              How was your experience with the passenger?
+            </p>
+            <div className="flex justify-center gap-2">
+              {[1, 2, 3, 4, 5].map((n) => (
+                <button
+                  key={n}
+                  type="button"
+                  onClick={async () => {
+                    const rid = ratingModalRideId;
+                    setRatingModalRideId(null);
+                    await supabase.from("ride_messages").insert({
+                      ride_id: rid,
+                      sender_id: profile.id,
+                      message: `__CRWO_RATING__:${n}`,
+                    });
+                  }}
+                  className="h-11 w-11 rounded-2xl border border-amber-400/40 bg-amber-500/10 text-xl font-black text-amber-300 transition hover:bg-amber-400 hover:text-slate-950"
+                >
+                  ★
+                </button>
+              ))}
+            </div>
+            <button
+              type="button"
+              onClick={() => setRatingModalRideId(null)}
+              className="text-xs font-semibold text-slate-400 hover:text-slate-200"
+            >
+              Skip
+            </button>
           </div>
         </div>
       )}

@@ -322,6 +322,8 @@
     activeRide: null,
     assignedOwner: null,
     chatMsgs: [],
+    ownerStats: null,
+    ratedRides: {},
     isFavorite: false,
     riderKyc: null,
     incomingRides: [],
@@ -904,7 +906,7 @@
           '<div id="free-map" class="h-60 w-full cursor-crosshair overflow-hidden rounded-2xl border border-emerald-500/20 bg-slate-900"></div>' +
         '</div>' +
           (own ? '<div class="surface-card rounded-3xl border border-slate-800 bg-slate-900 p-4 space-y-3">' +
-            '<div class="flex items-start justify-between"><div><p class="txt-em text-[10px] font-bold uppercase text-emerald-400">Vehicle Owner</p><h3 class="txt-main text-lg font-bold text-white">' + esc(own.full_name) + '</h3><p class="txt-sub text-xs text-slate-400">' + esc(own.vehicle_number || "") + '</p></div>' +
+            '<div class="flex items-start justify-between"><div><p class="txt-em text-[10px] font-bold uppercase text-emerald-400">Vehicle Owner</p><h3 class="txt-main text-lg font-bold text-white">' + esc(own.full_name) + '</h3><p class="txt-sub text-xs text-slate-400">' + esc(own.vehicle_number || "") + '</p>' + (state.ownerStats ? '<p class="mt-1 inline-flex items-center gap-1 rounded-full border border-amber-500/30 bg-amber-500/10 px-2.5 py-0.5 text-[10px] font-bold text-amber-300">★ ' + (state.ownerStats.count > 0 ? state.ownerStats.avg.toFixed(1) + ' (' + state.ownerStats.count + ')' : 'New') + ' · ' + state.ownerStats.completed + ' Completed Rides</p>' : '') + '</div>' +
             '<button id="btn-fav" type="button" class="rounded-xl border border-pink-500/40 px-3 py-1.5 text-xs font-bold text-pink-400">' + (state.isFavorite ? "♥ Favorite" : "♡ Save Owner") + '</button></div>' +
             '<div class="grid gap-2 sm:grid-cols-2">' +
               (own.phone ? '<a href="tel:' + esc(own.phone) + '" class="rounded-xl border border-emerald-500/30 bg-emerald-500/10 py-2.5 text-center text-xs font-bold text-emerald-400">📞 Call ' + esc(own.phone) + '</a>' : '') +
@@ -919,7 +921,7 @@
             '<div class="flex justify-between"><span class="txt-sub text-slate-400">Company Commission</span><span class="txt-em font-bold text-emerald-400">₹0 (0%)</span></div>' +
             '<div class="flex justify-between border-t border-slate-800 pt-2 text-sm font-black"><span class="txt-main text-white">' + (r.status === "completed" ? "Owner Earned (100%)" : "Pay Direct Cash / UPI") + '</span><span class="txt-em text-emerald-400">₹' + esc(r.fare_amount) + '</span></div>' +
             (r.status === "completed"
-              ? '<button id="btn-new-ride" type="button" class="mt-3 w-full rounded-xl bg-emerald-500 py-3 text-sm font-black text-slate-950">Book Another Ride</button>'
+              ? '<div class="mt-3 rounded-2xl border border-amber-500/30 bg-amber-500/10 p-3 text-center space-y-2"><p class="text-xs font-bold text-amber-300">' + (state.ratedRides[r.id] ? 'Thanks! You rated ' + state.ratedRides[r.id] + '★' : 'Rate Your Owner / Rider') + '</p><div class="flex justify-center gap-2">' + [1,2,3,4,5].map(function (n) { var act = (state.ratedRides[r.id] || 0) >= n; return '<button type="button" data-rate-owner="' + n + '" class="h-9 w-9 rounded-xl border ' + (act ? 'border-amber-400 bg-amber-400 text-slate-950' : 'border-slate-700 bg-slate-950 text-slate-400') + ' text-base font-black">★</button>'; }).join('') + '</div></div><button id="btn-new-ride" type="button" class="mt-3 w-full rounded-xl bg-emerald-500 py-3 text-sm font-black text-slate-950">Book Another Ride</button>'
               : (idx < 3 ? '<button id="btn-cancel-ride" type="button" class="mt-3 w-full rounded-xl border border-red-500/30 bg-red-500/10 py-2.5 text-xs font-bold text-red-400">Cancel Ride</button>' : '')) +
           '</div>' +
           (r.status === "completed" ? helpSupportHtml(r.id, "Ride ₹" + r.fare_amount + " · " + r.pickup_address + " → " + r.drop_address) : '') +
@@ -964,7 +966,7 @@
         '<div class="mx-auto w-full max-w-2xl px-4 py-6 space-y-4">' + cTabs +
           '<form id="cust-prof-form" class="surface-card rounded-3xl border border-slate-800 bg-slate-900 p-5 space-y-3">' +
             '<div class="flex items-center justify-between"><h2 class="txt-main text-base font-bold text-white">Customer Profile</h2><span class="rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-0.5 text-[10px] font-bold text-emerald-300">0% Comm. Member</span></div>' +
-            '<div class="grid gap-3 sm:grid-cols-2"><input name="full_name" required="required" value="' + esc(state.profile.full_name) + '" placeholder="Full Name" class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white"/><input name="phone" required="required" value="' + esc(state.profile.phone) + '" placeholder="Phone" class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white"/></div>' +
+            '<div class="grid gap-3 sm:grid-cols-2"><input name="full_name" required="required" value="' + esc(state.profile.full_name) + '" placeholder="Full Name" class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white"/><input name="phone" value="' + esc(state.profile.phone || localStorage.getItem("crwo_saved_phone_" + state.profile.id) || "") + '" placeholder="Phone" class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white"/></div>' + '<label class="flex cursor-pointer items-start gap-3 rounded-2xl border border-emerald-500/25 bg-slate-950 p-3 text-xs"><input id="chk-cust-hide-phone" type="checkbox"' + (localStorage.getItem("crwo_hide_phone_" + state.profile.id) === "1" || !state.profile.phone ? ' checked="checked"' : '') + ' class="mt-0.5 h-4 w-4 accent-emerald-500"/><div><p class="font-bold text-white">Hide Mobile Number from Riders (Privacy Mode)</p><p class="text-[11px] text-slate-400">ON करने पर राइडर को आपका नंबर और Call बटन नहीं दिखेगा — सिर्फ इन-ऐप चैट काम करेगी।</p></div></label>' +
             '<button type="submit" class="rounded-xl bg-emerald-500 px-4 py-2 text-xs font-bold text-slate-950">Save Profile</button>' +
           '</form>' +
           '<div class="surface-card rounded-3xl border border-slate-800 bg-slate-900 p-5 space-y-2">' +
@@ -1022,8 +1024,8 @@
       '<div class="surface-card rounded-2xl border border-slate-800 bg-slate-900 p-3.5 space-y-2">' +
         '<div class="flex items-center justify-between"><span class="txt-em text-xs font-bold text-emerald-400">💬 In-App Privacy Chat</span><span class="rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10px] text-emerald-400">Free</span></div>' +
         '<div id="chat-list" class="surface-base max-h-40 overflow-y-auto space-y-1.5 rounded-xl bg-slate-950 p-2.5">' +
-          (state.chatMsgs.length === 0 ? '<p class="text-center text-xs text-slate-500">Share pickup landmark here.</p>' :
-            state.chatMsgs.map(function (m) {
+          (state.chatMsgs.filter(function (m) { return String(m.message || '').indexOf('__CRWO_RATING__:') !== 0; }).length === 0 ? '<p class="text-center text-xs text-slate-500">Share pickup landmark here.</p>' :
+            state.chatMsgs.filter(function (m) { return String(m.message || '').indexOf('__CRWO_RATING__:') !== 0; }).map(function (m) {
               var mine = state.profile && m.sender_id === state.profile.id;
               return '<div class="flex ' + (mine ? 'justify-end' : 'justify-start') + '"><span class="max-w-[80%] rounded-xl px-3 py-1.5 text-xs ' + (mine ? 'bg-emerald-500 text-slate-950 font-semibold' : 'surface-muted bg-slate-800 text-white') + '">' + esc(m.message) + '</span></div>';
             }).join("")) +
@@ -1123,7 +1125,8 @@
         '<div class="surface-card rounded-3xl border border-emerald-500/35 bg-slate-900 p-5 space-y-3">' +
           '<div class="flex justify-between"><span class="txt-em text-xs font-bold uppercase text-emerald-400">Active · ' + esc(ar.status) + '</span><span class="txt-em text-xl font-black text-emerald-400">₹' + esc(ar.fare_amount) + '</span></div>' +
           '<div class="surface-base rounded-xl bg-slate-950 p-3 text-xs space-y-1"><p class="txt-em text-emerald-400">● ' + esc(ar.pickup_address) + '</p><p class="txt-main text-white">● ' + esc(ar.drop_address) + ' (' + esc(ar.distance_km) + ' km)</p></div>' +
-          (state.captainCustomer && state.captainCustomer.phone ? '<a href="tel:' + esc(state.captainCustomer.phone) + '" class="block rounded-xl border border-emerald-500/30 bg-emerald-500/10 py-2 text-center text-xs font-bold text-emerald-400">Call ' + esc(state.captainCustomer.full_name) + '</a>' : '') +
+          (state.captainCustomer ? (state.captainCustomer.phone && String(state.captainCustomer.phone).trim() ? '<a href="tel:' + esc(state.captainCustomer.phone) + '" class="block rounded-xl border border-emerald-500/30 bg-emerald-500/10 py-2 text-center text-xs font-bold text-emerald-400">Call ' + esc(state.captainCustomer.full_name) + '</a>' : '<div class="rounded-xl border border-slate-800 bg-slate-950 px-3 py-2 text-center text-xs text-slate-400">' + esc(state.captainCustomer.full_name) + ' · Number Hidden (Privacy Mode • Chat Only)</div>') : '') +
+          ((ar.status === "accepted" || ar.status === "arrived") ? '<button id="btn-cap-cancel-ride" type="button" class="w-full rounded-xl border border-red-500/35 bg-red-500/10 py-2 text-xs font-bold text-red-300">Cancel Ride</button>' : '') +
           '<div class="grid grid-cols-2 gap-2"><a id="btn-cap-sos" href="tel:112" class="rounded-xl border border-red-500/40 bg-red-500/15 py-2 text-center text-xs font-bold text-red-300">🚨 SOS 112 (Log Proof)</a><button id="btn-cap-rep" type="button" class="rounded-xl border border-amber-500/40 bg-amber-500/15 py-2 text-xs font-bold text-amber-300">⚠️ Report Customer</button></div>' +
           ((ar.status === "accepted" || ar.status === "arrived") ? '<a target="_blank" href="' + gmapUrl(ar.pickup_lat, ar.pickup_lng) + '" class="block rounded-xl border border-sky-500/40 bg-sky-500/15 py-2.5 text-center text-xs font-bold text-sky-400">Navigate to Pickup (Google Maps)</a>' : '') +
           (ar.status === "accepted" ? '<button id="btn-arrived" type="button" class="w-full rounded-xl bg-amber-500 py-3 text-sm font-black text-slate-950">Reached Pickup</button>' : '') +
@@ -1597,19 +1600,31 @@
       bCancel.disabled = true;
       bCancel.textContent = "Cancelling...";
       clearInterval(state.ridePollTimer);
-      var res = await sb.from("rides").update({ status: "cancelled" }).eq("id", state.activeRide.id);
+      var res = await sb.from("rides").update({ status: "cancelled" }).eq("id", state.activeRide.id).in("status", ["searching", "accepted", "arrived"]).select("*").maybeSingle();
       if (res.error) {
         bCancel.disabled = false;
         bCancel.textContent = "Cancel Ride";
         toast(res.error.message || "Cancel failed");
         return;
       }
-      state.activeRide = null; state.assignedOwner = null;
+      if (!res.data) { bCancel.disabled = false; bCancel.textContent = "Cancel Ride"; toast("Ride already started — cannot cancel after OTP!"); return; }
+      state.activeRide = null; state.assignedOwner = null; state.ownerStats = null;
       toast("Ride cancelled.");
       render();
     };
     var bNew = document.getElementById("btn-new-ride");
-    if (bNew) bNew.onclick = function () { state.activeRide = null; state.drop = null; state.routeInfo = null; render(); };
+    if (bNew) bNew.onclick = function () { state.activeRide = null; state.assignedOwner = null; state.ownerStats = null; state.drop = null; state.routeInfo = null; render(); };
+    document.querySelectorAll("[data-rate-owner]").forEach(function (rb) {
+      rb.onclick = async function () {
+        if (!state.activeRide || !state.profile) return;
+        var stars = Number(rb.getAttribute("data-rate-owner") || 0);
+        if (stars < 1 || stars > 5 || state.ratedRides[state.activeRide.id]) return;
+        state.ratedRides[state.activeRide.id] = stars;
+        await sb.from("ride_messages").insert({ ride_id: state.activeRide.id, sender_id: state.profile.id, message: "__CRWO_RATING__:" + stars });
+        toast("Rated " + stars + "★ — Thank you!");
+        render();
+      };
+    });
     var bCopy = document.getElementById("btn-copy-upi");
     if (bCopy) bCopy.onclick = function () { navigator.clipboard.writeText(bCopy.getAttribute("data-upi")); toast("UPI ID copied!"); };
     var bFav = document.getElementById("btn-fav");
@@ -1719,13 +1734,37 @@
       var r = await sb.from("rides").update({ status: "started", started_at: new Date().toISOString() }).eq("id", state.activeRide.id).select("*").single();
       if (r.data) { state.activeRide = r.data; render(); }
     };
+    var bCapCancel = document.getElementById("btn-cap-cancel-ride");
+    if (bCapCancel) bCapCancel.onclick = async function () {
+      if (!state.activeRide) return;
+      var res = await sb.from("rides").update({ status: "cancelled" }).eq("id", state.activeRide.id).in("status", ["accepted", "arrived"]);
+      if (res.error) { toast(res.error.message); return; }
+      state.activeRide = null; state.captainCustomer = null; state.showCapQr = false;
+      toast("Ride cancelled.");
+      await loadCaptainData(); render();
+    };
     var bCompCash = document.getElementById("btn-complete-cash");
     if (bCompCash) bCompCash.onclick = async function () {
+      var doneId = state.activeRide.id;
       var amt = Number(state.activeRide.fare_amount || 0);
-      var res = await sb.from("rides").update({ status: "completed", completed_at: new Date().toISOString() }).eq("id", state.activeRide.id);
+      var res = await sb.from("rides").update({ status: "completed", completed_at: new Date().toISOString() }).eq("id", doneId);
       if (res.error) { toast(res.error.message); return; }
       state.activeRide = null; state.captainCustomer = null; state.showCapQr = false; state.lastCollected = { amount: amt, method: "Cash / UPI" };
       await loadCaptainData(); render();
+      var rm = document.getElementById("crwo-modal");
+      if (rm && state.profile) {
+        rm.classList.remove("hidden");
+        rm.innerHTML = '<div class="surface-card w-full max-w-sm rounded-3xl border border-amber-500/35 bg-slate-900 p-5 text-center space-y-4"><h3 class="text-base font-black text-white">Rate Customer</h3><p class="text-xs text-slate-400">How was your experience?</p><div class="flex justify-center gap-2">' + [1,2,3,4,5].map(function(n){ return '<button type="button" data-rate-cust="' + n + '" class="h-10 w-10 rounded-xl border border-amber-400/40 bg-amber-500/10 text-lg font-black text-amber-300">★</button>'; }).join('') + '</div><button id="rc-skip-web" type="button" class="text-xs text-slate-400">Skip</button></div>';
+        var sk = document.getElementById("rc-skip-web"); if (sk) sk.onclick = function () { rm.classList.add("hidden"); };
+        rm.querySelectorAll("[data-rate-cust]").forEach(function (rb) {
+          rb.onclick = async function () {
+            var st = Number(rb.getAttribute("data-rate-cust") || 5);
+            await sb.from("ride_messages").insert({ ride_id: doneId, sender_id: state.profile.id, message: "__CRWO_RATING__:" + st });
+            rm.classList.add("hidden");
+            toast("Customer rated " + st + "★!");
+          };
+        });
+      }
     };
     var bCapQr = document.getElementById("btn-cap-qr");
     if (bCapQr) bCapQr.onclick = function () { state.showCapQr = true; render(); };
@@ -1768,12 +1807,23 @@
       b.onclick = async function () { await sb.from("favorite_riders").delete().eq("id", b.getAttribute("data-delfav")); await loadCustomerExtras(); render(); };
     });
     var cpf = document.getElementById("cust-prof-form");
-    if (cpf) cpf.onsubmit = async function (e) {
-      e.preventDefault();
-      var fd = new FormData(cpf);
-      var r = await sb.from("profiles").update({ full_name: String(fd.get("full_name")).trim(), phone: String(fd.get("phone")).trim() }).eq("id", state.profile.id).select("*").single();
-      if (r.data) { state.profile = r.data; toast("Profile updated!"); render(); }
-    };
+    if (cpf) {
+      var saveCustProf = async function (fullName, rawPhone, hidePh) {
+        if (rawPhone) localStorage.setItem("crwo_saved_phone_" + state.profile.id, rawPhone);
+        localStorage.setItem("crwo_hide_phone_" + state.profile.id, hidePh ? "1" : "0");
+        sb.auth.updateUser({ data: { phone: rawPhone, hide_phone: hidePh } }).catch(function () {});
+        var r = await sb.from("profiles").update({ full_name: fullName, phone: hidePh ? "" : rawPhone }).eq("id", state.profile.id).select("*").single();
+        if (r.data) { state.profile = r.data; toast(hidePh ? "Privacy Mode ON — Number hidden!" : "Profile updated!"); render(); }
+      };
+      var chkP = document.getElementById("chk-cust-hide-phone");
+      if (chkP) chkP.onchange = function () { var fd = new FormData(cpf); void saveCustProf(String(fd.get("full_name") || state.profile.full_name || "").trim(), String(fd.get("phone") || "").trim(), chkP.checked); };
+      cpf.onsubmit = async function (e) {
+        e.preventDefault();
+        var fd = new FormData(cpf);
+        var hp = Boolean((document.getElementById("chk-cust-hide-phone") || {}).checked);
+        await saveCustProf(String(fd.get("full_name") || "").trim(), String(fd.get("phone") || "").trim(), hp);
+      };
+    }
     var capPf = document.getElementById("cap-prof-form");
     if (capPf) capPf.onsubmit = async function (e) {
       e.preventDefault();
@@ -2253,6 +2303,7 @@
       if (pl.new.rider_id) {
         var o = await sb.from("profiles").select("*").eq("id", pl.new.rider_id).maybeSingle();
         state.assignedOwner = o.data;
+        if (!state.ownerStats) { sb.from('rides').select('id').eq('rider_id', pl.new.rider_id).eq('status', 'completed').limit(200).then(function (cr) { var ids = (cr.data || []).map(function (x) { return x.id; }); if (!ids.length) { state.ownerStats = { avg: 0, count: 0, completed: 0 }; render(); return; } sb.from('ride_messages').select('message').in('ride_id', ids.slice(0, 100)).neq('sender_id', pl.new.rider_id).like('message', '__CRWO_RATING__:%').then(function (rm) { var vals = (rm.data || []).map(function (x) { return Number(String(x.message).split(':')[1]); }).filter(function (n) { return n >= 1 && n <= 5; }); var c = vals.length; state.ownerStats = { avg: c ? vals.reduce(function(a,b){return a+b;},0)/c : 0, count: c, completed: ids.length }; render(); }); }); }
         subscribeOwnerLive(pl.new.rider_id);
         await loadChat(rideId);
       }

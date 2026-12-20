@@ -54,7 +54,19 @@ export default function CustomerPanelExtras({
   const [queryRide, setQueryRide] = useState<Ride | null>(null);
 
   const [fullName, setFullName] = useState(profile.full_name);
-  const [phone, setPhone] = useState(profile.phone);
+  const [phone, setPhone] = useState(() => {
+    if (profile.phone) return profile.phone;
+    if (typeof window !== "undefined") {
+      return localStorage.getItem(`crwo_saved_phone_${profile.id}`) || "";
+    }
+    return "";
+  });
+  const [hidePhone, setHidePhone] = useState(() => {
+    if (typeof window !== "undefined" && localStorage.getItem(`crwo_hide_phone_${profile.id}`) === "1") {
+      return true;
+    }
+    return !profile.phone;
+  });
   const [saving, setSaving] = useState(false);
   const [savedMsg, setSavedMsg] = useState<string | null>(null);
 
@@ -85,20 +97,27 @@ export default function CustomerPanelExtras({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [profile.id]);
 
-  async function saveProfile(e: React.FormEvent) {
-    e.preventDefault();
+  async function saveProfile(e?: React.FormEvent, nextHide?: boolean) {
+    if (e) e.preventDefault();
+    const effectiveHide = nextHide !== undefined ? nextHide : hidePhone;
     setSaving(true);
     setSavedMsg(null);
+    const rawPhone = phone.trim();
+    if (typeof window !== "undefined") {
+      if (rawPhone) localStorage.setItem(`crwo_saved_phone_${profile.id}`, rawPhone);
+      localStorage.setItem(`crwo_hide_phone_${profile.id}`, effectiveHide ? "1" : "0");
+    }
+    await supabase.auth.updateUser({ data: { phone: rawPhone, hide_phone: effectiveHide } }).catch(() => {});
     const { data, error } = await supabase
       .from("profiles")
-      .update({ full_name: fullName.trim(), phone: phone.trim() })
+      .update({ full_name: fullName.trim(), phone: effectiveHide ? "" : rawPhone })
       .eq("id", profile.id)
       .select("*")
       .single();
     setSaving(false);
     if (!error && data) {
       onProfileUpdated(data as Profile);
-      setSavedMsg("Profile updated!");
+      setSavedMsg(effectiveHide ? "Privacy Mode ON — Number hidden!" : "Profile updated!");
       setTimeout(() => setSavedMsg(null), 2500);
     }
   }
@@ -287,13 +306,32 @@ export default function CustomerPanelExtras({
               Phone Number
             </label>
             <input
-              required
               value={phone}
               onChange={(e) => setPhone(e.target.value)}
+              placeholder="10-digit mobile number"
               className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white outline-none focus:border-emerald-500"
             />
           </div>
         </div>
+
+        <label className={`flex cursor-pointer items-start gap-3 rounded-2xl border p-3 ${hidePhone ? "border-emerald-500/50 bg-emerald-500/10" : "border-slate-800 bg-slate-950"}`}>
+          <input
+            type="checkbox"
+            checked={hidePhone}
+            onChange={(e) => {
+              const checked = e.target.checked;
+              setHidePhone(checked);
+              void saveProfile(undefined, checked);
+            }}
+            className="mt-0.5 h-4 w-4 rounded accent-emerald-500"
+          />
+          <div className="text-xs leading-snug">
+            <p className="font-bold text-white">Hide Mobile Number from Riders (Privacy Mode)</p>
+            <p className="mt-0.5 text-[11px] text-slate-400">
+              ON करने पर राइडर को आपका नंबर और Call बटन नहीं दिखेगा — सिर्फ सुरक्षित इन-ऐप चैट काम करेगी।
+            </p>
+          </div>
+        </label>
 
         <div className="flex items-center justify-between gap-3">
           {savedMsg ? (

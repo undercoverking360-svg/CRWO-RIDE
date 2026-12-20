@@ -118,6 +118,8 @@ export default function RidePage() {
   // Active ride & owner info
   const [activeRide, setActiveRide] = useState<Ride | null>(null);
   const [assignedOwner, setAssignedOwner] = useState<Profile | null>(null);
+  const [ownerStats, setOwnerStats] = useState<{ avg: number; count: number; completed: number } | null>(null);
+  const [ratedRides, setRatedRides] = useState<Record<string, number>>({});
   const [isFavorite, setIsFavorite] = useState(false);
   const [favBusy, setFavBusy] = useState(false);
   const [upiCopied, setUpiCopied] = useState(false);
@@ -159,6 +161,29 @@ export default function RidePage() {
       ]);
       if (ownerData) setAssignedOwner(ownerData as Profile);
       setIsFavorite(Boolean(favData));
+      const { data: compRides } = await supabase
+        .from("rides")
+        .select("id")
+        .eq("rider_id", riderId)
+        .eq("status", "completed")
+        .limit(200);
+      const ids = (compRides ?? []).map((x: { id: string }) => x.id);
+      let avg = 0;
+      let cnt = 0;
+      if (ids.length > 0) {
+        const { data: rm } = await supabase
+          .from("ride_messages")
+          .select("message")
+          .in("ride_id", ids.slice(0, 100))
+          .neq("sender_id", riderId)
+          .like("message", "__CRWO_RATING__:%");
+        const vals = (rm ?? [])
+          .map((x: { message: string }) => Number(String(x.message).split(":")[1]))
+          .filter((n: number) => n >= 1 && n <= 5);
+        cnt = vals.length;
+        avg = cnt > 0 ? vals.reduce((a: number, b: number) => a + b, 0) / cnt : 0;
+      }
+      setOwnerStats({ avg, count: cnt, completed: ids.length });
     },
     []
   );
@@ -423,9 +448,16 @@ export default function RidePage() {
     };
   }, [assignedOwnerId]);
 
-  // Auto-return customer to fresh booking screen 6s after ride completes
+  // Auto-return customer to fresh booking screen 6s after ride completes, or immediately if cancelled
   const activeRideStatus = activeRide?.status;
   useEffect(() => {
+    if (activeRideStatus === "cancelled") {
+      setActiveRide(null);
+      setAssignedOwner(null);
+      setOwnerStats(null);
+      setActionError("Ride was cancelled.");
+      return;
+    }
     if (activeRideStatus !== "completed") return;
     const timer = setTimeout(() => {
       setActiveRide(null);
@@ -493,18 +525,34 @@ export default function RidePage() {
     if (!activeRide || cancelling) return;
     setCancelling(true);
     setActionError(null);
-    const { error } = await supabase
+    const { data, error } = await supabase
       .from("rides")
       .update({ status: "cancelled" })
-      .eq("id", activeRide.id);
+      .eq("id", activeRide.id)
+      .in("status", ["searching", "accepted", "arrived"])
+      .select("*")
+      .maybeSingle();
 
     if (error) {
       setActionError(error.message);
+    } else if (!data) {
+      setActionError("Ride already started — cannot cancel after OTP verification.");
     } else {
       setActiveRide(null);
       setAssignedOwner(null);
+      setOwnerStats(null);
     }
     setCancelling(false);
+  }
+
+  async function handleRateOwner(stars: number) {
+    if (!activeRide || !profile || ratedRides[activeRide.id]) return;
+    setRatedRides((prev) => ({ ...prev, [activeRide.id]: stars }));
+    await supabase.from("ride_messages").insert({
+      ride_id: activeRide.id,
+      sender_id: profile.id,
+      message: `__CRWO_RATING__:${stars}`,
+    });
   }
 
   async function handleToggleFavorite() {
@@ -733,6 +781,15 @@ export default function RidePage() {
                         {assignedOwner.vehicle_number ?? "Verified"}
                       </span>
                     </p>
+                    {ownerStats && (
+                      <p className="mt-1.5 inline-flex items-center gap-1.5 rounded-full border border-amber-500/30 bg-amber-500/10 px-2.5 py-0.5 text-[11px] font-bold text-amber-300">
+                        ★{" "}
+                        {ownerStats.count > 0
+                          ? `${ownerStats.avg.toFixed(1)} (${ownerStats.count})`
+                          : "New"}{" "}
+                        • {ownerStats.completed} Completed Rides
+                      </p>
+                    )}
                   </div>
 
                   <button
@@ -870,13 +927,41 @@ export default function RidePage() {
               </div>
 
               {activeRide.status === "completed" ? (
-                <button
-                  type="button"
-                  onClick={handleResetNewRide}
-                  className="mt-4 w-full rounded-xl bg-emerald-500 py-3 text-sm font-bold text-slate-950 transition hover:bg-emerald-400"
-                >
-                  {t.rideBookNew}
-                </button>
+                <div className="mt-4 space-y-3">
+                  <div className="rounded-2xl border border-amber-500/30 bg-amber-500/10 p-3.5 text-center space-y-2">
+                    <p className="text-xs font-bold text-amber-300">
+                      {ratedRides[activeRide.id]
+                        ? `Thanks! You rated ${ratedRides[activeRide.id]}★`
+                        : "Rate Your Owner / Rider"}
+                    </p>
+                    <div className="flex justify-center gap-2">
+                      {[1, 2, 3, 4, 5].map((n) => {
+                        const active = (ratedRides[activeRide.id] ?? 0) >= n;
+                        return (
+                          <button
+                            key={n}
+                            type="button"
+                            onClick={() => void handleRateOwner(n)}
+                            className={`h-9 w-9 rounded-xl border text-base font-black transition ${
+                              active
+                                ? "border-amber-400 bg-amber-400 text-slate-950"
+                                : "border-slate-700 bg-slate-950 text-slate-400 hover:border-amber-400/60"
+                            }`}
+                          >
+                            ★
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={handleResetNewRide}
+                    className="w-full rounded-xl bg-emerald-500 py-3 text-sm font-bold text-slate-950 transition hover:bg-emerald-400"
+                  >
+                    {t.rideBookNew}
+                  </button>
+                </div>
               ) : (
                 ["searching", "accepted", "arrived"].includes(
                   activeRide.status

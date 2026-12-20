@@ -117,12 +117,14 @@ export default function RideChat({
       </div>
 
       <div className="mb-2.5 max-h-44 space-y-2 overflow-y-auto rounded-xl bg-slate-900/80 p-2.5">
-        {messages.length === 0 ? (
+        {messages.filter((m) => !m.message.startsWith("__CRWO_RATING__:")).length === 0 ? (
           <p className="py-4 text-center text-xs text-slate-500">
             {t.chatEmpty}
           </p>
         ) : (
-          messages.map((msg) => {
+          messages
+            .filter((m) => !m.message.startsWith("__CRWO_RATING__:"))
+            .map((msg) => {
             const mine = msg.sender_id === currentUserId;
             return (
               <div
