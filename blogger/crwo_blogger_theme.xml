@@ -19,7 +19,17 @@
 
   <style type='text/css'>
   /*<![CDATA[*/
-    html, body { background: #020617; color: #f1f5f9; scroll-behavior: smooth; color-scheme: dark; }
+    html, body { background: #020617; color: #f1f5f9; scroll-behavior: smooth; color-scheme: dark; margin: 0; padding: 0; overflow-x: hidden; width: 100%; }
+    #crwo-root { width: 100%; margin: 0; padding: 0; }
+    button, a[href], [role="button"], select {
+      cursor: pointer;
+      touch-action: manipulation;
+      -webkit-tap-highlight-color: transparent;
+      transition: transform 0.14s cubic-bezier(0.22, 1, 0.36, 1), background-color 0.18s ease, border-color 0.18s ease, box-shadow 0.18s ease, opacity 0.15s ease;
+    }
+    button:active, a[href]:active, [role="button"]:active { transform: scale(0.96); }
+    @keyframes crwo-fade-up { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: translateY(0); } }
+    .crwo-anim-in { animation: crwo-fade-up 0.22s ease-out; }
     input:-webkit-autofill, input:-webkit-autofill:hover, input:-webkit-autofill:focus {
       -webkit-box-shadow: 0 0 0 1000px #020617 inset !important;
       -webkit-text-fill-color: #f8fafc !important;
@@ -429,7 +439,7 @@
     ];
     return (
       '<header class="surface-base sticky top-0 z-50 border-b border-emerald-500/15 bg-slate-950/90 backdrop-blur-lg">' +
-        '<div class="mx-auto flex h-14 max-w-6xl items-center justify-between gap-2 px-3 sm:px-4">' +
+        '<div class="flex h-14 w-full items-center justify-between gap-2 px-3 sm:px-6">' +
           '<a href="#/" class="flex items-center gap-2 shrink-0">' +
             '<span class="flex h-8 w-8 items-center justify-center rounded-xl bg-emerald-500 text-slate-950 font-black shadow-lg shadow-emerald-500/25"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M13 2L3 14h7l-1 8 10-12h-7l1-8z"/></svg></span>' +
             '<span class="leading-tight"><span class="txt-main block text-sm font-black tracking-tight text-white">CRWO</span><span class="hidden text-[10px] font-medium text-emerald-400 sm:block">0% Commission</span></span>' +
@@ -467,7 +477,7 @@
     var tagline = state.lang === "hi" ? "वाहन मालिकों के साथ कमीशन-मुक्त सवारी" : "Commission-free Ride With Owners";
     return (
       '<footer class="surface-base mt-auto border-t border-slate-800/80 bg-slate-950/95">' +
-        '<div class="mx-auto max-w-6xl px-4 py-8">' +
+        '<div class="w-full px-3 py-6 sm:px-6">' +
           '<div class="flex flex-col items-start justify-between gap-6 sm:flex-row sm:items-center">' +
             '<div class="flex items-center gap-2.5">' +
               '<span class="flex h-8 w-8 items-center justify-center rounded-xl bg-emerald-500 text-slate-950 text-sm font-black">⚡</span>' +
@@ -550,9 +560,9 @@
       '<section class="hero-wrap relative overflow-hidden border-b border-emerald-500/15">' +
         '<div class="absolute inset-0 bg-cover bg-center" style="background-image:url(\'' + CONFIG.HERO_IMG + '\')"></div>' +
         '<div class="absolute inset-0 bg-gradient-to-r from-slate-950 via-slate-950/90 to-slate-950/45"></div>' +
-        '<div class="relative z-10 mx-auto max-w-6xl px-4 pb-16 pt-20 sm:pb-24 sm:pt-28">' +
-          '<div class="max-w-2xl">' +
-            '<span class="inline-flex items-center gap-2 rounded-full border border-emerald-400/30 bg-emerald-500/15 px-3.5 py-1 text-xs font-semibold text-emerald-300">● ' + esc(t.heroBadge) + '</span>' +
+        '<div class="relative z-10 w-full px-3 pb-10 pt-8 sm:px-6 sm:pb-14 sm:pt-12">' +
+          '<div class="max-w-2xl crwo-anim-in">' +
+            '<span class="inline-flex items-center gap-2 rounded-full border border-emerald-400/30 bg-emerald-500/15 px-3.5 py-1 text-xs font-semibold text-emerald-300"><span class="h-2 w-2 rounded-full bg-emerald-400 animate-pulse"></span> ' + esc(t.heroBadge) + '</span>' +
             '<h1 class="txt-hero mt-5 text-4xl font-black leading-[1.08] tracking-tight sm:text-6xl">' + esc(t.heroTitle) + '</h1>' +
             '<p class="txt-hero-sub mt-5 max-w-xl text-base leading-relaxed sm:text-lg">' + esc(t.heroDesc) + '</p>' +
             '<div class="mt-8 flex flex-col gap-3 sm:flex-row">' +
@@ -568,8 +578,8 @@
         '</div>' +
       '</section>' +
 
-      '<section class="surface-base border-b border-slate-800/70 py-16">' +
-        '<div class="mx-auto grid max-w-6xl items-center gap-8 px-4 lg:grid-cols-12">' +
+      '<section class="surface-base border-b border-slate-800/70 py-10 sm:py-12">' +
+        '<div class="grid w-full items-center gap-8 px-3 sm:px-6 lg:grid-cols-12">' +
           '<div class="lg:col-span-5">' +
             '<p class="txt-em text-xs font-bold uppercase tracking-wider text-emerald-400">' + esc(t.calcEyebrow) + '</p>' +
             '<h2 class="txt-main mt-2 text-3xl font-black text-white">' + esc(t.calcTitle) + '</h2>' +
@@ -604,8 +614,8 @@
         '</div>' +
       '</section>' +
 
-      '<section class="surface-base border-b border-slate-800/70 py-16">' +
-        '<div class="mx-auto grid max-w-6xl items-center gap-10 px-4 lg:grid-cols-12">' +
+      '<section class="surface-base border-b border-slate-800/70 py-10 sm:py-12">' +
+        '<div class="grid w-full items-center gap-10 px-3 sm:px-6 lg:grid-cols-12">' +
           '<div class="lg:col-span-5"><img alt="CRWO Verified Owner" class="h-[340px] w-full rounded-3xl border border-emerald-500/20 object-cover shadow-2xl" src="' + CONFIG.OWNER_IMG + '"/></div>' +
           '<div class="lg:col-span-7">' +
             '<p class="txt-em text-xs font-bold uppercase tracking-wider text-emerald-400">' + esc(t.howEyebrow) + '</p>' +
@@ -1122,7 +1132,7 @@
     else if (state.route === "/terms") body = infoPageView("terms");
     else body = landingView();
 
-    root.innerHTML = headerHtml() + '<main class="flex-1">' + body + '</main>' + footerHtml();
+    root.innerHTML = headerHtml() + '<main class="flex-1 crwo-anim-in">' + body + '</main>' + footerHtml();
     bindEvents();
     if (state.route === "/ride" && state.profile) setTimeout(mountMap, 50);
   }

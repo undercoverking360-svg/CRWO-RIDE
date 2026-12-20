@@ -21,6 +21,26 @@ body {
   color: #f1f5f9;
   color-scheme: dark;
   scroll-behavior: smooth;
+  margin: 0;
+  padding: 0;
+}
+
+button,
+a[href],
+[role="button"],
+select {
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+  transition: transform 0.14s cubic-bezier(0.22, 1, 0.36, 1),
+    background-color 0.18s ease, border-color 0.18s ease,
+    box-shadow 0.18s ease, opacity 0.15s ease;
+}
+
+button:active,
+a[href]:active,
+[role="button"]:active {
+  transform: scale(0.96);
 }
 
 /* =====================================================================
