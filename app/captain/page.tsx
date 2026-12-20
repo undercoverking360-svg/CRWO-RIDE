@@ -39,95 +39,12 @@ import {
 } from "@/lib/supabase";
 import { formatIndianDate, getMissingOptionalDocs } from "@/lib/kyc";
 import { getGoogleMapsNavUrl } from "@/lib/maps";
-
-let sharedAudioCtx: AudioContext | null = null;
-
-function getSharedAudioCtx(): AudioContext | null {
-  if (typeof window === "undefined") return null;
-  const AudioCtx =
-    window.AudioContext ||
-    (window as unknown as { webkitAudioContext: typeof AudioContext })
-      .webkitAudioContext;
-  if (!AudioCtx) return null;
-  if (!sharedAudioCtx) sharedAudioCtx = new AudioCtx();
-  if (sharedAudioCtx.state === "suspended") void sharedAudioCtx.resume();
-  return sharedAudioCtx;
-}
-
-let ringTimer: ReturnType<typeof setInterval> | null = null;
-let ringStopTimer: ReturnType<typeof setTimeout> | null = null;
-
-function stopIncomingRingtone() {
-  if (ringTimer) {
-    clearInterval(ringTimer);
-    ringTimer = null;
-  }
-  if (ringStopTimer) {
-    clearTimeout(ringStopTimer);
-    ringStopTimer = null;
-  }
-}
-
-function playOnlineClickTone() {
-  try {
-    const ctx = getSharedAudioCtx();
-    if (!ctx) return;
-    const t0 = ctx.currentTime;
-    const osc = ctx.createOscillator();
-    const gain = ctx.createGain();
-    osc.type = "sine";
-    osc.frequency.setValueAtTime(880, t0);
-    osc.frequency.exponentialRampToValueAtTime(1180, t0 + 0.08);
-    gain.gain.setValueAtTime(0.001, t0);
-    gain.gain.exponentialRampToValueAtTime(0.28, t0 + 0.015);
-    gain.gain.exponentialRampToValueAtTime(0.001, t0 + 0.14);
-    osc.connect(gain);
-    gain.connect(ctx.destination);
-    osc.start(t0);
-    osc.stop(t0 + 0.15);
-  } catch {
-    // Ignore audio restriction
-  }
-}
-
-function strikeTempleBell() {
-  try {
-    const ctx = getSharedAudioCtx();
-    if (!ctx) return;
-
-    const harmonics = [
-      { freq: 528, amp: 0.45, decay: 1.5 },
-      { freq: 1056, amp: 0.28, decay: 1.2 },
-      { freq: 1584, amp: 0.16, decay: 0.9 },
-      { freq: 2112, amp: 0.1, decay: 0.6 },
-      { freq: 2640, amp: 0.06, decay: 0.4 },
-    ];
-
-    const t0 = ctx.currentTime;
-    harmonics.forEach((h) => {
-      const osc = ctx.createOscillator();
-      const gain = ctx.createGain();
-      osc.type = "sine";
-      osc.frequency.setValueAtTime(h.freq, t0);
-      gain.gain.setValueAtTime(0.001, t0);
-      gain.gain.exponentialRampToValueAtTime(h.amp, t0 + 0.012);
-      gain.gain.exponentialRampToValueAtTime(0.0008, t0 + h.decay);
-      osc.connect(gain);
-      gain.connect(ctx.destination);
-      osc.start(t0);
-      osc.stop(t0 + h.decay + 0.05);
-    });
-  } catch {
-    // Ignore autoplay restriction if user hasn't interacted yet
-  }
-}
-
-function startIncomingRingtone() {
-  stopIncomingRingtone();
-  strikeTempleBell();
-  ringTimer = setInterval(strikeTempleBell, 1250);
-  ringStopTimer = setTimeout(stopIncomingRingtone, 15000);
-}
+import {
+  playOnlineTapTone,
+  startIncomingBellRingtone,
+  stopIncomingBellRingtone,
+  unlockRingtoneAudio,
+} from "@/lib/ringtone";
 
 export default function CaptainPage() {
   const { t } = useLanguage();
@@ -165,7 +82,7 @@ export default function CaptainPage() {
 
   useEffect(() => {
     const unlock = () => {
-      getSharedAudioCtx();
+      unlockRingtoneAudio();
     };
     window.addEventListener("pointerdown", unlock, { once: true });
     return () => window.removeEventListener("pointerdown", unlock);
@@ -397,7 +314,7 @@ export default function CaptainPage() {
                   : [newRide, ...prev]
               );
               if (soundRef.current && isOnline && isVerified) {
-                startIncomingRingtone();
+                startIncomingBellRingtone();
               }
             }
           } else if (payload.eventType === "UPDATE") {
@@ -419,7 +336,27 @@ export default function CaptainPage() {
       )
       .subscribe();
 
+    const pollIncoming = setInterval(async () => {
+      if (!isOnline || !isVerified) return;
+      const { data } = await supabase
+        .from("rides")
+        .select("*")
+        .eq("status", "searching")
+        .eq("vehicle_type", vehicleType)
+        .order("created_at", { ascending: false });
+      if (data) {
+        setIncomingRides((prev) => {
+          const next = data as Ride[];
+          const prevIds = new Set(prev.map((x) => x.id));
+          const hasNew = next.some((x) => !prevIds.has(x.id));
+          if (hasNew && soundRef.current) startIncomingBellRingtone();
+          return next;
+        });
+      }
+    }, 3000);
+
     return () => {
+      clearInterval(pollIncoming);
       supabase.removeChannel(channel);
     };
   }, [vehicleType, isOnline, isVerified]);
@@ -442,10 +379,11 @@ export default function CaptainPage() {
     } else if (data) {
       setProfile(data as Profile);
       if (nextState && data.vehicle_type) {
-        if (soundEnabled) playOnlineClickTone();
+        unlockRingtoneAudio();
+        if (soundEnabled) playOnlineTapTone();
         await loadIncomingRides(data.vehicle_type);
       } else {
-        stopIncomingRingtone();
+        stopIncomingBellRingtone();
         setGpsStatus("Offline");
       }
     }
@@ -455,7 +393,7 @@ export default function CaptainPage() {
   // Race-condition safe Accept (.eq('status', 'searching'))
   async function handleAcceptRide(ride: Ride) {
     if (!profile || acceptingId) return;
-    stopIncomingRingtone();
+    stopIncomingBellRingtone();
     setActionError(null);
     setAcceptingId(ride.id);
 
@@ -736,8 +674,9 @@ export default function CaptainPage() {
                     onClick={() => {
                       const next = !soundEnabled;
                       setSoundEnabled(next);
-                      if (next) playOnlineClickTone();
-                      else stopIncomingRingtone();
+                      unlockRingtoneAudio();
+                      if (next) playOnlineTapTone();
+                      else stopIncomingBellRingtone();
                     }}
                     title="Toggle Beep Alert"
                     className={`flex h-10 w-10 items-center justify-center rounded-xl border transition ${
@@ -1242,7 +1181,7 @@ export default function CaptainPage() {
                         <button
                           type="button"
                           onClick={() => {
-                            stopIncomingRingtone();
+                            stopIncomingBellRingtone();
                             setRejectedIds((prev) =>
                               prev.includes(ride.id) ? prev : [...prev, ride.id]
                             );

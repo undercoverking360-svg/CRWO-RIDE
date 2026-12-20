@@ -382,49 +382,64 @@
   }
   window.addEventListener("pointerdown", function () { getAudioCtx(); }, { once: true });
 
-  var ringTimer = null, ringStopTimer = null;
+  var cachedBellUrl = null, activeBellAudio = null, ringStopTimer = null;
+  function getBellWavUrl() {
+    if (cachedBellUrl) return cachedBellUrl;
+    var sr = 16000, ns = Math.floor(sr * 1.6), buf = new ArrayBuffer(44 + ns * 2), v = new DataView(buf);
+    function ws(o, s) { for (var i = 0; i < s.length; i++) v.setUint8(o + i, s.charCodeAt(i)); }
+    ws(0, "RIFF"); v.setUint32(4, 36 + ns * 2, true); ws(8, "WAVE"); ws(12, "fmt ");
+    v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+    v.setUint32(24, sr, true); v.setUint32(28, sr * 2, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true);
+    ws(36, "data"); v.setUint32(40, ns * 2, true);
+    var hm = [{ f: 587.33, a: 0.5, d: 3.2 }, { f: 1174.66, a: 0.3, d: 4.5 }, { f: 1762, a: 0.16, d: 6.0 }, { f: 2349.32, a: 0.1, d: 7.5 }];
+    for (var i = 0; i < ns; i++) {
+      var t = i / sr, smp = 0;
+      [0, 0.65].forEach(function (st) {
+        var dt = t - st;
+        if (dt >= 0) {
+          var atk = Math.min(1, dt / 0.008);
+          hm.forEach(function (h) { smp += Math.sin(2 * Math.PI * h.f * dt) * h.a * atk * Math.exp(-h.d * dt); });
+        }
+      });
+      var cl = Math.max(-0.98, Math.min(0.98, smp));
+      v.setInt16(44 + i * 2, Math.round(cl * 32767), true);
+    }
+    cachedBellUrl = URL.createObjectURL(new Blob([buf], { type: "audio/wav" }));
+    return cachedBellUrl;
+  }
+  function unlockBellAudio() {
+    try {
+      if (!activeBellAudio) { activeBellAudio = new Audio(getBellWavUrl()); activeBellAudio.volume = 1.0; }
+      activeBellAudio.muted = true;
+      var p = activeBellAudio.play();
+      if (p && p.then) p.then(function () { activeBellAudio.pause(); activeBellAudio.currentTime = 0; activeBellAudio.muted = false; }).catch(function () { activeBellAudio.muted = false; });
+    } catch (e) {}
+  }
+  window.addEventListener("pointerdown", function () { getAudioCtx(); unlockBellAudio(); }, { once: true });
+
   function stopRingtone() {
-    if (ringTimer) { clearInterval(ringTimer); ringTimer = null; }
     if (ringStopTimer) { clearTimeout(ringStopTimer); ringStopTimer = null; }
+    if (activeBellAudio) { activeBellAudio.pause(); activeBellAudio.currentTime = 0; activeBellAudio.loop = false; }
   }
   function playOnlineTone() {
     try {
+      unlockBellAudio();
       var ctx = getAudioCtx();
       if (!ctx) return;
       var t0 = ctx.currentTime, o = ctx.createOscillator(), g = ctx.createGain();
       o.type = "sine"; o.frequency.setValueAtTime(880, t0); o.frequency.exponentialRampToValueAtTime(1180, t0 + 0.08);
-      g.gain.setValueAtTime(0.001, t0); g.gain.exponentialRampToValueAtTime(0.28, t0 + 0.015); g.gain.exponentialRampToValueAtTime(0.001, t0 + 0.14);
+      g.gain.setValueAtTime(0.001, t0); g.gain.exponentialRampToValueAtTime(0.32, t0 + 0.015); g.gain.exponentialRampToValueAtTime(0.001, t0 + 0.14);
       o.connect(g); g.connect(ctx.destination); o.start(t0); o.stop(t0 + 0.15);
-    } catch (e) {}
-  }
-  function strikeBell() {
-    try {
-      var ctx = getAudioCtx();
-      if (!ctx) return;
-      var harmonics = [
-        { f: 528, a: 0.45, d: 1.5 },
-        { f: 1056, a: 0.28, d: 1.2 },
-        { f: 1584, a: 0.16, d: 0.9 },
-        { f: 2112, a: 0.1, d: 0.6 },
-        { f: 2640, a: 0.06, d: 0.4 }
-      ];
-      var t0 = ctx.currentTime;
-      harmonics.forEach(function (h) {
-        var o = ctx.createOscillator(), g = ctx.createGain();
-        o.type = "sine"; o.frequency.setValueAtTime(h.f, t0);
-        g.gain.setValueAtTime(0.001, t0);
-        g.gain.exponentialRampToValueAtTime(h.a, t0 + 0.012);
-        g.gain.exponentialRampToValueAtTime(0.0008, t0 + h.d);
-        o.connect(g); g.connect(ctx.destination);
-        o.start(t0); o.stop(t0 + h.d + 0.05);
-      });
     } catch (e) {}
   }
   function playBeep() {
     stopRingtone();
-    strikeBell();
-    ringTimer = setInterval(strikeBell, 1250);
-    ringStopTimer = setTimeout(stopRingtone, 15000);
+    try {
+      if (!activeBellAudio) activeBellAudio = new Audio(getBellWavUrl());
+      activeBellAudio.muted = false; activeBellAudio.volume = 1.0; activeBellAudio.loop = true; activeBellAudio.currentTime = 0;
+      activeBellAudio.play().catch(function () {});
+      ringStopTimer = setTimeout(stopRingtone, 15000);
+    } catch (e) {}
   }
   function compressImage(file) {
     return new Promise(function (resolve) {
@@ -2074,10 +2089,13 @@
       await loadChat(act.data.id);
     }
     if (state.profile.vehicle_type) {
-      var prevIncCount = (state.incomingRides || []).length;
       var inc = await sb.from("rides").select("*").eq("status", "searching").eq("vehicle_type", state.profile.vehicle_type).order("created_at", { ascending: false });
       state.incomingRides = inc.data || [];
-      if (state.profile.is_online && state.incomingRides.length > prevIncCount) playBeep();
+      var vis = state.incomingRides.filter(function (ir) { return state.rejectedIds.indexOf(ir.id) === -1; });
+      if (state.profile.is_online && !state.activeRide && vis.length > 0 && vis[0].id !== state.lastRungRideId) {
+        state.lastRungRideId = vis[0].id;
+        playBeep();
+      }
     }
   }
 
@@ -2149,6 +2167,11 @@
           loadCaptainData().then(render);
         }).subscribe();
         state.activeChannels.push(rc);
+        clearInterval(state.capPollTimer);
+        state.capPollTimer = setInterval(function () {
+          if (state.route !== "/captain" || !state.profile || !state.profile.is_online) return;
+          loadCaptainData().then(render);
+        }, 3000);
       }
     } else if (state.route === "/admin") {
       if (state.profile.role === "admin" || state.userEmail.toLowerCase() === CONFIG.ADMIN_EMAIL.toLowerCase()) {
