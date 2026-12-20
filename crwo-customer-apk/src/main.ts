@@ -123,6 +123,8 @@ const state = {
   vehicle: "bike" as VehicleType,
   activeRide: null as any,
   assignedOwner: null as any,
+  ownerStats: null as { avg: number; count: number; completed: number } | null,
+  ratedRides: {} as Record<string, number>,
   chatMsgs: [] as any[],
   isFavorite: false,
   history: [] as any[],
@@ -802,6 +804,13 @@ function activeRideHtml(): string {
                   <p class="text-[10px] font-bold uppercase text-emerald-400">Vehicle Owner</p>
                   <h3 class="text-lg font-bold text-white">${esc(own.full_name)}</h3>
                   <p class="text-xs text-slate-400">${esc(own.vehicle_type || "")} • ${esc(own.vehicle_number || "")}</p>
+                  ${
+                    state.ownerStats
+                      ? `<p class="mt-1 inline-flex items-center gap-1.5 rounded-full border border-amber-500/30 bg-amber-500/10 px-2.5 py-0.5 text-[11px] font-bold text-amber-300">★ ${
+                          state.ownerStats.count > 0 ? `${state.ownerStats.avg.toFixed(1)} (${state.ownerStats.count})` : "New"
+                        } • ${state.ownerStats.completed} Completed Rides</p>`
+                      : ""
+                  }
                 </div>
                 <button id="btn-fav" type="button" class="rounded-xl border border-pink-500/40 px-3 py-1.5 text-xs font-bold text-pink-400">${state.isFavorite ? "Favorite ✓" : "Save Owner"}</button>
               </div>
@@ -828,9 +837,10 @@ function activeRideHtml(): string {
               <p class="text-xs font-bold text-white">In-App Privacy Chat</p>
               <div id="chat-box" class="max-h-36 overflow-y-auto space-y-1.5 text-xs">
                 ${
-                  state.chatMsgs.length === 0
+                  state.chatMsgs.filter((m) => !String(m.message || "").startsWith("__CRWO_RATING__:")).length === 0
                     ? '<p class="text-slate-500">Say hello...</p>'
                     : state.chatMsgs
+                        .filter((m) => !String(m.message || "").startsWith("__CRWO_RATING__:"))
                         .map((m) => {
                           const me = state.profile && m.sender_id === state.profile.id;
                           return `<div class="${me ? "text-right" : "text-left"}"><span class="inline-block rounded-xl px-3 py-1.5 ${me ? "bg-emerald-500 text-slate-950 font-semibold" : "surface-base bg-slate-950 text-white"}">${esc(m.message)}</span></div>`;
@@ -850,7 +860,18 @@ function activeRideHtml(): string {
         <div class="flex justify-between"><span class="text-slate-400">Company Commission</span><span class="font-bold text-emerald-400">₹0 (0%)</span></div>
         ${
           r.status === "completed"
-            ? `<button id="btn-new-ride" type="button" class="mt-2 w-full rounded-xl bg-emerald-500 py-3 text-sm font-black text-slate-950">${esc(t.another)}</button><button id="btn-q-done" type="button" class="w-full rounded-xl border border-amber-500/35 bg-amber-500/10 py-2.5 text-xs font-bold text-amber-300">Help / Raise Query</button>`
+            ? `<div class="rounded-2xl border border-amber-500/30 bg-amber-500/10 p-3 text-center space-y-2">
+                <p class="text-xs font-bold text-amber-300">${state.ratedRides[r.id] ? `Thanks! You rated ${state.ratedRides[r.id]}★` : "Rate Your Owner / Rider"}</p>
+                <div class="flex justify-center gap-2">
+                  ${[1, 2, 3, 4, 5]
+                    .map((n) => {
+                      const active = (state.ratedRides[r.id] || 0) >= n;
+                      return `<button type="button" data-rate-owner="${n}" class="h-9 w-9 rounded-xl border ${active ? "border-amber-400 bg-amber-400 text-slate-950" : "border-slate-700 bg-slate-950 text-slate-400"} text-base font-black">★</button>`;
+                    })
+                    .join("")}
+                </div>
+              </div>
+              <button id="btn-new-ride" type="button" class="mt-2 w-full rounded-xl bg-emerald-500 py-3 text-sm font-black text-slate-950">${esc(t.another)}</button><button id="btn-q-done" type="button" class="w-full rounded-xl border border-amber-500/35 bg-amber-500/10 py-2.5 text-xs font-bold text-amber-300">Help / Raise Query</button>`
             : idx < 3
               ? `<button id="btn-cancel-ride" type="button" class="mt-2 w-full rounded-xl border border-red-500/35 bg-red-500/10 py-2.5 text-xs font-bold text-red-400">${esc(t.cancel)}</button>`
               : ""
@@ -1187,11 +1208,28 @@ function bindEvents() {
     bn.onclick = () => {
       state.activeRide = null;
       state.assignedOwner = null;
+      state.ownerStats = null;
       state.drop = null;
       state.routeInfo = null;
       render();
     };
   }
+
+  document.querySelectorAll<HTMLElement>("[data-rate-owner]").forEach((b) => {
+    b.onclick = async () => {
+      if (!state.activeRide || !state.profile) return;
+      const stars = Number(b.getAttribute("data-rate-owner") || 0);
+      if (stars < 1 || stars > 5 || state.ratedRides[state.activeRide.id]) return;
+      state.ratedRides[state.activeRide.id] = stars;
+      await sb.from("ride_messages").insert({
+        ride_id: state.activeRide.id,
+        sender_id: state.profile.id,
+        message: `__CRWO_RATING__:${stars}`,
+      });
+      toast(`Rated ${stars}★ — Thank you!`);
+      render();
+    };
+  });
 
   const bcu = document.getElementById("btn-copy-upi");
   if (bcu) {
@@ -1507,6 +1545,26 @@ async function handleRideUpdate(latest: any) {
     if (o.data) {
       state.assignedOwner = o.data;
       updateRiderMarkerOnly();
+    }
+    if (!state.ownerStats) {
+      const cr = await sb.from("rides").select("id").eq("rider_id", latest.rider_id).eq("status", "completed").limit(200);
+      const ids = (cr.data || []).map((x: any) => x.id);
+      let avg = 0;
+      let cnt = 0;
+      if (ids.length > 0) {
+        const rm = await sb
+          .from("ride_messages")
+          .select("message")
+          .in("ride_id", ids.slice(0, 100))
+          .neq("sender_id", latest.rider_id)
+          .like("message", "__CRWO_RATING__:%");
+        const vals = (rm.data || [])
+          .map((x: any) => Number(String(x.message).split(":")[1]))
+          .filter((n: number) => n >= 1 && n <= 5);
+        cnt = vals.length;
+        avg = cnt > 0 ? vals.reduce((a: number, b: number) => a + b, 0) / cnt : 0;
+      }
+      state.ownerStats = { avg, count: cnt, completed: ids.length };
     }
     const ms = await sb.from("ride_messages").select("*").eq("ride_id", latest.id).order("created_at", { ascending: true });
     if (ms.data && ms.data.length !== state.chatMsgs.length) {
