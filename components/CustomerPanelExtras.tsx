@@ -20,6 +20,7 @@ import {
   type Profile,
   type Ride,
 } from "@/lib/supabase";
+import HelpSupportBox from "@/components/HelpSupportBox";
 
 interface CustomerPanelExtrasProps {
   tab: "history" | "profile";
@@ -343,6 +344,8 @@ export default function CustomerPanelExtras({
           </div>
         )}
       </div>
+
+      <HelpSupportBox profile={profile} />
 
       <div className="flex items-center justify-between rounded-2xl border border-red-500/30 bg-red-950/20 p-4">
         <div className="flex items-center gap-2.5">

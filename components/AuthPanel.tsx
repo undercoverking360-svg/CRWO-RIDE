@@ -185,7 +185,10 @@ export default function AuthPanel({
   return (
     <div className="mx-auto w-full max-w-md rounded-3xl border border-emerald-500/20 bg-slate-900/80 p-6 shadow-2xl shadow-emerald-950/30 backdrop-blur">
       <div className="mb-5 text-center">
-        <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-emerald-500/15 text-emerald-400 ring-1 ring-emerald-500/30">
+        <div className="relative mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-full bg-emerald-500/15 text-emerald-400 ring-2 ring-emerald-500/35">
+          {loading && (
+            <span className="absolute -inset-1 animate-spin rounded-full border-2 border-emerald-400 border-t-transparent" />
+          )}
           {role === "rider" ? (
             <Car className="h-6 w-6" />
           ) : (
@@ -393,14 +396,20 @@ export default function AuthPanel({
         <button
           type="submit"
           disabled={loading}
-          className="flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-500 py-3 text-sm font-bold text-slate-950 shadow-lg shadow-emerald-500/20 transition hover:bg-emerald-400 disabled:opacity-60"
+          className="flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-500 py-3 text-sm font-bold text-slate-950 shadow-lg shadow-emerald-500/20 transition hover:bg-emerald-400 disabled:opacity-75"
         >
-          {loading && <Loader2 className="h-4 w-4 animate-spin" />}
-          {mode === "signin" || hideSignup
-            ? t.authSubmitSignIn
-            : role === "rider"
-              ? t.authSubmitOwner
-              : t.authSubmitCustomer}
+          {loading && (
+            <span className="h-4 w-4 animate-spin rounded-full border-2 border-slate-950 border-t-transparent" />
+          )}
+          {loading
+            ? mode === "signin" || hideSignup
+              ? "Signing in..."
+              : "Creating account..."
+            : mode === "signin" || hideSignup
+              ? t.authSubmitSignIn
+              : role === "rider"
+                ? t.authSubmitOwner
+                : t.authSubmitCustomer}
         </button>
       </form>
 

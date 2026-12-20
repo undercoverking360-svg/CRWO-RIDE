@@ -24,6 +24,7 @@ import {
 import AppHeader from "@/components/AppHeader";
 import AuthPanel from "@/components/AuthPanel";
 import CustomerPanelExtras from "@/components/CustomerPanelExtras";
+import HelpSupportBox from "@/components/HelpSupportBox";
 import RideChat from "@/components/RideChat";
 import { useLanguage } from "@/components/LanguageProvider";
 import { getVehicleLabel, getVehicleSub } from "@/lib/i18n";
@@ -858,6 +859,8 @@ export default function RidePage() {
                 )
               )}
             </div>
+
+            <HelpSupportBox profile={profile} rideId={activeRide.id} compact />
           </div>
         ) : (
           /* ================= BOOKING / HISTORY / PROFILE ================= */

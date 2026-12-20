@@ -23,6 +23,7 @@ import {
 } from "lucide-react";
 import AppHeader from "@/components/AppHeader";
 import AuthPanel from "@/components/AuthPanel";
+import HelpSupportBox from "@/components/HelpSupportBox";
 import RideChat from "@/components/RideChat";
 import RiderKycForm from "@/components/RiderKycForm";
 import RiderWalletProfile from "@/components/RiderWalletProfile";
@@ -109,6 +110,7 @@ export default function CaptainPage() {
   const [capTab, setCapTab] = useState<"radar" | "wallet" | "history" | "profile">("radar");
   const [showQrPanel, setShowQrPanel] = useState(false);
   const [lastCollected, setLastCollected] = useState<{ amount: number; method: "Cash" | "UPI" } | null>(null);
+  const [rejectedIds, setRejectedIds] = useState<string[]>([]);
 
   const soundRef = useRef(soundEnabled);
   useEffect(() => {
@@ -1100,6 +1102,8 @@ export default function CaptainPage() {
                   currentUserId={profile.id}
                   peerName={customerProfile?.full_name ?? "Customer"}
                 />
+
+                <HelpSupportBox profile={profile} rideId={activeRide.id} compact />
               </div>
             ) : !needsKycForm && !isKycPending ? (
               /* ================= INCOMING REQUESTS ================= */
@@ -1134,7 +1138,9 @@ export default function CaptainPage() {
                     </p>
                   </div>
                 ) : (
-                  incomingRides.map((ride) => (
+                  incomingRides
+                    .filter((ride) => !rejectedIds.includes(ride.id))
+                    .map((ride) => (
                     <div
                       key={ride.id}
                       className="rounded-3xl border border-emerald-500/35 bg-slate-900/90 p-5 shadow-xl shadow-emerald-950/30"
@@ -1175,19 +1181,32 @@ export default function CaptainPage() {
                         </div>
                       </div>
 
-                      <button
-                        type="button"
-                        disabled={
-                          acceptingId === ride.id || !profile.is_verified
-                        }
-                        onClick={() => handleAcceptRide(ride)}
-                        className="mt-4 flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-500 py-3.5 text-sm font-black text-slate-950 shadow-lg shadow-emerald-500/20 transition hover:bg-emerald-400 disabled:opacity-50"
-                      >
-                        {acceptingId === ride.id && (
-                          <Loader2 className="h-4 w-4 animate-spin" />
-                        )}
-                        {t.capAcceptRide} (₹{ride.fare_amount})
-                      </button>
+                      <div className="mt-4 grid grid-cols-3 gap-2">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setRejectedIds((prev) =>
+                              prev.includes(ride.id) ? prev : [...prev, ride.id]
+                            )
+                          }
+                          className="rounded-xl border border-red-500/35 bg-red-500/10 py-3.5 text-xs font-bold text-red-300 transition hover:bg-red-500/20"
+                        >
+                          Reject
+                        </button>
+                        <button
+                          type="button"
+                          disabled={
+                            acceptingId === ride.id || !profile.is_verified
+                          }
+                          onClick={() => handleAcceptRide(ride)}
+                          className="col-span-2 flex items-center justify-center gap-2 rounded-xl bg-emerald-500 py-3.5 text-sm font-black text-slate-950 shadow-lg shadow-emerald-500/20 transition hover:bg-emerald-400 disabled:opacity-50"
+                        >
+                          {acceptingId === ride.id && (
+                            <Loader2 className="h-4 w-4 animate-spin" />
+                          )}
+                          {t.capAcceptRide} (₹{ride.fare_amount})
+                        </button>
+                      </div>
                     </div>
                   ))
                 )}

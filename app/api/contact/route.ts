@@ -5,11 +5,56 @@ const DEFAULT_SUPPORT_EMAIL = "crwosupport@gmail.com";
 export async function POST(request: Request) {
   try {
     const body = (await request.json().catch(() => ({}))) as {
+      mode?: "contact" | "reply";
       name?: string;
       email?: string;
       topic?: string;
       message?: string;
+      toEmail?: string;
+      subject?: string;
+      replyText?: string;
+      ticketId?: string;
     };
+
+    const webhookUrl = (
+      process.env.GOOGLE_SHEET_WEBHOOK_URL ||
+      process.env.SHEET_SYNC_WEBHOOK_URL ||
+      ""
+    ).trim();
+
+    if (body.mode === "reply") {
+      const toEmail = (body.toEmail ?? "").trim();
+      const replyText = (body.replyText ?? "").trim();
+      const subject = (body.subject ?? "CRWO Support Reply").trim();
+      if (!toEmail || !replyText) {
+        return NextResponse.json(
+          { ok: false, error: "Recipient email and reply message are required." },
+          { status: 400 }
+        );
+      }
+      if (/^https?:\/\/.+/.test(webhookUrl)) {
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 10000);
+        await fetch(webhookUrl, {
+          method: "POST",
+          headers: { "Content-Type": "text/plain;charset=utf-8" },
+          body: JSON.stringify({
+            target: "contact",
+            to: toEmail,
+            name: "CRWO Admin",
+            email: DEFAULT_SUPPORT_EMAIL,
+            topic: subject,
+            message: replyText,
+            ticket_id: body.ticketId ?? "",
+            received_at: new Date().toISOString(),
+          }),
+          redirect: "follow",
+          signal: controller.signal,
+        }).catch(() => {});
+        clearTimeout(timer);
+      }
+      return NextResponse.json({ ok: true, repliedTo: toEmail });
+    }
 
     const name = (body.name ?? "").trim();
     const email = (body.email ?? "").trim();
@@ -32,12 +77,6 @@ export async function POST(request: Request) {
 
     const toEmail =
       (process.env.ADMIN_CONTACT_EMAIL ?? "").trim() || DEFAULT_SUPPORT_EMAIL;
-
-    const webhookUrl = (
-      process.env.GOOGLE_SHEET_WEBHOOK_URL ||
-      process.env.SHEET_SYNC_WEBHOOK_URL ||
-      ""
-    ).trim();
 
     if (!/^https?:\/\/.+/.test(webhookUrl)) {
       return NextResponse.json(

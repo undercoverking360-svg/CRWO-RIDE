@@ -518,3 +518,48 @@ create policy "site_settings_delete_authenticated"
 
 -- Also allow anon read on profiles/rides? No — Admin/Ride/Captain require auth in MVP,
 -- while rate_cards remain readable publicly for price previews.
+
+
+-- 11. SUPPORT MESSAGES & ADMIN GMAIL REPLY INBOX
+create table if not exists public.support_messages (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid references public.profiles(id) on delete set null,
+  sender_role text not null default 'guest',
+  name text not null,
+  email text not null,
+  topic text not null default 'General Support',
+  message text not null,
+  admin_reply text,
+  status text not null default 'open' check (status in ('open', 'replied', 'closed')),
+  replied_at timestamptz,
+  created_at timestamptz not null default now()
+);
+
+alter table public.support_messages enable row level security;
+
+drop policy if exists "support_messages_insert_all" on public.support_messages;
+create policy "support_messages_insert_all"
+  on public.support_messages for insert
+  to anon, authenticated
+  with check (true);
+
+drop policy if exists "support_messages_select_authenticated" on public.support_messages;
+create policy "support_messages_select_authenticated"
+  on public.support_messages for select
+  to authenticated
+  using (true);
+
+drop policy if exists "support_messages_update_authenticated" on public.support_messages;
+create policy "support_messages_update_authenticated"
+  on public.support_messages for update
+  to authenticated
+  using (true)
+  with check (true);
+
+do $$
+begin
+  alter publication supabase_realtime add table public.support_messages;
+exception
+  when duplicate_object then null;
+  when undefined_object then null;
+end $$;

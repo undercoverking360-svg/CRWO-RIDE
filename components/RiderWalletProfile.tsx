@@ -24,6 +24,7 @@ import {
   type RiderKyc,
   type VehicleType,
 } from "@/lib/supabase";
+import HelpSupportBox from "@/components/HelpSupportBox";
 
 interface RiderWalletProfileProps {
   tab: "wallet" | "history" | "profile";
@@ -358,6 +359,7 @@ export default function RiderWalletProfile({
   }
 
   return (
+    <div className="space-y-4">
     <form
       onSubmit={saveProfile}
       className="rounded-3xl border border-slate-800 bg-slate-900/85 p-5 space-y-4"
@@ -474,5 +476,7 @@ export default function RiderWalletProfile({
         </button>
       </div>
     </form>
+    <HelpSupportBox profile={profile} />
+    </div>
   );
 }

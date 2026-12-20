@@ -26,6 +26,7 @@ import {
   XCircle,
 } from "lucide-react";
 import AppHeader from "@/components/AppHeader";
+import AdminSupportInbox from "@/components/AdminSupportInbox";
 import AuthPanel from "@/components/AuthPanel";
 import { useLanguage } from "@/components/LanguageProvider";
 import {
@@ -1551,6 +1552,8 @@ export default function AdminPage() {
                 </div>
               )}
             </section>
+
+            <AdminSupportInbox />
           </>
         )}
       </main>
