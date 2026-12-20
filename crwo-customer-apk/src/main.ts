@@ -1155,16 +1155,29 @@ function bindEvents() {
       bc.disabled = true;
       bc.textContent = "Cancelling...";
       if (state.ridePoll) clearInterval(state.ridePoll);
-      const res = await sb.from("rides").update({ status: "cancelled" }).eq("id", state.activeRide.id);
+      const res = await sb
+        .from("rides")
+        .update({ status: "cancelled" })
+        .eq("id", state.activeRide.id)
+        .in("status", ["searching", "accepted", "arrived"])
+        .select("*")
+        .maybeSingle();
       if (res.error) {
         bc.disabled = false;
         bc.textContent = tr().cancel;
         toast(res.error.message);
         return;
       }
+      if (!res.data) {
+        const latest = await sb.from("rides").select("*").eq("id", state.activeRide.id).maybeSingle();
+        if (latest.data) await handleRideUpdate(latest.data);
+        toast("Ride already started — cannot cancel!");
+        return;
+      }
       state.activeRide = null;
       state.assignedOwner = null;
       toast("Ride cancelled.");
+      await loadExtras();
       render();
     };
   }
@@ -1464,6 +1477,17 @@ function subscribeRide(rideId: string) {
 }
 
 async function handleRideUpdate(latest: any) {
+  if (latest.status === "cancelled") {
+    if (state.ridePoll) clearInterval(state.ridePoll);
+    state.activeRide = null;
+    state.assignedOwner = null;
+    state.chatMsgs = [];
+    void notifyNative("Ride Cancelled", "This ride was cancelled.");
+    toast("Ride was cancelled.");
+    await loadExtras();
+    render();
+    return;
+  }
   const prev = state.activeRide?.status ?? null;
   state.activeRide = latest;
   if (latest.status !== prev && latest.status !== state.lastNotifiedStatus) {
