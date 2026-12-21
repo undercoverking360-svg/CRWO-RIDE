@@ -1,27 +1,38 @@
 import { NextResponse } from "next/server";
 import {
   authenticateBearerUser,
+  getCorsHeaders,
   getSupabaseAdmin,
 } from "@/lib/razorpayServer";
 import type { PaymentPurpose } from "@/lib/supabase";
 
+export async function OPTIONS(req: Request) {
+  return new NextResponse(null, { status: 204, headers: getCorsHeaders(req) });
+}
+
 export async function POST(req: Request) {
+  const cors = getCorsHeaders(req);
+  const json = (body: unknown, init: number | { status?: number } = 200) =>
+    NextResponse.json(body, {
+      status: typeof init === "number" ? init : (init.status ?? 200),
+      headers: cors,
+    });
   try {
     const keyId = process.env.RAZORPAY_KEY_ID ?? "";
     const keySecret = process.env.RAZORPAY_KEY_SECRET ?? "";
     if (!keyId || !keySecret) {
-      return NextResponse.json(
+      return json(
         { error: "Razorpay server keys are not configured." },
-        { status: 500 }
+        500
       );
     }
 
     const admin = getSupabaseAdmin();
     const user = await authenticateBearerUser(req, admin);
     if (!user) {
-      return NextResponse.json(
+      return json(
         { error: "Unauthorized: valid Supabase session token required." },
-        { status: 401 }
+        401
       );
     }
 
@@ -36,7 +47,7 @@ export async function POST(req: Request) {
       purpose !== "subscription_99" &&
       purpose !== "commission_clearance"
     ) {
-      return NextResponse.json(
+      return json(
         { error: "Invalid payment purpose." },
         { status: 400 }
       );
@@ -47,7 +58,7 @@ export async function POST(req: Request) {
       finalAmountInr = 99;
     } else if (purpose === "donation") {
       if (!Number.isFinite(finalAmountInr) || finalAmountInr < 1) {
-        return NextResponse.json(
+        return json(
           { error: "Donation amount must be at least ₹1." },
           { status: 400 }
         );
@@ -61,7 +72,7 @@ export async function POST(req: Request) {
         .single();
 
       if (profErr || !prof) {
-        return NextResponse.json(
+        return json(
           { error: "Captain profile not found." },
           { status: 404 }
         );
@@ -69,7 +80,7 @@ export async function POST(req: Request) {
 
       const due = Number(prof.maintenance_due_balance ?? 0);
       if (due <= 0) {
-        return NextResponse.json(
+        return json(
           { error: "Your maintenance wallet due is already ₹0." },
           { status: 400 }
         );
@@ -80,7 +91,7 @@ export async function POST(req: Request) {
         finalAmountInr < 1 ||
         finalAmountInr > due
       ) {
-        return NextResponse.json(
+        return json(
           {
             error: `Clearance amount must be between ₹1 and ₹${due.toFixed(2)}.`,
           },
@@ -117,7 +128,7 @@ export async function POST(req: Request) {
     };
 
     if (!rzpRes.ok || !rzpJson.id) {
-      return NextResponse.json(
+      return json(
         {
           error:
             rzpJson.error?.description ||
@@ -136,19 +147,19 @@ export async function POST(req: Request) {
     });
 
     if (insertErr) {
-      return NextResponse.json(
+      return json(
         { error: "Failed to persist server order intent." },
         { status: 500 }
       );
     }
 
-    return NextResponse.json({
+    return json({
       orderId: rzpJson.id,
       amountPaise,
       keyId,
     });
   } catch (err) {
-    return NextResponse.json(
+    return json(
       { error: err instanceof Error ? err.message : "Order creation error." },
       { status: 500 }
     );

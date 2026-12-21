@@ -1,16 +1,27 @@
 import { NextResponse } from "next/server";
-import { authenticateBearerUser, getSupabaseAdmin } from "@/lib/razorpayServer";
+import {
+  authenticateBearerUser,
+  getCorsHeaders,
+  getSupabaseAdmin,
+} from "@/lib/razorpayServer";
 
 const ADMIN_EMAIL = (process.env.NEXT_PUBLIC_ADMIN_EMAIL ?? "")
   .trim()
   .toLowerCase();
 
+export async function OPTIONS(req: Request) {
+  return new NextResponse(null, { status: 204, headers: getCorsHeaders(req) });
+}
+
 export async function GET(req: Request) {
+  const cors = getCorsHeaders(req);
+  const json = (body: unknown, status = 200) =>
+    NextResponse.json(body, { status, headers: cors });
   try {
     const admin = getSupabaseAdmin();
     const user = await authenticateBearerUser(req, admin);
     if (!user) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+      return json({ error: "Unauthorized" }, 401);
     }
 
     const { data: prof } = await admin
@@ -24,7 +35,7 @@ export async function GET(req: Request) {
       (ADMIN_EMAIL !== "" && (user.email ?? "").trim().toLowerCase() === ADMIN_EMAIL);
 
     if (!isAdmin) {
-      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+      return json({ error: "Forbidden" }, 403);
     }
 
     const { data: rows, error } = await admin
@@ -34,14 +45,14 @@ export async function GET(req: Request) {
       .limit(100);
 
     if (error) {
-      return NextResponse.json({ error: error.message }, { status: 500 });
+      return json({ error: error.message }, 500);
     }
 
-    return NextResponse.json({ payments: rows ?? [] });
+    return json({ payments: rows ?? [] });
   } catch (err) {
-    return NextResponse.json(
+    return json(
       { error: err instanceof Error ? err.message : "Failed to load ledger." },
-      { status: 500 }
+      500
     );
   }
 }

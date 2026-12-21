@@ -8,6 +8,27 @@ export const DISPLAY_LABELS: Record<PaymentPurpose, string> = {
   commission_clearance: "2% COMMISSION CASH CLEARANCE",
 };
 
+const ALLOWED_ORIGINS = new Set([
+  "https://ride.crwo.in",
+  "https://crworider.blogspot.com",
+  "https://crwo-ride.vercel.app",
+  "http://localhost:3000",
+]);
+
+/** Returns CORS headers allowing Blogger (ride.crwo.in) & Vercel origins. */
+export function getCorsHeaders(req: Request): Record<string, string> {
+  const origin = (req.headers.get("origin") ?? "").trim();
+  const allowOrigin = ALLOWED_ORIGINS.has(origin)
+    ? origin
+    : "https://ride.crwo.in";
+  return {
+    "Access-Control-Allow-Origin": allowOrigin,
+    "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
+    "Access-Control-Allow-Headers": "Content-Type, Authorization",
+    Vary: "Origin",
+  };
+}
+
 /** Returns a server-only Supabase Admin client using SUPABASE_SERVICE_ROLE_KEY. */
 export function getSupabaseAdmin(): SupabaseClient {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL ?? "";

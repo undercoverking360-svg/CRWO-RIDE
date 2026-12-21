@@ -2,27 +2,38 @@ import { NextResponse } from "next/server";
 import {
   DISPLAY_LABELS,
   authenticateBearerUser,
+  getCorsHeaders,
   getSupabaseAdmin,
   verifyRazorpaySignature,
 } from "@/lib/razorpayServer";
 import type { PaymentPurpose } from "@/lib/supabase";
 
+export async function OPTIONS(req: Request) {
+  return new NextResponse(null, { status: 204, headers: getCorsHeaders(req) });
+}
+
 export async function POST(req: Request) {
+  const cors = getCorsHeaders(req);
+  const json = (body: unknown, init: number | { status?: number } = 200) =>
+    NextResponse.json(body, {
+      status: typeof init === "number" ? init : (init.status ?? 200),
+      headers: cors,
+    });
   try {
     const keySecret = process.env.RAZORPAY_KEY_SECRET ?? "";
     if (!keySecret) {
-      return NextResponse.json(
+      return json(
         { error: "Razorpay secret is not configured." },
-        { status: 500 }
+        500
       );
     }
 
     const admin = getSupabaseAdmin();
     const user = await authenticateBearerUser(req, admin);
     if (!user) {
-      return NextResponse.json(
+      return json(
         { error: "Unauthorized: valid Supabase session token required." },
-        { status: 401 }
+        401
       );
     }
 
@@ -37,7 +48,7 @@ export async function POST(req: Request) {
     const signature = String(body.razorpay_signature ?? "").trim();
 
     if (!verifyRazorpaySignature(orderId, paymentId, signature, keySecret)) {
-      return NextResponse.json(
+      return json(
         { error: "Cryptographic signature verification failed" },
         { status: 400 }
       );
@@ -51,7 +62,7 @@ export async function POST(req: Request) {
       .maybeSingle();
 
     if (orderErr || !orderRow) {
-      return NextResponse.json(
+      return json(
         { error: "Order not found for authenticated user." },
         { status: 404 }
       );
@@ -63,7 +74,7 @@ export async function POST(req: Request) {
         .select("*")
         .eq("razorpay_order_id", orderId)
         .maybeSingle();
-      return NextResponse.json({ verified: true, record: existing });
+      return json({ verified: true, record: existing });
     }
 
     // Atomic conditional update prevents double-credit on concurrent verify calls
@@ -77,7 +88,7 @@ export async function POST(req: Request) {
       .maybeSingle();
 
     if (claimErr || !claimedOrder) {
-      return NextResponse.json(
+      return json(
         { error: "Order already processed or invalid state." },
         { status: 409 }
       );
@@ -104,7 +115,7 @@ export async function POST(req: Request) {
       .single();
 
     if (histErr) {
-      return NextResponse.json(
+      return json(
         { error: histErr.message || "Failed to record payment history." },
         { status: 500 }
       );
@@ -150,9 +161,9 @@ export async function POST(req: Request) {
         .eq("id", user.id);
     }
 
-    return NextResponse.json({ verified: true, record });
+    return json({ verified: true, record });
   } catch (err) {
-    return NextResponse.json(
+    return json(
       { error: err instanceof Error ? err.message : "Verification error." },
       { status: 500 }
     );

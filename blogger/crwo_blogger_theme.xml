@@ -134,7 +134,8 @@
     GMAIL_WEBHOOK: "https://script.google.com/macros/s/AKfycbw26uFd59r5B3mRNv1ijWOq3DLptCBXCAWsS_r9XdYFKoASr6me0upGT-IjtTXjXoZ3/exec",
     HERO_IMG: "https://cdn.jsdelivr.net/gh/undercoverking360-svg/CRWO-RIDE@main/public/images/hero-street.jpg",
     OWNER_IMG: "https://cdn.jsdelivr.net/gh/undercoverking360-svg/CRWO-RIDE@main/public/images/owner-scooter.jpg",
-    OLA_MAPS_KEY: "BUR5fftIqYf1j9squRHhoXTOpL0BKR2BJlRZFrKb" // Domain-restricted to crworider.blogspot.com & localhost
+    OLA_MAPS_KEY: "BUR5fftIqYf1j9squRHhoXTOpL0BKR2BJlRZFrKb",
+    RAZORPAY_API_BASE: "https://crwo-ride.vercel.app"
   };
 
   var sb = window.supabase.createClient(CONFIG.SUPABASE_URL, CONFIG.SUPABASE_KEY, {
@@ -340,12 +341,17 @@
     custFavs: [],
     capTab: "radar",
     capHistory: [],
+    capPayments: [],
+    capPayFilter: "all",
+    capDonateAmt: "51",
+    capCalcPeriod: "daily",
     showCapQr: false,
     lastCollected: null,
     adminTab: "pending",
     adminOwners: [],
     adminKyc: [],
     adminRides: [],
+    adminPayments: [],
     tickerSetting: null,
     tickerEditLang: "all",
     gpsTimer: null,
@@ -1133,7 +1139,13 @@
     var needsKyc = !kyc || kyc.kyc_status === "rejected";
     var kycPending = kyc && kyc.kyc_status === "pending";
     var kycApproved = kyc && kyc.kyc_status === "approved";
-    var canOnline = Boolean(kycApproved && p.is_verified && p.vehicle_type);
+    var bEnabled = Boolean(p.billing_enabled);
+    var pType = p.plan_type || "commission_2pct";
+    var mDue = Number(p.maintenance_due_balance || 0);
+    var subAct = pType === "subscription_99" && p.subscription_expires_at && new Date(p.subscription_expires_at).getTime() > Date.now();
+    var billBlockDue = bEnabled && pType === "commission_2pct" && mDue > 99;
+    var billBlockSub = bEnabled && pType === "subscription_99" && !subAct;
+    var canOnline = Boolean(kycApproved && p.is_verified && p.vehicle_type && !billBlockDue && !billBlockSub);
     var missing = kyc ? [(!kyc.dl_number || !kyc.dl_doc_path) ? "DL" : null, (!kyc.insurance_number || !kyc.insurance_doc_path) ? "Insurance" : null, (!kyc.puc_number || !kyc.puc_doc_path) ? "PUC" : null].filter(Boolean) : [];
 
     var kycBlock = "";
@@ -1219,10 +1231,14 @@
             }).join("")))) + '</div>';
     }
 
-    var capTabs = '<div class="grid grid-cols-4 gap-1 rounded-2xl border border-slate-800 bg-slate-900/90 p-1">' +
-      [{ id: "radar", l: "Radar" }, { id: "wallet", l: "Wallet ₹0" }, { id: "history", l: "History" }, { id: "profile", l: "Profile" }].map(function (tb) {
-        return '<button type="button" data-captab="' + tb.id + '" class="rounded-xl py-2 text-xs font-bold transition ' + (state.capTab === tb.id ? 'bg-emerald-500 text-slate-950 shadow' : 'txt-sub text-slate-400 hover:text-white') + '">' + tb.l + '</button>';
+    var capTabs = '<div class="grid grid-cols-3 gap-1 rounded-2xl border border-slate-800 bg-slate-900/90 p-1 sm:grid-cols-6">' +
+      [{ id: "radar", l: "Radar" }, { id: "wallet", l: "Wallet ₹0" }, { id: "history", l: "History" }, { id: "profile", l: "Profile" }, { id: "support", l: "Support Us" }, { id: "payments", l: "Payments" }].map(function (tb) {
+        return '<button type="button" data-captab="' + tb.id + '" class="rounded-xl py-2 text-[11px] font-bold transition ' + (state.capTab === tb.id ? 'bg-emerald-500 text-slate-950 shadow' : 'txt-sub text-slate-400 hover:text-white') + '">' + tb.l + '</button>';
       }).join("") + '</div>';
+
+    if (state.capTab === "support" || state.capTab === "payments") {
+      return captainBillingWebView(capTabs, p);
+    }
 
     var collectedBanner = state.lastCollected
       ? '<div class="flex items-center justify-between gap-2 rounded-2xl border border-emerald-500/35 bg-emerald-500/15 px-4 py-3 text-xs text-emerald-200"><span>✅ <strong>₹' + esc(state.lastCollected.amount) + '</strong> collected via <strong>' + esc(state.lastCollected.method) + '</strong> (₹0 Comm.)</span><button id="btn-col-dim" type="button" class="font-bold underline">OK</button></div>'
@@ -1296,6 +1312,7 @@
 
     return (
       '<div class="mx-auto w-full max-w-2xl px-4 py-6 space-y-4">' + capTabs + collectedBanner +
+        ((billBlockDue || billBlockSub) ? '<div class="rounded-2xl border border-red-500/45 bg-red-950/35 p-4 text-xs text-red-200 space-y-2"><p class="font-semibold">' + (billBlockDue ? '⚠️ Maintenance Wallet ₹99 की लिमिट से ऊपर (₹' + mDue.toFixed(2) + ') है। ऑनलाइन जाने के लिए कम से कम ₹' + Math.max(1, Math.ceil(mDue - 98)) + ' पे करके वॉलेट ₹98 या ₹0 तक क्लियर करें!' : '⚠️ आपका ₹99 Monthly Subscription अभी active नहीं है। ऑनलाइन जाने के लिए Support Us में ₹99 पे करें या 2% Plan चुनें!') + '</p><button id="btn-go-sup-tab" type="button" class="rounded-xl bg-amber-400 px-3.5 py-2 text-xs font-black text-slate-950">Go to Support Us &amp; Clear Now</button></div>' : '') +
         '<div class="surface-card rounded-3xl border border-emerald-500/20 bg-slate-900 p-5">' +
           '<div class="flex flex-wrap items-start justify-between gap-3">' +
             '<div><h1 class="txt-main text-xl font-black text-white">' + esc(p.full_name) + (p.is_verified ? ' ✓' : '') + '</h1><p class="txt-sub text-xs text-slate-400">' + esc(p.vehicle_type || "") + ' · ' + esc(p.vehicle_number || "") + '</p></div>' +
@@ -1417,12 +1434,28 @@
           '<h2 class="txt-main text-lg font-bold text-white">All Registered Owners (' + state.adminOwners.length + ')</h2>' +
           (state.adminOwners.length === 0 ? '<div class="rounded-2xl border border-dashed border-slate-800 p-8 text-center text-xs txt-sub text-slate-500">No registered owners yet.</div>' :
             state.adminOwners.map(function (o) {
+              var totV = (state.adminPayments || []).filter(function (x) { return x.user_id === o.id; }).reduce(function (s, x) { return s + Number(x.amount_inr || 0); }, 0);
               return '<div class="surface-base flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-800 bg-slate-950 p-4">' +
                 '<div><p class="txt-main text-sm font-bold text-white">' + esc(o.full_name) + ' <span class="ml-1 rounded-full px-2 py-0.5 text-[10px] ' + (o.is_verified ? 'bg-emerald-500/15 text-emerald-300' : 'bg-amber-500/15 text-amber-300') + '">' + (o.is_verified ? 'Verified' : 'Pending') + '</span>' + (o.is_online ? ' <span class="rounded-full bg-emerald-500/20 px-2 py-0.5 text-[10px] text-emerald-300">● Online</span>' : '') + '</p>' +
-                '<p class="txt-sub mt-0.5 text-xs text-slate-400">' + esc(o.phone || "—") + ' · ' + esc(o.vehicle_type || "—") + ' · ' + esc(o.vehicle_number || "—") + ' · UPI: ' + esc(o.upi_id || "—") + '</p></div>' +
-                '<button data-togowner="' + esc(o.id) + '" data-curver="' + (o.is_verified ? '1' : '0') + '" type="button" class="rounded-xl px-4 py-2 text-xs font-bold ' + (o.is_verified ? 'border border-red-500/35 bg-red-500/10 text-red-300' : 'bg-emerald-500 text-slate-950') + '">' + (o.is_verified ? 'Block' : 'Approve') + '</button>' +
+                '<p class="txt-sub mt-0.5 text-xs text-slate-400">' + esc(o.phone || "—") + ' · ' + esc(o.vehicle_type || "—") + ' · ' + esc(o.vehicle_number || "—") + ' · UPI: ' + esc(o.upi_id || "—") + '</p>' +
+                '<p class="txt-sub mt-1 text-[11px] text-slate-400">Plan: <strong class="text-emerald-300">' + (o.plan_type === "subscription_99" ? "₹99/mo" : "2%") + '</strong> · Wallet Due: <strong class="text-amber-300">₹' + Number(o.maintenance_due_balance || 0).toFixed(2) + '</strong> · Total Verified: <strong class="text-emerald-400">₹' + totV.toFixed(2) + '</strong></p></div>' +
+                '<div class="flex flex-wrap items-center gap-2">' +
+                  '<label class="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-900 px-2.5 py-2 text-[11px] font-bold text-slate-200"><input type="checkbox" data-togbill="' + esc(o.id) + '" data-curbill="' + (o.billing_enabled ? '1' : '0') + '"' + (o.billing_enabled ? ' checked="checked"' : '') + ' class="h-4 w-4 accent-emerald-500"/><span>Support Access</span></label>' +
+                  '<button data-togowner="' + esc(o.id) + '" data-curver="' + (o.is_verified ? '1' : '0') + '" type="button" class="rounded-xl px-4 py-2 text-xs font-bold ' + (o.is_verified ? 'border border-red-500/35 bg-red-500/10 text-red-300' : 'bg-emerald-500 text-slate-950') + '">' + (o.is_verified ? 'Block' : 'Approve') + '</button>' +
+                '</div>' +
               '</div>';
             }).join("")) +
+        '</section>' +
+
+        '<section class="surface-card rounded-3xl border border-emerald-500/25 bg-slate-900/80 p-5 space-y-3">' +
+          '<h2 class="txt-main text-lg font-bold text-white">🛡️ Verified Razorpay Payments Ledger (' + (state.adminPayments || []).length + ')</h2>' +
+          ((state.adminPayments || []).length === 0 ? '<div class="rounded-2xl border border-dashed border-slate-800 p-6 text-center text-xs txt-sub text-slate-500">No verified Razorpay payments yet.</div>' :
+            '<div class="overflow-x-auto"><table class="w-full min-w-[600px] text-left text-xs"><thead><tr class="border-b border-slate-800 text-[11px] uppercase txt-sub text-slate-400"><th class="pb-2 pr-3">Captain</th><th class="pb-2 pr-3">Label</th><th class="pb-2 pr-3">Amount</th><th class="pb-2 pr-3">Payment ID</th><th class="pb-2">Paid At (IST)</th></tr></thead><tbody class="divide-y divide-slate-800/70">' +
+              state.adminPayments.map(function (pay) {
+                var cap = state.adminOwners.find(function (x) { return x.id === pay.user_id; });
+                return '<tr><td class="py-2.5 pr-3 font-semibold text-white">' + esc(cap ? cap.full_name : pay.user_id.slice(0, 8)) + '</td><td class="py-2.5 pr-3"><span class="rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10px] font-bold text-emerald-300">' + esc(pay.display_label) + '</span></td><td class="py-2.5 pr-3 font-mono font-bold text-white">₹' + Number(pay.amount_inr).toFixed(2) + '</td><td class="py-2.5 pr-3 font-mono text-[11px] text-slate-400">' + esc(pay.razorpay_payment_id) + '</td><td class="py-2.5 text-slate-400">' + new Date(pay.paid_at).toLocaleString("en-IN", { timeZone: "Asia/Kolkata", dateStyle: "short", timeStyle: "short" }) + '</td></tr>';
+              }).join("") +
+            '</tbody></table></div>') +
         '</section>' +
 
         '<section class="surface-card rounded-3xl border border-slate-800 bg-slate-900/80 p-5 space-y-3">' +
@@ -1876,6 +1909,7 @@
         render();
       };
     });
+    bindBillingWebEvents();
     var bChRef = document.getElementById("btn-chist-ref");
     if (bChRef) bChRef.onclick = function () { loadCustomerExtras().then(render); };
     var bCapRef = document.getElementById("btn-caphist-ref");
@@ -2476,6 +2510,165 @@
         playBeep();
       }
     }
+    var ph = await sb.from("payment_history").select("*").eq("user_id", state.profile.id).order("paid_at", { ascending: false }).limit(100);
+    state.capPayments = ph.data || [];
+  }
+
+  function captainBillingWebView(capTabs, p) {
+    var bEnabled = Boolean(p.billing_enabled);
+    var pType = p.plan_type || "commission_2pct";
+    var mDue = Number(p.maintenance_due_balance || 0);
+    var subAct = pType === "subscription_99" && p.subscription_expires_at && new Date(p.subscription_expires_at).getTime() > Date.now();
+    if (state.capTab === "payments") {
+      var list = (state.capPayments || []).filter(function (x) { return state.capPayFilter === "all" ? true : x.purpose === state.capPayFilter; });
+      return (
+        '<div class="mx-auto w-full max-w-2xl px-4 py-6 space-y-4">' + capTabs +
+          '<div class="surface-card rounded-3xl border border-emerald-500/25 bg-slate-900 p-5 space-y-3">' +
+            '<div class="flex items-center justify-between"><h2 class="txt-main text-base font-black text-white">🛡️ Verified Payment History</h2><button id="btn-wpay-ref" type="button" class="text-xs font-bold text-emerald-400">Refresh</button></div>' +
+            '<div class="flex flex-wrap gap-1.5">' + [{ id: "all", l: "All" }, { id: "donation", l: "Donations" }, { id: "subscription_99", l: "Subscriptions" }, { id: "commission_clearance", l: "2% Cash Clearance" }].map(function (f) { return '<button type="button" data-wpfilt="' + f.id + '" class="rounded-xl px-3 py-1.5 text-xs font-bold ' + (state.capPayFilter === f.id ? 'bg-emerald-500 text-slate-950' : 'border border-slate-800 bg-slate-950 text-slate-400') + '">' + f.l + '</button>'; }).join("") + '</div>' +
+            (list.length === 0 ? '<p class="py-8 text-center text-xs text-slate-500">No verified Razorpay payments yet.</p>' :
+              list.map(function (it) {
+                return '<div class="surface-base rounded-2xl border border-slate-800 bg-slate-950 p-4 space-y-1.5">' +
+                  '<div class="flex justify-between"><span class="rounded-full bg-emerald-500/15 px-2.5 py-0.5 text-[10px] font-black text-emerald-300">' + esc(it.display_label) + '</span><span class="font-mono text-lg font-black text-white">₹' + Number(it.amount_inr).toFixed(2) + '</span></div>' +
+                  '<div class="flex justify-between text-[11px] text-slate-400"><span>' + new Date(it.paid_at).toLocaleString("en-IN", { timeZone: "Asia/Kolkata", dateStyle: "medium", timeStyle: "short" }) + ' IST</span><span class="font-bold text-emerald-400">✓ Cryptographically Verified</span></div>' +
+                  '<p class="font-mono text-[10px] text-slate-500">Payment ID: ' + esc(it.razorpay_payment_id) + '</p>' +
+                '</div>';
+              }).join("")) +
+          '</div>' +
+        '</div>'
+      );
+    }
+
+    var now = new Date();
+    var sod = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+    var som = new Date(now.getFullYear(), now.getMonth(), 1).getTime();
+    var soy = new Date(now.getFullYear(), 0, 1).getTime();
+    var fRides = (state.capHistory || []).filter(function (r) {
+      if (r.status !== "completed") return false;
+      var ts = new Date(r.completed_at || r.created_at).getTime();
+      if (state.capCalcPeriod === "daily") return ts >= sod;
+      if (state.capCalcPeriod === "monthly") return ts >= som;
+      if (state.capCalcPeriod === "yearly") return ts >= soy;
+      return true;
+    });
+    var cEarned = fRides.reduce(function (s, r) { return s + Number(r.fare_amount || 0); }, 0);
+    var cTwo = Math.round(cEarned * 2) / 100;
+
+    return (
+      '<div class="mx-auto w-full max-w-2xl px-4 py-6 space-y-4">' + capTabs +
+        '<div class="rounded-3xl border border-rose-500/30 bg-gradient-to-br from-rose-950/35 via-slate-900 to-slate-950 p-5 space-y-3">' +
+          '<span class="inline-flex rounded-full border border-rose-400/35 bg-rose-500/15 px-3 py-1 text-[10px] font-black uppercase text-rose-300">❤️ Support CRWO Community</span>' +
+          '<h2 class="text-lg font-black text-white">Donate to Keep CRWO 0% Commission</h2>' +
+          '<div class="grid grid-cols-4 gap-2">' + ["11", "21", "51", "101"].map(function (c) { return '<button type="button" data-wdon="' + c + '" class="rounded-xl border py-2 text-xs font-black ' + (state.capDonateAmt === c ? 'border-emerald-400 bg-emerald-500 text-slate-950' : 'border-slate-700 bg-slate-950 text-slate-200') + '">₹' + c + '</button>'; }).join("") + '</div>' +
+          '<div class="flex gap-2"><input id="inp-wdon-amt" type="number" min="1" value="' + esc(state.capDonateAmt) + '" class="flex-1 rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm font-bold text-white"/><button id="btn-wdon-pay" type="button" class="rounded-xl bg-emerald-500 px-5 py-2.5 text-xs font-black text-slate-950">Donate Now via Razorpay</button></div>' +
+        '</div>' +
+        (bEnabled ? (
+          '<div class="surface-card rounded-3xl border ' + (pType === "commission_2pct" && mDue > 99 ? 'border-red-500/45 bg-red-950/25' : 'border-emerald-500/30 bg-slate-900') + ' p-5 space-y-3">' +
+            '<div class="flex flex-wrap items-center justify-between gap-2"><div><p class="text-[11px] font-bold uppercase text-slate-400">Maintenance Wallet Due (Max ₹99)</p><p class="font-mono text-3xl font-black ' + (mDue > 99 ? 'text-red-400' : 'text-emerald-400') + '">₹' + mDue.toFixed(2) + '</p></div><button id="btn-wclear-open" type="button" ' + (mDue < 1 ? 'disabled="disabled"' : '') + ' class="rounded-xl bg-amber-400 px-4 py-2.5 text-xs font-black text-slate-950 disabled:opacity-40">Pay Maintenance</button></div>' +
+            '<div class="grid gap-3 sm:grid-cols-2">' +
+              '<div class="rounded-2xl border p-3.5 space-y-2 ' + (pType === "subscription_99" ? 'border-emerald-500 bg-emerald-500/10' : 'border-slate-800 bg-slate-950') + '"><p class="text-sm font-black text-white">Monthly Subscription (₹99/mo)</p><p class="text-[11px] text-slate-300">Best for regular Captains earning ₹5,000+/mo — stays fixed at ₹99!</p><button id="btn-wplan-99" type="button" class="w-full rounded-xl bg-emerald-500 py-2 text-xs font-black text-slate-950">' + (subAct ? 'Extend +30 Days (₹99)' : 'Pay &amp; Activate ₹99/mo') + '</button></div>' +
+              '<div class="rounded-2xl border p-3.5 space-y-2 ' + (pType === "commission_2pct" ? 'border-emerald-500 bg-emerald-500/10' : 'border-slate-800 bg-slate-950') + '"><p class="text-sm font-black text-white">2% Per Order Support</p><p class="text-[11px] text-slate-300">Best for part-time Captains (₹2,000/mo = only ₹40). Limit ₹99.</p><button id="btn-wplan-2" type="button" ' + (pType === "commission_2pct" ? 'disabled="disabled"' : '') + ' class="w-full rounded-xl border border-slate-700 bg-slate-900 py-2 text-xs font-black text-white disabled:opacity-50">' + (pType === "commission_2pct" ? '✓ Selected Plan' : 'Switch to 2% Plan') + '</button></div>' +
+            '</div>' +
+          '</div>' +
+          '<div class="surface-card rounded-3xl border border-slate-800 bg-slate-900 p-5 space-y-3">' +
+            '<div class="flex flex-wrap items-center justify-between gap-2"><h3 class="text-sm font-black text-white">2% Maintenance Calculator</h3><div class="flex gap-1">' + ["daily", "monthly", "yearly", "lifetime"].map(function (cp) { return '<button type="button" data-wcalc="' + cp + '" class="rounded-lg px-2.5 py-1 text-[11px] font-bold capitalize ' + (state.capCalcPeriod === cp ? 'bg-emerald-500 text-slate-950' : 'bg-slate-950 text-slate-400') + '">' + cp + '</button>'; }).join("") + '</div></div>' +
+            '<div class="grid grid-cols-3 gap-2 text-center"><div class="rounded-xl bg-slate-950 p-3"><p class="text-[10px] text-slate-400">Orders</p><p class="font-mono text-lg font-black text-white">' + fRides.length + '</p></div><div class="rounded-xl bg-slate-950 p-3"><p class="text-[10px] text-slate-400">Earned</p><p class="font-mono text-lg font-black text-emerald-400">₹' + cEarned.toFixed(0) + '</p></div><div class="rounded-xl bg-slate-950 p-3"><p class="text-[10px] text-amber-300">2% Share</p><p class="font-mono text-lg font-black text-amber-300">₹' + cTwo.toFixed(2) + '</p></div></div>' +
+          '</div>'
+        ) : '') +
+      '</div>'
+    );
+  }
+
+  function loadRzpScript() {
+    if (window.Razorpay) return Promise.resolve(true);
+    return new Promise(function (res) {
+      var s = document.createElement("script");
+      s.src = "https://checkout.razorpay.com/v1/checkout.js";
+      s.async = true;
+      s.onload = function () { res(Boolean(window.Razorpay)); };
+      s.onerror = function () { res(false); };
+      document.body.appendChild(s);
+    });
+  }
+
+  async function launchWebRazorpay(purpose, amountInr) {
+    try {
+      var sess = await sb.auth.getSession();
+      var token = sess.data && sess.data.session ? sess.data.session.access_token : "";
+      if (!token) { toast("Please sign in again."); return; }
+      var ok = await loadRzpScript();
+      if (!ok || !window.Razorpay) { toast("Failed to load Razorpay Checkout."); return; }
+      var oRes = await fetch(CONFIG.RAZORPAY_API_BASE + "/api/razorpay/create-order", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: "Bearer " + token },
+        body: JSON.stringify({ purpose: purpose, amountInr: amountInr })
+      });
+      var oJson = await oRes.json();
+      if (!oRes.ok || !oJson.orderId) { toast(oJson.error || "Order creation failed."); return; }
+      var rzp = new window.Razorpay({
+        key: oJson.keyId,
+        amount: oJson.amountPaise,
+        currency: "INR",
+        name: "CRWO",
+        description: purpose === "donation" ? "Support CRWO" : (purpose === "subscription_99" ? "Monthly Subscription ₹99" : "2% Maintenance Clearance"),
+        order_id: oJson.orderId,
+        prefill: { name: state.profile.full_name, contact: state.profile.phone || "" },
+        theme: { color: "#10b981" },
+        handler: async function (resp) {
+          var vRes = await fetch(CONFIG.RAZORPAY_API_BASE + "/api/razorpay/verify", {
+            method: "POST",
+            headers: { "Content-Type": "application/json", Authorization: "Bearer " + token },
+            body: JSON.stringify(resp)
+          });
+          var vJson = await vRes.json();
+          if (!vRes.ok || !vJson.verified) { toast(vJson.error || "Verification failed"); return; }
+          toast("✅ Payment verified & recorded!");
+          var pr = await sb.from("profiles").select("*").eq("id", state.profile.id).maybeSingle();
+          if (pr.data) state.profile = pr.data;
+          await loadCaptainData();
+          render();
+        }
+      });
+      rzp.open();
+    } catch (e) {
+      toast(e && e.message ? e.message : "Razorpay error");
+    }
+  }
+
+  function bindBillingWebEvents() {
+    var bGoSup = document.getElementById("btn-go-sup-tab");
+    if (bGoSup) bGoSup.onclick = function () { state.capTab = "support"; render(); };
+    document.querySelectorAll("[data-wpfilt]").forEach(function (b) { b.onclick = function () { state.capPayFilter = b.getAttribute("data-wpfilt"); render(); }; });
+    var bWref = document.getElementById("btn-wpay-ref");
+    if (bWref) bWref.onclick = function () { loadCaptainData().then(render); };
+    document.querySelectorAll("[data-wdon]").forEach(function (b) { b.onclick = function () { state.capDonateAmt = b.getAttribute("data-wdon"); render(); }; });
+    var inpWd = document.getElementById("inp-wdon-amt");
+    if (inpWd) inpWd.oninput = function () { state.capDonateAmt = inpWd.value; };
+    var bWdp = document.getElementById("btn-wdon-pay");
+    if (bWdp) bWdp.onclick = function () { launchWebRazorpay("donation", Number(state.capDonateAmt || 0)); };
+    var bWp99 = document.getElementById("btn-wplan-99");
+    if (bWp99) bWp99.onclick = function () { launchWebRazorpay("subscription_99", 99); };
+    var bWp2 = document.getElementById("btn-wplan-2");
+    if (bWp2) bWp2.onclick = async function () {
+      if (Number(state.profile.maintenance_due_balance || 0) > 0) { toast("Clear maintenance balance first!"); return; }
+      var up = await sb.from("profiles").update({ plan_type: "commission_2pct" }).eq("id", state.profile.id).select("*").single();
+      if (up.data) { state.profile = up.data; toast("Switched to 2% Plan"); render(); }
+    };
+    document.querySelectorAll("[data-wcalc]").forEach(function (b) { b.onclick = function () { state.capCalcPeriod = b.getAttribute("data-wcalc"); render(); }; });
+    var bClr = document.getElementById("btn-wclear-open");
+    if (bClr) bClr.onclick = function () {
+      var due = Number(state.profile.maintenance_due_balance || 0);
+      var amt = Number(window.prompt("Enter clearance amount (₹1 to ₹" + due.toFixed(2) + "):", String(Math.ceil(due))));
+      if (amt >= 1 && amt <= due) launchWebRazorpay("commission_clearance", amt);
+    };
+    document.querySelectorAll("[data-togbill]").forEach(function (chk) {
+      chk.onchange = async function () {
+        var oid = chk.getAttribute("data-togbill");
+        await sb.from("profiles").update({ billing_enabled: chk.checked }).eq("id", oid);
+        toast(chk.checked ? "Support Access enabled" : "Support Access hidden");
+        await loadAdminData(); render();
+      };
+    });
   }
 
   async function loadAdminData() {
@@ -2499,6 +2692,14 @@
         state.adminRideMap[rd.id] = { ride: rd, cust: rd.customer_id ? pMap[rd.customer_id] : null, rid: rd.rider_id ? pMap[rd.rider_id] : null };
       });
     }
+    try {
+      var sess = await sb.auth.getSession();
+      var tok = sess.data && sess.data.session ? sess.data.session.access_token : "";
+      if (tok) {
+        var lr = await fetch(CONFIG.RAZORPAY_API_BASE + "/api/razorpay/admin-ledger", { headers: { Authorization: "Bearer " + tok } });
+        if (lr.ok) { var lj = await lr.json(); state.adminPayments = lj.payments || []; }
+      }
+    } catch (e) {}
   }
 
   async function openDocPreview(path, title) {
