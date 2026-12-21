@@ -23,6 +23,7 @@ import {
 } from "lucide-react";
 import AppHeader from "@/components/AppHeader";
 import AuthPanel from "@/components/AuthPanel";
+import CaptainSupportBilling from "@/components/CaptainSupportBilling";
 import RideChat from "@/components/RideChat";
 import RiderKycForm from "@/components/RiderKycForm";
 import RiderWalletProfile from "@/components/RiderWalletProfile";
@@ -72,7 +73,9 @@ export default function CaptainPage() {
   const [actionError, setActionError] = useState<string | null>(null);
   const [actionBusy, setActionBusy] = useState(false);
   const [kycNotice, setKycNotice] = useState<string | null>(null);
-  const [capTab, setCapTab] = useState<"radar" | "wallet" | "history" | "profile">("radar");
+  const [capTab, setCapTab] = useState<
+    "radar" | "wallet" | "history" | "profile" | "support" | "payments"
+  >("radar");
   const [showQrPanel, setShowQrPanel] = useState(false);
   const [lastCollected, setLastCollected] = useState<{ amount: number; method: "Cash" | "UPI" } | null>(null);
   const [rejectedIds, setRejectedIds] = useState<string[]>([]);
@@ -89,6 +92,28 @@ export default function CaptainPage() {
     window.addEventListener("pointerdown", unlock, { once: true });
     return () => window.removeEventListener("pointerdown", unlock);
   }, []);
+
+  useEffect(() => {
+    if (!profile?.id) return;
+    const ch = supabase
+      .channel(`cap-prof-${profile.id}`)
+      .on(
+        "postgres_changes",
+        {
+          event: "UPDATE",
+          schema: "public",
+          table: "profiles",
+          filter: `id=eq.${profile.id}`,
+        },
+        (payload) => {
+          if (payload.new) setProfile(payload.new as Profile);
+        }
+      )
+      .subscribe();
+    return () => {
+      supabase.removeChannel(ch);
+    };
+  }, [profile?.id]);
 
   const loadStats = useCallback(async (riderId: string) => {
     const { data } = await supabase
@@ -402,9 +427,16 @@ export default function CaptainPage() {
   async function handleToggleOnline() {
     if (!profile || togglingOnline) return;
     setActionError(null);
-    setTogglingOnline(true);
-
     const nextState = !profile.is_online;
+    if (nextState && billingBlocked) {
+      setActionError(
+        billingBlockedDue
+          ? `⚠️ Maintenance Wallet ₹99 की लिमिट से ऊपर (₹${maintenanceDue.toFixed(2)}) है। Support Us टैब में क्लियर करें!`
+          : "⚠️ Monthly Subscription (₹99) inactive/expired है। Support Us टैब में रिन्यू करें या 2% प्लान चुनें!"
+      );
+      return;
+    }
+    setTogglingOnline(true);
     const { data, error } = await supabase
       .from("profiles")
       .update({ is_online: nextState })
@@ -613,11 +645,24 @@ export default function CaptainPage() {
     isRiderRole && kycLoaded && riderKyc?.kyc_status === "pending";
   const isKycApproved =
     isRiderRole && kycLoaded && riderKyc?.kyc_status === "approved";
+  const billingEnabled = Boolean(profile?.billing_enabled);
+  const planType = profile?.plan_type ?? "commission_2pct";
+  const maintenanceDue = Number(profile?.maintenance_due_balance ?? 0);
+  const subActive =
+    planType === "subscription_99" &&
+    Boolean(profile?.subscription_expires_at) &&
+    new Date(profile?.subscription_expires_at as string).getTime() > Date.now();
+  const billingBlockedDue =
+    billingEnabled && planType === "commission_2pct" && maintenanceDue > 99;
+  const billingBlockedSub =
+    billingEnabled && planType === "subscription_99" && !subActive;
+  const billingBlocked = billingBlockedDue || billingBlockedSub;
   const canGoOnline = Boolean(
     isRiderRole &&
       isKycApproved &&
       profile?.is_verified &&
-      profile?.vehicle_type
+      profile?.vehicle_type &&
+      !billingBlocked
   );
 
   return (
@@ -685,21 +730,23 @@ export default function CaptainPage() {
           </div>
         ) : (
           <>
-            {/* Captain Sub-Tabs: Live Radar | Wallet (Only Rider) | History | Profile */}
-            <div className="grid grid-cols-4 gap-1 rounded-2xl border border-slate-800 bg-slate-900/90 p-1">
+            {/* Captain Sub-Tabs: Live Radar | Wallet (Only Rider) | History | Profile | Support Us | Payment History */}
+            <div className="grid grid-cols-3 gap-1 rounded-2xl border border-slate-800 bg-slate-900/90 p-1 sm:grid-cols-6">
               {(
                 [
                   { id: "radar", label: "Radar" },
                   { id: "wallet", label: "Wallet ₹0" },
                   { id: "history", label: "History" },
                   { id: "profile", label: "Profile" },
+                  { id: "support", label: "Support Us" },
+                  { id: "payments", label: "Payment History" },
                 ] as const
               ).map((item) => (
                 <button
                   key={item.id}
                   type="button"
                   onClick={() => setCapTab(item.id)}
-                  className={`rounded-xl py-2 text-xs font-bold transition ${
+                  className={`rounded-xl py-2 px-1 text-[11px] font-bold transition ${
                     capTab === item.id
                       ? "bg-emerald-500 text-slate-950 shadow"
                       : "text-slate-400 hover:text-white"
@@ -726,7 +773,13 @@ export default function CaptainPage() {
               </div>
             )}
 
-            {capTab !== "radar" ? (
+            {capTab === "support" || capTab === "payments" ? (
+              <CaptainSupportBilling
+                tab={capTab}
+                profile={profile}
+                onProfileUpdated={(p) => setProfile(p)}
+              />
+            ) : capTab !== "radar" ? (
               <RiderWalletProfile
                 tab={capTab}
                 profile={profile}
@@ -736,6 +789,25 @@ export default function CaptainPage() {
               />
             ) : (
               <>
+            {billingBlocked && (
+              <div className="rounded-2xl border border-red-500/45 bg-red-950/35 p-4 text-xs text-red-200 space-y-2.5">
+                <div className="flex items-start gap-2">
+                  <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-red-400" />
+                  <p className="font-semibold leading-relaxed">
+                    {billingBlockedDue
+                      ? `⚠️ Maintenance Wallet ₹99 की लिमिट से ऊपर (₹${maintenanceDue.toFixed(2)}) है। ऑनलाइन जाने के लिए कम से कम ₹${Math.max(1, Math.ceil(maintenanceDue - 98))} पे करके वॉलेट ₹98 या ₹0 तक क्लियर करें!`
+                      : "⚠️ आपका ₹99 Monthly Subscription अभी active नहीं है। ऑनलाइन जाने के लिए Support Us में ₹99 पे करें या 2% Plan चुनें!"}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setCapTab("support")}
+                  className="rounded-xl bg-amber-400 px-4 py-2 text-xs font-black text-slate-950 hover:bg-amber-300"
+                >
+                  Go to Support Us &amp; Clear Now
+                </button>
+              </div>
+            )}
             {/* Captain Header + Earnings Dashboard */}
             <div className="rounded-3xl border border-emerald-500/20 bg-slate-900/85 p-5 shadow-xl">
               <div className="flex flex-wrap items-start justify-between gap-3">

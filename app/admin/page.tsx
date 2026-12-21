@@ -41,6 +41,7 @@ import {
   supabase,
   type ContactMessage,
   type KycStatus,
+  type PaymentHistoryRow,
   type Profile,
   type RateCard,
   type Ride,
@@ -108,6 +109,8 @@ export default function AdminPage() {
   const [tickerData, setTickerData] = useState<SiteAnnouncement | null>(null);
   const [tickerBusy, setTickerBusy] = useState(false);
   const [togglingOwner, setTogglingOwner] = useState<string | null>(null);
+  const [togglingBillingId, setTogglingBillingId] = useState<string | null>(null);
+  const [paymentsLedger, setPaymentsLedger] = useState<PaymentHistoryRow[]>([]);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
@@ -165,6 +168,21 @@ export default function AdminPage() {
         const ann = (tickerRes.data as SiteAnnouncement) ?? null;
         setTickerData(ann);
         setTickerDraft(ann?.ticker_message ?? "");
+      }
+      try {
+        const { data: sessData } = await supabase.auth.getSession();
+        const token = sessData.session?.access_token;
+        if (token) {
+          const ledRes = await fetch("/api/razorpay/admin-ledger", {
+            headers: { Authorization: `Bearer ${token}` },
+          });
+          if (ledRes.ok) {
+            const ledJson = (await ledRes.json()) as { payments?: PaymentHistoryRow[] };
+            setPaymentsLedger(ledJson.payments ?? []);
+          }
+        }
+      } catch {
+        // Non-blocking ledger fetch
       }
       if (ratesRes.data && ratesRes.data.length > 0) {
         const next: Record<VehicleType, RateCard> = { ...DEFAULT_RATE_CARDS };
@@ -1369,30 +1387,151 @@ export default function AdminPage() {
                             </span>{" "}
                             • UPI: {owner.upi_id ?? "—"}
                           </p>
+                          <p className="mt-1 text-[11px] text-slate-400">
+                            Plan:{" "}
+                            <strong className="text-emerald-300">
+                              {owner.plan_type === "subscription_99" ? "₹99/mo" : "2%"}
+                            </strong>{" "}
+                            • Wallet Due:{" "}
+                            <strong className="text-amber-300">
+                              ₹{Number(owner.maintenance_due_balance ?? 0).toFixed(2)}
+                            </strong>{" "}
+                            • Sub Expiry:{" "}
+                            <strong className="text-slate-200">
+                              {owner.subscription_expires_at
+                                ? new Date(owner.subscription_expires_at).toLocaleDateString("en-IN")
+                                : "—"}
+                            </strong>{" "}
+                            • Total Verified:{" "}
+                            <strong className="text-emerald-400">
+                              ₹
+                              {paymentsLedger
+                                .filter((p) => p.user_id === owner.id)
+                                .reduce((s, p) => s + Number(p.amount_inr || 0), 0)
+                                .toFixed(2)}
+                            </strong>
+                          </p>
                         </div>
                       </div>
 
-                      <button
-                        type="button"
-                        disabled={togglingOwner === owner.id}
-                        onClick={() => handleToggleOwnerVerify(owner)}
-                        className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-bold transition disabled:opacity-50 ${
-                          owner.is_verified
-                            ? "border border-red-500/35 bg-red-500/10 text-red-300 hover:bg-red-500/20"
-                            : "bg-emerald-500 text-slate-950 hover:bg-emerald-400"
-                        }`}
-                      >
-                        {togglingOwner === owner.id ? (
-                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                        ) : owner.is_verified ? (
-                          <Ban className="h-3.5 w-3.5" />
-                        ) : (
-                          <BadgeCheck className="h-3.5 w-3.5" />
-                        )}
-                        {owner.is_verified ? t.admBlock : t.admApprove}
-                      </button>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <label className="inline-flex cursor-pointer items-center gap-2 rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-[11px] font-bold text-slate-200">
+                          <input
+                            type="checkbox"
+                            disabled={togglingBillingId === owner.id}
+                            checked={Boolean(owner.billing_enabled)}
+                            onChange={async () => {
+                              setTogglingBillingId(owner.id);
+                              const next = !owner.billing_enabled;
+                              const { data, error: bErr } = await supabase
+                                .from("profiles")
+                                .update({ billing_enabled: next })
+                                .eq("id", owner.id)
+                                .select("*")
+                                .single();
+                              if (!bErr && data) {
+                                setOwners((prev) =>
+                                  prev.map((o) => (o.id === owner.id ? (data as Profile) : o))
+                                );
+                                showToast(
+                                  next
+                                    ? `Support Access enabled for ${owner.full_name}`
+                                    : `Support Access hidden for ${owner.full_name}`
+                                );
+                              }
+                              setTogglingBillingId(null);
+                            }}
+                            className="h-4 w-4 accent-emerald-500"
+                          />
+                          <span>Show Subscription &amp; 2% Plan (Support Access)</span>
+                        </label>
+
+                        <button
+                          type="button"
+                          disabled={togglingOwner === owner.id}
+                          onClick={() => handleToggleOwnerVerify(owner)}
+                          className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-bold transition disabled:opacity-50 ${
+                            owner.is_verified
+                              ? "border border-red-500/35 bg-red-500/10 text-red-300 hover:bg-red-500/20"
+                              : "bg-emerald-500 text-slate-950 hover:bg-emerald-400"
+                          }`}
+                        >
+                          {togglingOwner === owner.id ? (
+                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                          ) : owner.is_verified ? (
+                            <Ban className="h-3.5 w-3.5" />
+                          ) : (
+                            <BadgeCheck className="h-3.5 w-3.5" />
+                          )}
+                          {owner.is_verified ? t.admBlock : t.admApprove}
+                        </button>
+                      </div>
                     </div>
                   ))}
+                </div>
+              )}
+            </section>
+
+            {/* Read-only Verified Razorpay Payments Ledger */}
+            <section className="rounded-3xl border border-emerald-500/25 bg-slate-900/80 p-5 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h2 className="flex items-center gap-2 text-lg font-bold text-white">
+                    <ShieldCheck className="h-5 w-5 text-emerald-400" />
+                    Verified Razorpay Payments Ledger ({paymentsLedger.length})
+                  </h2>
+                  <p className="text-xs text-slate-400">
+                    Read-only cryptographic ledger across all Captains
+                  </p>
+                </div>
+              </div>
+              {paymentsLedger.length === 0 ? (
+                <div className="rounded-2xl border border-dashed border-slate-800 p-6 text-center text-xs text-slate-500">
+                  No verified Razorpay payments recorded yet.
+                </div>
+              ) : (
+                <div className="overflow-x-auto">
+                  <table className="w-full min-w-[640px] text-left text-xs">
+                    <thead>
+                      <tr className="border-b border-slate-800 text-[11px] uppercase text-slate-400">
+                        <th className="pb-2 pr-3">Captain</th>
+                        <th className="pb-2 pr-3">Label</th>
+                        <th className="pb-2 pr-3">Amount</th>
+                        <th className="pb-2 pr-3">Payment ID</th>
+                        <th className="pb-2">Paid At (IST)</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-800/70">
+                      {paymentsLedger.map((pay) => {
+                        const cap = owners.find((o) => o.id === pay.user_id);
+                        return (
+                          <tr key={pay.id}>
+                            <td className="py-2.5 pr-3 font-semibold text-white">
+                              {cap?.full_name || pay.user_id.slice(0, 8)}
+                            </td>
+                            <td className="py-2.5 pr-3">
+                              <span className="rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10px] font-bold text-emerald-300">
+                                {pay.display_label}
+                              </span>
+                            </td>
+                            <td className="py-2.5 pr-3 font-mono font-bold text-white">
+                              ₹{Number(pay.amount_inr).toFixed(2)}
+                            </td>
+                            <td className="py-2.5 pr-3 font-mono text-[11px] text-slate-400">
+                              {pay.razorpay_payment_id}
+                            </td>
+                            <td className="py-2.5 text-slate-400">
+                              {new Date(pay.paid_at).toLocaleString("en-IN", {
+                                timeZone: "Asia/Kolkata",
+                                dateStyle: "short",
+                                timeStyle: "short",
+                              })}
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
                 </div>
               )}
             </section>

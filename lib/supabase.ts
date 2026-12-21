@@ -2,6 +2,8 @@ import { createClient } from "@supabase/supabase-js";
 
 export type UserRole = "customer" | "rider" | "admin";
 export type VehicleType = "bike" | "auto" | "cab";
+export type PlanType = "subscription_99" | "commission_2pct";
+export type PaymentPurpose = "donation" | "subscription_99" | "commission_clearance";
 export type RideStatus =
   | "searching"
   | "accepted"
@@ -23,7 +25,33 @@ export interface Profile {
   current_lat: number | null;
   current_lng: number | null;
   last_location_at: string | null;
+  billing_enabled?: boolean;
+  plan_type?: PlanType;
+  subscription_expires_at?: string | null;
+  maintenance_due_balance?: number;
   created_at: string;
+}
+
+export interface RazorpayOrderRow {
+  id: string;
+  user_id: string;
+  purpose: PaymentPurpose;
+  amount_inr: number;
+  status: "created" | "paid" | "failed";
+  created_at: string;
+}
+
+export interface PaymentHistoryRow {
+  id: string;
+  user_id: string;
+  purpose: PaymentPurpose;
+  display_label: string;
+  amount_inr: number;
+  razorpay_order_id: string;
+  razorpay_payment_id: string;
+  razorpay_signature: string;
+  verified_crypto: boolean;
+  paid_at: string;
 }
 
 export interface RateCard {
