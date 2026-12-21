@@ -1775,8 +1775,18 @@
       var res = await sb.from("rides").update({ status: "completed", completed_at: new Date().toISOString() }).eq("id", doneId);
       if (res.error) { toast(res.error.message); return; }
       state.activeRide = null; state.captainCustomer = null; state.showCapQr = false; state.lastCollected = { amount: amt, method: "Cash / UPI" };
+      var prNew = await sb.from("profiles").select("*").eq("id", state.profile.id).maybeSingle();
+      if (prNew.data) state.profile = prNew.data;
       await loadCaptainData(); render();
       var rm = document.getElementById("crwo-modal");
+      var mDueNow = Number(state.profile.maintenance_due_balance || 0);
+      if (rm && state.profile && state.profile.billing_enabled && (state.profile.plan_type || "commission_2pct") === "commission_2pct" && mDueNow > 99) {
+        rm.classList.remove("hidden");
+        rm.innerHTML = '<div class="surface-card w-full max-w-sm rounded-3xl border border-red-500/45 bg-slate-900 p-5 text-center space-y-3"><p class="text-2xl">⚠️</p><h3 class="text-base font-black text-white">Account Temporarily Offline</h3><p class="text-xs text-slate-300">Maintenance Wallet ₹99 ki limit se upar (₹' + mDueNow.toFixed(2) + ') ho gaya hai. Online aane ke liye kam se kam ₹' + Math.max(1, Math.ceil(mDueNow - 98)) + ' clear karein.</p><div class="flex gap-2"><button id="wbl-later" type="button" class="flex-1 rounded-xl border border-slate-700 bg-slate-950 py-2.5 text-xs font-bold text-slate-300">Later</button><button id="wbl-pay" type="button" class="flex-1 rounded-xl bg-amber-400 py-2.5 text-xs font-black text-slate-950">Pay &amp; Go Online</button></div></div>';
+        document.getElementById("wbl-later").onclick = function () { rm.classList.add("hidden"); };
+        document.getElementById("wbl-pay").onclick = function () { rm.classList.add("hidden"); state.capTab = "support"; render(); };
+        return;
+      }
       if (rm && state.profile) {
         rm.classList.remove("hidden");
         rm.innerHTML = '<div class="surface-card w-full max-w-sm rounded-3xl border border-amber-500/35 bg-slate-900 p-5 text-center space-y-4"><h3 class="text-base font-black text-white">Rate Customer</h3><p class="text-xs text-slate-400">How was your experience?</p><div class="flex justify-center gap-2">' + [1,2,3,4,5].map(function(n){ return '<button type="button" data-rate-cust="' + n + '" class="h-10 w-10 rounded-xl border border-amber-400/40 bg-amber-500/10 text-lg font-black text-amber-300">★</button>'; }).join('') + '</div><button id="rc-skip-web" type="button" class="text-xs text-slate-400">Skip</button></div>';

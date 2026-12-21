@@ -1126,6 +1126,33 @@ async function loadHistory() {
   state.riderStats = { avg, count: cnt, completed: compIds.length };
 }
 
+function openBillingLimitPopup(gate: ReturnType<typeof getBillingGate>) {
+  const m = document.getElementById("modal");
+  if (!m) return;
+  m.classList.remove("hidden");
+  m.innerHTML = `
+    <div class="surface-card w-full max-w-sm rounded-3xl border border-red-500/45 bg-slate-900 p-5 text-center space-y-3">
+      <p class="text-2xl">⚠️</p>
+      <h3 class="text-base font-black text-white">Account Temporarily Offline</h3>
+      <p class="text-xs text-slate-300 leading-relaxed">${
+        gate.blockedDue
+          ? `Aapka Maintenance Wallet ₹99 ki limit se upar (₹${gate.due.toFixed(2)}) ho gaya hai. Online aane ke liye kam se kam ₹${Math.max(1, Math.ceil(gate.due - 98))} clear karein.`
+          : "Aapka ₹99 Monthly Subscription active nahi hai. Online aane ke liye Support tab mein pay karein."
+      }</p>
+      <div class="flex gap-2 pt-1">
+        <button id="bl-later" type="button" class="flex-1 rounded-xl border border-slate-700 bg-slate-950 py-2.5 text-xs font-bold text-slate-300">Later</button>
+        <button id="bl-pay" type="button" class="flex-1 rounded-xl bg-amber-400 py-2.5 text-xs font-black text-slate-950">Pay &amp; Go Online</button>
+      </div>
+    </div>
+  `;
+  document.getElementById("bl-later")?.addEventListener("click", () => m.classList.add("hidden"));
+  document.getElementById("bl-pay")?.addEventListener("click", () => {
+    m.classList.add("hidden");
+    state.tab = "support";
+    render();
+  });
+}
+
 function openRateCustomerModal(rideId: string) {
   const m = document.getElementById("modal");
   if (!m || !state.profile) return;
@@ -1471,8 +1498,7 @@ function bindEvents() {
           ? `Maintenance Wallet ₹99 se upar (₹${gate.due.toFixed(2)}) hai! Support tab me clear karein.`
           : "Monthly Subscription (₹99) active karein ya 2% plan chunein!"
       );
-      state.tab = "support";
-      render();
+      openBillingLimitPopup(gate);
       return;
     }
     state.togglingOnline = true;
@@ -1620,9 +1646,24 @@ function bindEvents() {
       const doneId = res.data.id;
       await syncActiveRide(null);
       await loadHistory();
+      const pr = await sb.from("profiles").select("*").eq("id", state.profile.id).maybeSingle();
+      if (pr.data) state.profile = pr.data;
+      const gate = getBillingGate(state.profile);
       toast("Ride completed! 100% fare earned.");
       render();
-      openRateCustomerModal(doneId);
+      if (gate.blocked) {
+        stopIncomingBellRingtone();
+        state.incomingRides = [];
+        void notifyNative(
+          "⚠️ Account Temporarily Offline",
+          gate.blockedDue
+            ? `Maintenance Wallet ₹${gate.due.toFixed(2)} (> ₹99 limit). Pay karke Online aayein!`
+            : "Monthly Subscription (₹99) expired. Renew karke Online aayein!"
+        );
+        openBillingLimitPopup(gate);
+      } else {
+        openRateCustomerModal(doneId);
+      }
       return;
     }
     render();

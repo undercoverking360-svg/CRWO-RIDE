@@ -86,7 +86,12 @@ begin
     v_fee := round(v_fare * 0.02, 2);
     if v_fee > 0 then
       update public.profiles
-      set maintenance_due_balance = round(coalesce(maintenance_due_balance, 0) + v_fee, 2)
+      set
+        maintenance_due_balance = round(coalesce(maintenance_due_balance, 0) + v_fee, 2),
+        is_online = case
+          when round(coalesce(maintenance_due_balance, 0) + v_fee, 2) > 99 then false
+          else is_online
+        end
       where id = v_rider_id
         and billing_enabled = true
         and plan_type = 'commission_2pct';

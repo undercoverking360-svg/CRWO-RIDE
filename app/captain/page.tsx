@@ -77,6 +77,7 @@ export default function CaptainPage() {
     "radar" | "wallet" | "history" | "profile" | "support" | "payments"
   >("radar");
   const [showQrPanel, setShowQrPanel] = useState(false);
+  const [showLimitPopup, setShowLimitPopup] = useState(false);
   const [lastCollected, setLastCollected] = useState<{ amount: number; method: "Cash" | "UPI" } | null>(null);
   const [rejectedIds, setRejectedIds] = useState<string[]>([]);
 
@@ -106,7 +107,19 @@ export default function CaptainPage() {
           filter: `id=eq.${profile.id}`,
         },
         (payload) => {
-          if (payload.new) setProfile(payload.new as Profile);
+          if (payload.new) {
+            const nextP = payload.new as Profile;
+            setProfile(nextP);
+            if (
+              nextP.billing_enabled &&
+              (nextP.plan_type ?? "commission_2pct") === "commission_2pct" &&
+              Number(nextP.maintenance_due_balance ?? 0) > 99
+            ) {
+              stopIncomingBellRingtone();
+              setIncomingRides([]);
+              setShowLimitPopup(true);
+            }
+          }
         }
       )
       .subscribe();
@@ -429,6 +442,7 @@ export default function CaptainPage() {
     setActionError(null);
     const nextState = !profile.is_online;
     if (nextState && billingBlocked) {
+      setShowLimitPopup(true);
       setActionError(
         billingBlockedDue
           ? `⚠️ Maintenance Wallet ₹99 की लिमिट से ऊपर (₹${maintenanceDue.toFixed(2)}) है। Support Us टैब में क्लियर करें!`
@@ -1549,6 +1563,43 @@ export default function CaptainPage() {
             >
               Skip
             </button>
+          </div>
+        </div>
+      )}
+
+      {showLimitPopup && profile && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm">
+          <div className="w-full max-w-sm rounded-3xl border border-red-500/45 bg-slate-900 p-6 text-center space-y-4 shadow-2xl">
+            <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-red-500/15 text-red-400">
+              <AlertTriangle className="h-6 w-6" />
+            </div>
+            <h3 className="text-base font-black text-white">
+              Account Temporarily Offline
+            </h3>
+            <p className="text-xs leading-relaxed text-slate-300">
+              {billingBlockedDue
+                ? `Aapka Maintenance Wallet ₹99 ki limit se upar (₹${maintenanceDue.toFixed(2)}) ho gaya hai. Online aane ke liye kam se कम ₹${Math.max(1, Math.ceil(maintenanceDue - 98))} clear karein.`
+                : "Aapka ₹99 Monthly Subscription inactive/expired hai. Online aane ke liye Support Us mein pay karein ya 2% plan chunein."}
+            </p>
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={() => setShowLimitPopup(false)}
+                className="flex-1 rounded-xl border border-slate-700 bg-slate-950 py-2.5 text-xs font-bold text-slate-300"
+              >
+                Later
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setShowLimitPopup(false);
+                  setCapTab("support");
+                }}
+                className="flex-1 rounded-xl bg-amber-400 py-2.5 text-xs font-black text-slate-950 hover:bg-amber-300"
+              >
+                Pay &amp; Go Online
+              </button>
+            </div>
           </div>
         </div>
       )}
