@@ -7,10 +7,10 @@
     "notes": "Latest CRWO User build with Force Update protection, Privacy Mode, 5-Star Ratings & Ola Maps."
   },
   "rider": {
-    "latestVersion": "1.0.4",
-    "minSupportedVersion": "1.0.4",
+    "latestVersion": "1.0.5",
+    "minSupportedVersion": "1.0.5",
     "forceUpdate": true,
     "apkUrl": "https://github.com/undercoverking360-svg/CRWO-RIDE/releases/download/v1.0-rider/CRWO-Rider.apk",
-    "notes": "CRWO Rider v1.0.4: Digital CRWO ID Card (PIN-based sequential ID), Address/PIN Profile & Razorpay Support Us."
+    "notes": "CRWO Rider v1.0.5: Cancel Reason, Early Ride End Fare Recalculation & Realtime ETA."
   }
 }

@@ -1714,9 +1714,14 @@ function bindEvents() {
 
   document.getElementById("btn-cap-cancel-ride")?.addEventListener("click", async () => {
     if (!state.activeRide) return;
+    const reason = window.prompt(
+      "Cancel Ride Reason:\n1. Customer not reachable\n2. Vehicle issue\n3. Pickup too far\n4. Wrong pickup pin\n\nEnter reason:",
+      "Customer not reachable"
+    );
+    if (!reason) return;
     const res = await sb
       .from("rides")
-      .update({ status: "cancelled" })
+      .update({ status: "cancelled", cancel_reason: reason.trim(), cancelled_by: "rider" })
       .eq("id", state.activeRide.id)
       .in("status", ["accepted", "arrived"])
       .select("*")
@@ -1727,7 +1732,7 @@ function bindEvents() {
     }
     await syncActiveRide(null);
     await loadHistory();
-    toast("Ride cancelled.");
+    toast("Ride cancelled: " + reason.trim());
     render();
   });
 
@@ -1763,9 +1768,37 @@ function bindEvents() {
 
   document.getElementById("btn-complete-ride")?.addEventListener("click", async () => {
     if (!state.activeRide) return;
+    const r = state.activeRide;
+    const bookedKm = Number(r.distance_km || 0);
+    const origFare = Number(r.fare_amount || 0);
+    let finalFare = origFare;
+    let actualKm = bookedKm;
+    const lat1 = Number(r.pickup_lat || 0), lng1 = Number(r.pickup_lng || 0);
+    const lat2 = Number(state.profile?.last_lat || 0), lng2 = Number(state.profile?.last_lng || 0);
+    if (lat1 && lng1 && lat2 && lng2 && bookedKm > 0) {
+      const R = 6371, dLat = (lat2 - lat1) * Math.PI / 180, dLng = (lng2 - lng1) * Math.PI / 180;
+      const a = Math.sin(dLat / 2) ** 2 + Math.cos(lat1 * Math.PI / 180) * Math.cos(lat2 * Math.PI / 180) * Math.sin(dLng / 2) ** 2;
+      const drvKm = Math.round(R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a)) * 1.25 * 10) / 10;
+      if (drvKm > 0 && drvKm < bookedKm * 0.85) {
+        const base = r.vehicle_type === "cab" ? 40 : r.vehicle_type === "auto" ? 25 : 20;
+        const perKm = r.vehicle_type === "cab" ? 14 : r.vehicle_type === "auto" ? 11 : 8;
+        const minF = r.vehicle_type === "cab" ? 50 : r.vehicle_type === "auto" ? 30 : 25;
+        const calcFare = Math.max(minF, Math.round(base + drvKm * perKm));
+        const ok = window.confirm(
+          `Early Ride End Detected!\nBooked: ${bookedKm} km (₹${origFare})\nDriven from pickup: ${drvKm} km\nRecalculated Fare: ₹${calcFare}\n\nOK = End with ₹${calcFare} | Cancel = Keep ₹${origFare}`
+        );
+        if (ok) { finalFare = calcFare; actualKm = drvKm; }
+      }
+    }
     const res = await sb
       .from("rides")
-      .update({ status: "completed", completed_at: new Date().toISOString() })
+      .update({
+        status: "completed",
+        completed_at: new Date().toISOString(),
+        actual_distance_km: actualKm,
+        original_fare_amount: origFare,
+        fare_amount: finalFare,
+      })
       .eq("id", state.activeRide.id)
       .select("*")
       .single();
@@ -1888,7 +1921,7 @@ function bindEvents() {
   });
 }
 
-const APP_VERSION = "1.0.4";
+const APP_VERSION = "1.0.5";
 const VERSION_MANIFEST_URL =
   "https://raw.githubusercontent.com/undercoverking360-svg/CRWO-RIDE/main/docs/version.json";
 

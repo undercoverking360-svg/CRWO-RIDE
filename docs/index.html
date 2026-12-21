@@ -865,6 +865,19 @@
             '<div class="mt-4 grid grid-cols-5 gap-1.5">' + steps.map(function (s, i) {
               return '<div class="text-center"><div class="h-2 rounded-full ' + (i <= idx ? 'bg-emerald-400' : 'bg-slate-800') + '"></div><p class="mt-1 text-[9px] uppercase ' + (i <= idx ? 'txt-em text-emerald-400 font-bold' : 'text-slate-500') + '">' + s + '</p></div>';
             }).join("") + '</div>' +
+            (function () {
+              if (!own || !own.last_lat || !own.last_lng) return '';
+              if (r.status === "accepted" || r.status === "arrived") {
+                var eP = crwoEta(own.last_lat, own.last_lng, r.pickup_lat, r.pickup_lng, r.vehicle_type);
+                return eP ? '<div class="mt-3 flex items-center justify-between rounded-2xl border border-sky-500/35 bg-sky-500/10 px-3.5 py-2.5 text-xs"><span class="font-bold text-sky-300">🕒 Rider ~' + eP.min + ' min mein pahuchega</span><span class="font-mono font-black text-white">' + eP.km + ' km away</span></div>' : '';
+              }
+              if (r.status === "started") {
+                var eDr = crwoEta(r.pickup_lat, r.pickup_lng, own.last_lat, own.last_lng, r.vehicle_type);
+                var eDp = crwoEta(own.last_lat, own.last_lng, r.drop_lat, r.drop_lng, r.vehicle_type);
+                return '<div class="mt-3 flex items-center justify-between rounded-2xl border border-emerald-500/35 bg-emerald-500/10 px-3.5 py-2.5 text-xs"><span class="font-bold text-emerald-300">📍 Driven: ' + (eDr ? eDr.km : 0) + ' km</span><span class="font-mono font-black text-white">Drop ~' + (eDp ? eDp.min : 1) + ' min (' + (eDp ? eDp.km : 0) + ' km)</span></div>';
+              }
+              return '';
+            })() +
           '</div>' +
           '<div class="space-y-1.5">' +
           '<div class="flex items-center justify-between px-1"><span class="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/25 bg-emerald-500/10 px-3 py-1 text-[11px] font-semibold text-emerald-300">📍 Tap anywhere on map to set Drop</span></div>' +
@@ -1666,22 +1679,24 @@
     var bBook = document.getElementById("btn-book");
     if (bBook) bBook.onclick = handleBookRide;
     var bCancel = document.getElementById("btn-cancel-ride");
-    if (bCancel) bCancel.onclick = async function () {
+    if (bCancel) bCancel.onclick = function () {
       if (!state.activeRide || bCancel.disabled) return;
-      bCancel.disabled = true;
-      bCancel.textContent = "Cancelling...";
-      clearInterval(state.ridePollTimer);
-      var res = await sb.from("rides").update({ status: "cancelled" }).eq("id", state.activeRide.id).in("status", ["searching", "accepted", "arrived"]).select("*").maybeSingle();
-      if (res.error) {
-        bCancel.disabled = false;
-        bCancel.textContent = "Cancel Ride";
-        toast(res.error.message || "Cancel failed");
-        return;
-      }
-      if (!res.data) { bCancel.disabled = false; bCancel.textContent = "Cancel Ride"; toast("Ride already started — cannot cancel after OTP!"); return; }
-      state.activeRide = null; state.assignedOwner = null; state.ownerStats = null;
-      toast("Ride cancelled.");
-      render();
+      openCancelModal("customer", async function (reason) {
+        bCancel.disabled = true;
+        bCancel.textContent = "Cancelling...";
+        clearInterval(state.ridePollTimer);
+        var res = await sb.from("rides").update({ status: "cancelled", cancel_reason: reason, cancelled_by: "customer" }).eq("id", state.activeRide.id).in("status", ["searching", "accepted", "arrived"]).select("*").maybeSingle();
+        if (res.error) {
+          bCancel.disabled = false;
+          bCancel.textContent = "Cancel Ride";
+          toast(res.error.message || "Cancel failed");
+          return;
+        }
+        if (!res.data) { bCancel.disabled = false; bCancel.textContent = "Cancel Ride"; toast("Ride already started — cannot cancel after OTP!"); return; }
+        state.activeRide = null; state.assignedOwner = null; state.ownerStats = null;
+        toast("Ride cancelled: " + reason);
+        render();
+      });
     };
     var bNew = document.getElementById("btn-new-ride");
     if (bNew) bNew.onclick = function () { state.activeRide = null; state.assignedOwner = null; state.ownerStats = null; state.drop = null; state.routeInfo = null; render(); };
@@ -1806,19 +1821,33 @@
       if (r.data) { state.activeRide = r.data; render(); }
     };
     var bCapCancel = document.getElementById("btn-cap-cancel-ride");
-    if (bCapCancel) bCapCancel.onclick = async function () {
+    if (bCapCancel) bCapCancel.onclick = function () {
       if (!state.activeRide) return;
-      var res = await sb.from("rides").update({ status: "cancelled" }).eq("id", state.activeRide.id).in("status", ["accepted", "arrived"]);
-      if (res.error) { toast(res.error.message); return; }
-      state.activeRide = null; state.captainCustomer = null; state.showCapQr = false;
-      toast("Ride cancelled.");
-      await loadCaptainData(); render();
+      openCancelModal("rider", async function (reason) {
+        var res = await sb.from("rides").update({ status: "cancelled", cancel_reason: reason, cancelled_by: "rider" }).eq("id", state.activeRide.id).in("status", ["accepted", "arrived"]);
+        if (res.error) { toast(res.error.message); return; }
+        state.activeRide = null; state.captainCustomer = null; state.showCapQr = false;
+        toast("Ride cancelled: " + reason);
+        await loadCaptainData(); render();
+      });
     };
     var bCompCash = document.getElementById("btn-complete-cash");
     if (bCompCash) bCompCash.onclick = async function () {
       var doneId = state.activeRide.id;
-      var amt = Number(state.activeRide.fare_amount || 0);
-      var res = await sb.from("rides").update({ status: "completed", completed_at: new Date().toISOString() }).eq("id", doneId);
+      var bookedKm = Number(state.activeRide.distance_km || 0);
+      var origFare = Number(state.activeRide.fare_amount || 0);
+      var amt = origFare;
+      var actualKm = bookedKm;
+      if (state.profile && state.profile.last_lat && state.profile.last_lng && state.activeRide.pickup_lat && state.activeRide.pickup_lng) {
+        var drv = crwoEta(state.activeRide.pickup_lat, state.activeRide.pickup_lng, state.profile.last_lat, state.profile.last_lng, state.activeRide.vehicle_type);
+        if (drv && drv.km > 0 && bookedKm > 0 && drv.km < bookedKm * 0.85) {
+          var rc = (state.rateCards && state.rateCards[state.activeRide.vehicle_type]) || { base_fare: 20, per_km_rate: 10, min_fare: 25 };
+          var newFare = Math.max(Number(rc.min_fare || 25), Math.round(Number(rc.base_fare || 20) + drv.km * Number(rc.per_km_rate || 10)));
+          var okEarly = window.confirm("Early ride end detected!\nBooked: " + bookedKm + " km (₹" + origFare + ")\nDriven from pickup: " + drv.km + " km\nRecalculated Fare: ₹" + newFare + "\n\nOK = End with ₹" + newFare + " | Cancel = Keep ₹" + origFare);
+          if (okEarly) { amt = newFare; actualKm = drv.km; }
+        }
+      }
+      var res = await sb.from("rides").update({ status: "completed", completed_at: new Date().toISOString(), actual_distance_km: actualKm, original_fare_amount: origFare, fare_amount: amt }).eq("id", doneId);
       if (res.error) { toast(res.error.message); return; }
       state.activeRide = null; state.captainCustomer = null; state.showCapQr = false; state.lastCollected = { amount: amt, method: "Cash / UPI" };
       var prNew = await sb.from("profiles").select("*").eq("id", state.profile.id).maybeSingle();
@@ -2481,6 +2510,42 @@
     }
     var ph = await sb.from("payment_history").select("*").eq("user_id", state.profile.id).order("paid_at", { ascending: false }).limit(100);
     state.capPayments = ph.data || [];
+  }
+
+  function crwoEta(lat1, lng1, lat2, lng2, veh) {
+    if (!lat1 || !lng1 || !lat2 || !lng2) return null;
+    var R = 6371, dLat = (lat2 - lat1) * Math.PI / 180, dLng = (lng2 - lng1) * Math.PI / 180;
+    var a = Math.sin(dLat / 2) * Math.sin(dLat / 2) + Math.cos(lat1 * Math.PI / 180) * Math.cos(lat2 * Math.PI / 180) * Math.sin(dLng / 2) * Math.sin(dLng / 2);
+    var km = R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a)) * 1.25;
+    var spd = veh === "bike" ? 28 : (veh === "auto" ? 22 : 26);
+    var min = Math.max(1, Math.round((km / spd) * 60));
+    return { km: Math.round(km * 10) / 10, min: min };
+  }
+
+  function openCancelModal(role, onConfirm) {
+    var m = document.getElementById("crwo-modal");
+    if (!m) { var fb = window.prompt("Cancel reason:"); if (fb) onConfirm(fb); return; }
+    var presets = role === "rider"
+      ? ["Customer not reachable", "Vehicle / Tyre issue", "Pickup too far", "Wrong pickup pin", "Personal emergency"]
+      : ["Changed my mind", "Rider taking too long", "Wrong pickup/drop location", "Booked another ride", "Price / fare issue"];
+    m.classList.remove("hidden");
+    m.innerHTML = '<div class="surface-card w-full max-w-sm rounded-3xl border border-red-500/35 bg-slate-900 p-5 space-y-3">' +
+      '<div class="flex items-center justify-between"><h3 class="text-sm font-black text-white">Cancel Ride Reason</h3><button id="cm-close" type="button" class="text-xs text-slate-400">Close</button></div>' +
+      '<div class="space-y-1.5">' + presets.map(function (rs, i) {
+        return '<label class="flex cursor-pointer items-center gap-2 rounded-xl border border-slate-800 bg-slate-950 px-3 py-2 text-xs text-slate-200"><input type="radio" name="crwo_rs" value="' + esc(rs) + '"' + (i === 0 ? ' checked="checked"' : '') + ' class="accent-red-500"/><span>' + esc(rs) + '</span></label>';
+      }).join("") + '</div>' +
+      '<input id="cm-other" placeholder="Other reason (optional)..." class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white"/>' +
+      '<div class="flex gap-2 pt-1"><button id="cm-back" type="button" class="flex-1 rounded-xl border border-slate-700 bg-slate-950 py-2.5 text-xs font-bold text-slate-300">Keep Ride</button><button id="cm-ok" type="button" class="flex-1 rounded-xl bg-red-500 py-2.5 text-xs font-black text-white">Confirm Cancel</button></div>' +
+    '</div>';
+    document.getElementById("cm-close").onclick = function () { m.classList.add("hidden"); };
+    document.getElementById("cm-back").onclick = function () { m.classList.add("hidden"); };
+    document.getElementById("cm-ok").onclick = function () {
+      var sel = document.querySelector('input[name="crwo_rs"]:checked');
+      var oth = String((document.getElementById("cm-other") || {}).value || "").trim();
+      var reason = oth || (sel ? sel.value : "Cancelled by " + role);
+      m.classList.add("hidden");
+      onConfirm(reason);
+    };
   }
 
   function captainIdCardWebView(capTabs, p, kyc) {
