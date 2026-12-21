@@ -1206,11 +1206,13 @@
     } else if (kycApproved) {
       var cLat = state.capGps ? state.capGps.lat : p.current_lat;
       var cLng = state.capGps ? state.capGps.lng : p.current_lng;
+      var nowW = Date.now();
+      var maxWaveKm = function (ts) { var s = (nowW - new Date(ts).getTime()) / 1000; return (!isFinite(s) || s < 15) ? 1.5 : (s < 30 ? 3.0 : 5.0); };
       var visRides = (cLat != null && cLng != null)
         ? state.incomingRides
             .filter(function (ir) { return state.rejectedIds.indexOf(ir.id) === -1; })
             .map(function (ir) { return { ir: ir, pAway: haversineKm(cLat, cLng, ir.pickup_lat, ir.pickup_lng) }; })
-            .filter(function (x) { return x.pAway <= 5; })
+            .filter(function (x) { return x.pAway <= maxWaveKm(x.ir.created_at); })
             .sort(function (a, b) { return a.pAway - b.pAway; })
         : [];
       rideBlock = '<div class="space-y-3"><div class="flex items-center justify-between"><h3 class="txt-sub text-xs font-bold uppercase text-slate-400">Incoming Rides (≤ 5 km · ' + visRides.length + ')</h3>' +
@@ -2502,8 +2504,13 @@
       state.incomingRides = inc.data || [];
       var cLat = state.capGps ? state.capGps.lat : state.profile.current_lat;
       var cLng = state.capGps ? state.capGps.lng : state.profile.current_lng;
+      var nowW2 = Date.now();
       var vis = (cLat != null && cLng != null)
-        ? state.incomingRides.filter(function (ir) { return state.rejectedIds.indexOf(ir.id) === -1 && haversineKm(cLat, cLng, ir.pickup_lat, ir.pickup_lng) <= 5; })
+        ? state.incomingRides.filter(function (ir) {
+            var s = (nowW2 - new Date(ir.created_at).getTime()) / 1000;
+            var maxK = (!isFinite(s) || s < 15) ? 1.5 : (s < 30 ? 3.0 : 5.0);
+            return state.rejectedIds.indexOf(ir.id) === -1 && haversineKm(cLat, cLng, ir.pickup_lat, ir.pickup_lng) <= maxK;
+          })
         : [];
       if (state.profile.is_online && !state.activeRide && vis.length > 0 && vis[0].id !== state.lastRungRideId) {
         state.lastRungRideId = vis[0].id;

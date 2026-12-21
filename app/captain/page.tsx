@@ -1373,6 +1373,13 @@ export default function CaptainPage() {
                       </div>
                     );
                   }
+                  const nowMs = Date.now();
+                  const maxWaveKm = (createdAt: string) => {
+                    const ageSec = (nowMs - new Date(createdAt).getTime()) / 1000;
+                    if (!Number.isFinite(ageSec) || ageSec < 15) return 1.5;
+                    if (ageSec < 30) return 3.0;
+                    return 5.0;
+                  };
                   const nearby = incomingRides
                     .filter((ride) => !rejectedIds.includes(ride.id))
                     .map((ride) => ({
@@ -1383,8 +1390,9 @@ export default function CaptainPage() {
                         ride.pickup_lat,
                         ride.pickup_lng
                       ),
+                      waveMax: maxWaveKm(ride.created_at),
                     }))
-                    .filter((x) => x.pickupAwayKm <= 5)
+                    .filter((x) => x.pickupAwayKm <= x.waveMax)
                     .sort((a, b) => a.pickupAwayKm - b.pickupAwayKm);
 
                   if (nearby.length === 0) {

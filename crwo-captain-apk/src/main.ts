@@ -646,10 +646,14 @@ function homeHtml(): string {
   }
 
   const t = tr();
+  const maxWaveKm = (createdAt: string) => {
+    const s = (Date.now() - new Date(createdAt).getTime()) / 1000;
+    return !Number.isFinite(s) || s < 15 ? 1.5 : s < 30 ? 3.0 : 5.0;
+  };
   const visibleIncoming = state.incomingRides.filter((r) => {
     if (state.rejectedIds.includes(r.id)) return false;
     if (state.gps && r.pickup_lat && r.pickup_lng) {
-      return haversineKm(state.gps.lat, state.gps.lng, Number(r.pickup_lat), Number(r.pickup_lng)) <= 5.5;
+      return haversineKm(state.gps.lat, state.gps.lng, Number(r.pickup_lat), Number(r.pickup_lng)) <= maxWaveKm(r.created_at);
     }
     return true;
   });
@@ -1076,11 +1080,18 @@ async function loadIncomingRides() {
     .limit(15);
   if (res.data) {
     const prevIds = new Set(state.incomingRides.map((x) => x.id));
-    const hasNew = res.data.some((x) => !prevIds.has(x.id) && !state.rejectedIds.includes(x.id));
     state.incomingRides = res.data;
+    const waveVis = res.data.filter((r) => {
+      if (state.rejectedIds.includes(r.id)) return false;
+      if (!state.gps || !r.pickup_lat || !r.pickup_lng) return true;
+      const s = (Date.now() - new Date(r.created_at).getTime()) / 1000;
+      const maxK = !Number.isFinite(s) || s < 15 ? 1.5 : s < 30 ? 3.0 : 5.0;
+      return haversineKm(state.gps.lat, state.gps.lng, Number(r.pickup_lat), Number(r.pickup_lng)) <= maxK;
+    });
+    const hasNew = waveVis.some((x) => !prevIds.has(x.id));
     if (hasNew && state.soundEnabled && !state.activeRide) {
       startIncomingBellRingtone(15000);
-      const first = res.data[0];
+      const first = waveVis[0];
       void notifyNative("New CRWO Ride Request!", `Fare: ₹${first.fare_amount} • ${first.pickup_address}`);
     }
   }
@@ -1709,7 +1720,7 @@ function bindEvents() {
   });
 }
 
-const APP_VERSION = "1.0.2";
+const APP_VERSION = "1.0.3";
 const VERSION_MANIFEST_URL =
   "https://raw.githubusercontent.com/undercoverking360-svg/CRWO-RIDE/main/docs/version.json";
 
