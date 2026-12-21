@@ -12,6 +12,8 @@ const ALLOWED_ORIGINS = new Set([
   "https://ride.crwo.in",
   "https://crworider.blogspot.com",
   "https://crwo-ride.vercel.app",
+  "https://localhost",
+  "capacitor://localhost",
   "http://localhost:3000",
 ]);
 

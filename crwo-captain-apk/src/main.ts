@@ -14,8 +14,15 @@ import {
   unlockRingtoneAudio,
 } from "./ringtone";
 
+import {
+  bindBillingTabEvents,
+  getBillingGate,
+  loadCaptainPaymentHistory,
+  renderBillingTabHtml,
+} from "./billingTabs";
+
 type VehicleType = "bike" | "auto" | "cab";
-type TabId = "home" | "wallet" | "history" | "profile";
+type TabId = "home" | "wallet" | "history" | "profile" | "support" | "payments";
 
 const CONFIG = {
   SUPABASE_URL: "https://fkwncejhcahnqfmvbban.supabase.co",
@@ -363,14 +370,16 @@ function bottomNavHtml(): string {
     { id: "wallet", label: t.wallet, icon: ICONS.wallet },
     { id: "history", label: t.history, icon: ICONS.history },
     { id: "profile", label: t.profile, icon: ICONS.user },
+    { id: "support", label: "Support", icon: ICONS.shield },
+    { id: "payments", label: "Payments", icon: ICONS.wallet },
   ];
   return `
     <nav class="surface-base safe-bottom fixed inset-x-0 bottom-0 z-40 border-t border-emerald-500/20 bg-slate-950/95 backdrop-blur-md">
-      <div class="mx-auto grid h-16 max-w-xl grid-cols-4">
+      <div class="mx-auto grid h-16 max-w-xl grid-cols-6">
         ${tabs
           .map((tb) => {
             const act = state.tab === tb.id;
-            return `<button type="button" data-tab="${tb.id}" class="flex flex-col items-center justify-center gap-0.5 text-[11px] font-bold ${
+            return `<button type="button" data-tab="${tb.id}" class="flex flex-col items-center justify-center gap-0.5 text-[10px] font-bold ${
               act ? "text-emerald-400" : "text-slate-400"
             }">${tb.icon}<span>${esc(tb.label)}</span></button>`;
           })
@@ -645,8 +654,22 @@ function homeHtml(): string {
     return true;
   });
 
+  const gate = getBillingGate(p);
+
   return `
     <div class="mx-auto max-w-xl px-3 py-3 space-y-3">
+      ${
+        gate.blocked
+          ? `<div class="rounded-2xl border border-red-500/45 bg-red-950/35 p-3.5 text-xs text-red-200 space-y-2">
+              <p class="font-semibold">${
+                gate.blockedDue
+                  ? `⚠️ Maintenance Wallet ₹99 की लिमिट से ऊपर (₹${gate.due.toFixed(2)}) है। ऑनलाइन जाने के लिए कम से कम ₹${Math.max(1, Math.ceil(gate.due - 98))} पे करके वॉलेट ₹98 या ₹0 तक क्लियर करें!`
+                  : "⚠️ आपका ₹99 Monthly Subscription active नहीं है। ऑनलाइन जाने के लिए Support टैब में ₹99 पे करें या 2% Plan चुनें!"
+              }</p>
+              <button id="btn-apk-go-sup" type="button" class="rounded-xl bg-amber-400 px-3 py-1.5 text-xs font-black text-slate-950">Go to Support &amp; Clear Now</button>
+            </div>`
+          : ""
+      }
       <div class="surface-card rounded-3xl border border-emerald-500/25 bg-slate-900 p-4 flex items-center justify-between gap-3">
         <div>
           <p class="text-base font-black text-white">${esc(p.full_name)} ${p.is_verified ? "✓" : ""}</p>
@@ -982,6 +1005,8 @@ function render() {
   if (!root) return;
   let body = "";
   if (!state.user) body = authHtml();
+  else if (state.tab === "support" || state.tab === "payments")
+    body = renderBillingTabHtml(state.tab, state.profile, state.history);
   else if (state.tab === "wallet") body = walletHtml();
   else if (state.tab === "history") body = historyHtml();
   else if (state.tab === "profile") body = profileHtml();
@@ -1278,8 +1303,33 @@ function bindEvents() {
     el.onclick = () => {
       state.tab = (el.dataset.tab as TabId) || "home";
       render();
+      if ((state.tab === "support" || state.tab === "payments") && state.profile) {
+        void Promise.all([
+          loadCaptainPaymentHistory(sb, state.profile.id),
+          loadHistory(),
+        ]).then(render);
+      }
     };
   });
+
+  document.getElementById("btn-apk-go-sup")?.addEventListener("click", () => {
+    state.tab = "support";
+    render();
+  });
+
+  if (state.profile && (state.tab === "support" || state.tab === "payments")) {
+    bindBillingTabEvents(
+      sb,
+      state.profile,
+      async () => {
+        const pr = await sb.from("profiles").select("*").eq("id", state.profile.id).maybeSingle();
+        if (pr.data) state.profile = pr.data;
+        await loadCaptainPaymentHistory(sb, state.profile.id);
+      },
+      toast,
+      render
+    );
+  }
 
   document.querySelectorAll<HTMLElement>("[data-amode]").forEach((el) => {
     el.onclick = () => {
@@ -1402,8 +1452,19 @@ function bindEvents() {
   document.getElementById("btn-online")?.addEventListener("click", async () => {
     if (!state.profile || state.togglingOnline) return;
     unlockRingtoneAudio();
-    state.togglingOnline = true;
     const next = !state.profile.is_online;
+    const gate = getBillingGate(state.profile);
+    if (next && gate.blocked) {
+      toast(
+        gate.blockedDue
+          ? `Maintenance Wallet ₹99 se upar (₹${gate.due.toFixed(2)}) hai! Support tab me clear karein.`
+          : "Monthly Subscription (₹99) active karein ya 2% plan chunein!"
+      );
+      state.tab = "support";
+      render();
+      return;
+    }
+    state.togglingOnline = true;
     const pos = next ? await getFastGps() : null;
     if (pos) state.gps = pos;
     const up = await sb
@@ -1648,7 +1709,7 @@ function bindEvents() {
   });
 }
 
-const APP_VERSION = "1.0.1";
+const APP_VERSION = "1.0.2";
 const VERSION_MANIFEST_URL =
   "https://raw.githubusercontent.com/undercoverking360-svg/CRWO-RIDE/main/docs/version.json";
 

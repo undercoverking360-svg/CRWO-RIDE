@@ -7,10 +7,10 @@
     "notes": "Latest CRWO User build with Force Update protection, Privacy Mode, 5-Star Ratings & Ola Maps."
   },
   "rider": {
-    "latestVersion": "1.0.1",
-    "minSupportedVersion": "1.0.1",
+    "latestVersion": "1.0.2",
+    "minSupportedVersion": "1.0.2",
     "forceUpdate": true,
     "apkUrl": "https://github.com/undercoverking360-svg/CRWO-RIDE/releases/download/v1.0-rider/CRWO-Rider.apk",
-    "notes": "Latest CRWO Rider build with Force Update protection, Wallet Graph, Pending Docs & 5-Star Ratings."
+    "notes": "CRWO Rider v1.0.2: Razorpay Support Us, ₹99/mo Subscription, 2% Maintenance Wallet, ₹99 Gate & Verified Payment History."
   }
 }
