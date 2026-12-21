@@ -57,6 +57,10 @@ export default function AuthPanel({
   const [vehicleType, setVehicleType] = useState<VehicleType>("bike");
   const [vehicleNumber, setVehicleNumber] = useState("");
   const [upiId, setUpiId] = useState("");
+  const [address, setAddress] = useState("");
+  const [city, setCity] = useState("");
+  const [stateName, setStateName] = useState("");
+  const [pincode, setPincode] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -131,6 +135,12 @@ export default function AuthPanel({
           if (!upiId.trim() || !upiId.includes("@")) {
             throw new Error(t.authUpiId);
           }
+          if (!address.trim() || !city.trim() || !stateName.trim()) {
+            throw new Error("Please enter Address, City, and State.");
+          }
+          if (!/^\d{6}$/.test(pincode.trim())) {
+            throw new Error("Please enter a valid 6-digit PIN code.");
+          }
         }
 
         const { data, error: signUpErr } = await supabase.auth.signUp({
@@ -160,6 +170,10 @@ export default function AuthPanel({
           vehicle_number:
             role === "rider" ? vehicleNumber.trim().toUpperCase() : null,
           upi_id: role === "rider" ? upiId.trim() : null,
+          address: role === "rider" ? address.trim() : null,
+          city: role === "rider" ? city.trim() : null,
+          state: role === "rider" ? stateName.trim() : null,
+          pincode: role === "rider" ? pincode.trim() : null,
           is_verified: role === "customer",
           is_online: false,
         };
@@ -376,6 +390,43 @@ export default function AuthPanel({
                 onChange={(e) => setUpiId(e.target.value)}
                 placeholder={t.authUpiId}
                 className="w-full rounded-xl border border-slate-700 bg-slate-950 py-2.5 pl-10 pr-3 text-sm text-white placeholder:text-slate-500 focus:border-emerald-500 focus:outline-none"
+              />
+            </div>
+
+            <input
+              type="text"
+              required
+              value={address}
+              onChange={(e) => setAddress(e.target.value)}
+              placeholder="Full Address (House / Street / Area) *"
+              className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 text-sm text-white placeholder:text-slate-500 focus:border-emerald-500 focus:outline-none"
+            />
+            <div className="grid grid-cols-3 gap-2">
+              <input
+                type="text"
+                required
+                value={city}
+                onChange={(e) => setCity(e.target.value)}
+                placeholder="City *"
+                className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white placeholder:text-slate-500 focus:border-emerald-500 focus:outline-none"
+              />
+              <input
+                type="text"
+                required
+                value={stateName}
+                onChange={(e) => setStateName(e.target.value)}
+                placeholder="State *"
+                className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white placeholder:text-slate-500 focus:border-emerald-500 focus:outline-none"
+              />
+              <input
+                type="text"
+                required
+                maxLength={6}
+                pattern="\d{6}"
+                value={pincode}
+                onChange={(e) => setPincode(e.target.value.replace(/\D/g, "").slice(0, 6))}
+                placeholder="PIN (6 digit) *"
+                className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 font-mono text-xs text-white placeholder:text-slate-500 focus:border-emerald-500 focus:outline-none"
               />
             </div>
           </div>

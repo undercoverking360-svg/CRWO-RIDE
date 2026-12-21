@@ -25,6 +25,7 @@ import AppHeader from "@/components/AppHeader";
 import AuthPanel from "@/components/AuthPanel";
 import CaptainSupportBilling from "@/components/CaptainSupportBilling";
 import RideChat from "@/components/RideChat";
+import RiderIdCard from "@/components/RiderIdCard";
 import RiderKycForm from "@/components/RiderKycForm";
 import RiderWalletProfile from "@/components/RiderWalletProfile";
 import { useLanguage } from "@/components/LanguageProvider";
@@ -74,7 +75,7 @@ export default function CaptainPage() {
   const [actionBusy, setActionBusy] = useState(false);
   const [kycNotice, setKycNotice] = useState<string | null>(null);
   const [capTab, setCapTab] = useState<
-    "radar" | "wallet" | "history" | "profile" | "support" | "payments"
+    "radar" | "wallet" | "history" | "profile" | "idcard" | "support" | "payments"
   >("radar");
   const [showQrPanel, setShowQrPanel] = useState(false);
   const [showLimitPopup, setShowLimitPopup] = useState(false);
@@ -744,16 +745,17 @@ export default function CaptainPage() {
           </div>
         ) : (
           <>
-            {/* Captain Sub-Tabs: Live Radar | Wallet (Only Rider) | History | Profile | Support Us | Payment History */}
-            <div className="grid grid-cols-3 gap-1 rounded-2xl border border-slate-800 bg-slate-900/90 p-1 sm:grid-cols-6">
+            {/* Captain Sub-Tabs: Live Radar | Wallet | History | Profile | ID Card | Support Us | Payment History */}
+            <div className="grid grid-cols-4 gap-1 rounded-2xl border border-slate-800 bg-slate-900/90 p-1 sm:grid-cols-7">
               {(
                 [
                   { id: "radar", label: "Radar" },
                   { id: "wallet", label: "Wallet ₹0" },
                   { id: "history", label: "History" },
                   { id: "profile", label: "Profile" },
+                  { id: "idcard", label: "ID Card" },
                   { id: "support", label: "Support Us" },
-                  { id: "payments", label: "Payment History" },
+                  { id: "payments", label: "Payments" },
                 ] as const
               ).map((item) => (
                 <button
@@ -787,7 +789,13 @@ export default function CaptainPage() {
               </div>
             )}
 
-            {capTab === "support" || capTab === "payments" ? (
+            {capTab === "idcard" ? (
+              <RiderIdCard
+                profile={profile}
+                riderKyc={riderKyc}
+                onProfileUpdated={(p) => setProfile(p)}
+              />
+            ) : capTab === "support" || capTab === "payments" ? (
               <CaptainSupportBilling
                 tab={capTab}
                 profile={profile}

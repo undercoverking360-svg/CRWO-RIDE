@@ -348,6 +348,11 @@
     showCapQr: false,
     lastCollected: null,
     adminTab: "pending",
+    adminCustCount: 0,
+    riderSearch: "",
+    riderState: "all",
+    riderCity: "all",
+    riderStatus: "all",
     adminOwners: [],
     adminKyc: [],
     adminRides: [],
@@ -718,6 +723,8 @@
                 '<select name="vehicle_type" class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white"><option value="bike">🏍️ Bike</option><option value="auto">🛺 Auto</option><option value="cab">🚗 Cab</option></select>' +
                 '<input name="vehicle_number" required="required" placeholder="Vehicle No. (e.g. DL01AB1234)" class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs uppercase text-white placeholder:text-slate-500 focus:border-emerald-500 focus:outline-none"/>' +
                 '<input name="upi_id" required="required" placeholder="Direct UPI ID (e.g. name@upi)" class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white placeholder:text-slate-500 focus:border-emerald-500 focus:outline-none"/>' +
+                '<input name="address" required="required" placeholder="Full Address *" class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white placeholder:text-slate-500"/>' +
+                '<div class="grid grid-cols-3 gap-1.5"><input name="city" required="required" placeholder="City *" class="rounded-xl border border-slate-700 bg-slate-950 px-2.5 py-2 text-xs text-white"/><input name="state" required="required" placeholder="State *" class="rounded-xl border border-slate-700 bg-slate-950 px-2.5 py-2 text-xs text-white"/><input name="pincode" required="required" maxlength="6" pattern="\\d{6}" placeholder="PIN (6d) *" class="rounded-xl border border-slate-700 bg-slate-950 px-2.5 py-2 font-mono text-xs text-white"/></div>' +
               '</div>'
             : '') +
           '<p id="auth-err" class="hidden rounded-xl border border-red-500/30 bg-red-500/10 px-3 py-2 text-xs text-red-400"></p>' +
@@ -1233,11 +1240,14 @@
             }).join("")))) + '</div>';
     }
 
-    var capTabs = '<div class="grid grid-cols-3 gap-1 rounded-2xl border border-slate-800 bg-slate-900/90 p-1 sm:grid-cols-6">' +
-      [{ id: "radar", l: "Radar" }, { id: "wallet", l: "Wallet ₹0" }, { id: "history", l: "History" }, { id: "profile", l: "Profile" }, { id: "support", l: "Support Us" }, { id: "payments", l: "Payments" }].map(function (tb) {
+    var capTabs = '<div class="grid grid-cols-4 gap-1 rounded-2xl border border-slate-800 bg-slate-900/90 p-1 sm:grid-cols-7">' +
+      [{ id: "radar", l: "Radar" }, { id: "wallet", l: "Wallet ₹0" }, { id: "history", l: "History" }, { id: "profile", l: "Profile" }, { id: "idcard", l: "ID Card" }, { id: "support", l: "Support Us" }, { id: "payments", l: "Payments" }].map(function (tb) {
         return '<button type="button" data-captab="' + tb.id + '" class="rounded-xl py-2 text-[11px] font-bold transition ' + (state.capTab === tb.id ? 'bg-emerald-500 text-slate-950 shadow' : 'txt-sub text-slate-400 hover:text-white') + '">' + tb.l + '</button>';
       }).join("") + '</div>';
 
+    if (state.capTab === "idcard") {
+      return captainIdCardWebView(capTabs, p, kyc);
+    }
     if (state.capTab === "support" || state.capTab === "payments") {
       return captainBillingWebView(capTabs, p);
     }
@@ -1345,6 +1355,29 @@
     var appCount = state.adminKyc.filter(function (k) { return k.kyc_status === "approved"; }).length;
     var rejCount = state.adminKyc.filter(function (k) { return k.kyc_status === "rejected"; }).length;
     var onlineCount = state.adminOwners.filter(function (o) { return o.is_online && o.is_verified; }).length;
+    var activeRidersCount = state.adminOwners.filter(function (o) { return o.is_verified; }).length;
+    var inactiveRidersCount = state.adminOwners.length - activeRidersCount;
+    var riderMap = {};
+    state.adminOwners.forEach(function (o) { riderMap[o.id] = o; });
+    var stateSet = {}, citySet = {};
+    state.adminOwners.forEach(function (o) {
+      if (o.state) stateSet[o.state] = true;
+      if (o.city && (!state.riderState || state.riderState === "all" || o.state === state.riderState)) citySet[o.city] = true;
+    });
+    var uniqueStates = Object.keys(stateSet).sort();
+    var uniqueCities = Object.keys(citySet).sort();
+    var rq = (state.riderSearch || "").trim().toLowerCase();
+    var filteredOwners = state.adminOwners.filter(function (o) {
+      if (state.riderStatus === "active" && !o.is_verified) return false;
+      if (state.riderStatus === "inactive" && o.is_verified) return false;
+      if (state.riderState && state.riderState !== "all" && (o.state || "") !== state.riderState) return false;
+      if (state.riderCity && state.riderCity !== "all" && (o.city || "") !== state.riderCity) return false;
+      if (rq) {
+        var hay = ((o.full_name || "") + " " + (o.phone || "") + " " + (o.crwo_id || "") + " " + (o.vehicle_number || "") + " " + (o.city || "") + " " + (o.state || "") + " " + (o.pincode || "")).toLowerCase();
+        if (hay.indexOf(rq) === -1) return false;
+      }
+      return true;
+    });
     var activeRidesCount = state.adminRides.filter(function (r) { return ["searching", "accepted", "arrived", "started"].indexOf(r.status) > -1; }).length;
     var tabCounts = { pending: pendCount, approved: appCount, rejected: rejCount };
 
@@ -1360,15 +1393,17 @@
     return (
       '<div class="mx-auto w-full max-w-5xl px-4 pb-16 pt-6 space-y-6">' +
         '<div class="flex flex-wrap items-center justify-between gap-3">' +
-          '<div><h1 class="txt-main text-2xl font-black tracking-tight text-white">Admin Control Panel</h1><p class="txt-sub text-xs text-slate-400">KYC Queue · Live Rate Cards · Owners · Ride Monitor</p></div>' +
+          '<div><h1 class="txt-main text-2xl font-black tracking-tight text-white">Admin Control Panel</h1><p class="txt-sub text-xs text-slate-400">Customers · Riders Directory · KYC Queue · Rate Cards · Ride Monitor</p></div>' +
           '<button id="btn-adm-refresh" type="button" class="inline-flex items-center gap-1.5 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3.5 py-2 text-xs font-bold text-emerald-300 hover:bg-emerald-500/20"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/></svg>Refresh</button>' +
         '</div>' +
 
-        '<div class="grid grid-cols-2 gap-3 sm:grid-cols-4">' +
-          '<div class="surface-card rounded-2xl border border-slate-800 bg-slate-900/80 p-4"><div class="flex items-center justify-between txt-sub text-slate-400"><span class="text-[11px] font-medium">Total Owners</span><svg width="15" height="15" class="text-emerald-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg></div><p class="txt-main mt-2 text-xl font-black text-white">' + state.adminOwners.length + '</p></div>' +
-          '<div class="surface-card rounded-2xl border border-slate-800 bg-slate-900/80 p-4"><div class="flex items-center justify-between txt-sub text-slate-400"><span class="text-[11px] font-medium">Online Now</span><svg width="15" height="15" class="text-emerald-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="2"/><path d="M16.24 7.76a6 6 0 0 1 0 8.49m-8.48-.01a6 6 0 0 1 0-8.49m11.31-2.82a10 10 0 0 1 0 14.14m-14.14 0a10 10 0 0 1 0-14.14"/></svg></div><p class="txt-em mt-2 text-xl font-black text-emerald-400">' + onlineCount + '</p></div>' +
-          '<div class="surface-card rounded-2xl border border-slate-800 bg-slate-900/80 p-4"><div class="flex items-center justify-between txt-sub text-slate-400"><span class="text-[11px] font-medium">Pending KYC</span><svg width="15" height="15" class="text-emerald-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg></div><p class="mt-2 text-xl font-black text-amber-300">' + pendCount + '</p></div>' +
-          '<div class="surface-card rounded-2xl border border-slate-800 bg-slate-900/80 p-4"><div class="flex items-center justify-between txt-sub text-slate-400"><span class="text-[11px] font-medium">Rides · Commission</span><span class="text-xs font-bold text-emerald-400">₹</span></div><p class="txt-em mt-2 text-xl font-black text-emerald-400">' + state.adminRides.length + ' (' + activeRidesCount + ') · ₹0</p></div>' +
+        '<div class="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">' +
+          '<div class="surface-card rounded-2xl border border-sky-500/25 bg-slate-900/80 p-4"><span class="text-[11px] font-medium txt-sub text-slate-400">Total Customers</span><p class="mt-2 text-xl font-black text-sky-400">' + (state.adminCustCount || 0) + '</p></div>' +
+          '<div class="surface-card rounded-2xl border border-slate-800 bg-slate-900/80 p-4"><span class="text-[11px] font-medium txt-sub text-slate-400">Total Riders</span><p class="txt-main mt-2 text-xl font-black text-white">' + state.adminOwners.length + '</p></div>' +
+          '<div class="surface-card rounded-2xl border border-emerald-500/25 bg-slate-900/80 p-4"><span class="text-[11px] font-medium txt-sub text-slate-400">Active Riders</span><p class="txt-em mt-2 text-xl font-black text-emerald-400">' + activeRidersCount + '</p></div>' +
+          '<div class="surface-card rounded-2xl border border-red-500/25 bg-slate-900/80 p-4"><span class="text-[11px] font-medium txt-sub text-slate-400">Inactive Riders</span><p class="mt-2 text-xl font-black text-red-400">' + inactiveRidersCount + '</p></div>' +
+          '<div class="surface-card rounded-2xl border border-slate-800 bg-slate-900/80 p-4"><span class="text-[11px] font-medium txt-sub text-slate-400">Online Now</span><p class="txt-em mt-2 text-xl font-black text-emerald-400">' + onlineCount + '</p></div>' +
+          '<div class="surface-card rounded-2xl border border-slate-800 bg-slate-900/80 p-4"><span class="text-[11px] font-medium txt-sub text-slate-400">Pending KYC</span><p class="mt-2 text-xl font-black text-amber-300">' + pendCount + '</p></div>' +
         '</div>' +
 
         '<section class="surface-card rounded-3xl border border-emerald-500/25 bg-slate-900/85 p-5 space-y-3">' +
@@ -1432,14 +1467,21 @@
           }).join("") + '</div>' +
         '</section>' +
 
-        '<section class="surface-card rounded-3xl border border-slate-800 bg-slate-900/80 p-5 space-y-3">' +
-          '<h2 class="txt-main text-lg font-bold text-white">All Registered Owners (' + state.adminOwners.length + ')</h2>' +
-          (state.adminOwners.length === 0 ? '<div class="rounded-2xl border border-dashed border-slate-800 p-8 text-center text-xs txt-sub text-slate-500">No registered owners yet.</div>' :
-            state.adminOwners.map(function (o) {
+        '<section class="surface-card rounded-3xl border border-slate-800 bg-slate-900/80 p-5 space-y-4">' +
+          '<div class="flex flex-wrap items-center justify-between gap-2"><div><h2 class="txt-main text-lg font-bold text-white">🔍 Rider Directory — Active &amp; Inactive (' + filteredOwners.length + ' / ' + state.adminOwners.length + ')</h2><p class="txt-sub text-xs text-slate-400">Search by Name, Phone, CRWO ID, State, City, or Status</p></div></div>' +
+          '<div class="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">' +
+            '<input id="inp-rsearch" value="' + esc(state.riderSearch || "") + '" placeholder="Search Name, Phone, CRWO ID..." class="rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white"/>' +
+            '<select id="sel-rstate" class="rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white"><option value="all">All States</option>' + uniqueStates.map(function (st) { return '<option value="' + esc(st) + '"' + (state.riderState === st ? ' selected="selected"' : '') + '>' + esc(st) + '</option>'; }).join("") + '</select>' +
+            '<select id="sel-rcity" class="rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white"><option value="all">All Cities</option>' + uniqueCities.map(function (ct) { return '<option value="' + esc(ct) + '"' + (state.riderCity === ct ? ' selected="selected"' : '') + '>' + esc(ct) + '</option>'; }).join("") + '</select>' +
+            '<select id="sel-rstatus" class="rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white"><option value="all"' + ((state.riderStatus || "all") === "all" ? ' selected="selected"' : '') + '>All Status (' + state.adminOwners.length + ')</option><option value="active"' + (state.riderStatus === "active" ? ' selected="selected"' : '') + '>Active (' + activeRidersCount + ')</option><option value="inactive"' + (state.riderStatus === "inactive" ? ' selected="selected"' : '') + '>Inactive (' + inactiveRidersCount + ')</option></select>' +
+          '</div>' +
+          (filteredOwners.length === 0 ? '<div class="rounded-2xl border border-dashed border-slate-800 p-8 text-center text-xs txt-sub text-slate-500">No riders match your search or filter.</div>' :
+            filteredOwners.map(function (o) {
               var totV = (state.adminPayments || []).filter(function (x) { return x.user_id === o.id; }).reduce(function (s, x) { return s + Number(x.amount_inr || 0); }, 0);
+              var locStr = [o.city, o.state].filter(Boolean).join(", ") + (o.pincode ? " - " + o.pincode : "");
               return '<div class="surface-base flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-800 bg-slate-950 p-4">' +
-                '<div><p class="txt-main text-sm font-bold text-white">' + esc(o.full_name) + ' <span class="ml-1 rounded-full px-2 py-0.5 text-[10px] ' + (o.is_verified ? 'bg-emerald-500/15 text-emerald-300' : 'bg-amber-500/15 text-amber-300') + '">' + (o.is_verified ? 'Verified' : 'Pending') + '</span>' + (o.is_online ? ' <span class="rounded-full bg-emerald-500/20 px-2 py-0.5 text-[10px] text-emerald-300">● Online</span>' : '') + '</p>' +
-                '<p class="txt-sub mt-0.5 text-xs text-slate-400">' + esc(o.phone || "—") + ' · ' + esc(o.vehicle_type || "—") + ' · ' + esc(o.vehicle_number || "—") + ' · UPI: ' + esc(o.upi_id || "—") + '</p>' +
+                '<div><p class="txt-main text-sm font-bold text-white">' + esc(o.full_name) + (o.crwo_id ? ' <span class="ml-1 rounded-full border border-emerald-500/35 bg-emerald-500/15 px-2 py-0.5 font-mono text-[10px] font-black text-emerald-300">' + esc(o.crwo_id) + '</span>' : '') + ' <span class="ml-1 rounded-full px-2 py-0.5 text-[10px] ' + (o.is_verified ? 'bg-emerald-500/15 text-emerald-300' : 'bg-red-500/15 text-red-300') + '">' + (o.is_verified ? 'ACTIVE' : 'INACTIVE') + '</span>' + (o.is_online ? ' <span class="rounded-full bg-emerald-500/20 px-2 py-0.5 text-[10px] text-emerald-300">● Online</span>' : '') + '</p>' +
+                '<p class="txt-sub mt-0.5 text-xs text-slate-400">' + esc(o.phone || "—") + ' · ' + esc(o.vehicle_type || "—") + ' · ' + esc(o.vehicle_number || "—") + (locStr ? ' · ' + esc(locStr) : '') + '</p>' +
                 '<p class="txt-sub mt-1 text-[11px] text-slate-400">Plan: <strong class="text-emerald-300">' + (o.plan_type === "subscription_99" ? "₹99/mo" : "2%") + '</strong> · Wallet Due: <strong class="text-amber-300">₹' + Number(o.maintenance_due_balance || 0).toFixed(2) + '</strong> · Total Verified: <strong class="text-emerald-400">₹' + totV.toFixed(2) + '</strong></p></div>' +
                 '<div class="flex flex-wrap items-center gap-2">' +
                   '<label class="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-900 px-2.5 py-2 text-[11px] font-bold text-slate-200"><input type="checkbox" data-togbill="' + esc(o.id) + '" data-curbill="' + (o.billing_enabled ? '1' : '0') + '"' + (o.billing_enabled ? ' checked="checked"' : '') + ' class="h-4 w-4 accent-emerald-500"/><span>Support Access</span></label>' +
@@ -1463,9 +1505,13 @@
         '<section class="surface-card rounded-3xl border border-slate-800 bg-slate-900/80 p-5 space-y-3">' +
           '<h2 class="txt-main text-lg font-bold text-white">Recent &amp; Active Rides (' + state.adminRides.length + ')</h2>' +
           (state.adminRides.length === 0 ? '<div class="rounded-2xl border border-dashed border-slate-800 p-8 text-center text-xs txt-sub text-slate-500">No rides recorded yet.</div>' :
-            '<div class="overflow-x-auto"><table class="w-full min-w-[600px] text-left text-xs"><thead><tr class="border-b border-slate-800 text-[11px] uppercase txt-sub text-slate-400"><th class="pb-2 pr-3">Vehicle</th><th class="pb-2 pr-3">Route</th><th class="pb-2 pr-3">Dist.</th><th class="pb-2 pr-3">Fare</th><th class="pb-2 pr-3">Comm.</th><th class="pb-2 pr-3">Status</th><th class="pb-2">Time</th></tr></thead><tbody class="divide-y divide-slate-800/70">' +
+            '<div class="overflow-x-auto"><table class="w-full min-w-[700px] text-left text-xs"><thead><tr class="border-b border-slate-800 text-[11px] uppercase txt-sub text-slate-400"><th class="pb-2 pr-3">Vehicle</th><th class="pb-2 pr-3">Rider</th><th class="pb-2 pr-3">Route</th><th class="pb-2 pr-3">Dist.</th><th class="pb-2 pr-3">Fare</th><th class="pb-2 pr-3">Comm.</th><th class="pb-2 pr-3">Status</th><th class="pb-2">Time</th></tr></thead><tbody class="divide-y divide-slate-800/70">' +
               state.adminRides.map(function (r) {
-                return '<tr><td class="py-3 pr-3 font-semibold txt-main text-white capitalize">' + esc(r.vehicle_type) + '</td><td class="max-w-[220px] py-3 pr-3"><p class="truncate txt-em text-emerald-300">' + esc(r.pickup_address) + '</p><p class="truncate txt-sub text-slate-400">→ ' + esc(r.drop_address) + '</p></td><td class="py-3 pr-3 txt-sub">' + esc(r.distance_km) + ' km</td><td class="py-3 pr-3 font-bold txt-main text-white">₹' + esc(r.fare_amount) + '</td><td class="py-3 pr-3 font-bold txt-em text-emerald-400">₹' + esc(r.company_commission || 0) + '</td><td class="py-3 pr-3"><span class="rounded-full border px-2 py-0.5 text-[10px] font-bold uppercase ' + (statusCls[r.status] || 'border-slate-700 text-slate-300') + '">' + esc(r.status) + '</span></td><td class="py-3 txt-sub text-slate-500">' + new Date(r.created_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) + '</td></tr>';
+                var rr = r.rider_id ? riderMap[r.rider_id] : null;
+                var rCell = rr
+                  ? '<p class="font-semibold text-white">' + esc(rr.full_name) + '</p><p class="font-mono text-[10px] text-emerald-300">' + esc(rr.crwo_id || rr.vehicle_number || "—") + '</p><p class="text-[10px] text-slate-400">' + esc(rr.phone || "—") + '</p>'
+                  : '<span class="text-slate-500">Unassigned</span>';
+                return '<tr><td class="py-3 pr-3 font-semibold txt-main text-white capitalize">' + esc(r.vehicle_type) + '</td><td class="py-3 pr-3">' + rCell + '</td><td class="max-w-[220px] py-3 pr-3"><p class="truncate txt-em text-emerald-300">' + esc(r.pickup_address) + '</p><p class="truncate txt-sub text-slate-400">→ ' + esc(r.drop_address) + '</p></td><td class="py-3 pr-3 txt-sub">' + esc(r.distance_km) + ' km</td><td class="py-3 pr-3 font-bold txt-main text-white">₹' + esc(r.fare_amount) + '</td><td class="py-3 pr-3 font-bold txt-em text-emerald-400">₹' + esc(r.company_commission || 0) + '</td><td class="py-3 pr-3"><span class="rounded-full border px-2 py-0.5 text-[10px] font-bold uppercase ' + (statusCls[r.status] || 'border-slate-700 text-slate-300') + '">' + esc(r.status) + '</span></td><td class="py-3 txt-sub text-slate-500">' + new Date(r.created_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) + '</td></tr>';
               }).join("") +
             '</tbody></table></div>') +
         '</section>' +
@@ -2098,6 +2144,10 @@
           vehicle_type: roleType === "rider" ? String(fd.get("vehicle_type") || "bike") : null,
           vehicle_number: roleType === "rider" ? String(fd.get("vehicle_number") || "").toUpperCase() : null,
           upi_id: roleType === "rider" ? String(fd.get("upi_id") || "").trim() : null,
+          address: roleType === "rider" ? String(fd.get("address") || "").trim() : null,
+          city: roleType === "rider" ? String(fd.get("city") || "").trim() : null,
+          state: roleType === "rider" ? String(fd.get("state") || "").trim() : null,
+          pincode: roleType === "rider" ? String(fd.get("pincode") || "").replace(/\D/g, "").slice(0, 6) : null,
           is_verified: roleType === "customer", is_online: false
         };
         var up = await sb.from("profiles").upsert(payload, { onConflict: "id" }).select("*").single();
@@ -2531,6 +2581,47 @@
     state.capPayments = ph.data || [];
   }
 
+  function captainIdCardWebView(capTabs, p, kyc) {
+    var kycDone = kyc && kyc.kyc_status === "approved";
+    var isAct = Boolean(p.is_verified);
+    var fullAddr = [p.address, p.city, p.state].filter(Boolean).join(", ");
+    var dlNo = (kyc && kyc.dl_number) || "Pending";
+    return (
+      '<div class="mx-auto w-full max-w-2xl px-4 py-6 space-y-4">' + capTabs +
+        '<div class="relative overflow-hidden rounded-3xl border border-emerald-500/40 bg-gradient-to-br from-slate-900 via-slate-950 to-emerald-950/60 p-6 shadow-2xl space-y-5">' +
+          '<div class="flex items-center justify-between border-b border-emerald-500/20 pb-3">' +
+            '<div class="flex items-center gap-2.5"><div class="flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-500 text-slate-950 font-black text-base">CR</div><div><p class="text-[10px] font-black tracking-widest uppercase text-emerald-400">CRWO OFFICIAL CAPTAIN</p><h2 class="text-lg font-black tracking-wide text-white">ID CARD</h2></div></div>' +
+            '<span class="rounded-full border px-3 py-1 text-[11px] font-black uppercase ' + (isAct ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-300' : 'border-red-500/40 bg-red-500/15 text-red-300') + '">' + (isAct ? 'ACTIVE' : 'BLOCKED / INACTIVE') + '</span>' +
+          '</div>' +
+          '<div class="rounded-2xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-2.5 flex items-center justify-between"><span class="text-[11px] font-bold uppercase text-emerald-200">CRWO ID NO</span><span class="font-mono text-base font-black tracking-wider text-emerald-300">' + esc(p.crwo_id || "PENDING PIN") + '</span></div>' +
+          '<div class="grid gap-3 sm:grid-cols-2 text-xs">' +
+            '<div class="rounded-xl border border-slate-800 bg-slate-950/80 p-3"><p class="text-[10px] uppercase text-slate-400">Name</p><p class="mt-0.5 font-bold text-white">' + esc(p.full_name || "—") + '</p></div>' +
+            '<div class="rounded-xl border border-slate-800 bg-slate-950/80 p-3"><p class="text-[10px] uppercase text-slate-400">Phone No</p><p class="mt-0.5 font-mono font-bold text-white">' + esc(p.phone || "—") + '</p></div>' +
+            '<div class="sm:col-span-2 rounded-xl border border-slate-800 bg-slate-950/80 p-3"><p class="text-[10px] uppercase text-slate-400">Address</p><p class="mt-0.5 font-semibold text-slate-200">' + esc(fullAddr || "Not set — update below") + '</p></div>' +
+            '<div class="rounded-xl border border-slate-800 bg-slate-950/80 p-3"><p class="text-[10px] uppercase text-slate-400">PIN Code</p><p class="mt-0.5 font-mono font-bold text-white">' + esc(p.pincode || "—") + '</p></div>' +
+            '<div class="rounded-xl border border-slate-800 bg-slate-950/80 p-3"><p class="text-[10px] uppercase text-slate-400">DL No</p><p class="mt-0.5 font-mono font-bold text-white">' + esc(dlNo) + '</p></div>' +
+            '<div class="rounded-xl border border-slate-800 bg-slate-950/80 p-3"><p class="text-[10px] uppercase text-slate-400">KYC Status</p><p class="mt-0.5 font-black ' + (kycDone ? 'text-emerald-400' : 'text-amber-300') + '">' + (kycDone ? 'VERIFIED' : 'PENDING') + '</p></div>' +
+            '<div class="rounded-xl border border-slate-800 bg-slate-950/80 p-3"><p class="text-[10px] uppercase text-slate-400">Vehicle</p><p class="mt-0.5 font-bold uppercase text-white">' + esc((p.vehicle_type || "—") + " · " + (p.vehicle_number || "—")) + '</p></div>' +
+          '</div>' +
+          '<div class="flex items-end justify-between border-t border-emerald-500/20 pt-3">' +
+            '<button id="btn-id-print" type="button" class="rounded-xl border border-emerald-500/35 bg-emerald-500/15 px-3.5 py-2 text-xs font-bold text-emerald-300">🖨️ Print / Save ID Card</button>' +
+            '<div class="text-right"><p class="text-[10px] italic text-slate-400">Authorized &amp; Verified</p><p class="text-xs font-black tracking-wide text-emerald-400">Digitally Signed by CRWO</p></div>' +
+          '</div>' +
+        '</div>' +
+        '<form id="idcard-addr-form" class="surface-card rounded-3xl border border-slate-800 bg-slate-900 p-5 space-y-3">' +
+          '<h3 class="text-sm font-bold text-white">' + (p.crwo_id ? 'Update Address &amp; PIN' : 'Generate Your CRWO ID Card (Enter PIN &amp; Address)') + '</h3>' +
+          '<div class="grid gap-2.5 sm:grid-cols-2">' +
+            '<input name="address" value="' + esc(p.address || "") + '" placeholder="Full Address" required class="sm:col-span-2 rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white"/>' +
+            '<input name="city" value="' + esc(p.city || "") + '" placeholder="City" required class="rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white"/>' +
+            '<input name="state" value="' + esc(p.state || "") + '" placeholder="State" required class="rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white"/>' +
+            '<input name="pincode" value="' + esc(p.pincode || "") + '" placeholder="6-digit PIN Code" maxlength="6" required class="rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white font-mono"/>' +
+            '<button type="submit" class="rounded-xl bg-emerald-500 px-4 py-2 text-xs font-black text-slate-950">Save &amp; Update ID</button>' +
+          '</div>' +
+        '</form>' +
+      '</div>'
+    );
+  }
+
   function captainBillingWebView(capTabs, p) {
     var bEnabled = Boolean(p.billing_enabled);
     var pType = p.plan_type || "commission_2pct";
@@ -2653,6 +2744,31 @@
       var amt = Number(window.prompt("Enter clearance amount (₹1 to ₹" + due.toFixed(2) + "):", String(Math.ceil(due))));
       if (amt >= 1 && amt <= due) launchWebRazorpay("commission_clearance", amt);
     };
+    var bIdPr = document.getElementById("btn-id-print");
+    if (bIdPr) bIdPr.onclick = function () { window.print(); };
+    var idF = document.getElementById("idcard-addr-form");
+    if (idF) idF.onsubmit = async function (e) {
+      e.preventDefault();
+      var fd = new FormData(idF);
+      var pin = String(fd.get("pincode") || "").replace(/\D/g, "").slice(0, 6);
+      if (pin.length !== 6) { toast("Enter valid 6-digit PIN code."); return; }
+      var up = await sb.from("profiles").update({
+        address: String(fd.get("address") || "").trim(),
+        city: String(fd.get("city") || "").trim(),
+        state: String(fd.get("state") || "").trim(),
+        pincode: pin
+      }).eq("id", state.profile.id).select("*").single();
+      if (up.error) { toast(up.error.message); return; }
+      if (up.data) { state.profile = up.data; toast("CRWO ID Card updated!"); render(); }
+    };
+    var inpRs = document.getElementById("inp-rsearch");
+    if (inpRs) inpRs.oninput = function () { state.riderSearch = inpRs.value; render(); var el = document.getElementById("inp-rsearch"); if (el) { el.focus(); el.setSelectionRange(el.value.length, el.value.length); } };
+    var selRst = document.getElementById("sel-rstate");
+    if (selRst) selRst.onchange = function () { state.riderState = selRst.value; state.riderCity = "all"; render(); };
+    var selRct = document.getElementById("sel-rcity");
+    if (selRct) selRct.onchange = function () { state.riderCity = selRct.value; render(); };
+    var selRsta = document.getElementById("sel-rstatus");
+    if (selRsta) selRsta.onchange = function () { state.riderStatus = selRsta.value; render(); };
     document.querySelectorAll("[data-togbill]").forEach(function (chk) {
       chk.onchange = async function () {
         var oid = chk.getAttribute("data-togbill");
@@ -2665,6 +2781,8 @@
 
   async function loadAdminData() {
     var o = await sb.from("profiles").select("*").eq("role", "rider").order("created_at", { ascending: false });
+    var cc = await sb.from("profiles").select("id", { count: "exact", head: true }).eq("role", "customer");
+    state.adminCustCount = cc.count || 0;
     var k = await sb.from("rider_kyc").select("*").order("submitted_at", { ascending: false });
     var r = await sb.from("rides").select("*").order("created_at", { ascending: false }).limit(30);
     var s = await sb.from("support_messages").select("*").order("created_at", { ascending: false }).limit(40);

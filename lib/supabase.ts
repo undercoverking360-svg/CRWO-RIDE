@@ -29,6 +29,11 @@ export interface Profile {
   plan_type?: PlanType;
   subscription_expires_at?: string | null;
   maintenance_due_balance?: number;
+  crwo_id?: string | null;
+  address?: string | null;
+  city?: string | null;
+  state?: string | null;
+  pincode?: string | null;
   created_at: string;
 }
 

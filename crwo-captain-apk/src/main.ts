@@ -22,7 +22,7 @@ import {
 } from "./billingTabs";
 
 type VehicleType = "bike" | "auto" | "cab";
-type TabId = "home" | "wallet" | "history" | "profile" | "support" | "payments";
+type TabId = "home" | "wallet" | "history" | "profile" | "idcard" | "support" | "payments";
 
 const CONFIG = {
   SUPABASE_URL: "https://fkwncejhcahnqfmvbban.supabase.co",
@@ -370,12 +370,13 @@ function bottomNavHtml(): string {
     { id: "wallet", label: t.wallet, icon: ICONS.wallet },
     { id: "history", label: t.history, icon: ICONS.history },
     { id: "profile", label: t.profile, icon: ICONS.user },
+    { id: "idcard", label: "ID Card", icon: ICONS.shield },
     { id: "support", label: "Support", icon: ICONS.shield },
     { id: "payments", label: "Payments", icon: ICONS.wallet },
   ];
   return `
     <nav class="surface-base safe-bottom fixed inset-x-0 bottom-0 z-40 border-t border-emerald-500/20 bg-slate-950/95 backdrop-blur-md">
-      <div class="mx-auto grid h-16 max-w-xl grid-cols-6">
+      <div class="mx-auto grid h-16 max-w-xl grid-cols-7">
         ${tabs
           .map((tb) => {
             const act = state.tab === tb.id;
@@ -422,6 +423,12 @@ function authHtml(): string {
                   <input name="vehicle_number" required placeholder="UP63BK4372" class="rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 text-sm text-white uppercase"/>
                 </div>
                 <input name="upi_id" required placeholder="Your UPI ID (e.g. name@ybl)" class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2.5 text-sm text-white"/>
+                <input name="address" required placeholder="Full Address (House/Street/Area)" class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2.5 text-sm text-white"/>
+                <div class="grid grid-cols-3 gap-2">
+                  <input name="city" required placeholder="City" class="rounded-xl border border-slate-700 bg-slate-950 px-2.5 py-2.5 text-xs text-white"/>
+                  <input name="state" required placeholder="State" class="rounded-xl border border-slate-700 bg-slate-950 px-2.5 py-2.5 text-xs text-white"/>
+                  <input name="pincode" required maxlength="6" placeholder="6-digit PIN" class="rounded-xl border border-slate-700 bg-slate-950 px-2.5 py-2.5 text-xs font-mono text-white"/>
+                </div>
               `
               : ""
           }
@@ -1003,12 +1010,91 @@ function profileHtml(): string {
   `;
 }
 
+function idCardHtml(): string {
+  const p = state.profile || {};
+  const kyc = state.kyc;
+  const isAct = Boolean(p.is_verified);
+  const kycDone = kyc?.kyc_status === "approved";
+  const fullAddr = [p.address, p.city, p.state].filter(Boolean).join(", ");
+  const dlNo = kyc?.dl_number || "Pending";
+  return `
+    <div class="mx-auto w-full max-w-md px-4 pb-24 pt-4 space-y-4">
+      <div class="relative overflow-hidden rounded-3xl border border-emerald-500/40 bg-gradient-to-br from-slate-900 via-slate-950 to-emerald-950/60 p-5 shadow-2xl space-y-4">
+        <div class="flex items-center justify-between border-b border-emerald-500/20 pb-3">
+          <div class="flex items-center gap-2.5">
+            <div class="flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-500 text-slate-950 font-black text-base">CR</div>
+            <div>
+              <p class="text-[10px] font-black tracking-widest uppercase text-emerald-400">CRWO OFFICIAL CAPTAIN</p>
+              <h2 class="text-base font-black tracking-wide text-white">ID CARD</h2>
+            </div>
+          </div>
+          <span class="rounded-full border px-2.5 py-1 text-[10px] font-black uppercase ${
+            isAct ? "border-emerald-500/40 bg-emerald-500/15 text-emerald-300" : "border-red-500/40 bg-red-500/15 text-red-300"
+          }">${isAct ? "ACTIVE" : "BLOCKED / INACTIVE"}</span>
+        </div>
+        <div class="rounded-2xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-2.5 flex items-center justify-between">
+          <span class="text-[11px] font-bold uppercase text-emerald-200">CRWO ID NO</span>
+          <span class="font-mono text-sm font-black tracking-wider text-emerald-300">${esc(p.crwo_id || "PENDING PIN")}</span>
+        </div>
+        <div class="grid grid-cols-2 gap-2.5 text-xs">
+          <div class="rounded-xl border border-slate-800 bg-slate-950/80 p-2.5">
+            <p class="text-[10px] uppercase text-slate-400">Name</p>
+            <p class="mt-0.5 font-bold text-white">${esc(p.full_name || "—")}</p>
+          </div>
+          <div class="rounded-xl border border-slate-800 bg-slate-950/80 p-2.5">
+            <p class="text-[10px] uppercase text-slate-400">Phone No</p>
+            <p class="mt-0.5 font-mono font-bold text-white">${esc(p.phone || "—")}</p>
+          </div>
+          <div class="col-span-2 rounded-xl border border-slate-800 bg-slate-950/80 p-2.5">
+            <p class="text-[10px] uppercase text-slate-400">Address</p>
+            <p class="mt-0.5 font-semibold text-slate-200">${esc(fullAddr || "Not set — update below")}</p>
+          </div>
+          <div class="rounded-xl border border-slate-800 bg-slate-950/80 p-2.5">
+            <p class="text-[10px] uppercase text-slate-400">PIN Code</p>
+            <p class="mt-0.5 font-mono font-bold text-white">${esc(p.pincode || "—")}</p>
+          </div>
+          <div class="rounded-xl border border-slate-800 bg-slate-950/80 p-2.5">
+            <p class="text-[10px] uppercase text-slate-400">DL No</p>
+            <p class="mt-0.5 font-mono font-bold text-white">${esc(dlNo)}</p>
+          </div>
+          <div class="rounded-xl border border-slate-800 bg-slate-950/80 p-2.5">
+            <p class="text-[10px] uppercase text-slate-400">KYC Status</p>
+            <p class="mt-0.5 font-black ${kycDone ? "text-emerald-400" : "text-amber-300"}">${kycDone ? "VERIFIED" : "PENDING"}</p>
+          </div>
+          <div class="rounded-xl border border-slate-800 bg-slate-950/80 p-2.5">
+            <p class="text-[10px] uppercase text-slate-400">Vehicle</p>
+            <p class="mt-0.5 font-bold uppercase text-white">${esc((p.vehicle_type || "—") + " · " + (p.vehicle_number || "—"))}</p>
+          </div>
+        </div>
+        <div class="flex items-end justify-between border-t border-emerald-500/20 pt-3">
+          <button id="btn-apk-id-print" type="button" class="rounded-xl border border-emerald-500/35 bg-emerald-500/15 px-3 py-1.5 text-[11px] font-bold text-emerald-300">Save / Print</button>
+          <div class="text-right">
+            <p class="text-[9px] italic text-slate-400">Authorized &amp; Verified</p>
+            <p class="text-[11px] font-black tracking-wide text-emerald-400">Digitally Signed by CRWO</p>
+          </div>
+        </div>
+      </div>
+      <form id="idcard-addr-form" class="surface-card rounded-3xl border border-slate-800 bg-slate-900 p-4 space-y-2.5">
+        <h3 class="text-xs font-bold text-white">${p.crwo_id ? "Update Address &amp; PIN" : "Generate Your CRWO ID Card (Enter PIN &amp; Address)"}</h3>
+        <input name="address" value="${esc(p.address || "")}" placeholder="Full Address" required class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white"/>
+        <div class="grid grid-cols-3 gap-2">
+          <input name="city" value="${esc(p.city || "")}" placeholder="City" required class="rounded-xl border border-slate-700 bg-slate-950 px-2.5 py-2 text-xs text-white"/>
+          <input name="state" value="${esc(p.state || "")}" placeholder="State" required class="rounded-xl border border-slate-700 bg-slate-950 px-2.5 py-2 text-xs text-white"/>
+          <input name="pincode" value="${esc(p.pincode || "")}" placeholder="6-digit PIN" maxlength="6" required class="rounded-xl border border-slate-700 bg-slate-950 px-2.5 py-2 text-xs font-mono text-white"/>
+        </div>
+        <button type="submit" class="w-full rounded-xl bg-emerald-500 py-2.5 text-xs font-black text-slate-950">Save &amp; Update ID</button>
+      </form>
+    </div>
+  `;
+}
+
 function render() {
   applyTheme();
   const root = document.getElementById("app");
   if (!root) return;
   let body = "";
   if (!state.user) body = authHtml();
+  else if (state.tab === "idcard") body = idCardHtml();
   else if (state.tab === "support" || state.tab === "payments")
     body = renderBillingTabHtml(state.tab, state.profile, state.history);
   else if (state.tab === "wallet") body = walletHtml();
@@ -1350,6 +1436,41 @@ function bindEvents() {
     };
   });
 
+  document.getElementById("btn-apk-id-print")?.addEventListener("click", () => {
+    window.print();
+  });
+
+  document.getElementById("idcard-addr-form")?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    if (!state.profile) return;
+    const fd = new FormData(e.target as HTMLFormElement);
+    const pin = String(fd.get("pincode") || "").replace(/\D/g, "").slice(0, 6);
+    if (pin.length !== 6) {
+      toast("Enter valid 6-digit PIN code.");
+      return;
+    }
+    const up = await sb
+      .from("profiles")
+      .update({
+        address: String(fd.get("address") || "").trim(),
+        city: String(fd.get("city") || "").trim(),
+        state: String(fd.get("state") || "").trim(),
+        pincode: pin,
+      })
+      .eq("id", state.profile.id)
+      .select("*")
+      .single();
+    if (up.error) {
+      toast(up.error.message);
+      return;
+    }
+    if (up.data) {
+      state.profile = up.data;
+      toast("CRWO ID Card updated!");
+      render();
+    }
+  });
+
   document.getElementById("btn-apk-go-sup")?.addEventListener("click", () => {
     state.tab = "support";
     render();
@@ -1390,6 +1511,8 @@ function bindEvents() {
         if (res.error) throw res.error;
         state.user = res.data.user;
       } else {
+        const pin = String(fd.get("pincode") || "").replace(/\D/g, "").slice(0, 6);
+        if (pin.length !== 6) throw new Error("Please enter a valid 6-digit PIN code.");
         const res = await sb.auth.signUp({ email, password });
         if (res.error) throw res.error;
         if (!res.data.user) throw new Error("Sign up failed");
@@ -1402,6 +1525,10 @@ function bindEvents() {
           vehicle_type: String(fd.get("vehicle_type") || "bike") as VehicleType,
           vehicle_number: String(fd.get("vehicle_number") || "").trim().toUpperCase(),
           upi_id: String(fd.get("upi_id") || "").trim(),
+          address: String(fd.get("address") || "").trim(),
+          city: String(fd.get("city") || "").trim(),
+          state: String(fd.get("state") || "").trim(),
+          pincode: pin,
           is_verified: false,
           is_online: false,
         });
@@ -1761,7 +1888,7 @@ function bindEvents() {
   });
 }
 
-const APP_VERSION = "1.0.3";
+const APP_VERSION = "1.0.4";
 const VERSION_MANIFEST_URL =
   "https://raw.githubusercontent.com/undercoverking360-svg/CRWO-RIDE/main/docs/version.json";
 

@@ -111,6 +111,11 @@ export default function AdminPage() {
   const [togglingOwner, setTogglingOwner] = useState<string | null>(null);
   const [togglingBillingId, setTogglingBillingId] = useState<string | null>(null);
   const [paymentsLedger, setPaymentsLedger] = useState<PaymentHistoryRow[]>([]);
+  const [totalCustomersCount, setTotalCustomersCount] = useState<number>(0);
+  const [riderSearch, setRiderSearch] = useState("");
+  const [riderStateFilter, setRiderStateFilter] = useState("all");
+  const [riderCityFilter, setRiderCityFilter] = useState("all");
+  const [riderStatusFilter, setRiderStatusFilter] = useState<"all" | "active" | "inactive">("all");
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
@@ -126,7 +131,7 @@ export default function AdminPage() {
     setError(null);
 
     try {
-      const [ownersRes, kycRes, ridesRes, ratesRes, msgRes, tickerRes] =
+      const [ownersRes, kycRes, ridesRes, ratesRes, msgRes, tickerRes, custCountRes] =
         await Promise.all([
           supabase
             .from("profiles")
@@ -153,7 +158,14 @@ export default function AdminPage() {
             .select("*")
             .eq("id", "announcement")
             .maybeSingle(),
+          supabase
+            .from("profiles")
+            .select("id", { count: "exact", head: true })
+            .eq("role", "customer"),
         ]);
+      if (typeof custCountRes.count === "number") {
+        setTotalCustomersCount(custCountRes.count);
+      }
 
       if (ownersRes.error) throw ownersRes.error;
       if (ridesRes.error) throw ridesRes.error;
@@ -731,19 +743,37 @@ export default function AdminPage() {
             )}
 
             {/* Live Stats */}
-            <section className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+            <section className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
               {[
                 {
-                  label: t.admStatOwners,
-                  value: owners.length,
+                  label: "Total Customers",
+                  value: totalCustomersCount,
                   icon: Users,
+                  tone: "text-sky-300",
+                },
+                {
+                  label: "Total Riders",
+                  value: owners.length,
+                  icon: Car,
                   tone: "text-white",
+                },
+                {
+                  label: "Active Riders",
+                  value: owners.filter((o) => o.is_verified).length,
+                  icon: BadgeCheck,
+                  tone: "text-emerald-400",
+                },
+                {
+                  label: "Inactive Riders",
+                  value: owners.filter((o) => !o.is_verified).length,
+                  icon: Ban,
+                  tone: "text-red-300",
                 },
                 {
                   label: t.admStatOnline,
                   value: onlineNow,
                   icon: Radio,
-                  tone: "text-emerald-400",
+                  tone: "text-emerald-300",
                 },
                 {
                   label: t.admStatPendingKyc,
@@ -1333,21 +1363,82 @@ export default function AdminPage() {
               </div>
             </section>
 
-            {/* Owner Verification List */}
-            <section className="rounded-3xl border border-slate-800 bg-slate-900/80 p-5">
-              <div className="mb-4 flex items-center justify-between">
+            {/* Owner Verification List with Search & Filters */}
+            <section className="rounded-3xl border border-slate-800 bg-slate-900/80 p-5 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <h2 className="text-lg font-bold text-white">
                   {t.admOwnersTitle} ({owners.length})
                 </h2>
+                <span className="text-xs text-slate-400">
+                  Active: <strong className="text-emerald-400">{owners.filter((o) => o.is_verified).length}</strong> • Inactive:{" "}
+                  <strong className="text-red-300">{owners.filter((o) => !o.is_verified).length}</strong>
+                </span>
               </div>
 
-              {owners.length === 0 ? (
-                <div className="rounded-2xl border border-dashed border-slate-800 p-8 text-center text-xs text-slate-500">
-                  {t.admNoOwners}
+              <div className="grid gap-2 sm:grid-cols-4">
+                <input
+                  type="text"
+                  value={riderSearch}
+                  onChange={(e) => setRiderSearch(e.target.value)}
+                  placeholder="Search Name, Phone, or CRWO ID..."
+                  className="sm:col-span-2 rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white placeholder:text-slate-500 outline-none focus:border-emerald-500"
+                />
+                <select
+                  value={riderStateFilter}
+                  onChange={(e) => setRiderStateFilter(e.target.value)}
+                  className="rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white"
+                >
+                  <option value="all">All States</option>
+                  {Array.from(new Set(owners.map((o) => (o.state || "").trim()).filter(Boolean))).map((st) => (
+                    <option key={st} value={st}>{st}</option>
+                  ))}
+                </select>
+                <div className="flex gap-1.5">
+                  <select
+                    value={riderCityFilter}
+                    onChange={(e) => setRiderCityFilter(e.target.value)}
+                    className="flex-1 rounded-xl border border-slate-700 bg-slate-950 px-2 py-2 text-xs text-white"
+                  >
+                    <option value="all">All Cities</option>
+                    {Array.from(new Set(owners.map((o) => (o.city || "").trim()).filter(Boolean))).map((ct) => (
+                      <option key={ct} value={ct}>{ct}</option>
+                    ))}
+                  </select>
+                  <select
+                    value={riderStatusFilter}
+                    onChange={(e) => setRiderStatusFilter(e.target.value as "all" | "active" | "inactive")}
+                    className="rounded-xl border border-slate-700 bg-slate-950 px-2 py-2 text-xs text-white"
+                  >
+                    <option value="all">All</option>
+                    <option value="active">Active</option>
+                    <option value="inactive">Inactive</option>
+                  </select>
                 </div>
-              ) : (
+              </div>
+
+              {(() => {
+                const q = riderSearch.trim().toLowerCase();
+                const filteredOwners = owners.filter((o) => {
+                  if (riderStatusFilter === "active" && !o.is_verified) return false;
+                  if (riderStatusFilter === "inactive" && o.is_verified) return false;
+                  if (riderStateFilter !== "all" && (o.state || "").trim() !== riderStateFilter) return false;
+                  if (riderCityFilter !== "all" && (o.city || "").trim() !== riderCityFilter) return false;
+                  if (q) {
+                    const hay = `${o.full_name} ${o.phone} ${o.crwo_id || ""} ${o.city || ""} ${o.state || ""} ${o.pincode || ""}`.toLowerCase();
+                    if (!hay.includes(q)) return false;
+                  }
+                  return true;
+                });
+                if (filteredOwners.length === 0) {
+                  return (
+                    <div className="rounded-2xl border border-dashed border-slate-800 p-8 text-center text-xs text-slate-500">
+                      No matching riders found.
+                    </div>
+                  );
+                }
+                return (
                 <div className="space-y-2.5">
-                  {owners.map((owner) => (
+                  {filteredOwners.map((owner) => (
                     <div
                       key={owner.id}
                       className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-800 bg-slate-950/75 p-4"
@@ -1361,6 +1452,11 @@ export default function AdminPage() {
                             <p className="text-sm font-bold text-white">
                               {owner.full_name}
                             </p>
+                            {owner.crwo_id && (
+                              <span className="rounded-full border border-sky-500/35 bg-sky-500/15 px-2 py-0.5 font-mono text-[10px] font-bold text-sky-300">
+                                {owner.crwo_id}
+                              </span>
+                            )}
                             <span
                               className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
                                 owner.is_verified
@@ -1386,6 +1482,9 @@ export default function AdminPage() {
                               {owner.vehicle_number ?? "—"}
                             </span>{" "}
                             • UPI: {owner.upi_id ?? "—"}
+                            {(owner.city || owner.state || owner.pincode) && (
+                              <> • {[owner.city, owner.state, owner.pincode].filter(Boolean).join(", ")}</>
+                            )}
                           </p>
                           <p className="mt-1 text-[11px] text-slate-400">
                             Plan:{" "}
@@ -1469,7 +1568,8 @@ export default function AdminPage() {
                     </div>
                   ))}
                 </div>
-              )}
+                );
+              })()}
             </section>
 
             {/* Read-only Verified Razorpay Payments Ledger */}
@@ -1555,6 +1655,7 @@ export default function AdminPage() {
                     <thead>
                       <tr className="border-b border-slate-800 text-[11px] uppercase tracking-wider text-slate-400">
                         <th className="pb-2.5 pr-3">Vehicle</th>
+                        <th className="pb-2.5 pr-3">Rider</th>
                         <th className="pb-2.5 pr-3">Route</th>
                         <th className="pb-2.5 pr-3">Dist.</th>
                         <th className="pb-2.5 pr-3">Fare</th>
@@ -1564,11 +1665,24 @@ export default function AdminPage() {
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-800/70">
-                      {rides.map((r) => (
+                      {rides.map((r) => {
+                        const riderObj = r.rider_id ? owners.find((o) => o.id === r.rider_id) : null;
+                        return (
                         <tr key={r.id} className="text-slate-300">
                           <td className="py-3 pr-3 font-semibold text-white">
                             {VEHICLE_META[r.vehicle_type].emoji}{" "}
                             {VEHICLE_META[r.vehicle_type].label}
+                          </td>
+                          <td className="py-3 pr-3">
+                            {riderObj ? (
+                              <div>
+                                <p className="font-bold text-white">{riderObj.full_name}</p>
+                                <p className="text-[10px] text-sky-300 font-mono">{riderObj.crwo_id || riderObj.vehicle_number || "—"}</p>
+                                <p className="text-[10px] text-slate-400">{riderObj.phone || "—"}</p>
+                              </div>
+                            ) : (
+                              <span className="text-slate-500">—</span>
+                            )}
                           </td>
                           <td className="max-w-[240px] py-3 pr-3">
                             <p className="truncate text-emerald-300">
@@ -1602,7 +1716,8 @@ export default function AdminPage() {
                             })}
                           </td>
                         </tr>
-                      ))}
+                        );
+                      })}
                     </tbody>
                   </table>
                 </div>
