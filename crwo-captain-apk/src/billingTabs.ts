@@ -81,7 +81,7 @@ function loadRazorpayScript(): Promise<boolean> {
 
 async function launchApkRazorpay(
   sb: SupabaseClient,
-  profile: any,
+  _profile: any,
   purpose: "donation" | "subscription_99" | "commission_clearance",
   amountInr: number,
   onDone: () => Promise<void>,
@@ -96,76 +96,28 @@ async function launchApkRazorpay(
     const token = sessData.session?.access_token;
     if (!token) throw new Error("Please sign in again.");
 
-    const ok = await loadRazorpayScript();
-    if (!ok || !(window as any).Razorpay) {
-      throw new Error("Unable to load Razorpay Checkout.");
-    }
-
-    const oRes = await fetch(`${RAZORPAY_API_BASE}/api/razorpay/create-order`, {
+    const lRes = await fetch(`${RAZORPAY_API_BASE}/api/razorpay/create-payment-link`, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
         Authorization: `Bearer ${token}`,
       },
-      body: JSON.stringify({ purpose, amountInr }),
+      body: JSON.stringify({ purpose, amountInr, returnTo: "" }),
     });
-    const oJson = await oRes.json();
-    if (!oRes.ok || !oJson.orderId || !oJson.keyId) {
-      throw new Error(oJson.error || "Order creation failed.");
+    const lJson = await lRes.json();
+    if (!lRes.ok || !lJson.shortUrl) {
+      throw new Error(lJson.error || "Payment link creation failed.");
     }
 
-    const rzp = new (window as any).Razorpay({
-      key: oJson.keyId,
-      amount: oJson.amountPaise,
-      currency: "INR",
-      name: "CRWO",
-      description:
-        purpose === "donation"
-          ? "Support CRWO (0% Commission Mission)"
-          : purpose === "subscription_99"
-            ? "Monthly Subscription (₹99/mo)"
-            : "2% Maintenance Cash Clearance",
-      order_id: oJson.orderId,
-      prefill: {
-        name: profile.full_name,
-        contact: profile.phone || "",
-      },
-      theme: { color: "#10b981" },
-      handler: async (resp: any) => {
-        try {
-          const vRes = await fetch(`${RAZORPAY_API_BASE}/api/razorpay/verify`, {
-            method: "POST",
-            headers: {
-              "Content-Type": "application/json",
-              Authorization: `Bearer ${token}`,
-            },
-            body: JSON.stringify(resp),
-          });
-          const vJson = await vRes.json();
-          if (!vRes.ok || !vJson.verified) {
-            toast(vJson.error || "Verification failed");
-          } else {
-            toast("✅ Payment verified & recorded!");
-            billingState.showClearModal = false;
-            await onDone();
-          }
-        } catch (err: any) {
-          toast(err?.message || "Verification error");
-        } finally {
-          billingState.payBusy = false;
-          render();
-        }
-      },
-      modal: {
-        ondismiss: () => {
-          billingState.payBusy = false;
-          render();
-        },
-      },
-    });
-    rzp.open();
+    toast("Opening Razorpay Payment Page...");
+    window.open(lJson.shortUrl, "_blank");
+    // Refresh after returning from browser
+    setTimeout(() => {
+      void onDone().then(render);
+    }, 6000);
   } catch (err: any) {
     toast(err?.message || "Razorpay error");
+  } finally {
     billingState.payBusy = false;
     render();
   }

@@ -2498,40 +2498,15 @@
       var sess = await sb.auth.getSession();
       var token = sess.data && sess.data.session ? sess.data.session.access_token : "";
       if (!token) { toast("Please sign in again."); return; }
-      var ok = await loadRzpScript();
-      if (!ok || !window.Razorpay) { toast("Failed to load Razorpay Checkout."); return; }
-      var oRes = await fetch(CONFIG.RAZORPAY_API_BASE + "/api/razorpay/create-order", {
+      toast("Opening Razorpay...");
+      var lRes = await fetch(CONFIG.RAZORPAY_API_BASE + "/api/razorpay/create-payment-link", {
         method: "POST",
         headers: { "Content-Type": "application/json", Authorization: "Bearer " + token },
-        body: JSON.stringify({ purpose: purpose, amountInr: amountInr })
+        body: JSON.stringify({ purpose: purpose, amountInr: amountInr, returnTo: window.location.href })
       });
-      var oJson = await oRes.json();
-      if (!oRes.ok || !oJson.orderId) { toast(oJson.error || "Order creation failed."); return; }
-      var rzp = new window.Razorpay({
-        key: oJson.keyId,
-        amount: oJson.amountPaise,
-        currency: "INR",
-        name: "CRWO",
-        description: purpose === "donation" ? "Support CRWO" : (purpose === "subscription_99" ? "Monthly Subscription ₹99" : "2% Maintenance Clearance"),
-        order_id: oJson.orderId,
-        prefill: { name: state.profile.full_name, contact: state.profile.phone || "" },
-        theme: { color: "#10b981" },
-        handler: async function (resp) {
-          var vRes = await fetch(CONFIG.RAZORPAY_API_BASE + "/api/razorpay/verify", {
-            method: "POST",
-            headers: { "Content-Type": "application/json", Authorization: "Bearer " + token },
-            body: JSON.stringify(resp)
-          });
-          var vJson = await vRes.json();
-          if (!vRes.ok || !vJson.verified) { toast(vJson.error || "Verification failed"); return; }
-          toast("✅ Payment verified & recorded!");
-          var pr = await sb.from("profiles").select("*").eq("id", state.profile.id).maybeSingle();
-          if (pr.data) state.profile = pr.data;
-          await loadCaptainData();
-          render();
-        }
-      });
-      rzp.open();
+      var lJson = await lRes.json();
+      if (!lRes.ok || !lJson.shortUrl) { toast(lJson.error || "Payment link failed."); return; }
+      window.location.href = lJson.shortUrl;
     } catch (e) {
       toast(e && e.message ? e.message : "Razorpay error");
     }

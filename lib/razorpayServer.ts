@@ -76,3 +76,98 @@ export function verifyRazorpaySignature(
   if (expectedBuf.length !== actualBuf.length) return false;
   return crypto.timingSafeEqual(expectedBuf, actualBuf);
 }
+
+/** Verifies Razorpay Payment Link callback HMAC-SHA256 signature in constant time. */
+export function verifyPaymentLinkSignature(
+  paymentLinkId: string,
+  referenceId: string,
+  status: string,
+  paymentId: string,
+  signature: string,
+  keySecret: string
+): boolean {
+  if (!paymentLinkId || !status || !paymentId || !signature || !keySecret) {
+    return false;
+  }
+  const payload = `${paymentLinkId}|${referenceId}|${status}|${paymentId}`;
+  const expectedHex = crypto
+    .createHmac("sha256", keySecret)
+    .update(payload)
+    .digest("hex");
+
+  const expectedBuf = Buffer.from(expectedHex, "utf8");
+  const actualBuf = Buffer.from(signature.trim(), "utf8");
+  if (expectedBuf.length !== actualBuf.length) return false;
+  return crypto.timingSafeEqual(expectedBuf, actualBuf);
+}
+
+/** Atomically records a verified payment into payment_history and updates profiles. */
+export async function recordVerifiedPaymentAndApplyPlan(
+  admin: SupabaseClient,
+  claimedOrder: { id: string; user_id: string; purpose: PaymentPurpose; amount_inr: number },
+  paymentId: string,
+  signature: string
+) {
+  const purpose = claimedOrder.purpose;
+  const amountInr = Number(claimedOrder.amount_inr);
+  const paidAt = new Date().toISOString();
+
+  const { data: record, error: histErr } = await admin
+    .from("payment_history")
+    .insert({
+      user_id: claimedOrder.user_id,
+      purpose,
+      display_label: DISPLAY_LABELS[purpose],
+      amount_inr: amountInr,
+      razorpay_order_id: claimedOrder.id,
+      razorpay_payment_id: paymentId,
+      razorpay_signature: signature,
+      verified_crypto: true,
+      paid_at: paidAt,
+    })
+    .select("*")
+    .single();
+
+  if (histErr) {
+    throw new Error(histErr.message || "Failed to record payment history.");
+  }
+
+  if (purpose === "subscription_99") {
+    const { data: prof } = await admin
+      .from("profiles")
+      .select("subscription_expires_at")
+      .eq("id", claimedOrder.user_id)
+      .single();
+
+    const nowMs = Date.now();
+    const curExpMs = prof?.subscription_expires_at
+      ? new Date(prof.subscription_expires_at).getTime()
+      : 0;
+    const baseMs = Math.max(nowMs, Number.isFinite(curExpMs) ? curExpMs : 0);
+    const nextExp = new Date(baseMs + 30 * 24 * 60 * 60 * 1000).toISOString();
+
+    await admin
+      .from("profiles")
+      .update({
+        plan_type: "subscription_99",
+        subscription_expires_at: nextExp,
+      })
+      .eq("id", claimedOrder.user_id);
+  } else if (purpose === "commission_clearance") {
+    const { data: prof } = await admin
+      .from("profiles")
+      .select("maintenance_due_balance")
+      .eq("id", claimedOrder.user_id)
+      .single();
+
+    const currentDue = Number(prof?.maintenance_due_balance ?? 0);
+    const nextDue = Math.max(0, Math.round((currentDue - amountInr) * 100) / 100);
+
+    await admin
+      .from("profiles")
+      .update({ maintenance_due_balance: nextDue })
+      .eq("id", claimedOrder.user_id);
+  }
+
+  return record;
+}

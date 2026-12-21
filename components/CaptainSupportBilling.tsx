@@ -237,94 +237,29 @@ export default function CaptainSupportBilling({
         throw new Error("Please sign in again before making a payment.");
       }
 
-      const loaded = await loadRazorpayCheckoutScript();
-      if (!loaded || !window.Razorpay) {
-        throw new Error("Unable to load Razorpay Checkout. Check internet connection.");
-      }
-
-      const orderRes = await fetch("/api/razorpay/create-order", {
+      const linkRes = await fetch("/api/razorpay/create-payment-link", {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
           Authorization: `Bearer ${accessToken}`,
         },
-        body: JSON.stringify({ purpose, amountInr }),
+        body: JSON.stringify({
+          purpose,
+          amountInr,
+          returnTo: window.location.href,
+        }),
       });
 
-      const orderJson = (await orderRes.json()) as {
-        orderId?: string;
-        amountPaise?: number;
-        keyId?: string;
+      const linkJson = (await linkRes.json()) as {
+        shortUrl?: string;
         error?: string;
       };
 
-      if (!orderRes.ok || !orderJson.orderId || !orderJson.keyId) {
-        throw new Error(orderJson.error || "Failed to initialize Razorpay order.");
+      if (!linkRes.ok || !linkJson.shortUrl) {
+        throw new Error(linkJson.error || "Failed to initialize Razorpay payment link.");
       }
 
-      const rzp = new window.Razorpay({
-        key: orderJson.keyId,
-        amount: orderJson.amountPaise,
-        currency: "INR",
-        name: "CRWO",
-        description:
-          purpose === "donation"
-            ? "Support CRWO (0% Commission Mission)"
-            : purpose === "subscription_99"
-              ? "Monthly Subscription (₹99/mo)"
-              : "2% Maintenance Cash Clearance",
-        order_id: orderJson.orderId,
-        prefill: {
-          name: profile.full_name,
-          contact: profile.phone,
-        },
-        theme: { color: "#10b981" },
-        handler: async (resp: {
-          razorpay_order_id: string;
-          razorpay_payment_id: string;
-          razorpay_signature: string;
-        }) => {
-          try {
-            const verRes = await fetch("/api/razorpay/verify", {
-              method: "POST",
-              headers: {
-                "Content-Type": "application/json",
-                Authorization: `Bearer ${accessToken}`,
-              },
-              body: JSON.stringify(resp),
-            });
-            const verJson = (await verRes.json()) as {
-              verified?: boolean;
-              error?: string;
-            };
-            if (!verRes.ok || !verJson.verified) {
-              setStatusMsg({
-                type: "err",
-                text: verJson.error || "Payment verification failed.",
-              });
-            } else {
-              setStatusMsg({
-                type: "ok",
-                text: "✅ Payment cryptographically verified and recorded!",
-              });
-              setShowClearModal(false);
-              await Promise.all([refreshProfile(), loadPaymentHistory()]);
-            }
-          } catch (err) {
-            setStatusMsg({
-              type: "err",
-              text: err instanceof Error ? err.message : "Verification error.",
-            });
-          } finally {
-            setPayBusy(false);
-          }
-        },
-        modal: {
-          ondismiss: () => setPayBusy(false),
-        },
-      });
-
-      rzp.open();
+      window.location.href = linkJson.shortUrl;
     } catch (err) {
       setStatusMsg({
         type: "err",

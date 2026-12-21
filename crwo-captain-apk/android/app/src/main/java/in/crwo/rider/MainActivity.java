@@ -27,7 +27,7 @@ public class MainActivity extends BridgeActivity {
                     Uri uri = request.getUrl();
                     String url = uri != null ? uri.toString() : "";
                     String scheme = uri != null && uri.getScheme() != null ? uri.getScheme().toLowerCase() : "";
-                    if (scheme.equals("tel") || scheme.equals("upi") || scheme.equals("mailto") || scheme.equals("geo") || url.contains("google.com/maps") || url.endsWith(".apk") || url.contains("github.com/")) {
+                    if (scheme.equals("tel") || scheme.equals("upi") || scheme.equals("mailto") || scheme.equals("geo") || url.contains("google.com/maps") || url.endsWith(".apk") || url.contains("github.com/") || url.contains("rzp.io") || url.contains("razorpay.com")) {
                         try {
                             Intent intent = new Intent(Intent.ACTION_VIEW, uri);
                             startActivity(intent);
