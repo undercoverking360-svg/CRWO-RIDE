@@ -1,16 +1,16 @@
 {
   "customer": {
-    "latestVersion": "1.0.2",
-    "minSupportedVersion": "1.0.2",
+    "latestVersion": "1.0.3",
+    "minSupportedVersion": "1.0.3",
     "forceUpdate": true,
     "apkUrl": "https://github.com/undercoverking360-svg/CRWO-RIDE/releases/download/v1.0-customer/CRWO-Customer.apk",
-    "notes": "Latest CRWO User build with Force Update protection, Privacy Mode, 5-Star Ratings & Ola Maps."
+    "notes": "CRWO Customer v1.0.3: Force Update sync test, Privacy Mode, 5-Star Ratings & ETA."
   },
   "rider": {
-    "latestVersion": "1.0.6",
-    "minSupportedVersion": "1.0.6",
+    "latestVersion": "1.0.7",
+    "minSupportedVersion": "1.0.7",
     "forceUpdate": true,
     "apkUrl": "https://github.com/undercoverking360-svg/CRWO-RIDE/releases/download/v1.0-rider/CRWO-Rider.apk",
-    "notes": "CRWO Rider v1.0.6: Instant GitHub Pages Force Update check, Parcel/Food/Grocery cards & ETA/Cancel Reason."
+    "notes": "CRWO Rider v1.0.7: Instant GitHub Pages Force Update check, Parcel/Food/Grocery cards & ETA/Cancel Reason."
   }
 }
