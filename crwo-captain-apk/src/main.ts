@@ -27,6 +27,7 @@ import {
   renderBillingTabHtml,
 } from "./billingTabs";
 import { generateIdCardPdfBlob } from "./idCardPdf";
+import { clearFcmToken, registerFcmPush } from "./fcmPush";
 
 type VehicleType = "bike" | "auto" | "cab";
 type TabId = "home" | "wallet" | "history" | "profile" | "idcard" | "support" | "payments";
@@ -1682,6 +1683,9 @@ async function onLoggedIn() {
 
   if (state.profile) {
     void cleanupOldIdCardPdfs(state.profile.id);
+    void registerFcmPush(sb, state.profile.id, () => {
+      void loadIncomingRides().then(render);
+    });
     const act = await sb
       .from("rides")
       .select("*")
@@ -1759,6 +1763,7 @@ function bindEvents() {
 
   document.getElementById("btn-logout")?.addEventListener("click", async () => {
     stopIncomingBellRingtone();
+    await clearFcmToken(sb, state.profile?.id);
     await sb.auth.signOut();
     state.user = null;
     state.profile = null;
@@ -2435,7 +2440,7 @@ function bindEvents() {
   });
 }
 
-const APP_VERSION = "1.0.11";
+const APP_VERSION = "1.0.16";
 const VERSION_MANIFEST_URL =
   "https://undercoverking360-svg.github.io/CRWO-RIDE/version.json";
 
