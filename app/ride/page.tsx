@@ -878,29 +878,42 @@ export default function RidePage() {
             {assignedOwner && (
               <div className="rounded-3xl border border-slate-800 bg-slate-900/80 p-4">
                 <div className="flex items-start justify-between gap-3">
-                  <div>
-                    <p className="text-[11px] font-semibold uppercase tracking-wider text-emerald-400">
-                      {t.rideOwnerLabel}
-                    </p>
-                    <h2 className="text-lg font-bold text-white">
-                      {assignedOwner.full_name}
-                    </h2>
-                    <p className="text-xs text-slate-400">
-                      {VEHICLE_META[activeRide.vehicle_type].emoji}{" "}
-                      {getVehicleLabel(t, activeRide.vehicle_type)} •{" "}
-                      <span className="font-mono font-semibold text-slate-200">
-                        {assignedOwner.vehicle_number ?? "Verified"}
-                      </span>
-                    </p>
-                    {ownerStats && (
-                      <p className="mt-1.5 inline-flex items-center gap-1.5 rounded-full border border-amber-500/30 bg-amber-500/10 px-2.5 py-0.5 text-[11px] font-bold text-amber-300">
-                        ★{" "}
-                        {ownerStats.count > 0
-                          ? `${ownerStats.avg.toFixed(1)} (${ownerStats.count})`
-                          : "New"}{" "}
-                        • {ownerStats.completed} Completed Rides
-                      </p>
+                  <div className="flex items-start gap-3">
+                    {assignedOwner.avatar_url ? (
+                      <img
+                        src={assignedOwner.avatar_url}
+                        alt={assignedOwner.full_name || "Captain"}
+                        className="h-14 w-14 shrink-0 rounded-2xl border-2 border-emerald-500/40 object-cover shadow-md"
+                      />
+                    ) : (
+                      <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl border-2 border-emerald-500/30 bg-emerald-500/15 text-lg font-black text-emerald-300">
+                        {(assignedOwner.full_name || "C").trim().charAt(0).toUpperCase()}
+                      </div>
                     )}
+                    <div>
+                      <p className="text-[11px] font-semibold uppercase tracking-wider text-emerald-400">
+                        {t.rideOwnerLabel}
+                      </p>
+                      <h2 className="text-lg font-bold text-white">
+                        {assignedOwner.full_name}
+                      </h2>
+                      <p className="text-xs text-slate-400">
+                        {VEHICLE_META[activeRide.vehicle_type].emoji}{" "}
+                        {getVehicleLabel(t, activeRide.vehicle_type)} •{" "}
+                        <span className="font-mono font-semibold text-slate-200">
+                          {assignedOwner.vehicle_number ?? "Verified"}
+                        </span>
+                      </p>
+                      {ownerStats && (
+                        <p className="mt-1.5 inline-flex items-center gap-1.5 rounded-full border border-amber-500/30 bg-amber-500/10 px-2.5 py-0.5 text-[11px] font-bold text-amber-300">
+                          ★{" "}
+                          {ownerStats.count > 0
+                            ? `${ownerStats.avg.toFixed(1)} (${ownerStats.count})`
+                            : "New"}{" "}
+                          • {ownerStats.completed} Completed Rides
+                        </p>
+                      )}
+                    </div>
                   </div>
 
                   <button
