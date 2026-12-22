@@ -10,7 +10,6 @@ import {
   Lock,
   Wallet,
   Hash,
-  Loader2,
   AlertTriangle,
 } from "lucide-react";
 import {

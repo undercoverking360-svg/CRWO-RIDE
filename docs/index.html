@@ -1708,11 +1708,11 @@
         '<div class="surface-card w-full max-w-md rounded-3xl border border-emerald-500/30 bg-slate-900 p-5 shadow-2xl space-y-4">' +
           '<div class="flex items-center justify-between"><div><h3 class="txt-main text-sm font-black text-white">Download CRWO Android Apps</h3><p class="text-[11px] text-emerald-400">Direct GitHub APK · 0% Commission</p></div><button id="dl-x" type="button" class="text-xs font-bold text-slate-400">Close</button></div>' +
           '<div class="surface-base rounded-2xl border border-slate-800 bg-slate-950 p-4 space-y-2.5">' +
-            '<div><p class="txt-main text-sm font-black text-white">CRWO User (Customer App)</p><p class="txt-sub text-[11px] text-slate-400">0% Commission Ride App · 5.09 MB</p></div>' +
+            '<div><p class="txt-main text-sm font-black text-white">CRWO User (Customer App)</p><p class="txt-sub text-[11px] text-slate-400">0% Commission Ride App · Latest APK</p></div>' +
             '<a href="https://github.com/undercoverking360-svg/CRWO-RIDE/releases/download/v1.0-customer/CRWO-Customer.apk" target="_blank" rel="noopener" class="block w-full rounded-xl bg-emerald-500 py-2.5 text-center text-xs font-black text-slate-950">⬇ Download CRWO-Customer.apk</a>' +
           '</div>' +
           '<div class="surface-base rounded-2xl border border-slate-800 bg-slate-950 p-4 space-y-2.5">' +
-            '<div><p class="txt-main text-sm font-black text-white">CRWO Rider (Captain App)</p><p class="txt-sub text-[11px] text-slate-400">0% Commission Rider App · 4.74 MB</p></div>' +
+            '<div><p class="txt-main text-sm font-black text-white">CRWO Rider (Captain App)</p><p class="txt-sub text-[11px] text-slate-400">0% Commission Rider App · Latest APK</p></div>' +
             '<a href="https://github.com/undercoverking360-svg/CRWO-RIDE/releases/download/v1.0-rider/CRWO-Rider.apk" target="_blank" rel="noopener" class="block w-full rounded-xl bg-amber-400 py-2.5 text-center text-xs font-black text-slate-950">⬇ Download CRWO-Rider.apk</a>' +
           '</div>' +
         '</div>';
@@ -2959,18 +2959,6 @@
         ) : '') +
       '</div>'
     );
-  }
-
-  function loadRzpScript() {
-    if (window.Razorpay) return Promise.resolve(true);
-    return new Promise(function (res) {
-      var s = document.createElement("script");
-      s.src = "https://checkout.razorpay.com/v1/checkout.js";
-      s.async = true;
-      s.onload = function () { res(Boolean(window.Razorpay)); };
-      s.onerror = function () { res(false); };
-      document.body.appendChild(s);
-    });
   }
 
   async function launchWebRazorpay(purpose, amountInr) {

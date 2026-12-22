@@ -58,25 +58,6 @@ export async function authenticateBearerUser(
   return data.user;
 }
 
-/** Verifies Razorpay HMAC-SHA256 signature in constant time. */
-export function verifyRazorpaySignature(
-  orderId: string,
-  paymentId: string,
-  signature: string,
-  keySecret: string
-): boolean {
-  if (!orderId || !paymentId || !signature || !keySecret) return false;
-  const expectedHex = crypto
-    .createHmac("sha256", keySecret)
-    .update(`${orderId}|${paymentId}`)
-    .digest("hex");
-
-  const expectedBuf = Buffer.from(expectedHex, "utf8");
-  const actualBuf = Buffer.from(signature.trim(), "utf8");
-  if (expectedBuf.length !== actualBuf.length) return false;
-  return crypto.timingSafeEqual(expectedBuf, actualBuf);
-}
-
 /** Verifies Razorpay Payment Link callback HMAC-SHA256 signature in constant time. */
 export function verifyPaymentLinkSignature(
   paymentLinkId: string,
