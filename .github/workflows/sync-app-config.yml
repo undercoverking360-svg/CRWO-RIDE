@@ -1,10 +1,6 @@
 name: Auto-Sync version.json to Supabase app_config
 
 on:
-  push:
-    branches: [main]
-    paths:
-      - docs/version.json
   workflow_dispatch:
 
 jobs:
@@ -36,7 +32,8 @@ jobs:
                   min_supported_version: String(info.minSupportedVersion || info.latestVersion),
                   force_update: Boolean(info.forceUpdate),
                   apk_url: String(info.apkUrl || ""),
-                  notes: String(info.notes || "")
+                  notes: String(info.notes || ""),
+                  updated_at: new Date().toISOString()
                 };
                 const res = await fetch(`${url}/rest/v1/app_config?on_conflict=app_key`, {
                   method: "POST",

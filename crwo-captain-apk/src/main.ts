@@ -8,6 +8,11 @@ import { StatusBar, Style } from "@capacitor/status-bar";
 import QRCode from "qrcode";
 import { ICONS } from "./icons";
 import {
+  checkAppUpdate as runUpdaterCheck,
+  notifyUpdaterReady,
+  subscribeRealtimeUpdates,
+} from "./updater";
+import {
   playOnlineTapTone,
   startIncomingBellRingtone,
   stopIncomingBellRingtone,
@@ -2034,99 +2039,29 @@ function bindEvents() {
   });
 }
 
-const APP_VERSION = "1.0.7";
+const APP_VERSION = "1.0.8";
 const VERSION_MANIFEST_URL =
   "https://undercoverking360-svg.github.io/CRWO-RIDE/version.json";
 
-function compareSemver(a: string, b: string): number {
-  const pa = String(a).split(".").map((n) => parseInt(n, 10) || 0);
-  const pb = String(b).split(".").map((n) => parseInt(n, 10) || 0);
-  for (let i = 0; i < Math.max(pa.length, pb.length, 3); i++) {
-    const x = pa[i] || 0;
-    const y = pb[i] || 0;
-    if (x < y) return -1;
-    if (x > y) return 1;
-  }
-  return 0;
-}
-
-function showForceUpdateOverlay(info: {
-  latestVersion: string;
-  apkUrl: string;
-  notes?: string;
-  forced: boolean;
-}) {
-  let el = document.getElementById("crwo-force-update");
-  if (!el) {
-    el = document.createElement("div");
-    el.id = "crwo-force-update";
-    el.className =
-      "fixed inset-0 z-[99999] flex items-center justify-center bg-slate-950/95 p-5 backdrop-blur-md";
-    document.body.appendChild(el);
-  }
-  el.innerHTML = `
-    <div class="w-full max-w-sm rounded-3xl border border-emerald-500/40 bg-slate-900 p-6 text-center shadow-2xl space-y-4">
-      <span class="inline-block rounded-full border border-amber-500/40 bg-amber-500/15 px-3 py-1 text-[10px] font-black uppercase tracking-wider text-amber-300">
-        ${info.forced ? "Force Update Required" : "Update Available"}
-      </span>
-      <h2 class="text-lg font-black text-white">CRWO Rider v${esc(info.latestVersion)}</h2>
-      <p class="text-xs text-slate-400">Installed: <b class="text-red-300">v${esc(APP_VERSION)}</b> → Latest: <b class="text-emerald-400">v${esc(info.latestVersion)}</b></p>
-      ${info.notes ? `<p class="rounded-2xl border border-slate-800 bg-slate-950 p-3 text-[11px] text-slate-300">${esc(info.notes)}</p>` : ""}
-      <a href="${esc(info.apkUrl)}" target="_blank" rel="noopener noreferrer" class="block w-full rounded-2xl bg-amber-400 py-3.5 text-sm font-black text-slate-950 shadow-lg">Update Now (Download APK)</a>
-      ${
-        info.forced
-          ? `<p class="text-[10px] text-slate-500">Please update to continue receiving rides with latest features.</p>`
-          : `<button id="btn-upd-later" type="button" class="text-xs font-semibold text-slate-400">Later</button>`
-      }
-    </div>
-  `;
-  if (!info.forced) {
-    document.getElementById("btn-upd-later")?.addEventListener("click", () => el?.remove());
-  }
-}
+const UPDATER_OPTS = {
+  sb,
+  appKey: "rider" as const,
+  appLabel: "CRWO Rider",
+  nativeVersion: APP_VERSION,
+  fallbackManifestUrl: VERSION_MANIFEST_URL,
+  accentClass: "amber" as const,
+};
 
 async function checkAppUpdate() {
-  try {
-    let info: any = null;
-    const dbRes = await sb.from("app_config").select("*").eq("app_key", "rider").maybeSingle();
-    if (dbRes.data) {
-      info = {
-        latestVersion: dbRes.data.latest_version,
-        minSupportedVersion: dbRes.data.min_supported_version,
-        forceUpdate: dbRes.data.force_update,
-        apkUrl: dbRes.data.apk_url,
-        notes: dbRes.data.notes,
-      };
-    } else {
-      const res = await fetch(`${VERSION_MANIFEST_URL}?t=${Date.now()}`, { cache: "no-store" });
-      if (res.ok) {
-        const data = await res.json();
-        info = data?.rider;
-      }
-    }
-    if (!info?.latestVersion || !info?.apkUrl) return;
-    const belowLatest = compareSemver(APP_VERSION, info.latestVersion) < 0;
-    if (!belowLatest) {
-      document.getElementById("crwo-force-update")?.remove();
-      return;
-    }
-    const belowMin = info.minSupportedVersion
-      ? compareSemver(APP_VERSION, info.minSupportedVersion) < 0
-      : false;
-    const forced = Boolean(info.forceUpdate) || belowMin;
-    showForceUpdateOverlay({
-      latestVersion: info.latestVersion,
-      apkUrl: info.apkUrl,
-      notes: info.notes,
-      forced,
-    });
-  } catch {}
+  await runUpdaterCheck(UPDATER_OPTS);
 }
 
 async function boot() {
+  notifyUpdaterReady();
   applyTheme();
   void initNative();
   void checkAppUpdate();
+  subscribeRealtimeUpdates(UPDATER_OPTS);
   if (isNative) {
     CapApp.addListener("appStateChange", ({ isActive }) => {
       if (isActive) void checkAppUpdate();

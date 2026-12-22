@@ -1,4 +1,4 @@
-name: Build CRWO Rider APK
+name: Build & Publish CRWO Rider APK + OTA
 
 on:
   workflow_dispatch:
@@ -8,18 +8,32 @@ on:
     paths:
       - "crwo-captain-apk/**"
       - ".github/workflows/build-captain-apk.yml"
+      - ".github/scripts/publish-app-update.mjs"
+
+permissions:
+  contents: write
 
 jobs:
-  build-apk:
+  build-and-publish:
     runs-on: ubuntu-latest
+    env:
+      APP_KEY: rider
+      APP_DIR: crwo-captain-apk
+      RELEASE_TAG: v1.0-rider
+      APK_NAME: CRWO-Rider.apk
+      BUNDLE_NAME: CRWO-Rider-bundle.zip
+      SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+      SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
-      - name: Setup Node.js 20
+      - name: Setup Node.js 22
         uses: actions/setup-node@v4
         with:
-          node-version: "20"
+          node-version: "22"
 
       - name: Setup Java 21
         uses: actions/setup-java@v4
@@ -27,11 +41,16 @@ jobs:
           distribution: "temurin"
           java-version: "21"
 
-      - name: Install dependencies, build web bundle & sync Android
+      - name: Resolve next version & update type
+        id: meta
+        run: node .github/scripts/publish-app-update.mjs resolve
+
+      - name: Install dependencies, build web bundle & zip OTA
         working-directory: crwo-captain-apk
         run: |
           npm install
           npm run build
+          (cd dist && zip -r "../../${BUNDLE_NAME}" .)
           npx cap sync android
 
       - name: Build Debug APK
@@ -39,11 +58,28 @@ jobs:
         run: |
           chmod +x gradlew
           ./gradlew assembleDebug
-          cp app/build/outputs/apk/debug/app-debug.apk ../../CRWO-Rider.apk
+          cp app/build/outputs/apk/debug/app-debug.apk "../../${APK_NAME}"
 
-      - name: Upload CRWO-Rider.apk Artifact
+      - name: Upload APK & OTA bundle to GitHub Releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view "${RELEASE_TAG}" >/dev/null 2>&1 || \
+            gh release create "${RELEASE_TAG}" --title "CRWO Rider App v${{ steps.meta.outputs.version }}" --notes "Auto-published CRWO Rider APK + In-App OTA bundle"
+          gh release upload "${RELEASE_TAG}" "${APK_NAME}" "${BUNDLE_NAME}" --clobber
+
+      - name: Sync version, exact MB sizes & OTA URL to Supabase (Realtime)
+        env:
+          NEXT_VERSION: ${{ steps.meta.outputs.version }}
+          MIN_VERSION: ${{ steps.meta.outputs.min_version }}
+          UPDATE_TYPE: ${{ steps.meta.outputs.update_type }}
+        run: node .github/scripts/publish-app-update.mjs publish
+
+      - name: Upload Artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: CRWO-Rider.apk
-          path: CRWO-Rider.apk
+          name: CRWO-Rider-build
+          path: |
+            CRWO-Rider.apk
+            CRWO-Rider-bundle.zip
           if-no-files-found: error

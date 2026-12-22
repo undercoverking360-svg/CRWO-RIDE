@@ -16,6 +16,11 @@ const config: CapacitorConfig = {
       style: "DARK",
       backgroundColor: "#020617",
     },
+    CapacitorUpdater: {
+      autoUpdate: false,
+      resetWhenUpdate: true,
+      statsUrl: "",
+    },
   },
 };
 

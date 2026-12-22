@@ -3,14 +3,18 @@
     "latestVersion": "1.0.3",
     "minSupportedVersion": "1.0.3",
     "forceUpdate": true,
+    "updateType": "apk",
     "apkUrl": "https://github.com/undercoverking360-svg/CRWO-RIDE/releases/download/v1.0-customer/CRWO-Customer.apk",
-    "notes": "CRWO Customer v1.0.3: Force Update sync test, Privacy Mode, 5-Star Ratings & ETA."
+    "bundleUrl": "https://github.com/undercoverking360-svg/CRWO-RIDE/releases/download/v1.0-customer/CRWO-Customer-bundle.zip",
+    "notes": "One-time upgrade: unlocks instant in-app auto-updates + duplicate booking & cancel fixes."
   },
   "rider": {
-    "latestVersion": "1.0.7",
-    "minSupportedVersion": "1.0.7",
+    "latestVersion": "1.0.8",
+    "minSupportedVersion": "1.0.8",
     "forceUpdate": true,
+    "updateType": "apk",
     "apkUrl": "https://github.com/undercoverking360-svg/CRWO-RIDE/releases/download/v1.0-rider/CRWO-Rider.apk",
-    "notes": "CRWO Rider v1.0.7: Instant GitHub Pages Force Update check, Parcel/Food/Grocery cards & ETA/Cancel Reason."
+    "bundleUrl": "https://github.com/undercoverking360-svg/CRWO-RIDE/releases/download/v1.0-rider/CRWO-Rider-bundle.zip",
+    "notes": "One-time upgrade: unlocks instant in-app auto-updates + parcel filter & popup fixes."
   }
 }

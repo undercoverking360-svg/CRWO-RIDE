@@ -279,6 +279,7 @@
     adminKyc: [],
     adminRides: [],
     adminPayments: [],
+    adminAppConfigs: [],
     tickerSetting: null,
     tickerEditLang: "all",
     gpsTimer: null,
@@ -1422,25 +1423,40 @@
           '</div>' +
         '</section>' +
 
-        '<section class="surface-card rounded-3xl border border-sky-500/30 bg-slate-900/85 p-5 space-y-3">' +
-          '<div class="flex flex-wrap items-center justify-between gap-2"><div><h2 class="txt-main text-lg font-bold text-white">🚀 App Version &amp; Force Update Control</h2><p class="txt-sub text-xs text-slate-400">1-click sync from GitHub <code class="text-sky-300">version.json</code> or manual push to Supabase <code class="text-sky-300">app_config</code>.</p></div><button id="btn-sync-gh-ver" type="button" class="rounded-xl bg-emerald-500 px-3.5 py-2 text-xs font-black text-slate-950 hover:bg-emerald-400">🔄 Sync All from GitHub</button></div>' +
-          '<div class="grid gap-3 md:grid-cols-3">' +
-            [
-              { k: "rider", lbl: "🛵 Rider APK", ver: "1.0.6", url: "https://github.com/undercoverking360-svg/CRWO-RIDE/releases/download/v1.0-rider/CRWO-Rider.apk" },
-              { k: "customer", lbl: "🙋 Customer APK", ver: "1.0.2", url: "https://github.com/undercoverking360-svg/CRWO-RIDE/releases/download/v1.0-customer/CRWO-Customer.apk" },
-              { k: "merchant", lbl: "🏪 Merchant APK", ver: "1.0.0", url: "https://github.com/undercoverking360-svg/CRWO-RIDE/releases/download/v1.0-merchant/CRWO-Merchant.apk" }
-            ].map(function (ap) {
-              return '<div class="surface-base rounded-2xl border border-slate-800 bg-slate-950 p-3.5 space-y-2 text-xs">' +
-                '<p class="font-black text-white">' + ap.lbl + '</p>' +
-                '<div class="grid grid-cols-2 gap-1.5">' +
-                  '<input id="av-lat-' + ap.k + '" value="' + ap.ver + '" placeholder="Latest" class="rounded-lg border border-slate-700 bg-slate-900 px-2 py-1.5 font-mono text-white"/>' +
-                  '<input id="av-min-' + ap.k + '" value="' + ap.ver + '" placeholder="Min Sup." class="rounded-lg border border-slate-700 bg-slate-900 px-2 py-1.5 font-mono text-white"/>' +
-                '</div>' +
-                '<input id="av-url-' + ap.k + '" value="' + ap.url + '" placeholder="APK URL" class="w-full rounded-lg border border-slate-700 bg-slate-900 px-2 py-1.5 font-mono text-[10px] text-slate-300"/>' +
-                '<label class="flex items-center gap-1.5 text-[11px] text-slate-300"><input id="av-frc-' + ap.k + '" type="checkbox" checked="checked" class="accent-emerald-500"/><span>Force Update</span></label>' +
-                '<button data-pushver="' + ap.k + '" type="button" class="w-full rounded-xl bg-sky-400 py-2 text-xs font-black text-slate-950 hover:bg-sky-300">Push ' + ap.k.toUpperCase() + ' Version</button>' +
-              '</div>';
-            }).join("") +
+        '<section class="surface-card rounded-3xl border border-emerald-500/30 bg-slate-900/85 p-5 space-y-3">' +
+          '<div class="flex flex-wrap items-center justify-between gap-2">' +
+            '<div>' +
+              '<h2 class="txt-main text-lg font-bold text-white">⚡ Live App Releases (GitHub → Supabase Realtime)</h2>' +
+              '<p class="txt-sub text-xs text-slate-400">Fully automated — manual push removed. Har GitHub push pe APK + In-App OTA bundle auto-build hokar Supabase me live sync hota hai.</p>' +
+            '</div>' +
+            '<button id="btn-adm-refresh-ver" type="button" class="rounded-xl border border-emerald-500/40 bg-emerald-500/15 px-3.5 py-2 text-xs font-bold text-emerald-300 hover:bg-emerald-500/25">Refresh Live Status</button>' +
+          '</div>' +
+          '<div class="grid gap-3 md:grid-cols-2">' +
+            ((state.adminAppConfigs && state.adminAppConfigs.length > 0)
+              ? state.adminAppConfigs.map(function (ac) {
+                  var label = ac.app_key === "rider" ? "🛵 CRWO Rider App" : (ac.app_key === "customer" ? "🙋 CRWO Customer App" : esc(String(ac.app_key || "").toUpperCase()));
+                  var upd = ac.updated_at ? new Date(ac.updated_at).toLocaleString("en-IN", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" }) : "—";
+                  var apkMb = ac.apk_size_mb != null ? Number(ac.apk_size_mb).toFixed(2) + " MB" : "—";
+                  var otaMb = ac.bundle_size_mb != null ? Number(ac.bundle_size_mb).toFixed(2) + " MB" : "—";
+                  var modeBadge = ac.update_type === "apk"
+                    ? '<span class="rounded-full border border-amber-500/40 bg-amber-500/15 px-2 py-0.5 text-[10px] font-black text-amber-300">FULL APK</span>'
+                    : '<span class="rounded-full border border-emerald-500/40 bg-emerald-500/15 px-2 py-0.5 text-[10px] font-black text-emerald-300">IN-APP OTA</span>';
+                  return '<div class="surface-base rounded-2xl border border-slate-800 bg-slate-950 p-4 space-y-2 text-xs">' +
+                    '<div class="flex items-center justify-between gap-2"><p class="font-black text-white">' + label + '</p>' + modeBadge + '</div>' +
+                    '<div class="grid grid-cols-2 gap-2 text-[11px]">' +
+                      '<div class="rounded-xl border border-slate-800 bg-slate-900/70 p-2"><p class="text-[10px] text-slate-400">Live Version</p><p class="font-mono font-black text-emerald-400">v' + esc(ac.latest_version || "—") + '</p></div>' +
+                      '<div class="rounded-xl border border-slate-800 bg-slate-900/70 p-2"><p class="text-[10px] text-slate-400">Min Supported</p><p class="font-mono font-black text-sky-300">v' + esc(ac.min_supported_version || "—") + '</p></div>' +
+                      '<div class="rounded-xl border border-slate-800 bg-slate-900/70 p-2"><p class="text-[10px] text-slate-400">In-App OTA Size</p><p class="font-mono font-bold text-white">' + esc(otaMb) + '</p></div>' +
+                      '<div class="rounded-xl border border-slate-800 bg-slate-900/70 p-2"><p class="text-[10px] text-slate-400">Full APK Size</p><p class="font-mono font-bold text-white">' + esc(apkMb) + '</p></div>' +
+                    '</div>' +
+                    (ac.notes ? '<p class="text-[11px] text-slate-300">' + esc(ac.notes) + '</p>' : '') +
+                    '<div class="flex flex-wrap items-center justify-between gap-2 border-t border-slate-800 pt-2 text-[10px] text-slate-400">' +
+                      '<span>Synced: ' + esc(upd) + (ac.commit_sha ? ' · ' + esc(String(ac.commit_sha).slice(0, 7)) : '') + '</span>' +
+                      (ac.apk_url ? '<a href="' + esc(ac.apk_url) + '" target="_blank" rel="noopener" class="font-bold text-emerald-400 hover:underline">Download APK</a>' : '') +
+                    '</div>' +
+                  '</div>';
+                }).join("")
+              : '<div class="md:col-span-2 rounded-2xl border border-dashed border-slate-800 bg-slate-950 p-5 text-center text-xs text-slate-400">Loading live app_config from Supabase...</div>') +
           '</div>' +
         '</section>' +
 
@@ -3019,53 +3035,14 @@
     var iRn = document.getElementById("inp-rcv-name"); if (iRn) iRn.oninput = function () { state.receiverName = iRn.value; };
     var iRp = document.getElementById("inp-rcv-phone"); if (iRp) iRp.oninput = function () { state.receiverPhone = iRp.value; };
     var iRw = document.getElementById("inp-rcv-wt"); if (iRw) iRw.oninput = function () { state.parcelWeightKg = Number(iRw.value || 0); };
-    var bSyncGh = document.getElementById("btn-sync-gh-ver");
-    if (bSyncGh) bSyncGh.onclick = async function () {
-      bSyncGh.disabled = true; bSyncGh.textContent = "Syncing...";
-      try {
-        var r = await fetch("https://undercoverking360-svg.github.io/CRWO-RIDE/version.json?t=" + Date.now(), { cache: "no-store" });
-        if (!r.ok) throw new Error("Failed to fetch version.json");
-        var data = await r.json();
-        var keys = Object.keys(data || {});
-        for (var i = 0; i < keys.length; i++) {
-          var ak = keys[i], info = data[ak];
-          if (!info || !info.latestVersion) continue;
-          await sb.from("app_config").upsert({
-            app_key: ak,
-            latest_version: String(info.latestVersion),
-            min_supported_version: String(info.minSupportedVersion || info.latestVersion),
-            force_update: Boolean(info.forceUpdate),
-            apk_url: String(info.apkUrl || ""),
-            notes: String(info.notes || ("CRWO " + ak.toUpperCase() + " v" + info.latestVersion))
-          });
-          var elL = document.getElementById("av-lat-" + ak); if (elL) elL.value = info.latestVersion;
-          var elM = document.getElementById("av-min-" + ak); if (elM) elM.value = info.minSupportedVersion || info.latestVersion;
-          var elU = document.getElementById("av-url-" + ak); if (elU) elU.value = info.apkUrl || "";
-        }
-        toast("Synced ALL apps (" + keys.join(", ") + ") from GitHub to Supabase!");
-      } catch (e) { toast(e && e.message ? e.message : "Sync failed"); }
-      bSyncGh.disabled = false; bSyncGh.textContent = "🔄 Sync All from GitHub";
+    var bAdmRefVer = document.getElementById("btn-adm-refresh-ver");
+    if (bAdmRefVer) bAdmRefVer.onclick = async function () {
+      bAdmRefVer.disabled = true;
+      var ac = await sb.from("app_config").select("*").order("app_key", { ascending: true });
+      state.adminAppConfigs = ac.data || [];
+      toast("Live release status refreshed from Supabase!");
+      render();
     };
-    document.querySelectorAll("[data-pushver]").forEach(function (vb) {
-      vb.onclick = async function () {
-        var k = vb.getAttribute("data-pushver");
-        var lat = String((document.getElementById("av-lat-" + k) || {}).value || "").trim();
-        var minV = String((document.getElementById("av-min-" + k) || {}).value || "").trim() || lat;
-        var url = String((document.getElementById("av-url-" + k) || {}).value || "").trim();
-        var frc = Boolean((document.getElementById("av-frc-" + k) || {}).checked);
-        if (!lat || !url) { toast("Enter version and APK URL."); return; }
-        var res = await sb.from("app_config").upsert({
-          app_key: k,
-          latest_version: lat,
-          min_supported_version: minV,
-          force_update: frc,
-          apk_url: url,
-          notes: "CRWO " + k.toUpperCase() + " v" + lat + " update available."
-        });
-        if (res.error) { toast(res.error.message); return; }
-        toast("Pushed " + k.toUpperCase() + " v" + lat + " to app_config!");
-      };
-    });
     document.querySelectorAll("[data-saveprate]").forEach(function (pb) {
       pb.onclick = async function () {
         var v = pb.getAttribute("data-saveprate");
@@ -3160,7 +3137,8 @@
     var k = await sb.from("rider_kyc").select("*").order("submitted_at", { ascending: false });
     var r = await sb.from("rides").select("*").order("created_at", { ascending: false }).limit(30);
     var s = await sb.from("support_messages").select("*").order("created_at", { ascending: false }).limit(40);
-    state.adminOwners = o.data || []; state.adminKyc = k.data || []; state.adminRides = r.data || []; state.adminSupport = s.data || [];
+    var ac = await sb.from("app_config").select("*").order("app_key", { ascending: true });
+    state.adminOwners = o.data || []; state.adminKyc = k.data || []; state.adminRides = r.data || []; state.adminSupport = s.data || []; state.adminAppConfigs = ac.data || [];
     state.adminRideMap = {};
     var rids = state.adminSupport.map(function (x) { return x.ride_id; }).filter(Boolean);
     if (rids.length > 0) {

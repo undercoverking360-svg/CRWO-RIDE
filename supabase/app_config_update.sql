@@ -4,6 +4,13 @@ create table if not exists public.app_config (
   min_supported_version text not null,
   force_update boolean not null default true,
   apk_url text not null,
+  apk_size_bytes bigint,
+  apk_size_mb numeric(6,2),
+  bundle_url text,
+  bundle_size_bytes bigint,
+  bundle_size_mb numeric(6,2),
+  update_type text not null default 'ota' check (update_type in ('ota', 'apk')),
+  commit_sha text,
   notes text,
   updated_at timestamptz not null default now()
 );
@@ -17,11 +24,22 @@ create policy "app_config_select_all"
   using (true);
 
 drop policy if exists "app_config_write_authenticated" on public.app_config;
-create policy "app_config_write_authenticated"
+drop policy if exists "app_config_write_admin" on public.app_config;
+create policy "app_config_write_admin"
   on public.app_config for all
   to authenticated
-  using (true)
-  with check (true);
+  using (
+    exists (
+      select 1 from public.profiles p
+      where p.id = auth.uid() and p.role = 'admin'
+    )
+  )
+  with check (
+    exists (
+      select 1 from public.profiles p
+      where p.id = auth.uid() and p.role = 'admin'
+    )
+  );
 
 insert into public.app_config (app_key, latest_version, min_supported_version, force_update, apk_url, notes)
 values
