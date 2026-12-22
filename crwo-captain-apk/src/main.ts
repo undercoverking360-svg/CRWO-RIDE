@@ -667,6 +667,11 @@ function homeHtml(): string {
   };
   const visibleIncoming = state.incomingRides.filter((r) => {
     if (state.rejectedIds.includes(r.id)) return false;
+    const st = String(r.service_type || "ride").toLowerCase();
+    if (st === "parcel" && p.mode_parcel === false) return false;
+    if (st === "food" && p.mode_food === false) return false;
+    if (st === "grocery" && p.mode_grocery === false) return false;
+    if ((st === "ride" || !r.service_type) && p.mode_ride === false) return false;
     if (state.gps && r.pickup_lat && r.pickup_lng) {
       return haversineKm(state.gps.lat, state.gps.lng, Number(r.pickup_lat), Number(r.pickup_lng)) <= maxWaveKm(r.created_at);
     }
@@ -969,6 +974,29 @@ function profileHtml(): string {
         <input name="upi_id" value="${esc(p.upi_id || "")}" required placeholder="UPI ID (for QR payments)" class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2.5 text-sm text-white"/>
         <button type="submit" class="w-full rounded-xl bg-emerald-500 py-3 text-sm font-black text-slate-950">Save Profile</button>
       </form>
+
+      <div class="surface-card rounded-3xl border border-emerald-500/35 bg-slate-900 p-5 space-y-3">
+        <div>
+          <h3 class="text-sm font-black text-white">❤️ The Work You Love</h3>
+          <p class="text-[10px] text-slate-400">Sirf wahi orders aapke Home Radar par aayenge jo yahan ON hain.</p>
+        </div>
+        <div class="space-y-2 text-xs">
+          ${[
+            { k: "mode_ride", lbl: `🚗 ${(p.vehicle_type || "Bike").toUpperCase()} Ride Only`, on: p.mode_ride !== false },
+            { k: "mode_food", lbl: "🍔 Food Only", on: Boolean(p.mode_food) },
+            { k: "mode_parcel", lbl: "📦 Parcel Only", on: Boolean(p.mode_parcel) },
+            { k: "mode_grocery", lbl: "🛒 Grocery Only", on: Boolean(p.mode_grocery) },
+          ]
+            .map(
+              (m) => `
+            <label class="flex cursor-pointer items-center justify-between rounded-2xl border border-slate-800 bg-slate-950 px-3.5 py-3">
+              <span class="font-bold text-white">${m.lbl}</span>
+              <input type="checkbox" data-wmode="${m.k}" ${m.on ? "checked" : ""} class="h-5 w-5 accent-emerald-500"/>
+            </label>`
+            )
+            .join("")}
+        </div>
+      </div>
 
       <form id="pending-docs-form" class="surface-card rounded-3xl border ${pendingCount > 0 ? "border-amber-500/35" : "border-emerald-500/30"} bg-slate-900 p-5 space-y-3 text-xs">
         <div class="flex items-center justify-between gap-2">
@@ -1927,9 +1955,31 @@ function bindEvents() {
     toast("Profile saved!");
     render();
   });
+
+  document.querySelectorAll<HTMLInputElement>("[data-wmode]").forEach((chk) => {
+    chk.onchange = async () => {
+      if (!state.profile) return;
+      const key = chk.getAttribute("data-wmode") || "";
+      if (!key) return;
+      const val = chk.checked;
+      const up = await sb
+        .from("profiles")
+        .update({ [key]: val })
+        .eq("id", state.profile.id)
+        .select("*")
+        .single();
+      if (up.error) {
+        toast(up.error.message);
+        chk.checked = !val;
+        return;
+      }
+      if (up.data) state.profile = up.data;
+      toast(`${key.replace("mode_", "").toUpperCase()} mode ${val ? "ON" : "OFF"}`);
+    };
+  });
 }
 
-const APP_VERSION = "1.0.6";
+const APP_VERSION = "1.0.7";
 const VERSION_MANIFEST_URL =
   "https://undercoverking360-svg.github.io/CRWO-RIDE/version.json";
 
