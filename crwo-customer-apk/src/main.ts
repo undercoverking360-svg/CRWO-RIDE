@@ -936,7 +936,7 @@ function activeRideHtml(): string {
                   ? (() => {
                       const origFare = Number(r.fare_amount || 0);
                       const bookedKm = Number(r.distance_km || 0);
-                      let payFare = origFare;
+                      let earlyFare = origFare;
                       let drvKm = bookedKm;
                       let isEarly = false;
                       const oLat = Number(own.current_lat || 0);
@@ -945,19 +945,17 @@ function activeRideHtml(): string {
                       const pLng = Number(r.pickup_lng || 0);
                       if (r.status === "started" && oLat && oLng && pLat && pLng && bookedKm > 0) {
                         drvKm = Math.round(haversineKm(pLat, pLng, oLat, oLng) * 1.25 * 10) / 10;
-                        if (drvKm >= 0 && drvKm < bookedKm * 0.85) {
-                          const base = r.vehicle_type === "cab" ? 40 : r.vehicle_type === "auto" ? 25 : 20;
-                          const perKm = r.vehicle_type === "cab" ? 14 : r.vehicle_type === "auto" ? 11 : 8;
-                          const minF = r.vehicle_type === "cab" ? 50 : r.vehicle_type === "auto" ? 30 : 25;
-                          payFare = Math.min(origFare, Math.max(minF, Math.round(base + drvKm * perKm)));
-                          isEarly = payFare < origFare;
+                        if (drvKm >= 0.3 && drvKm < bookedKm * 0.85) {
+                          const minF = r.vehicle_type === "cab" ? 60 : r.vehicle_type === "auto" ? 30 : 20;
+                          earlyFare = Math.min(origFare, Math.max(minF, Math.round(origFare * (drvKm / bookedKm))));
+                          isEarly = earlyFare < origFare;
                         }
                       }
-                      return `${
+                      return `<a href="upi://pay?pa=${encodeURIComponent(own.upi_id)}&pn=${encodeURIComponent(own.full_name || "Owner")}&am=${origFare.toFixed(2)}&cu=INR" class="block w-full rounded-xl bg-emerald-500 py-3 text-center text-xs font-black text-slate-950">Direct UPI Pay ₹${origFare} (₹0 Fee)</a>${
                         isEarly
-                          ? `<div class="rounded-xl border border-amber-400/40 bg-gradient-to-r from-amber-500/15 via-emerald-500/15 to-sky-500/15 px-3 py-2 text-center text-[11px] font-bold text-amber-200">⚡ Auto-Updated Fare: ₹${payFare} for ${drvKm} / ${bookedKm} km <span class="ml-1 text-slate-400 line-through">₹${origFare}</span></div>`
+                          ? `<a href="upi://pay?pa=${encodeURIComponent(own.upi_id)}&pn=${encodeURIComponent(own.full_name || "Owner")}&am=${earlyFare.toFixed(2)}&cu=INR" class="mt-2 block w-full rounded-xl border border-amber-400/40 bg-gradient-to-r from-amber-500/15 via-emerald-500/15 to-sky-500/15 py-2 text-center text-[11px] font-bold text-amber-200">⚡ Early Drop Pay: ₹${earlyFare} (${drvKm} / ${bookedKm} km)</a>`
                           : ""
-                      }<a href="upi://pay?pa=${encodeURIComponent(own.upi_id)}&pn=${encodeURIComponent(own.full_name || "Owner")}&am=${payFare.toFixed(2)}&cu=INR" class="block w-full rounded-xl bg-emerald-500 py-3 text-center text-xs font-black text-slate-950">Direct UPI Pay ₹${payFare} (₹0 Fee)</a>`;
+                      }`;
                     })()
                   : ""
               }

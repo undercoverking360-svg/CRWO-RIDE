@@ -370,11 +370,9 @@ function computeLiveFare(ride: any, curLat?: number | null, curLng?: number | nu
     Math.sin(dLat / 2) ** 2 +
     Math.cos((lat1 * Math.PI) / 180) * Math.cos((lat2 * Math.PI) / 180) * Math.sin(dLng / 2) ** 2;
   const drvKm = Math.round(R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a)) * 1.25 * 10) / 10;
-  if (drvKm >= 0 && drvKm < bookedKm * 0.85) {
-    const base = ride.vehicle_type === "cab" ? 40 : ride.vehicle_type === "auto" ? 25 : 20;
-    const perKm = ride.vehicle_type === "cab" ? 14 : ride.vehicle_type === "auto" ? 11 : 8;
-    const minF = ride.vehicle_type === "cab" ? 50 : ride.vehicle_type === "auto" ? 30 : 25;
-    const calc = Math.min(origFare, Math.max(minF, Math.round(base + drvKm * perKm)));
+  if (drvKm >= 0.3 && drvKm < bookedKm * 0.85) {
+    const minF = ride.vehicle_type === "cab" ? 60 : ride.vehicle_type === "auto" ? 30 : 20;
+    const calc = Math.min(origFare, Math.max(minF, Math.round(origFare * (drvKm / bookedKm))));
     return { fare: calc, origFare, drvKm, bookedKm, isEarly: calc < origFare };
   }
   return { fare: origFare, origFare, drvKm, bookedKm, isEarly: false };
@@ -386,13 +384,8 @@ async function fetchQrForRide(ride: any, overrideFare?: number): Promise<void> {
     state.qrDataUrl = null;
     return;
   }
-  const live = computeLiveFare(
-    ride,
-    state.gps?.lat ?? state.profile?.current_lat,
-    state.gps?.lng ?? state.profile?.current_lng
-  );
   const name = encodeURIComponent(state.profile?.full_name || "CRWO Captain");
-  const amt = Number(overrideFare ?? live.fare ?? 0).toFixed(2);
+  const amt = Number(overrideFare ?? ride.fare_amount ?? 0).toFixed(2);
   const uri = `upi://pay?pa=${encodeURIComponent(upi)}&pn=${name}&am=${amt}&cu=INR&tn=${encodeURIComponent("CRWO Ride Fare")}`;
   try {
     state.qrDataUrl = await QRCode.toDataURL(uri, { width: 220, margin: 1 });
@@ -668,9 +661,11 @@ function activeRideHtml(): string {
             state.gps?.lat ?? state.profile?.current_lat,
             state.gps?.lng ?? state.profile?.current_lng
           );
+          const useEarly = Boolean((state as any).useEarlyQr) && live.isEarly;
+          const activeFare = useEarly ? live.fare : live.origFare;
           const btnHtml =
             st === "started"
-              ? `<button id="btn-show-qr" type="button" class="w-full rounded-xl bg-amber-400 py-3 text-sm font-black text-slate-950">Reached Drop • Collect ₹${live.fare}${live.isEarly ? ` (${live.drvKm} km)` : ""}</button>`
+              ? `<button id="btn-show-qr" type="button" class="w-full rounded-xl bg-amber-400 py-3 text-sm font-black text-slate-950">Reached Drop • Collect ₹${activeFare}</button>`
               : "";
           const qrHtml =
             state.showCollectQr && st === "started"
@@ -679,7 +674,17 @@ function activeRideHtml(): string {
                   <p class="text-xs font-bold text-emerald-300">Customer UPI Scan / Cash Collect</p>
                   ${
                     live.isEarly
-                      ? `<div class="rounded-xl border border-amber-400/40 bg-gradient-to-r from-amber-500/15 via-emerald-500/15 to-sky-500/15 px-3 py-2 text-[11px] font-bold text-amber-200">⚡ QR Auto-Updated: ₹${live.fare} for ${live.drvKm} / ${live.bookedKm} km <span class="text-slate-400 line-through ml-1">₹${live.origFare}</span></div>`
+                      ? `<button id="btn-toggle-early-qr" type="button" class="w-full rounded-xl border ${
+                          useEarly
+                            ? "border-emerald-400/50 bg-emerald-500/15 text-emerald-200"
+                            : "border-amber-400/40 bg-gradient-to-r from-amber-500/15 via-emerald-500/15 to-sky-500/15 text-amber-200"
+                        } px-3 py-2 text-[11px] font-bold">
+                          ${
+                            useEarly
+                              ? `✓ Early Drop QR Active: ₹${live.fare} (${live.drvKm} / ${live.bookedKm} km) • Tap for Booked ₹${live.origFare}`
+                              : `⚡ Early Drop? Use ₹${live.fare} for ${live.drvKm} / ${live.bookedKm} km`
+                          }
+                        </button>`
                       : ""
                   }
                   ${
@@ -687,7 +692,7 @@ function activeRideHtml(): string {
                       ? `<img src="${state.qrDataUrl}" alt="UPI QR" class="mx-auto h-44 w-44 rounded-2xl bg-white p-2"/>`
                       : `<p class="text-xs text-slate-400">UPI ID: ${esc(state.profile?.upi_id || "Not set")}</p>`
                   }
-                  <p class="text-sm font-black text-white">Collect ₹${live.fare} (${esc(state.profile?.upi_id || "Cash")})</p>
+                  <p class="text-sm font-black text-white">Collect ₹${activeFare} (${esc(state.profile?.upi_id || "Cash")})</p>
                   <button id="btn-complete-ride" type="button" class="w-full rounded-xl bg-emerald-500 py-3 text-sm font-black text-slate-950">Collect Cash / Payment Received</button>
                 </div>
               `
@@ -2177,15 +2182,29 @@ function bindEvents() {
 
   document.getElementById("btn-show-qr")?.addEventListener("click", async () => {
     if (!state.activeRide) return;
-    const fresh = await getFastGps();
-    if (fresh) state.gps = fresh;
+    (state as any).useEarlyQr = false;
+    state.showCollectQr = true;
+    await fetchQrForRide(state.activeRide, Number(state.activeRide.fare_amount || 0));
+    render();
+    // Refresh GPS in background without delaying QR load
+    void getFastGps().then((fresh) => {
+      if (fresh) {
+        state.gps = fresh;
+        render();
+      }
+    });
+  });
+
+  document.getElementById("btn-toggle-early-qr")?.addEventListener("click", async () => {
+    if (!state.activeRide) return;
     const live = computeLiveFare(
       state.activeRide,
       state.gps?.lat ?? state.profile?.current_lat,
       state.gps?.lng ?? state.profile?.current_lng
     );
-    state.showCollectQr = true;
-    await fetchQrForRide(state.activeRide, live.fare);
+    const next = !(state as any).useEarlyQr && live.isEarly;
+    (state as any).useEarlyQr = next;
+    await fetchQrForRide(state.activeRide, next ? live.fare : live.origFare);
     render();
   });
 

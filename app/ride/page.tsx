@@ -982,7 +982,7 @@ export default function RidePage() {
                 {assignedOwner.upi_id && (() => {
                   const origFare = Number(activeRide.fare_amount || 0);
                   const bookedKm = Number(activeRide.distance_km || 0);
-                  let payFare = origFare;
+                  let earlyFare = origFare;
                   let drvKm = bookedKm;
                   let isEarly = false;
                   const oLat = Number(assignedOwner.current_lat || 0);
@@ -999,34 +999,39 @@ export default function RidePage() {
                         Math.cos((oLat * Math.PI) / 180) *
                         Math.sin(dLng / 2) ** 2;
                     drvKm = Math.round(R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a)) * 1.25 * 10) / 10;
-                    if (drvKm >= 0 && drvKm < bookedKm * 0.85) {
-                      const base = activeRide.vehicle_type === "cab" ? 40 : activeRide.vehicle_type === "auto" ? 25 : 20;
-                      const perKm = activeRide.vehicle_type === "cab" ? 14 : activeRide.vehicle_type === "auto" ? 11 : 8;
-                      const minF = activeRide.vehicle_type === "cab" ? 50 : activeRide.vehicle_type === "auto" ? 30 : 25;
-                      payFare = Math.min(origFare, Math.max(minF, Math.round(base + drvKm * perKm)));
-                      isEarly = payFare < origFare;
+                    if (drvKm >= 0.3 && drvKm < bookedKm * 0.85) {
+                      const minF = activeRide.vehicle_type === "cab" ? 60 : activeRide.vehicle_type === "auto" ? 30 : 20;
+                      earlyFare = Math.min(origFare, Math.max(minF, Math.round(origFare * (drvKm / bookedKm))));
+                      isEarly = earlyFare < origFare;
                     }
                   }
                   return (
                     <>
-                      {isEarly && (
-                        <div className="mt-2 rounded-xl border border-amber-400/40 bg-gradient-to-r from-amber-500/15 via-emerald-500/15 to-sky-500/15 px-3 py-2 text-center text-[11px] font-bold text-amber-200">
-                          ⚡ Auto-Updated Fare: ₹{payFare} for {drvKm} / {bookedKm} km{" "}
-                          <span className="ml-1 text-slate-400 line-through">₹{origFare}</span>
-                        </div>
-                      )}
                       <a
                         href={getUpiPayUrl(
                           assignedOwner.upi_id,
                           assignedOwner.full_name,
-                          payFare,
+                          origFare,
                           `CRWO Ride ${activeRide.id.slice(0, 8)}`
                         )}
                         className="mt-2 inline-flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-500 px-4 py-2.5 text-xs font-extrabold text-slate-950 transition hover:bg-emerald-400"
                       >
                         <Wallet className="h-4 w-4" />
-                        {t.rideDirectUpiPay} ₹{payFare} ({t.zeroComm})
+                        {t.rideDirectUpiPay} ₹{origFare} ({t.zeroComm})
                       </a>
+                      {isEarly && (
+                        <a
+                          href={getUpiPayUrl(
+                            assignedOwner.upi_id,
+                            assignedOwner.full_name,
+                            earlyFare,
+                            `CRWO Early Drop ${drvKm}km`
+                          )}
+                          className="mt-2 block w-full rounded-xl border border-amber-400/40 bg-gradient-to-r from-amber-500/15 via-emerald-500/15 to-sky-500/15 px-3 py-2 text-center text-[11px] font-bold text-amber-200"
+                        >
+                          ⚡ Early Drop Pay: ₹{earlyFare} ({drvKm} / {bookedKm} km)
+                        </a>
+                      )}
                     </>
                   );
                 })()}

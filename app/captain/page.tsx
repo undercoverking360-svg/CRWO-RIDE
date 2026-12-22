@@ -1413,11 +1413,9 @@ export default function CaptainPage() {
                                 Math.cos((oLat * Math.PI) / 180) *
                                 Math.sin(dLng / 2) ** 2;
                             drvKm = Math.round(R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a)) * 1.25 * 10) / 10;
-                            if (drvKm >= 0 && drvKm < bookedKm * 0.85) {
-                              const base = activeRide.vehicle_type === "cab" ? 40 : activeRide.vehicle_type === "auto" ? 25 : 20;
-                              const perKm = activeRide.vehicle_type === "cab" ? 14 : activeRide.vehicle_type === "auto" ? 11 : 8;
-                              const minF = activeRide.vehicle_type === "cab" ? 50 : activeRide.vehicle_type === "auto" ? 30 : 25;
-                              payFare = Math.min(origFare, Math.max(minF, Math.round(base + drvKm * perKm)));
+                            if (drvKm >= 0.3 && drvKm < bookedKm * 0.85) {
+                              const minF = activeRide.vehicle_type === "cab" ? 60 : activeRide.vehicle_type === "auto" ? 30 : 20;
+                              payFare = Math.min(origFare, Math.max(minF, Math.round(origFare * (drvKm / bookedKm))));
                               isEarly = payFare < origFare;
                             }
                           }
