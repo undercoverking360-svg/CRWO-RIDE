@@ -841,11 +841,17 @@ function homeHtml(): string {
                               : null;
                           return `
                             <div class="surface-card rounded-3xl border border-emerald-500/35 bg-slate-900 p-4 space-y-3 shadow-xl">
-                              <div class="flex items-center justify-between">
-                                <span class="text-xl font-black text-emerald-400">₹${esc(r.fare_amount)}</span>
-                                <div class="flex flex-wrap gap-1.5 text-[10px] font-bold">
-                                  ${String(r.service_type || "").toLowerCase() === "parcel" ? `<span class="rounded-full border border-amber-500/40 bg-amber-500/15 px-2.5 py-0.5 text-amber-300">📦 PARCEL</span>` : ""}
-                                  ${pKm ? `<span class="rounded-full bg-sky-500/15 px-2.5 py-0.5 text-sky-300">🏍️ Pickup: ${pKm} km</span>` : `<span class="rounded-full bg-slate-800 px-2 py-0.5 text-amber-300">🏍️</span>`}
+                              <div class="flex items-center justify-between gap-2">
+                                <div class="flex items-center gap-2">
+                                  <span class="text-xl font-black text-emerald-400">₹${esc(r.fare_amount)}</span>
+                                  ${
+                                    String(r.service_type || "").toLowerCase() === "parcel"
+                                      ? `<span class="rounded-full border border-amber-500/40 bg-amber-500/15 px-2.5 py-0.5 text-[10px] font-black uppercase text-amber-300">📦 PARCEL</span>`
+                                      : `<span class="rounded-full border border-emerald-400/40 bg-emerald-500/15 px-2.5 py-0.5 text-[10px] font-black uppercase tracking-wider text-emerald-300">${String(r.vehicle_type || p.vehicle_type || "bike").toLowerCase() === "cab" ? "🚗 CAB" : String(r.vehicle_type || p.vehicle_type || "bike").toLowerCase() === "auto" ? "🛺 AUTO" : "🏍️ BIKE"}</span>`
+                                  }
+                                </div>
+                                <div class="flex flex-wrap justify-end gap-1.5 text-[10px] font-bold">
+                                  ${pKm ? `<span class="rounded-full bg-sky-500/15 px-2.5 py-0.5 text-sky-300">Pickup: ${pKm} km</span>` : ""}
                                   <span class="rounded-full bg-emerald-500/15 px-2.5 py-0.5 text-emerald-300">Trip: ${Number(r.distance_km || 0).toFixed(2)} km</span>
                                 </div>
                               </div>
