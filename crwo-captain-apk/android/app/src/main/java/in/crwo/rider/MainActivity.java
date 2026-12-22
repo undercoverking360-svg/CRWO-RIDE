@@ -1,8 +1,11 @@
 package in.crwo.rider;
 
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
+import android.provider.Settings;
 import android.webkit.GeolocationPermissions;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebView;
@@ -14,6 +17,29 @@ public class MainActivity extends BridgeActivity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+
+        // Allow incoming ride popup to appear over lock screen and wake display
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
+            setShowWhenLocked(true);
+            setTurnScreenOn(true);
+        }
+
+        // Prompt once for "Display over other apps" (Overlay) permission so rides pop up full-screen
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && !Settings.canDrawOverlays(this)) {
+            SharedPreferences prefs = getSharedPreferences("crwo_prefs", MODE_PRIVATE);
+            if (!prefs.getBoolean("asked_overlay_once", false)) {
+                prefs.edit().putBoolean("asked_overlay_once", true).apply();
+                try {
+                    Intent overlayIntent = new Intent(
+                        Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                        Uri.parse("package:" + getPackageName())
+                    );
+                    startActivity(overlayIntent);
+                } catch (Exception ignored) {
+                }
+            }
+        }
+
         if (this.bridge != null && this.bridge.getWebView() != null) {
             this.bridge.getWebView().setWebChromeClient(new BridgeWebChromeClient(this.bridge) {
                 @Override

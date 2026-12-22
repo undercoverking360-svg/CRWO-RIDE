@@ -2558,7 +2558,7 @@ function bindEvents() {
   });
 }
 
-const APP_VERSION = "1.0.16";
+const APP_VERSION = "1.0.21";
 const VERSION_MANIFEST_URL =
   "https://undercoverking360-svg.github.io/CRWO-RIDE/version.json";
 

@@ -157,19 +157,11 @@ Deno.serve(async (req) => {
               android: {
                 priority: "HIGH",
                 ttl: "30s",
-                notification: {
-                  channel_id: "crwo_ride_ring",
-                  sound: "default",
-                  default_vibrate_timings: true,
-                  notification_priority: "PRIORITY_MAX",
-                },
-              },
-              notification: {
-                title,
-                body: notifBody,
               },
               data: {
                 type: "incoming_ride",
+                title,
+                body: notifBody,
                 ride_id: rideId,
                 vehicle_type: vehicleType,
                 service_type: serviceType,
