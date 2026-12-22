@@ -1886,16 +1886,19 @@
         bCancel.disabled = true;
         bCancel.textContent = "Cancelling...";
         clearInterval(state.ridePollTimer);
-        var res = await sb.from("rides").update({ status: "cancelled", cancel_reason: reason, cancelled_by: "customer" }).eq("id", state.activeRide.id).in("status", ["searching", "accepted", "arrived"]).select("*").maybeSingle();
-        if (res.error) {
-          bCancel.disabled = false;
-          bCancel.textContent = "Cancel Ride";
-          toast(res.error.message || "Cancel failed");
+        var cur = await sb.from("rides").select("status").eq("id", state.activeRide.id).maybeSingle();
+        if (cur.data && (cur.data.status === "started" || cur.data.status === "completed")) {
+          bCancel.disabled = false; bCancel.textContent = "Cancel Ride";
+          toast("Ride already started — cannot cancel after OTP!");
           return;
         }
-        if (!res.data) { bCancel.disabled = false; bCancel.textContent = "Cancel Ride"; toast("Ride already started — cannot cancel after OTP!"); return; }
+        var res = await sb.from("rides").update({ status: "cancelled", cancel_reason: reason, cancelled_by: "customer" }).eq("id", state.activeRide.id);
+        if (res.error) {
+          var fb = await sb.from("rides").update({ status: "cancelled" }).eq("id", state.activeRide.id);
+          if (fb.error) { bCancel.disabled = false; bCancel.textContent = "Cancel Ride"; toast(fb.error.message || "Cancel failed"); return; }
+        }
         state.activeRide = null; state.assignedOwner = null; state.ownerStats = null;
-        toast("Ride cancelled: " + reason);
+        toast("Ride cancelled.");
         render();
       });
     };
@@ -2437,6 +2440,7 @@
         })()
       : calcFare(state.routeInfo.km, state.selectedVehicle);
     var otp = String(Math.floor(1000 + Math.random() * 9000));
+    var dropOtp = isP ? String(Math.floor(1000 + Math.random() * 9000)) : null;
     var r = await sb.from("rides").insert({
       customer_id: state.profile.id, vehicle_type: state.selectedVehicle,
       service_type: isP ? "parcel" : "ride",
@@ -2446,7 +2450,7 @@
       pickup_address: state.pickup.address, pickup_lat: state.pickup.lat, pickup_lng: state.pickup.lng,
       drop_address: state.drop.address, drop_lat: state.drop.lat, drop_lng: state.drop.lng,
       distance_km: state.routeInfo.km, fare_amount: fareAmt,
-      company_commission: 0, otp_code: otp, status: "searching"
+      company_commission: 0, otp_code: otp, drop_otp_code: dropOtp, status: "searching"
     }).select("*").single();
     if (r.error) { toast(r.error.message); return; }
     state.activeRide = r.data; subscribeCustomerRide(r.data.id); render();
