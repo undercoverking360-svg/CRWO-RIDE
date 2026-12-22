@@ -46,7 +46,7 @@ function ensureOverlay(opts: NetworkGuardOptions): HTMLElement {
         </span>
         <h2 class="pt-1 text-xl font-black text-white">Turn On Internet</h2>
         <p class="text-xs leading-relaxed text-slate-300">
-          ${opts.appLabel} chalane ke liye apna <b>Mobile Data</b> ya <b>Wi-Fi</b> ON karein. Internet aate hi app automatically khul jayega.
+          Please turn on <b>Mobile Data</b> or <b>Wi-Fi</b> to use ${opts.appLabel}. The app will reopen automatically once your connection is back.
         </p>
       </div>
       <p id="crwo-net-status" class="text-[11px] font-semibold text-amber-300">
