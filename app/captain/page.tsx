@@ -1393,13 +1393,47 @@ export default function CaptainPage() {
                             <MapPin className="h-4 w-4" />
                             Reached Drop (Show QR &amp; Collect ₹{activeRide.fare_amount})
                           </button>
-                        ) : (
+                        ) : (() => {
+                          const origFare = Number(activeRide.fare_amount || 0);
+                          const bookedKm = Number(activeRide.distance_km || 0);
+                          let payFare = origFare;
+                          let drvKm = bookedKm;
+                          let isEarly = false;
+                          const oLat = Number(profile.current_lat || 0);
+                          const oLng = Number(profile.current_lng || 0);
+                          const pLat = Number(activeRide.pickup_lat || 0);
+                          const pLng = Number(activeRide.pickup_lng || 0);
+                          if (activeRide.status === "started" && oLat && oLng && pLat && pLng && bookedKm > 0) {
+                            const R = 6371;
+                            const dLat = ((oLat - pLat) * Math.PI) / 180;
+                            const dLng = ((oLng - pLng) * Math.PI) / 180;
+                            const a =
+                              Math.sin(dLat / 2) ** 2 +
+                              Math.cos((pLat * Math.PI) / 180) *
+                                Math.cos((oLat * Math.PI) / 180) *
+                                Math.sin(dLng / 2) ** 2;
+                            drvKm = Math.round(R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a)) * 1.25 * 10) / 10;
+                            if (drvKm >= 0 && drvKm < bookedKm * 0.85) {
+                              const base = activeRide.vehicle_type === "cab" ? 40 : activeRide.vehicle_type === "auto" ? 25 : 20;
+                              const perKm = activeRide.vehicle_type === "cab" ? 14 : activeRide.vehicle_type === "auto" ? 11 : 8;
+                              const minF = activeRide.vehicle_type === "cab" ? 50 : activeRide.vehicle_type === "auto" ? 30 : 25;
+                              payFare = Math.min(origFare, Math.max(minF, Math.round(base + drvKm * perKm)));
+                              isEarly = payFare < origFare;
+                            }
+                          }
+                          return (
                           <div className="rounded-2xl border border-emerald-500/35 bg-slate-950/90 p-4 space-y-3">
                             <div className="text-center">
                               <p className="text-xs font-bold uppercase tracking-wider text-emerald-400">
-                                Reached Drop • Collect ₹{activeRide.fare_amount} (₹0 Comm.)
+                                Reached Drop • Collect ₹{payFare} (₹0 Comm.)
                               </p>
-                              <p className="text-[11px] text-slate-400">
+                              {isEarly && (
+                                <p className="mt-1.5 inline-block rounded-xl border border-amber-400/40 bg-gradient-to-r from-amber-500/15 via-emerald-500/15 to-sky-500/15 px-3 py-1 text-[11px] font-bold text-amber-200">
+                                  ⚡ QR Auto-Updated: ₹{payFare} for {drvKm} / {bookedKm} km{" "}
+                                  <span className="ml-1 text-slate-400 line-through">₹{origFare}</span>
+                                </p>
+                              )}
+                              <p className="mt-1 text-[11px] text-slate-400">
                                 Customer UPI QR scan karein ya Cash dein — dono ke liye niche Collect Cash dabayein
                               </p>
                             </div>
@@ -1408,13 +1442,13 @@ export default function CaptainPage() {
                               <div className="flex flex-col items-center rounded-2xl border border-emerald-500/25 bg-white p-3 text-slate-900">
                                 <img
                                   src={`https://api.qrserver.com/v1/create-qr-code/?size=200x200&data=${encodeURIComponent(
-                                    `upi://pay?pa=${profile.upi_id}&pn=${profile.full_name}&am=${activeRide.fare_amount}&cu=INR&tn=CRWO+Ride`
+                                    `upi://pay?pa=${profile.upi_id}&pn=${profile.full_name}&am=${payFare.toFixed(2)}&cu=INR&tn=CRWO+Ride`
                                   )}`}
                                   alt="UPI Payment QR"
                                   className="h-44 w-44 rounded-lg"
                                 />
                                 <p className="mt-2 text-xs font-black">
-                                  Scan &amp; Pay ₹{activeRide.fare_amount}
+                                  Scan &amp; Pay ₹{payFare}
                                 </p>
                                 <p className="font-mono text-[11px] text-slate-600">
                                   {profile.upi_id}
@@ -1429,10 +1463,11 @@ export default function CaptainPage() {
                               className="flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-500 py-3.5 text-sm font-black text-slate-950 shadow-lg shadow-emerald-500/25 transition hover:bg-emerald-400 disabled:opacity-60"
                             >
                               <Banknote className="h-5 w-5" />
-                              Collect Cash ₹{activeRide.fare_amount}
+                              Collect Cash ₹{payFare}
                             </button>
                           </div>
-                        )}
+                          );
+                        })()}
                       </>
                     )}
                   </div>

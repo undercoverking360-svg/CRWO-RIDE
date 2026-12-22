@@ -353,14 +353,46 @@ async function uploadKycFile(riderId: string, name: string, file: File): Promise
   return path;
 }
 
-async function fetchQrForRide(ride: any): Promise<void> {
+function computeLiveFare(ride: any, curLat?: number | null, curLng?: number | null) {
+  const origFare = Number(ride?.fare_amount || 0);
+  const bookedKm = Number(ride?.distance_km || 0);
+  const lat1 = Number(ride?.pickup_lat || 0);
+  const lng1 = Number(ride?.pickup_lng || 0);
+  const lat2 = Number(curLat || 0);
+  const lng2 = Number(curLng || 0);
+  if (ride?.status !== "started" || !lat1 || !lng1 || !lat2 || !lng2 || bookedKm <= 0) {
+    return { fare: origFare, origFare, drvKm: bookedKm, bookedKm, isEarly: false };
+  }
+  const R = 6371;
+  const dLat = ((lat2 - lat1) * Math.PI) / 180;
+  const dLng = ((lng2 - lng1) * Math.PI) / 180;
+  const a =
+    Math.sin(dLat / 2) ** 2 +
+    Math.cos((lat1 * Math.PI) / 180) * Math.cos((lat2 * Math.PI) / 180) * Math.sin(dLng / 2) ** 2;
+  const drvKm = Math.round(R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a)) * 1.25 * 10) / 10;
+  if (drvKm >= 0 && drvKm < bookedKm * 0.85) {
+    const base = ride.vehicle_type === "cab" ? 40 : ride.vehicle_type === "auto" ? 25 : 20;
+    const perKm = ride.vehicle_type === "cab" ? 14 : ride.vehicle_type === "auto" ? 11 : 8;
+    const minF = ride.vehicle_type === "cab" ? 50 : ride.vehicle_type === "auto" ? 30 : 25;
+    const calc = Math.min(origFare, Math.max(minF, Math.round(base + drvKm * perKm)));
+    return { fare: calc, origFare, drvKm, bookedKm, isEarly: calc < origFare };
+  }
+  return { fare: origFare, origFare, drvKm, bookedKm, isEarly: false };
+}
+
+async function fetchQrForRide(ride: any, overrideFare?: number): Promise<void> {
   const upi = state.profile?.upi_id;
   if (!upi || !ride) {
     state.qrDataUrl = null;
     return;
   }
+  const live = computeLiveFare(
+    ride,
+    state.gps?.lat ?? state.profile?.current_lat,
+    state.gps?.lng ?? state.profile?.current_lng
+  );
   const name = encodeURIComponent(state.profile?.full_name || "CRWO Captain");
-  const amt = Number(ride.fare_amount || 0).toFixed(2);
+  const amt = Number(overrideFare ?? live.fare ?? 0).toFixed(2);
   const uri = `upi://pay?pa=${encodeURIComponent(upi)}&pn=${name}&am=${amt}&cu=INR&tn=${encodeURIComponent("CRWO Ride Fare")}`;
   try {
     state.qrDataUrl = await QRCode.toDataURL(uri, { width: 220, margin: 1 });
@@ -630,30 +662,38 @@ function activeRideHtml(): string {
             : ""
         }
 
-        ${
-          st === "started"
-            ? `
-              <button id="btn-show-qr" type="button" class="w-full rounded-xl bg-amber-400 py-3 text-sm font-black text-slate-950">Reached Drop • Collect ₹${esc(r.fare_amount)}</button>
-            `
-            : ""
-        }
-
-        ${
-          state.showCollectQr && st === "started"
-            ? `
-              <div class="surface-base rounded-2xl border border-emerald-500/35 bg-slate-950 p-4 text-center space-y-3">
-                <p class="text-xs font-bold text-emerald-300">Customer UPI Scan / Cash Collect</p>
-                ${
-                  state.qrDataUrl
-                    ? `<img src="${state.qrDataUrl}" alt="UPI QR" class="mx-auto h-44 w-44 rounded-2xl bg-white p-2"/>`
-                    : `<p class="text-xs text-slate-400">UPI ID: ${esc(state.profile?.upi_id || "Not set")}</p>`
-                }
-                <p class="text-sm font-black text-white">Collect ₹${esc(r.fare_amount)} (${esc(state.profile?.upi_id || "Cash")})</p>
-                <button id="btn-complete-ride" type="button" class="w-full rounded-xl bg-emerald-500 py-3 text-sm font-black text-slate-950">Collect Cash / Payment Received</button>
-              </div>
-            `
-            : ""
-        }
+        ${(() => {
+          const live = computeLiveFare(
+            r,
+            state.gps?.lat ?? state.profile?.current_lat,
+            state.gps?.lng ?? state.profile?.current_lng
+          );
+          const btnHtml =
+            st === "started"
+              ? `<button id="btn-show-qr" type="button" class="w-full rounded-xl bg-amber-400 py-3 text-sm font-black text-slate-950">Reached Drop • Collect ₹${live.fare}${live.isEarly ? ` (${live.drvKm} km)` : ""}</button>`
+              : "";
+          const qrHtml =
+            state.showCollectQr && st === "started"
+              ? `
+                <div class="surface-base rounded-2xl border border-emerald-500/35 bg-slate-950 p-4 text-center space-y-3">
+                  <p class="text-xs font-bold text-emerald-300">Customer UPI Scan / Cash Collect</p>
+                  ${
+                    live.isEarly
+                      ? `<div class="rounded-xl border border-amber-400/40 bg-gradient-to-r from-amber-500/15 via-emerald-500/15 to-sky-500/15 px-3 py-2 text-[11px] font-bold text-amber-200">⚡ QR Auto-Updated: ₹${live.fare} for ${live.drvKm} / ${live.bookedKm} km <span class="text-slate-400 line-through ml-1">₹${live.origFare}</span></div>`
+                      : ""
+                  }
+                  ${
+                    state.qrDataUrl
+                      ? `<img src="${state.qrDataUrl}" alt="UPI QR" class="mx-auto h-44 w-44 rounded-2xl bg-white p-2"/>`
+                      : `<p class="text-xs text-slate-400">UPI ID: ${esc(state.profile?.upi_id || "Not set")}</p>`
+                  }
+                  <p class="text-sm font-black text-white">Collect ₹${live.fare} (${esc(state.profile?.upi_id || "Cash")})</p>
+                  <button id="btn-complete-ride" type="button" class="w-full rounded-xl bg-emerald-500 py-3 text-sm font-black text-slate-950">Collect Cash / Payment Received</button>
+                </div>
+              `
+              : "";
+          return btnHtml + qrHtml;
+        })()}
 
         ${
           st === "accepted" || st === "arrived"
@@ -2137,8 +2177,15 @@ function bindEvents() {
 
   document.getElementById("btn-show-qr")?.addEventListener("click", async () => {
     if (!state.activeRide) return;
+    const fresh = await getFastGps();
+    if (fresh) state.gps = fresh;
+    const live = computeLiveFare(
+      state.activeRide,
+      state.gps?.lat ?? state.profile?.current_lat,
+      state.gps?.lng ?? state.profile?.current_lng
+    );
     state.showCollectQr = true;
-    await fetchQrForRide(state.activeRide);
+    await fetchQrForRide(state.activeRide, live.fare);
     render();
   });
 

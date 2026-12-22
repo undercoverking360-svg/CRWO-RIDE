@@ -979,20 +979,57 @@ export default function RidePage() {
                   </a>
                 )}
 
-                {assignedOwner.upi_id && (
-                  <a
-                    href={getUpiPayUrl(
-                      assignedOwner.upi_id,
-                      assignedOwner.full_name,
-                      Number(activeRide.fare_amount),
-                      `CRWO Ride ${activeRide.id.slice(0, 8)}`
-                    )}
-                    className="mt-2 inline-flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-500 px-4 py-2.5 text-xs font-extrabold text-slate-950 transition hover:bg-emerald-400"
-                  >
-                    <Wallet className="h-4 w-4" />
-                    {t.rideDirectUpiPay} ₹{activeRide.fare_amount} ({t.zeroComm})
-                  </a>
-                )}
+                {assignedOwner.upi_id && (() => {
+                  const origFare = Number(activeRide.fare_amount || 0);
+                  const bookedKm = Number(activeRide.distance_km || 0);
+                  let payFare = origFare;
+                  let drvKm = bookedKm;
+                  let isEarly = false;
+                  const oLat = Number(assignedOwner.current_lat || 0);
+                  const oLng = Number(assignedOwner.current_lng || 0);
+                  const pLat = Number(activeRide.pickup_lat || 0);
+                  const pLng = Number(activeRide.pickup_lng || 0);
+                  if (activeRide.status === "started" && oLat && oLng && pLat && pLng && bookedKm > 0) {
+                    const R = 6371;
+                    const dLat = ((oLat - pLat) * Math.PI) / 180;
+                    const dLng = ((oLng - pLng) * Math.PI) / 180;
+                    const a =
+                      Math.sin(dLat / 2) ** 2 +
+                      Math.cos((pLat * Math.PI) / 180) *
+                        Math.cos((oLat * Math.PI) / 180) *
+                        Math.sin(dLng / 2) ** 2;
+                    drvKm = Math.round(R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a)) * 1.25 * 10) / 10;
+                    if (drvKm >= 0 && drvKm < bookedKm * 0.85) {
+                      const base = activeRide.vehicle_type === "cab" ? 40 : activeRide.vehicle_type === "auto" ? 25 : 20;
+                      const perKm = activeRide.vehicle_type === "cab" ? 14 : activeRide.vehicle_type === "auto" ? 11 : 8;
+                      const minF = activeRide.vehicle_type === "cab" ? 50 : activeRide.vehicle_type === "auto" ? 30 : 25;
+                      payFare = Math.min(origFare, Math.max(minF, Math.round(base + drvKm * perKm)));
+                      isEarly = payFare < origFare;
+                    }
+                  }
+                  return (
+                    <>
+                      {isEarly && (
+                        <div className="mt-2 rounded-xl border border-amber-400/40 bg-gradient-to-r from-amber-500/15 via-emerald-500/15 to-sky-500/15 px-3 py-2 text-center text-[11px] font-bold text-amber-200">
+                          ⚡ Auto-Updated Fare: ₹{payFare} for {drvKm} / {bookedKm} km{" "}
+                          <span className="ml-1 text-slate-400 line-through">₹{origFare}</span>
+                        </div>
+                      )}
+                      <a
+                        href={getUpiPayUrl(
+                          assignedOwner.upi_id,
+                          assignedOwner.full_name,
+                          payFare,
+                          `CRWO Ride ${activeRide.id.slice(0, 8)}`
+                        )}
+                        className="mt-2 inline-flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-500 px-4 py-2.5 text-xs font-extrabold text-slate-950 transition hover:bg-emerald-400"
+                      >
+                        <Wallet className="h-4 w-4" />
+                        {t.rideDirectUpiPay} ₹{payFare} ({t.zeroComm})
+                      </a>
+                    </>
+                  );
+                })()}
               </div>
             )}
 
