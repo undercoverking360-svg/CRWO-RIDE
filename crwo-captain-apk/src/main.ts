@@ -568,7 +568,7 @@ function kycFormHtml(): string {
     <div class="mx-auto max-w-xl px-3 py-4 space-y-4">
       <div class="surface-card rounded-3xl border border-amber-500/30 bg-slate-900 p-4 space-y-3">
         <h2 class="text-base font-black text-white">Captain KYC Verification</h2>
-        <p class="text-xs text-slate-400">Compulsory documents upload karein (images automatically compress hongi). DL, Insurance &amp; PUC 12 mahine mein update kar sakte hain.</p>
+        <p class="text-xs text-slate-400">Upload mandatory documents (images are automatically compressed). DL, Insurance &amp; PUC can be updated within 12 months.</p>
         ${rej ? `<div class="rounded-xl border border-red-500/40 bg-red-500/15 p-3 text-xs text-red-300"><b>Rejected:</b> ${esc(rej)}</div>` : ""}
         <form id="kyc-form" class="space-y-3 text-xs">
           <div class="grid grid-cols-2 gap-2">
@@ -1527,8 +1527,8 @@ function openBillingLimitPopup(gate: ReturnType<typeof getBillingGate>) {
       <h3 class="text-base font-black text-white">Account Temporarily Offline</h3>
       <p class="text-xs text-slate-300 leading-relaxed">${
         gate.blockedDue
-          ? `Aapka Maintenance Wallet ₹99 ki limit se upar (₹${gate.due.toFixed(2)}) ho gaya hai. Online aane ke liye kam se kam ₹${Math.max(1, Math.ceil(gate.due - 98))} clear karein.`
-          : "Aapka ₹99 Monthly Subscription active nahi hai. Online aane ke liye Support tab mein pay karein."
+          ? `Your Maintenance Wallet has exceeded the ₹99 limit (₹${gate.due.toFixed(2)}). Clear at least ₹${Math.max(1, Math.ceil(gate.due - 98))} to go online.`
+          : "Your ₹99 Monthly Subscription is inactive. Please pay in the Support tab to go online."
       }</p>
       <div class="flex gap-2 pt-1">
         <button id="bl-later" type="button" class="flex-1 rounded-xl border border-slate-700 bg-slate-950 py-2.5 text-xs font-bold text-slate-300">Later</button>
@@ -2020,8 +2020,8 @@ function bindEvents() {
     if (next && gate.blocked) {
       toast(
         gate.blockedDue
-          ? `Maintenance Wallet ₹99 se upar (₹${gate.due.toFixed(2)}) hai! Support tab me clear karein.`
-          : "Monthly Subscription (₹99) active karein ya 2% plan chunein!"
+          ? `Maintenance Wallet is above ₹99 (₹${gate.due.toFixed(2)}). Please clear it in the Support tab.`
+          : "Please activate the ₹99 Monthly Subscription or select the 2% plan."
       );
       openBillingLimitPopup(gate);
       return;
@@ -2316,7 +2316,7 @@ function bindEvents() {
                 <span class="text-xs font-bold text-amber-300">⏱ ${esc(totalTimeStr)}</span>
               </div>
               <div class="text-center space-y-1">
-                <p class="text-xs font-semibold text-slate-300">Rider 100m bhi move nahi hua hai</p>
+                <p class="text-xs font-semibold text-slate-300">No movement detected (under 100 meters)</p>
                 <p class="text-4xl font-black text-emerald-400">₹0</p>
                 <p class="text-[11px] text-slate-400">Free Cancellation • Driven: ${Math.round(drvKm * 1000)}m / ${bookedKm} km</p>
               </div>
