@@ -12,6 +12,7 @@ import {
   notifyUpdaterReady,
   subscribeRealtimeUpdates,
 } from "./updater";
+import { startNetworkGuard, verifyInternetNow } from "./networkGuard";
 import {
   playOnlineTapTone,
   startIncomingBellRingtone,
@@ -2059,12 +2060,23 @@ async function checkAppUpdate() {
 async function boot() {
   notifyUpdaterReady();
   applyTheme();
+  startNetworkGuard({
+    probeUrl: `${CONFIG.SUPABASE_URL}/auth/v1/health`,
+    accentClass: "amber",
+    appLabel: "CRWO Rider",
+    onOnline: () => {
+      void checkAppUpdate();
+    },
+  });
   void initNative();
   void checkAppUpdate();
   subscribeRealtimeUpdates(UPDATER_OPTS);
   if (isNative) {
     CapApp.addListener("appStateChange", ({ isActive }) => {
-      if (isActive) void checkAppUpdate();
+      if (isActive) {
+        void verifyInternetNow();
+        void checkAppUpdate();
+      }
     });
   }
   const sess = await sb.auth.getSession();

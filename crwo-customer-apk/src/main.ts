@@ -12,6 +12,7 @@ import {
   notifyUpdaterReady,
   subscribeRealtimeUpdates,
 } from "./updater";
+import { startNetworkGuard, verifyInternetNow } from "./networkGuard";
 
 const CONFIG = {
   SUPABASE_URL: "https://fkwncejhcahnqfmvbban.supabase.co",
@@ -1781,12 +1782,23 @@ async function checkAppUpdate() {
 async function boot() {
   notifyUpdaterReady();
   applyTheme();
+  startNetworkGuard({
+    probeUrl: `${CONFIG.SUPABASE_URL}/auth/v1/health`,
+    accentClass: "emerald",
+    appLabel: "CRWO User",
+    onOnline: () => {
+      void checkAppUpdate();
+    },
+  });
   await initNative();
   void checkAppUpdate();
   subscribeRealtimeUpdates(UPDATER_OPTS);
   if (isNative) {
     CapApp.addListener("appStateChange", ({ isActive }) => {
-      if (isActive) void checkAppUpdate();
+      if (isActive) {
+        void verifyInternetNow();
+        void checkAppUpdate();
+      }
     });
   }
   render();
