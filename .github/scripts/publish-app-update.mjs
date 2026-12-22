@@ -1,4 +1,5 @@
 import fs from "node:fs";
+import crypto from "node:crypto";
 import { execSync } from "node:child_process";
 
 const mode = process.argv[2]; // "resolve" | "publish"
@@ -121,6 +122,8 @@ async function run() {
 
     const apkStat = fs.statSync(apkName);
     const bundleStat = fs.statSync(bundleName);
+    const zipBuf = fs.readFileSync(bundleName);
+    const bundleChecksum = crypto.createHash("sha256").update(zipBuf).digest("hex");
     const apkMb = Number((apkStat.size / (1024 * 1024)).toFixed(2));
     const bundleMb = Number((bundleStat.size / (1024 * 1024)).toFixed(2));
 
@@ -129,7 +132,6 @@ async function run() {
 
     // Upload OTA zip to public Supabase Storage bucket so Android CapacitorUpdater gets direct HTTP 200 (no 302 redirect)
     try {
-      const zipBuf = fs.readFileSync(bundleName);
       const upRes = await fetch(
         `${supabaseUrl}/storage/v1/object/ota-bundles/${encodeURIComponent(bundleName)}`,
         {
@@ -177,6 +179,7 @@ async function run() {
       bundle_url: bundleUrl,
       bundle_size_bytes: bundleStat.size,
       bundle_size_mb: bundleMb,
+      bundle_checksum: bundleChecksum,
       update_type: updateType,
       commit_sha: sha,
       notes: `${sizeLabel} • ${commitMsg}`,

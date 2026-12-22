@@ -1762,7 +1762,7 @@ async function onLoggedIn() {
   }
 }
 
-const APP_VERSION = "1.0.3";
+const APP_VERSION = "1.0.6";
 const VERSION_MANIFEST_URL =
   "https://raw.githubusercontent.com/undercoverking360-svg/CRWO-RIDE/main/docs/version.json";
 

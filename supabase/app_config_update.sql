@@ -9,6 +9,7 @@ create table if not exists public.app_config (
   bundle_url text,
   bundle_size_bytes bigint,
   bundle_size_mb numeric(6,2),
+  bundle_checksum text,
   update_type text not null default 'ota' check (update_type in ('ota', 'apk')),
   commit_sha text,
   notes text,

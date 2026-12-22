@@ -13,6 +13,7 @@ export interface AppConfigRow {
   bundle_url?: string | null;
   bundle_size_bytes?: number | null;
   bundle_size_mb?: number | null;
+  bundle_checksum?: string | null;
   update_type?: "ota" | "apk" | null;
   notes?: string | null;
   commit_sha?: string | null;
@@ -187,6 +188,7 @@ function showUpdateOverlay(opts: UpdaterOptions, info: AppConfigRow, effectiveVe
         const bundle = await CapacitorUpdater.download({
           url: info.bundle_url!,
           version: info.latest_version,
+          checksum: info.bundle_checksum || undefined,
         });
         if (bar) bar.style.width = "100%";
         if (status) status.textContent = "Installing new features inside app...";
