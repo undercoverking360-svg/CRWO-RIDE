@@ -1489,6 +1489,28 @@
           '</div>' +
         '</section>' +
 
+        '<section class="surface-card rounded-3xl border border-sky-500/30 bg-slate-900/85 p-5 space-y-3">' +
+          '<div><h2 class="txt-main text-lg font-bold text-white">🚀 App Version &amp; Force Update Control</h2><p class="txt-sub text-xs text-slate-400">1-click push to Supabase <code class="text-sky-300">app_config</code> — instantly triggers Force Update on old Rider, Customer, or future Merchant APKs.</p></div>' +
+          '<div class="grid gap-3 md:grid-cols-3">' +
+            [
+              { k: "rider", lbl: "🛵 Rider APK", ver: "1.0.6", url: "https://github.com/undercoverking360-svg/CRWO-RIDE/releases/download/v1.0-rider/CRWO-Rider.apk" },
+              { k: "customer", lbl: "🙋 Customer APK", ver: "1.0.2", url: "https://github.com/undercoverking360-svg/CRWO-RIDE/releases/download/v1.0-customer/CRWO-Customer.apk" },
+              { k: "merchant", lbl: "🏪 Merchant APK", ver: "1.0.0", url: "https://github.com/undercoverking360-svg/CRWO-RIDE/releases/download/v1.0-merchant/CRWO-Merchant.apk" }
+            ].map(function (ap) {
+              return '<div class="surface-base rounded-2xl border border-slate-800 bg-slate-950 p-3.5 space-y-2 text-xs">' +
+                '<p class="font-black text-white">' + ap.lbl + '</p>' +
+                '<div class="grid grid-cols-2 gap-1.5">' +
+                  '<input id="av-lat-' + ap.k + '" value="' + ap.ver + '" placeholder="Latest" class="rounded-lg border border-slate-700 bg-slate-900 px-2 py-1.5 font-mono text-white"/>' +
+                  '<input id="av-min-' + ap.k + '" value="' + ap.ver + '" placeholder="Min Sup." class="rounded-lg border border-slate-700 bg-slate-900 px-2 py-1.5 font-mono text-white"/>' +
+                '</div>' +
+                '<input id="av-url-' + ap.k + '" value="' + ap.url + '" placeholder="APK URL" class="w-full rounded-lg border border-slate-700 bg-slate-900 px-2 py-1.5 font-mono text-[10px] text-slate-300"/>' +
+                '<label class="flex items-center gap-1.5 text-[11px] text-slate-300"><input id="av-frc-' + ap.k + '" type="checkbox" checked="checked" class="accent-emerald-500"/><span>Force Update</span></label>' +
+                '<button data-pushver="' + ap.k + '" type="button" class="w-full rounded-xl bg-sky-400 py-2 text-xs font-black text-slate-950 hover:bg-sky-300">Push ' + ap.k.toUpperCase() + ' Version</button>' +
+              '</div>';
+            }).join("") +
+          '</div>' +
+        '</section>' +
+
         '<section class="surface-card rounded-3xl border border-emerald-500/25 bg-slate-900/85 p-5 space-y-3">' +
           '<div class="flex flex-wrap items-center justify-between gap-2"><div><h2 class="txt-main text-lg font-bold text-white">📢 Moving Notification Ticker</h2><p class="txt-sub text-xs text-slate-400">Runs left-to-right across every page. Delete anytime to restore the default 8-language welcome greeting.</p></div><span class="rounded-full bg-emerald-500/15 px-3 py-1 text-[10px] font-bold text-emerald-300">' + (state.tickerSetting ? "Custom Active" : "Default Welcome Active") + '</span></div>' +
           '<div class="flex flex-col gap-2.5 sm:flex-row">' +
@@ -2923,6 +2945,26 @@
     var iRn = document.getElementById("inp-rcv-name"); if (iRn) iRn.oninput = function () { state.receiverName = iRn.value; };
     var iRp = document.getElementById("inp-rcv-phone"); if (iRp) iRp.oninput = function () { state.receiverPhone = iRp.value; };
     var iRw = document.getElementById("inp-rcv-wt"); if (iRw) iRw.oninput = function () { state.parcelWeightKg = Number(iRw.value || 0); };
+    document.querySelectorAll("[data-pushver]").forEach(function (vb) {
+      vb.onclick = async function () {
+        var k = vb.getAttribute("data-pushver");
+        var lat = String((document.getElementById("av-lat-" + k) || {}).value || "").trim();
+        var minV = String((document.getElementById("av-min-" + k) || {}).value || "").trim() || lat;
+        var url = String((document.getElementById("av-url-" + k) || {}).value || "").trim();
+        var frc = Boolean((document.getElementById("av-frc-" + k) || {}).checked);
+        if (!lat || !url) { toast("Enter version and APK URL."); return; }
+        var res = await sb.from("app_config").upsert({
+          app_key: k,
+          latest_version: lat,
+          min_supported_version: minV,
+          force_update: frc,
+          apk_url: url,
+          notes: "CRWO " + k.toUpperCase() + " v" + lat + " update available."
+        });
+        if (res.error) { toast(res.error.message); return; }
+        toast("Pushed " + k.toUpperCase() + " v" + lat + " to app_config!");
+      };
+    });
     document.querySelectorAll("[data-saveprate]").forEach(function (pb) {
       pb.onclick = async function () {
         var v = pb.getAttribute("data-saveprate");
