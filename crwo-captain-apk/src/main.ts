@@ -1425,15 +1425,26 @@ async function loadIncomingRides() {
     return;
   }
   const p = state.profile;
-  const res = await sb
-    .from("rides")
-    .select("*")
-    .eq("status", "searching")
-    .eq("vehicle_type", p.vehicle_type)
-    .order("created_at", { ascending: false })
-    .limit(15);
-  if (res.data) {
-    const allowed = res.data.filter((r) => {
+  // Phase 1 Security: use safe RPC so pre-accept searching rides never expose
+  // customer phone, OTP, or exact street address to all riders.
+  let rows: any[] | null = null;
+  const rpcRes = await sb.rpc("get_searching_rides_safe", {
+    p_vehicle_type: p.vehicle_type,
+  });
+  if (!rpcRes.error && Array.isArray(rpcRes.data)) {
+    rows = rpcRes.data;
+  } else {
+    const res = await sb
+      .from("rides")
+      .select("id, vehicle_type, service_type, distance_km, fare_amount, pickup_lat, pickup_lng, pickup_address, drop_address, status, created_at")
+      .eq("status", "searching")
+      .eq("vehicle_type", p.vehicle_type)
+      .order("created_at", { ascending: false })
+      .limit(15);
+    if (res.data) rows = res.data;
+  }
+  if (rows) {
+    const allowed = rows.filter((r) => {
       if (state.rejectedIds.includes(r.id)) return false;
       const st = String(r.service_type || "ride").toLowerCase();
       if (st === "parcel" && p.mode_parcel === false) return false;

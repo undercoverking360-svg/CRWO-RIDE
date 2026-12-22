@@ -157,7 +157,11 @@ export default function RidePage() {
   const loadOwnerAndFavorite = useCallback(
     async (riderId: string, customerId: string) => {
       const [{ data: ownerData }, { data: favData }] = await Promise.all([
-        supabase.from("profiles").select("*").eq("id", riderId).maybeSingle(),
+        supabase
+          .from("profiles")
+          .select("id, full_name, phone, vehicle_type, vehicle_number, upi_id, avatar_url, current_lat, current_lng, is_online, is_verified, last_location_at")
+          .eq("id", riderId)
+          .maybeSingle(),
         supabase
           .from("favorite_riders")
           .select("id")
@@ -457,7 +461,7 @@ export default function RidePage() {
     const pollOwner = setInterval(async () => {
       const { data } = await supabase
         .from("profiles")
-        .select("*")
+        .select("id, full_name, phone, vehicle_type, vehicle_number, upi_id, avatar_url, current_lat, current_lng, is_online, is_verified, last_location_at")
         .eq("id", assignedOwnerId)
         .maybeSingle();
       if (data) setAssignedOwner(data as Profile);

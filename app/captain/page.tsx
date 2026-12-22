@@ -222,16 +222,24 @@ export default function CaptainPage() {
   const loadCustomer = useCallback(async (customerId: string) => {
     const { data } = await supabase
       .from("profiles")
-      .select("*")
+      .select("id, full_name, phone")
       .eq("id", customerId)
       .maybeSingle();
     if (data) setCustomerProfile(data as Profile);
   }, []);
 
   const loadIncomingRides = useCallback(async (vehicleType: string) => {
+    // Phase 1 Security: fetch safe pre-accept fields via RPC
+    const rpcRes = await supabase.rpc("get_searching_rides_safe", {
+      p_vehicle_type: vehicleType,
+    });
+    if (!rpcRes.error && Array.isArray(rpcRes.data)) {
+      setIncomingRides(rpcRes.data as Ride[]);
+      return;
+    }
     const { data } = await supabase
       .from("rides")
-      .select("*")
+      .select("id, vehicle_type, service_type, distance_km, fare_amount, pickup_lat, pickup_lng, pickup_address, drop_address, status, created_at")
       .eq("status", "searching")
       .eq("vehicle_type", vehicleType)
       .order("created_at", { ascending: false });

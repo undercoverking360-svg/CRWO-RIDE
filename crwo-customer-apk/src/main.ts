@@ -1851,7 +1851,7 @@ async function handleRideUpdate(latest: any, seq?: number) {
     }
   }
   if (latest.rider_id) {
-    const o = await sb.from("profiles").select("*").eq("id", latest.rider_id).maybeSingle();
+    const o = await sb.from("profiles").select("id, full_name, phone, vehicle_type, vehicle_number, upi_id, avatar_url, current_lat, current_lng, is_online, is_verified, last_location_at").eq("id", latest.rider_id).maybeSingle();
     if (o.data) {
       state.assignedOwner = o.data;
       updateRiderMarkerOnly();
@@ -1946,7 +1946,7 @@ async function onLoggedIn() {
     state.activeRide = act.data;
     state.lastNotifiedStatus = act.data.status;
     if (act.data.rider_id) {
-      const o = await sb.from("profiles").select("*").eq("id", act.data.rider_id).maybeSingle();
+      const o = await sb.from("profiles").select("id, full_name, phone, vehicle_type, vehicle_number, upi_id, avatar_url, current_lat, current_lng, is_online, is_verified, last_location_at").eq("id", act.data.rider_id).maybeSingle();
       state.assignedOwner = o.data;
     }
     subscribeRide(act.data.id);
