@@ -1088,9 +1088,9 @@ function historyHtml(): string {
                     <p class="text-xs text-slate-300 truncate">${esc(r.pickup_address)}</p>
                     <p class="text-xs text-slate-400 truncate">→ ${esc(r.drop_address)}</p>
                     ${earlyBox(r)}
-                    <div class="flex items-center justify-between border-t border-slate-800/80 pt-2 text-[11px] text-slate-400">
-                      <span>${new Date(r.created_at).toLocaleString("en-IN", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" })} · Total: ${Number(r.actual_distance_km > 0 ? r.actual_distance_km : r.distance_km || 0).toFixed(1)} km${r.actual_distance_km > 0 && Math.abs(Number(r.actual_distance_km) - Number(r.distance_km || 0)) > 0.2 ? ` (booked ${Number(r.distance_km || 0).toFixed(1)} km)` : ""}</span>
-                      <button type="button" data-qride="${esc(r.id)}" class="rounded-xl border border-amber-500/35 bg-amber-500/10 px-3 py-1.5 text-[11px] font-bold text-amber-300">Help / Raise Query</button>
+                    <div class="flex items-center justify-between gap-3 border-t border-slate-800/80 pt-2.5 text-[11px] text-slate-400">
+                      <span class="min-w-0 flex-1 leading-snug">${new Date(r.created_at).toLocaleString("en-IN", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" })} · Total: ${Number(r.actual_distance_km > 0 ? r.actual_distance_km : r.distance_km || 0).toFixed(1)} km${r.actual_distance_km > 0 && Math.abs(Number(r.actual_distance_km) - Number(r.distance_km || 0)) > 0.2 ? ` (booked ${Number(r.distance_km || 0).toFixed(1)} km)` : ""}</span>
+                      <button type="button" data-qride="${esc(r.id)}" class="shrink-0 whitespace-nowrap rounded-xl border border-amber-500/35 bg-amber-500/10 px-3 py-1.5 text-[11px] font-bold text-amber-300">Help / Raise Query</button>
                     </div>
                   </div>
                 `
