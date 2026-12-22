@@ -76,7 +76,8 @@ function buildPdfFromJpeg(jpegBytes: Uint8Array, imgW: number, imgH: number): Bl
     pushStr(`${n} 0 obj\n`);
   };
 
-  pushStr("%PDF-1.4\n%\xFF\xFF\xFF\xFF\n");
+  pushStr("%PDF-1.4\n");
+  pushBytes(new Uint8Array([0x25, 0xe2, 0xe3, 0xcf, 0xd3, 0x0a]));
 
   startObj(1);
   pushStr("<< /Type /Catalog /Pages 2 0 R >>\nendobj\n");

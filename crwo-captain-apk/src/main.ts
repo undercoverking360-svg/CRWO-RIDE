@@ -1189,8 +1189,6 @@ function render() {
 }
 
 // ===================== ACTIONS & REALTIME =====================
-let idCardPdfObjectUrl: string | null = null;
-
 async function openIdCardPdfModal() {
   const m = document.getElementById("modal");
   if (!m) return;
@@ -1201,7 +1199,19 @@ async function openIdCardPdfModal() {
   const fullAddr = [p.address, p.city, p.state].filter(Boolean).join(", ");
   const dlNo = kyc?.dl_number || "Pending";
 
-  toast("Generating PDF ID Card...");
+  if (!p.id) {
+    toast("Please sign in again to generate ID Card PDF.");
+    return;
+  }
+
+  m.classList.remove("hidden");
+  m.innerHTML = `
+    <div class="surface-card w-full max-w-sm rounded-3xl border border-emerald-500/40 bg-slate-900 p-5 text-center space-y-2 shadow-2xl">
+      <p class="text-sm font-black text-white">Preparing ID Card PDF...</p>
+      <p class="text-xs text-slate-400">Creating your printable PDF and secure download link.</p>
+    </div>
+  `;
+
   try {
     const { pdfBlob, filename, previewDataUrl } = await generateIdCardPdfBlob({
       crwoId: p.crwo_id || "PENDING PIN",
@@ -1216,56 +1226,41 @@ async function openIdCardPdfModal() {
       avatarUrl: p.avatar_url || null,
     });
 
-    if (idCardPdfObjectUrl) URL.revokeObjectURL(idCardPdfObjectUrl);
-    idCardPdfObjectUrl = URL.createObjectURL(pdfBlob);
-    const pdfFile = new File([pdfBlob], filename, { type: "application/pdf" });
-    const canShareFile =
-      typeof navigator !== "undefined" &&
-      typeof navigator.share === "function" &&
-      typeof navigator.canShare === "function" &&
-      navigator.canShare({ files: [pdfFile] });
+    const storagePath = `${p.id}/${filename}`;
+    const up = await sb.storage.from("id-cards").upload(storagePath, pdfBlob, {
+      contentType: "application/pdf",
+      upsert: true,
+      cacheControl: "60",
+    });
+    if (up.error) throw up.error;
 
-    m.classList.remove("hidden");
+    const pub = sb.storage.from("id-cards").getPublicUrl(storagePath);
+    const cacheBust = Date.now();
+    const viewPdfUrl = `${pub.data.publicUrl}?v=${cacheBust}`;
+    const downloadPdfUrl = `${pub.data.publicUrl}?download=${encodeURIComponent(filename)}&v=${cacheBust}`;
+
     m.innerHTML = `
       <div class="surface-card w-full max-w-sm rounded-3xl border border-emerald-500/40 bg-slate-900 p-4 space-y-3 shadow-2xl">
         <div class="flex items-center justify-between">
-          <div>
+          <div class="min-w-0 pr-2">
             <h3 class="text-sm font-black text-white">CRWO ID Card PDF Ready</h3>
-            <p class="text-[10px] text-slate-400">${esc(filename)}</p>
+            <p class="text-[10px] text-slate-400 truncate">${esc(filename)}</p>
           </div>
-          <button id="mid-x" type="button" class="rounded-lg border border-slate-700 px-2.5 py-1 text-xs font-bold text-slate-300">Close</button>
+          <button id="mid-x" type="button" class="shrink-0 rounded-lg border border-slate-700 px-2.5 py-1 text-xs font-bold text-slate-300">Close</button>
         </div>
         <div class="overflow-hidden rounded-2xl border border-slate-800 bg-slate-950">
           <img src="${previewDataUrl}" alt="ID Card Preview" class="w-full h-auto block" />
         </div>
         <div class="grid grid-cols-2 gap-2">
-          <a id="mid-dl" href="${idCardPdfObjectUrl}" download="${esc(filename)}" class="flex items-center justify-center rounded-xl bg-emerald-500 py-2.5 text-xs font-black text-slate-950">Download PDF</a>
-          <button id="mid-share" type="button" class="rounded-xl border border-emerald-500/40 bg-emerald-500/15 py-2.5 text-xs font-black text-emerald-300">${canShareFile ? "Print / Share PDF" : "Print ID Card"}</button>
+          <a id="mid-dl" href="${esc(downloadPdfUrl)}" target="_blank" rel="noopener noreferrer" class="flex items-center justify-center rounded-xl bg-emerald-500 py-2.5 text-xs font-black text-slate-950">Download PDF</a>
+          <a id="mid-print" href="${esc(viewPdfUrl)}" target="_blank" rel="noopener noreferrer" class="flex items-center justify-center rounded-xl border border-emerald-500/40 bg-emerald-500/15 py-2.5 text-xs font-black text-emerald-300">Open / Print PDF</a>
         </div>
+        <p class="text-[10px] text-center text-slate-400">Opens in your phone browser/PDF viewer so you can save or print cleanly.</p>
       </div>
     `;
     document.getElementById("mid-x")?.addEventListener("click", () => m.classList.add("hidden"));
-    document.getElementById("mid-dl")?.addEventListener("click", () => {
-      toast(`Downloading ${filename}`);
-    });
-    document.getElementById("mid-share")?.addEventListener("click", async () => {
-      if (canShareFile) {
-        try {
-          await navigator.share({
-            files: [pdfFile],
-            title: "CRWO Captain ID Card",
-            text: `CRWO Official Captain ID Card (${p.crwo_id || "Captain"})`,
-          });
-        } catch (err: any) {
-          if (err?.name !== "AbortError") toast("Share cancelled or unavailable.");
-        }
-      } else {
-        const a = document.getElementById("mid-dl") as HTMLAnchorElement | null;
-        a?.click();
-        if (!isNative) window.print();
-      }
-    });
   } catch (err: any) {
+    m.classList.add("hidden");
     toast(err?.message || "Failed to generate ID Card PDF");
   }
 }
