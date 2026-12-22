@@ -244,25 +244,25 @@ export default function CaptainPage() {
       if (mounted && prof) {
         const p = prof as Profile;
         setProfile(p);
-        await Promise.all([loadStats(p.id), loadKyc(p.id)]);
+        // Fetch KYC, active ride, stats, and incoming rides in parallel for fast login
+        const [, , rideRes] = await Promise.all([
+          loadStats(p.id),
+          loadKyc(p.id),
+          supabase
+            .from("rides")
+            .select("*")
+            .eq("rider_id", p.id)
+            .in("status", ["accepted", "arrived", "started"])
+            .order("created_at", { ascending: false })
+            .limit(1)
+            .maybeSingle(),
+          p.vehicle_type ? loadIncomingRides(p.vehicle_type) : Promise.resolve(),
+        ]);
 
-        const { data: rideData } = await supabase
-          .from("rides")
-          .select("*")
-          .eq("rider_id", p.id)
-          .in("status", ["accepted", "arrived", "started"])
-          .order("created_at", { ascending: false })
-          .limit(1)
-          .maybeSingle();
-
-        if (mounted && rideData) {
-          const r = rideData as Ride;
+        if (mounted && rideRes.data) {
+          const r = rideRes.data as Ride;
           setActiveRide(r);
-          await loadCustomer(r.customer_id);
-        }
-
-        if (p.vehicle_type) {
-          await loadIncomingRides(p.vehicle_type);
+          void loadCustomer(r.customer_id);
         }
       } else if (mounted) {
         setKycLoaded(true);
@@ -376,10 +376,10 @@ export default function CaptainPage() {
           navigator.geolocation.getCurrentPosition(
             (pos) => void saveCoords(pos.coords.latitude, pos.coords.longitude),
             () => setGpsStatus("GPS permission denied"),
-            { enableHighAccuracy: false, timeout: 6000, maximumAge: 60000 }
+            { enableHighAccuracy: true, timeout: 4000, maximumAge: 15000 }
           );
         },
-        { enableHighAccuracy: true, timeout: 4000, maximumAge: 15000 }
+        { enableHighAccuracy: false, timeout: 2000, maximumAge: 20000 }
       );
     };
 

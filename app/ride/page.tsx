@@ -253,29 +253,55 @@ export default function RidePage() {
   const detectPickup = useCallback(() => {
     if (typeof navigator === "undefined" || !navigator.geolocation) {
       setGpsError(
-        "Browser GPS supported nahi hai. Pickup manually search karein."
+        "Browser GPS is not supported. Please search your pickup location manually."
       );
       return;
     }
 
     setGpsLoading(true);
     setGpsError(null);
-    navigator.geolocation.getCurrentPosition(
-      async (pos) => {
-        const { latitude, longitude } = pos.coords;
-        const addr = await reverseGeocode(latitude, longitude);
+    let bestAcc = Infinity;
+
+    const applyWebCoords = async (latitude: number, longitude: number, accuracy: number) => {
+      if (accuracy > bestAcc && bestAcc <= 150) return;
+      bestAcc = accuracy;
+      setPickup((prev) => ({
+        address: prev?.address || "Current Location",
+        lat: latitude,
+        lng: longitude,
+      }));
+      setEditingPickup(false);
+      setGpsLoading(false);
+      const addr = await reverseGeocode(latitude, longitude);
+      if (accuracy <= bestAcc) {
         setPickup({ address: addr, lat: latitude, lng: longitude });
-        setEditingPickup(false);
-        setGpsLoading(false);
+      }
+    };
+
+    // Fast initial preview (<1s) if reasonably accurate (<=150m)
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        if (pos.coords.accuracy <= 150) {
+          void applyWebCoords(pos.coords.latitude, pos.coords.longitude, pos.coords.accuracy);
+        }
       },
+      () => {},
+      { enableHighAccuracy: false, timeout: 2000, maximumAge: 15000 }
+    );
+
+    // High-accuracy GPS lock (refines pin silently if better)
+    navigator.geolocation.getCurrentPosition(
+      (pos) => void applyWebCoords(pos.coords.latitude, pos.coords.longitude, pos.coords.accuracy),
       () => {
-        setGpsError(
-          "Location permission nahi mili. GPS allow karein ya Pickup search karein."
-        );
-        setEditingPickup(true);
-        setGpsLoading(false);
+        if (bestAcc === Infinity) {
+          setGpsError(
+            "Location permission denied or unavailable. Please allow GPS or search Pickup manually."
+          );
+          setEditingPickup(true);
+          setGpsLoading(false);
+        }
       },
-      { enableHighAccuracy: true, timeout: 10000, maximumAge: 15000 }
+      { enableHighAccuracy: true, timeout: 6000, maximumAge: 0 }
     );
   }, []);
 
