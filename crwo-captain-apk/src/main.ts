@@ -1015,12 +1015,20 @@ function profileHtml(): string {
             : `<div class="flex h-16 w-16 shrink-0 items-center justify-center rounded-2xl bg-emerald-500 text-slate-950 font-black text-xl">CR</div>`
         }
         <div class="min-w-0 flex-1 space-y-1.5">
-          <h3 class="text-sm font-black text-white">Profile Photo (ID Card)</h3>
-          <p class="text-[11px] text-slate-400 leading-snug">Upload your photo to show in the top-left corner of your CRWO Official Captain ID Card.</p>
-          <label class="inline-flex cursor-pointer items-center gap-2 rounded-xl bg-emerald-500 px-3.5 py-2 text-xs font-black text-slate-950 ${state.avatarUploading ? "opacity-60 pointer-events-none" : ""}">
-            <span>${state.avatarUploading ? "Uploading..." : p.avatar_url ? "Change Photo" : "Upload Photo"}</span>
-            <input id="inp-avatar-file" type="file" accept="image/*" class="hidden" ${state.avatarUploading ? "disabled" : ""} />
-          </label>
+          <h3 class="text-sm font-black text-white">Profile Photo (ID Card &amp; Rides)</h3>
+          ${
+            p.avatar_url
+              ? `<p class="text-[11px] text-slate-400 leading-snug">Shown to customers when you accept a ride and on your CRWO Official Captain ID Card.</p>
+                 <div class="inline-flex items-center gap-1.5 rounded-xl border border-emerald-500/35 bg-emerald-500/10 px-3 py-1.5 text-[11px] font-bold text-emerald-300">
+                   <span>🔒 Photo Locked (One-Time Upload)</span>
+                 </div>
+                 <p class="text-[10px] text-slate-500">For security, contact CRWO Support if you need to update your photo.</p>`
+              : `<p class="text-[11px] text-amber-300/90 leading-snug">Upload a clear face photo <strong>once</strong> — it cannot be changed later and will be shown to customers &amp; on your ID Card.</p>
+                 <label class="inline-flex cursor-pointer items-center gap-2 rounded-xl bg-emerald-500 px-3.5 py-2 text-xs font-black text-slate-950 ${state.avatarUploading ? "opacity-60 pointer-events-none" : ""}">
+                   <span>${state.avatarUploading ? "Uploading..." : "Upload Photo (One-Time)"}</span>
+                   <input id="inp-avatar-file" type="file" accept="image/*" class="hidden" ${state.avatarUploading ? "disabled" : ""} />
+                 </label>`
+          }
         </div>
       </div>
 
@@ -1659,6 +1667,11 @@ function bindEvents() {
     const input = e.target as HTMLInputElement;
     const file = input.files?.[0];
     if (!file || !state.profile || state.avatarUploading) return;
+    if (state.profile.avatar_url) {
+      toast("Profile photo is locked (one-time upload). Contact CRWO Support to update.");
+      input.value = "";
+      return;
+    }
     state.avatarUploading = true;
     render();
     try {
@@ -1666,7 +1679,7 @@ function bindEvents() {
       const path = `${state.profile.id}/avatar.jpg`;
       const upFile = await sb.storage.from("avatars").upload(path, compressed, {
         contentType: "image/jpeg",
-        upsert: true,
+        upsert: false,
       });
       if (upFile.error) throw upFile.error;
       const pub = sb.storage.from("avatars").getPublicUrl(path);
@@ -1675,11 +1688,16 @@ function bindEvents() {
         .from("profiles")
         .update({ avatar_url: avatarUrl })
         .eq("id", state.profile.id)
+        .is("avatar_url", null)
         .select("*")
-        .single();
+        .maybeSingle();
       if (upProf.error) throw upProf.error;
-      if (upProf.data) state.profile = upProf.data;
-      toast("Profile photo updated! Visible on your ID Card.");
+      if (!upProf.data) {
+        toast("Profile photo is already locked.");
+        return;
+      }
+      state.profile = upProf.data;
+      toast("Profile photo locked! Visible to customers & on your ID Card.");
     } catch (err: any) {
       toast(err?.message || "Profile photo upload failed");
     } finally {
