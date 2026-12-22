@@ -296,7 +296,7 @@ async function pushGpsToProfile(): Promise<void> {
   }
 }
 
-async function compressImage(file: File): Promise<Blob> {
+async function compressImage(file: File, maxW = 1000, quality = 0.65): Promise<Blob> {
   const img = new Image();
   const url = URL.createObjectURL(file);
   try {
@@ -305,7 +305,6 @@ async function compressImage(file: File): Promise<Blob> {
       img.onerror = () => rej(new Error("Invalid image"));
       img.src = url;
     });
-    const maxW = 1000;
     const scale = img.width > maxW ? maxW / img.width : 1;
     const w = Math.round(img.width * scale);
     const h = Math.round(img.height * scale);
@@ -315,10 +314,30 @@ async function compressImage(file: File): Promise<Blob> {
     const ctx = canvas.getContext("2d");
     if (!ctx) return file;
     ctx.drawImage(img, 0, 0, w, h);
-    const blob = await new Promise<Blob | null>((res) => canvas.toBlob((b) => res(b), "image/jpeg", 0.65));
+    const blob = await new Promise<Blob | null>((res) => canvas.toBlob((b) => res(b), "image/jpeg", quality));
     return blob || file;
   } finally {
     URL.revokeObjectURL(url);
+  }
+}
+
+async function cleanupOldIdCardPdfs(userId: string) {
+  try {
+    const listed = await sb.storage.from("id-cards").list(userId, { limit: 20 });
+    if (listed.error || !listed.data?.length) return;
+    const oneHourMs = 60 * 60 * 1000;
+    const now = Date.now();
+    const stalePaths = listed.data
+      .filter((f) => {
+        const ts = Date.parse(f.updated_at || f.created_at || "");
+        return Number.isFinite(ts) && now - ts > oneHourMs;
+      })
+      .map((f) => `${userId}/${f.name}`);
+    if (stalePaths.length > 0) {
+      await sb.storage.from("id-cards").remove(stalePaths);
+    }
+  } catch {
+    // Non-blocking cleanup
   }
 }
 
@@ -1255,7 +1274,7 @@ async function openIdCardPdfModal() {
           <a id="mid-dl" href="${esc(downloadPdfUrl)}" target="_blank" rel="noopener noreferrer" class="flex items-center justify-center rounded-xl bg-emerald-500 py-2.5 text-xs font-black text-slate-950">Download PDF</a>
           <a id="mid-print" href="${esc(viewPdfUrl)}" target="_blank" rel="noopener noreferrer" class="flex items-center justify-center rounded-xl border border-emerald-500/40 bg-emerald-500/15 py-2.5 text-xs font-black text-emerald-300">Open / Print PDF</a>
         </div>
-        <p class="text-[10px] text-center text-slate-400">Opens in your phone browser/PDF viewer so you can save or print cleanly.</p>
+        <p class="text-[10px] text-center text-slate-400">Opens in your phone browser/PDF viewer to save or print. Auto-cleans from storage after 1 hour.</p>
       </div>
     `;
     document.getElementById("mid-x")?.addEventListener("click", () => m.classList.add("hidden"));
@@ -1518,6 +1537,7 @@ async function onLoggedIn() {
   state.kyc = k.data;
 
   if (state.profile) {
+    void cleanupOldIdCardPdfs(state.profile.id);
     const act = await sb
       .from("rides")
       .select("*")
@@ -1624,7 +1644,7 @@ function bindEvents() {
     state.avatarUploading = true;
     render();
     try {
-      const compressed = await compressImage(file);
+      const compressed = await compressImage(file, 400, 0.62);
       const path = `${state.profile.id}/avatar.jpg`;
       const upFile = await sb.storage.from("avatars").upload(path, compressed, {
         contentType: "image/jpeg",
