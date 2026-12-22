@@ -1055,14 +1055,10 @@ function profileHtml(): string {
           <h3 class="text-sm font-black text-white">Profile Photo (ID Card &amp; Rides)</h3>
           ${
             p.avatar_url
-              ? `<p class="text-[11px] text-slate-400 leading-snug">Shown to customers when you accept a ride and on your CRWO Official Captain ID Card.</p>
-                 <div class="inline-flex items-center gap-1.5 rounded-xl border border-emerald-500/35 bg-emerald-500/10 px-3 py-1.5 text-[11px] font-bold text-emerald-300">
-                   <span>🔒 Photo Locked (One-Time Upload)</span>
-                 </div>
-                 <p class="text-[10px] text-slate-500">For security, contact CRWO Support if you need to update your photo.</p>`
-              : `<p class="text-[11px] text-amber-300/90 leading-snug">Upload a clear face photo <strong>once</strong> — it cannot be changed later and will be shown to customers &amp; on your ID Card.</p>
+              ? `<p class="text-[11px] text-slate-400 leading-snug">Shown to customers when you accept a ride and on your CRWO Official Captain ID Card.</p>`
+              : `<p class="text-[11px] text-slate-400 leading-snug">Upload your photo to show to customers when you accept a ride &amp; on your ID Card.</p>
                  <label class="inline-flex cursor-pointer items-center gap-2 rounded-xl bg-emerald-500 px-3.5 py-2 text-xs font-black text-slate-950 ${state.avatarUploading ? "opacity-60 pointer-events-none" : ""}">
-                   <span>${state.avatarUploading ? "Uploading..." : "Upload Photo (One-Time)"}</span>
+                   <span>${state.avatarUploading ? "Uploading..." : "Upload Photo"}</span>
                    <input id="inp-avatar-file" type="file" accept="image/*" class="hidden" ${state.avatarUploading ? "disabled" : ""} />
                  </label>`
           }
