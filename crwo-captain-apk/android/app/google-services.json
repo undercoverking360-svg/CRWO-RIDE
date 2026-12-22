@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "576609184185",
+    "project_id": "crwo-ride-app",
+    "storage_bucket": "crwo-ride-app.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:576609184185:android:f86f83dafa2c8611e6ae68",
+        "android_client_info": {
+          "package_name": "in.crwo.rider"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyA2CgRUmk22WyobHSskllPg1XS8zYQe1eg"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

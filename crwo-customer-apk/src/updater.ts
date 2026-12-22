@@ -276,32 +276,13 @@ export async function checkAppUpdate(opts: UpdaterOptions): Promise<void> {
   } catch {}
 }
 
-export function subscribeRealtimeUpdates(opts: UpdaterOptions): void {
-  if (updateChannel) return;
-  updateChannel = opts.sb
-    .channel(`app-config-live-${opts.appKey}`)
-    .on(
-      "postgres_changes",
-      {
-        event: "*",
-        schema: "public",
-        table: "app_config",
-        filter: `app_key=eq.${opts.appKey}`,
-      },
-      (payload) => {
-        const row = payload.new as AppConfigRow | undefined;
-        if (!row?.latest_version) return;
-        const effectiveVer = getEffectiveVersion(opts.appKey, opts.nativeVersion);
-        const needsUpgrade = compareSemver(effectiveVer, row.latest_version) < 0;
-        const nativeTooOld = row.min_supported_version
-          ? compareSemver(opts.nativeVersion, row.min_supported_version) < 0
-          : false;
-        if (needsUpgrade || nativeTooOld) {
-          showUpdateOverlay(opts, row, effectiveVer);
-        } else {
-          document.getElementById("crwo-force-update")?.remove();
-        }
-      }
-    )
-    .subscribe();
+export function subscribeRealtimeUpdates(_opts: UpdaterOptions): void {
+  // Phase 2: Do not keep a permanent app_config WebSocket channel open on every idle device.
+  // Updates are checked via checkAppUpdate() on boot, reconnect (onOnline), and appStateChange.
+  if (updateChannel) {
+    try {
+      _opts.sb.removeChannel(updateChannel);
+    } catch {}
+    updateChannel = null;
+  }
 }

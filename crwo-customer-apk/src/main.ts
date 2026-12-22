@@ -10,7 +10,6 @@ import { ICONS } from "./icons";
 import {
   checkAppUpdate as runUpdaterCheck,
   notifyUpdaterReady,
-  subscribeRealtimeUpdates,
 } from "./updater";
 import { startNetworkGuard, verifyInternetNow } from "./networkGuard";
 
@@ -587,10 +586,22 @@ function createPinEl(label: string, bg: string, fg: string): HTMLElement {
   return el;
 }
 
+function isLocationFresh(lastLocationAt?: string | null): boolean {
+  if (!lastLocationAt) return false;
+  const ts = Date.parse(lastLocationAt);
+  return Number.isFinite(ts) && Date.now() - ts <= 3 * 60 * 1000;
+}
+
 function updateRiderMarkerOnly() {
   if (!state.map) return;
   const own = state.assignedOwner;
-  if (!own || own.current_lat == null || own.current_lng == null) return;
+  if (!own || own.current_lat == null || own.current_lng == null || !isLocationFresh(own.last_location_at)) {
+    if (state.riderMarker) {
+      state.riderMarker.remove();
+      state.riderMarker = null;
+    }
+    return;
+  }
   if (!state.riderMarker) {
     const el = document.createElement("div");
     el.innerHTML =
@@ -1818,7 +1829,7 @@ function subscribeRide(rideId: string) {
     const rr = await sb.from("rides").select("*").eq("id", rideId).maybeSingle();
     if (mySeq !== state.rideSessionSeq) return;
     if (rr.data) await handleRideUpdate(rr.data, mySeq);
-  }, 2500);
+  }, 25000);
 }
 
 async function handleRideUpdate(latest: any, seq?: number) {
@@ -1851,7 +1862,7 @@ async function handleRideUpdate(latest: any, seq?: number) {
     }
   }
   if (latest.rider_id) {
-    const o = await sb.from("profiles").select("*").eq("id", latest.rider_id).maybeSingle();
+    const o = await sb.from("profiles").select("id, full_name, phone, vehicle_type, vehicle_number, upi_id, avatar_url, current_lat, current_lng, is_online, is_verified, last_location_at").eq("id", latest.rider_id).maybeSingle();
     if (o.data) {
       state.assignedOwner = o.data;
       updateRiderMarkerOnly();
@@ -1946,7 +1957,7 @@ async function onLoggedIn() {
     state.activeRide = act.data;
     state.lastNotifiedStatus = act.data.status;
     if (act.data.rider_id) {
-      const o = await sb.from("profiles").select("*").eq("id", act.data.rider_id).maybeSingle();
+      const o = await sb.from("profiles").select("id, full_name, phone, vehicle_type, vehicle_number, upi_id, avatar_url, current_lat, current_lng, is_online, is_verified, last_location_at").eq("id", act.data.rider_id).maybeSingle();
       state.assignedOwner = o.data;
     }
     subscribeRide(act.data.id);
@@ -1985,7 +1996,6 @@ async function boot() {
   });
   await initNative();
   void checkAppUpdate();
-  subscribeRealtimeUpdates(UPDATER_OPTS);
   if (isNative) {
     CapApp.addListener("appStateChange", ({ isActive }) => {
       if (isActive) {

@@ -2645,14 +2645,22 @@
 
   function startGpsLoop() {
     clearInterval(state.gpsTimer);
+    var lastWrite = { lat: NaN, lng: NaN, at: 0 };
     var push = function () {
       if (!navigator.geolocation || !state.profile || (!state.profile.is_online && !state.activeRide)) return;
       var savePos = function (pos) {
         var firstFix = !state.capGps;
-        state.capGps = { lat: pos.coords.latitude, lng: pos.coords.longitude };
-        state.profile.current_lat = pos.coords.latitude;
-        state.profile.current_lng = pos.coords.longitude;
-        sb.from("profiles").update({ current_lat: pos.coords.latitude, current_lng: pos.coords.longitude, last_location_at: new Date().toISOString() }).eq("id", state.profile.id);
+        var lat = pos.coords.latitude;
+        var lng = pos.coords.longitude;
+        state.capGps = { lat: lat, lng: lng };
+        state.profile.current_lat = lat;
+        state.profile.current_lng = lng;
+        var now = Date.now();
+        var movedKm = isFinite(lastWrite.lat) ? haversineKm(lastWrite.lat, lastWrite.lng, lat, lng) : Infinity;
+        if (movedKm >= 0.1 || (now - lastWrite.at) >= 60000) {
+          lastWrite = { lat: lat, lng: lng, at: now };
+          sb.from("profiles").update({ current_lat: lat, current_lng: lng, last_location_at: new Date(now).toISOString() }).eq("id", state.profile.id);
+        }
         if (firstFix && state.route === "/captain") render();
       };
       navigator.geolocation.getCurrentPosition(savePos, function () {
@@ -2660,7 +2668,7 @@
       }, { enableHighAccuracy: true, timeout: 4000, maximumAge: 15000 });
     };
     push();
-    state.gpsTimer = setInterval(push, state.activeRide ? 4000 : 10000);
+    state.gpsTimer = setInterval(push, 15000);
   }
 
   async function acceptRide(id) {
@@ -2782,7 +2790,7 @@
         }
         if (changed) render();
       }
-    }, 2500);
+    }, 25000);
   }
 
   async function loadCustomerExtras() {
@@ -3234,8 +3242,9 @@
     } else if (state.route === "/captain") {
       await loadCaptainData();
       if (state.profile.role === "rider" && (state.profile.is_online || state.activeRide)) startGpsLoop();
-      if (state.profile.role === "rider" && state.profile.vehicle_type) {
-        var rc = sb.channel("cap-live-" + state.profile.vehicle_type).on("postgres_changes", { event: "*", schema: "public", table: "rides" }, function () {
+      if (state.profile.role === "rider" && state.profile.vehicle_type && (state.profile.is_online || state.activeRide)) {
+        var rc = sb.channel("cap-live-" + state.profile.vehicle_type).on("postgres_changes", { event: "*", schema: "public", table: "rides", filter: "vehicle_type=eq." + state.profile.vehicle_type }, function () {
+          if (!state.profile || (!state.profile.is_online && !state.activeRide)) return;
           loadCaptainData().then(render);
         }).subscribe();
         state.activeChannels.push(rc);
@@ -3247,7 +3256,7 @@
             var nextKey = (state.incomingRides || []).map(function (x) { return x.id; }).join(",") + "|" + (state.activeRide ? state.activeRide.id + ":" + state.activeRide.status : "");
             if (prevKey !== nextKey) render();
           });
-        }, 3000);
+        }, 25000);
       }
     } else if (state.route === "/admin") {
       if (state.profile.role === "admin" || state.userEmail.toLowerCase() === CONFIG.ADMIN_EMAIL.toLowerCase()) {

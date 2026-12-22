@@ -10,7 +10,6 @@ import { ICONS } from "./icons";
 import {
   checkAppUpdate as runUpdaterCheck,
   notifyUpdaterReady,
-  subscribeRealtimeUpdates,
 } from "./updater";
 import { startNetworkGuard, verifyInternetNow } from "./networkGuard";
 import {
@@ -28,6 +27,7 @@ import {
   renderBillingTabHtml,
 } from "./billingTabs";
 import { generateIdCardPdfBlob } from "./idCardPdf";
+import { clearFcmToken, registerFcmPush } from "./fcmPush";
 
 type VehicleType = "bike" | "auto" | "cab";
 type TabId = "home" | "wallet" | "history" | "profile" | "idcard" | "support" | "payments";
@@ -276,7 +276,11 @@ async function getFastGps(): Promise<{ lat: number; lng: number } | null> {
   return (await tryWeb(true, 8000)) || (await tryWeb(false, 4500));
 }
 
-async function pushGpsToProfile(): Promise<void> {
+let lastGpsWrite: { lat: number; lng: number; at: number } | null = null;
+const GPS_MIN_MOVE_KM = 0.1; // 100 meters
+const GPS_MAX_IDLE_MS = 60_000; // 60 seconds
+
+async function pushGpsToProfile(force = false): Promise<void> {
   if (!state.profile) return;
   const pos = await getFastGps();
   if (!pos) {
@@ -285,16 +289,24 @@ async function pushGpsToProfile(): Promise<void> {
   }
   state.gps = pos;
   state.gpsStatus = `${pos.lat.toFixed(4)}, ${pos.lng.toFixed(4)}`;
-  if (state.profile.is_online) {
-    await sb
-      .from("profiles")
-      .update({
-        current_lat: pos.lat,
-        current_lng: pos.lng,
-        last_location_at: new Date().toISOString(),
-      })
-      .eq("id", state.profile.id);
+  if (!state.profile.is_online && !state.activeRide) return;
+  const now = Date.now();
+  const movedKm = lastGpsWrite
+    ? haversineKm(lastGpsWrite.lat, lastGpsWrite.lng, pos.lat, pos.lng)
+    : Infinity;
+  const elapsedMs = lastGpsWrite ? now - lastGpsWrite.at : Infinity;
+  if (!force && movedKm < GPS_MIN_MOVE_KM && elapsedMs < GPS_MAX_IDLE_MS) {
+    return;
   }
+  lastGpsWrite = { lat: pos.lat, lng: pos.lng, at: now };
+  await sb
+    .from("profiles")
+    .update({
+      current_lat: pos.lat,
+      current_lng: pos.lng,
+      last_location_at: new Date(now).toISOString(),
+    })
+    .eq("id", state.profile.id);
 }
 
 async function compressImage(file: File, maxW = 1000, quality = 0.65): Promise<Blob> {
@@ -1425,15 +1437,26 @@ async function loadIncomingRides() {
     return;
   }
   const p = state.profile;
-  const res = await sb
-    .from("rides")
-    .select("*")
-    .eq("status", "searching")
-    .eq("vehicle_type", p.vehicle_type)
-    .order("created_at", { ascending: false })
-    .limit(15);
-  if (res.data) {
-    const allowed = res.data.filter((r) => {
+  // Phase 1 Security: use safe RPC so pre-accept searching rides never expose
+  // customer phone, OTP, or exact street address to all riders.
+  let rows: any[] | null = null;
+  const rpcRes = await sb.rpc("get_searching_rides_safe", {
+    p_vehicle_type: p.vehicle_type,
+  });
+  if (!rpcRes.error && Array.isArray(rpcRes.data)) {
+    rows = rpcRes.data;
+  } else {
+    const res = await sb
+      .from("rides")
+      .select("id, vehicle_type, service_type, distance_km, fare_amount, pickup_lat, pickup_lng, pickup_address, drop_address, status, created_at")
+      .eq("status", "searching")
+      .eq("vehicle_type", p.vehicle_type)
+      .order("created_at", { ascending: false })
+      .limit(15);
+    if (res.data) rows = res.data;
+  }
+  if (rows) {
+    const allowed = rows.filter((r) => {
       if (state.rejectedIds.includes(r.id)) return false;
       const st = String(r.service_type || "ride").toLowerCase();
       if (st === "parcel" && p.mode_parcel === false) return false;
@@ -1442,13 +1465,13 @@ async function loadIncomingRides() {
       if ((st === "ride" || !r.service_type) && p.mode_ride === false) return false;
       return true;
     });
-    state.incomingRides = allowed;
     const waveVis = allowed.filter((r) => {
-      if (!state.gps || !r.pickup_lat || !r.pickup_lng) return true;
+      if (!state.gps || !r.pickup_lat || !r.pickup_lng) return false;
       const s = (Date.now() - new Date(r.created_at).getTime()) / 1000;
       const maxK = !Number.isFinite(s) || s < 15 ? 1.5 : s < 30 ? 3.0 : 5.0;
       return haversineKm(state.gps.lat, state.gps.lng, Number(r.pickup_lat), Number(r.pickup_lng)) <= maxK;
     });
+    state.incomingRides = waveVis;
     const newUnrung = waveVis.filter((x) => !state.rungIds.has(x.id));
     if (newUnrung.length > 0 && state.soundEnabled && !state.activeRide) {
       newUnrung.forEach((x) => state.rungIds.add(x.id));
@@ -1619,6 +1642,38 @@ async function handleCaptainActiveRideUpdate(latest: any) {
   }
 }
 
+function syncRidesRealtime() {
+  if (state.ridesCh) {
+    sb.removeChannel(state.ridesCh);
+    state.ridesCh = null;
+  }
+  const p = state.profile;
+  if (!p?.vehicle_type || (!p.is_online && !state.activeRide)) return;
+  const vt = p.vehicle_type;
+  state.ridesCh = sb
+    .channel(`cap-rides-rt-${vt}`)
+    .on(
+      "postgres_changes",
+      {
+        event: "*",
+        schema: "public",
+        table: "rides",
+        filter: `vehicle_type=eq.${vt}`,
+      },
+      async (payload) => {
+        const row = (payload.new || payload.old) as any;
+        if (state.activeRide && row && row.id === state.activeRide.id) {
+          await handleCaptainActiveRideUpdate(payload.new as any);
+          return;
+        }
+        if (!state.profile?.is_online || state.activeRide) return;
+        await loadIncomingRides();
+        render();
+      }
+    )
+    .subscribe();
+}
+
 async function onLoggedIn() {
   if (!state.user) return;
   const p = await sb.from("profiles").select("*").eq("id", state.user.id).maybeSingle();
@@ -1628,6 +1683,9 @@ async function onLoggedIn() {
 
   if (state.profile) {
     void cleanupOldIdCardPdfs(state.profile.id);
+    void registerFcmPush(sb, state.profile.id, () => {
+      void loadIncomingRides().then(render);
+    });
     const act = await sb
       .from("rides")
       .select("*")
@@ -1642,19 +1700,7 @@ async function onLoggedIn() {
     if (state.profile.is_online) await loadIncomingRides();
   }
 
-  if (state.ridesCh) sb.removeChannel(state.ridesCh);
-  state.ridesCh = sb
-    .channel("cap-rides-rt")
-    .on("postgres_changes", { event: "*", schema: "public", table: "rides" }, async (payload) => {
-      const row = (payload.new || payload.old) as any;
-      if (state.activeRide && row && row.id === state.activeRide.id) {
-        await handleCaptainActiveRideUpdate(payload.new as any);
-        return;
-      }
-      await loadIncomingRides();
-      render();
-    })
-    .subscribe();
+  syncRidesRealtime();
 
   if (state.user) {
     startBillingRealtimeSync(
@@ -1686,12 +1732,12 @@ async function onLoggedIn() {
       await loadIncomingRides();
       render();
     }
-  }, 3000);
+  }, 25000);
 
   if (state.gpsTimer) clearInterval(state.gpsTimer);
   state.gpsTimer = window.setInterval(() => {
-    if (state.profile?.is_online) void pushGpsToProfile();
-  }, 12000);
+    if (state.profile?.is_online || state.activeRide) void pushGpsToProfile();
+  }, 15000);
 }
 
 function bindEvents() {
@@ -1717,6 +1763,7 @@ function bindEvents() {
 
   document.getElementById("btn-logout")?.addEventListener("click", async () => {
     stopIncomingBellRingtone();
+    await clearFcmToken(sb, state.profile?.id);
     await sb.auth.signOut();
     state.user = null;
     state.profile = null;
@@ -1987,10 +2034,12 @@ function bindEvents() {
     if (up.data) state.profile = up.data;
     if (next) {
       if (state.soundEnabled) playOnlineTapTone();
+      syncRidesRealtime();
       await loadIncomingRides();
     } else {
       stopIncomingBellRingtone();
       state.incomingRides = [];
+      syncRidesRealtime();
     }
     state.togglingOnline = false;
     render();
@@ -2391,7 +2440,7 @@ function bindEvents() {
   });
 }
 
-const APP_VERSION = "1.0.11";
+const APP_VERSION = "1.0.16";
 const VERSION_MANIFEST_URL =
   "https://undercoverking360-svg.github.io/CRWO-RIDE/version.json";
 
@@ -2421,7 +2470,6 @@ async function boot() {
   });
   void initNative();
   void checkAppUpdate();
-  subscribeRealtimeUpdates(UPDATER_OPTS);
   if (isNative) {
     CapApp.addListener("appStateChange", ({ isActive }) => {
       if (isActive) {

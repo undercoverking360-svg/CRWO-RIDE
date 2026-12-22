@@ -157,7 +157,11 @@ export default function RidePage() {
   const loadOwnerAndFavorite = useCallback(
     async (riderId: string, customerId: string) => {
       const [{ data: ownerData }, { data: favData }] = await Promise.all([
-        supabase.from("profiles").select("*").eq("id", riderId).maybeSingle(),
+        supabase
+          .from("profiles")
+          .select("id, full_name, phone, vehicle_type, vehicle_number, upi_id, avatar_url, current_lat, current_lng, is_online, is_verified, last_location_at")
+          .eq("id", riderId)
+          .maybeSingle(),
         supabase
           .from("favorite_riders")
           .select("id")
@@ -424,7 +428,7 @@ export default function RidePage() {
           void loadOwnerAndFavorite(latest.rider_id, currentUserId);
         }
       }
-    }, 2500);
+    }, 25000);
 
     return () => {
       active = false;
@@ -457,11 +461,11 @@ export default function RidePage() {
     const pollOwner = setInterval(async () => {
       const { data } = await supabase
         .from("profiles")
-        .select("*")
+        .select("id, full_name, phone, vehicle_type, vehicle_number, upi_id, avatar_url, current_lat, current_lng, is_online, is_verified, last_location_at")
         .eq("id", assignedOwnerId)
         .maybeSingle();
       if (data) setAssignedOwner(data as Profile);
-    }, 3000);
+    }, 25000);
 
     return () => {
       clearInterval(pollOwner);
@@ -862,6 +866,8 @@ export default function RidePage() {
               rider={
                 assignedOwner?.current_lat != null &&
                 assignedOwner?.current_lng != null &&
+                Boolean(assignedOwner.last_location_at) &&
+                Date.now() - Date.parse(assignedOwner.last_location_at!) <= 3 * 60 * 1000 &&
                 ["accepted", "arrived", "started"].includes(activeRide.status)
                   ? {
                       lat: assignedOwner.current_lat,
