@@ -7,10 +7,10 @@
     "notes": "Latest CRWO User build with Force Update protection, Privacy Mode, 5-Star Ratings & Ola Maps."
   },
   "rider": {
-    "latestVersion": "1.0.5",
-    "minSupportedVersion": "1.0.5",
+    "latestVersion": "1.0.6",
+    "minSupportedVersion": "1.0.6",
     "forceUpdate": true,
     "apkUrl": "https://github.com/undercoverking360-svg/CRWO-RIDE/releases/download/v1.0-rider/CRWO-Rider.apk",
-    "notes": "CRWO Rider v1.0.5: Cancel Reason, Early Ride End Fare Recalculation & Realtime ETA."
+    "notes": "CRWO Rider v1.0.6: Instant GitHub Pages Force Update check, Parcel/Food/Grocery cards & ETA/Cancel Reason."
   }
 }

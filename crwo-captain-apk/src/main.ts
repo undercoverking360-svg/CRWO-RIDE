@@ -467,6 +467,14 @@ function authHtml(): string {
             <p class="font-bold text-emerald-300">Helmet &amp; Direct Pay</p>
             <p class="mt-0.5 text-slate-400">हेलमेट पहनें और पूरा किराया सीधे Cash या अपने UPI पर लें।</p>
           </div>
+          <div class="rounded-2xl border border-amber-500/40 bg-gradient-to-br from-amber-950/50 to-orange-950/30 p-2.5">
+            <p class="font-bold text-amber-300">📦 Parcel Orders</p>
+            <p class="mt-0.5 text-amber-100/80">Bike, Auto, Cab, Van, Truck, Hyva &amp; Container — सुरक्षित OTP पार्सल डिलीवरी से एक्स्ट्रा कमाएं!</p>
+          </div>
+          <div class="rounded-2xl border border-sky-500/40 bg-gradient-to-br from-sky-950/50 to-emerald-950/30 p-2.5">
+            <p class="font-bold text-sky-300">🍔 Food &amp; 🛒 Grocery</p>
+            <p class="mt-0.5 text-sky-100/80">आसपास के रेस्टोरेंट और किराना दुकान के ऑर्डर डिलीवर कर हर रोज़ ज़्यादा कमाई करें!</p>
+          </div>
         </div>
       </div>
     </div>
@@ -1921,9 +1929,9 @@ function bindEvents() {
   });
 }
 
-const APP_VERSION = "1.0.5";
+const APP_VERSION = "1.0.6";
 const VERSION_MANIFEST_URL =
-  "https://raw.githubusercontent.com/undercoverking360-svg/CRWO-RIDE/main/docs/version.json";
+  "https://undercoverking360-svg.github.io/CRWO-RIDE/version.json";
 
 function compareSemver(a: string, b: string): number {
   const pa = String(a).split(".").map((n) => parseInt(n, 10) || 0);
