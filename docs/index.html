@@ -232,7 +232,14 @@
     authLoaded: false,
     authMode: "signin",
     authBusy: false,
-    rejectedIds: [],
+    bookingBusy: false,
+    cancelling: false,
+    rideSessionSeq: 0,
+    ownerLiveSubId: null,
+    chatSubRideId: null,
+    lastCompletedTimerRideId: null,
+    rungRideIds: {},
+    rejectedIds: (function () { try { var r = JSON.parse(localStorage.getItem("crwo_rejected_ids") || "[]"); return Array.isArray(r) ? r.slice(-200) : []; } catch (e) { return []; } })(),
     adminSupport: [],
     pickup: null,
     editPickup: false,
@@ -303,9 +310,29 @@
     localStorage.setItem("crwo_theme", state.theme);
   }
   function clearChannels() {
+    state.rideSessionSeq += 1;
+    state.ownerLiveSubId = null;
+    state.chatSubRideId = null;
+    if (state.ridePollTimer) { clearInterval(state.ridePollTimer); state.ridePollTimer = null; }
+    if (state.capPollTimer) { clearInterval(state.capPollTimer); state.capPollTimer = null; }
     while (state.activeChannels.length) {
       try { sb.removeChannel(state.activeChannels.pop()); } catch (e) {}
     }
+  }
+  function persistRejectedId(rid) {
+    if (!rid) return;
+    if (state.rejectedIds.indexOf(rid) === -1) state.rejectedIds.push(rid);
+    if (state.rejectedIds.length > 200) state.rejectedIds = state.rejectedIds.slice(-200);
+    try { localStorage.setItem("crwo_rejected_ids", JSON.stringify(state.rejectedIds)); } catch (e) {}
+  }
+  function matchesServiceMode(ir, prof) {
+    if (!prof) return true;
+    var st = String(ir.service_type || "ride").toLowerCase();
+    if (st === "parcel" && prof.mode_parcel === false) return false;
+    if (st === "food" && prof.mode_food === false) return false;
+    if (st === "grocery" && prof.mode_grocery === false) return false;
+    if ((st === "ride" || !ir.service_type) && prof.mode_ride === false) return false;
+    return true;
   }
   function go(path) {
     if (location.hash !== "#" + path) location.hash = "#" + path;
@@ -904,14 +931,16 @@
               return '<div class="text-center"><div class="h-2 rounded-full ' + (i <= idx ? 'bg-emerald-400' : 'bg-slate-800') + '"></div><p class="mt-1 text-[9px] uppercase ' + (i <= idx ? 'txt-em text-emerald-400 font-bold' : 'text-slate-500') + '">' + s + '</p></div>';
             }).join("") + '</div>' +
             (function () {
-              if (!own || !own.last_lat || !own.last_lng) return '';
+              var oLat = own && (own.current_lat != null ? own.current_lat : own.last_lat);
+              var oLng = own && (own.current_lng != null ? own.current_lng : own.last_lng);
+              if (!own || oLat == null || oLng == null) return '';
               if (r.status === "accepted" || r.status === "arrived") {
-                var eP = crwoEta(own.last_lat, own.last_lng, r.pickup_lat, r.pickup_lng, r.vehicle_type);
+                var eP = crwoEta(oLat, oLng, r.pickup_lat, r.pickup_lng, r.vehicle_type);
                 return eP ? '<div class="mt-3 flex items-center justify-between rounded-2xl border border-sky-500/35 bg-sky-500/10 px-3.5 py-2.5 text-xs"><span class="font-bold text-sky-300">🕒 Rider ~' + eP.min + ' min mein pahuchega</span><span class="font-mono font-black text-white">' + eP.km + ' km away</span></div>' : '';
               }
               if (r.status === "started") {
-                var eDr = crwoEta(r.pickup_lat, r.pickup_lng, own.last_lat, own.last_lng, r.vehicle_type);
-                var eDp = crwoEta(own.last_lat, own.last_lng, r.drop_lat, r.drop_lng, r.vehicle_type);
+                var eDr = crwoEta(r.pickup_lat, r.pickup_lng, oLat, oLng, r.vehicle_type);
+                var eDp = crwoEta(oLat, oLng, r.drop_lat, r.drop_lng, r.vehicle_type);
                 return '<div class="mt-3 flex items-center justify-between rounded-2xl border border-emerald-500/35 bg-emerald-500/10 px-3.5 py-2.5 text-xs"><span class="font-bold text-emerald-300">📍 Driven: ' + (eDr ? eDr.km : 0) + ' km</span><span class="font-mono font-black text-white">Drop ~' + (eDp ? eDp.min : 1) + ' min (' + (eDp ? eDp.km : 0) + ' km)</span></div>';
               }
               return '';
@@ -1047,8 +1076,8 @@
               '<p class="txt-em text-lg font-black text-emerald-400">' + (price !== null ? '₹' + price : 'Min ₹' + c.min_fare) + '</p></button>';
           }).join("") +
         '</div>' +
-        '<button id="btn-book" type="button" ' + (!state.pickup || !state.drop || !state.routeInfo ? 'disabled="disabled"' : '') + ' class="w-full rounded-2xl bg-emerald-500 py-4 text-sm font-black text-slate-950 disabled:opacity-50">' +
-          (state.routeInfo ? (state.serviceMode === "parcel" ? 'Book Parcel (' + esc(state.selectedVehicle.toUpperCase()) + ')' : 'Book ' + esc(t[state.selectedVehicle] || state.selectedVehicle)) + ' (₹0 Comm.)' : 'Select Pickup & Drop Locations') +
+        '<button id="btn-book" type="button" ' + (!state.pickup || !state.drop || !state.routeInfo || state.bookingBusy ? 'disabled="disabled"' : '') + ' class="w-full rounded-2xl bg-emerald-500 py-4 text-sm font-black text-slate-950 disabled:opacity-50">' +
+          (state.bookingBusy ? 'Booking...' : (state.routeInfo ? (state.serviceMode === "parcel" ? 'Book Parcel (' + esc(state.selectedVehicle.toUpperCase()) + ')' : 'Book ' + esc(t[state.selectedVehicle] || state.selectedVehicle)) + ' (₹0 Comm.)' : 'Select Pickup & Drop Locations')) +
         '</button>' +
       '</div>'
     );
@@ -1189,7 +1218,7 @@
       var maxWaveKm = function (ts) { var s = (nowW - new Date(ts).getTime()) / 1000; return (!isFinite(s) || s < 15) ? 1.5 : (s < 30 ? 3.0 : 5.0); };
       var visRides = (cLat != null && cLng != null)
         ? state.incomingRides
-            .filter(function (ir) { return state.rejectedIds.indexOf(ir.id) === -1; })
+            .filter(function (ir) { return state.rejectedIds.indexOf(ir.id) === -1 && matchesServiceMode(ir, p); })
             .map(function (ir) { return { ir: ir, pAway: haversineKm(cLat, cLng, ir.pickup_lat, ir.pickup_lng) }; })
             .filter(function (x) { return x.pAway <= maxWaveKm(x.ir.created_at); })
             .sort(function (a, b) { return a.pAway - b.pAway; })
@@ -1201,8 +1230,10 @@
           (visRides.length === 0 ? '<div class="surface-card rounded-2xl border border-emerald-500/20 p-6 text-center text-xs txt-sub text-slate-400">No rides within 5 km right now. Waiting for nearby requests...</div>' :
             visRides.map(function (item) {
               var ir = item.ir, pAway = item.pAway;
-              return '<div class="surface-card rounded-2xl border border-emerald-500/35 bg-slate-900 p-4 space-y-2">' +
+              var isPar = String(ir.service_type || "").toLowerCase() === "parcel";
+              return '<div class="surface-card rounded-2xl border ' + (isPar ? 'border-amber-500/45' : 'border-emerald-500/35') + ' bg-slate-900 p-4 space-y-2">' +
                 '<div class="flex flex-wrap items-center gap-1.5">' +
+                  (isPar ? '<span class="rounded-full border border-amber-500/40 bg-amber-500/15 px-2.5 py-0.5 text-[10px] font-black uppercase text-amber-300">📦 PARCEL</span>' : '') +
                   '<span class="rounded-full border border-sky-500/30 bg-sky-500/15 px-2.5 py-0.5 text-[10px] font-bold text-sky-300">📍 Pickup: ' + pAway + ' km away</span>' +
                   '<span class="rounded-full bg-emerald-500/15 px-2.5 py-0.5 text-[10px] font-bold text-emerald-300">🏁 Drop Trip: ' + esc(ir.distance_km) + ' km · ₹0 Comm.</span>' +
                 '</div>' +
@@ -1783,25 +1814,59 @@
     if (bBook) bBook.onclick = handleBookRide;
     var bCancel = document.getElementById("btn-cancel-ride");
     if (bCancel) bCancel.onclick = function () {
-      if (!state.activeRide || bCancel.disabled) return;
+      if (!state.activeRide || bCancel.disabled || state.cancelling) return;
+      var targetId = state.activeRide.id;
       openCancelModal("customer", async function (reason) {
+        if (state.cancelling) return;
+        state.cancelling = true;
         bCancel.disabled = true;
         bCancel.textContent = "Cancelling...";
-        clearInterval(state.ridePollTimer);
-        var cur = await sb.from("rides").select("status").eq("id", state.activeRide.id).maybeSingle();
-        if (cur.data && (cur.data.status === "started" || cur.data.status === "completed")) {
-          bCancel.disabled = false; bCancel.textContent = "Cancel Ride";
-          toast("Ride already started — cannot cancel after OTP!");
-          return;
+        try {
+          // Immediately bump session & tear down realtime/poll BEFORE awaiting so nothing resurrects this ride
+          state.rideSessionSeq += 1;
+          if (state.ridePollTimer) { clearInterval(state.ridePollTimer); state.ridePollTimer = null; }
+          clearChannels();
+          var res = await sb.from("rides")
+            .update({ status: "cancelled", cancel_reason: reason, cancelled_by: "customer" })
+            .eq("id", targetId)
+            .in("status", ["searching", "accepted", "arrived"])
+            .select("*")
+            .maybeSingle();
+          if (res.error) {
+            var em = String(res.error.message || "");
+            if (em.indexOf("cancel_reason") !== -1 || em.indexOf("cancelled_by") !== -1 || res.error.code === "42703") {
+              res = await sb.from("rides")
+                .update({ status: "cancelled" })
+                .eq("id", targetId)
+                .in("status", ["searching", "accepted", "arrived"])
+                .select("*")
+                .maybeSingle();
+            }
+          }
+          if (res.error) {
+            toast(res.error.message || "Cancel failed");
+            subscribeCustomerRide(targetId);
+            return;
+          }
+          if (!res.data) {
+            var cur = await sb.from("rides").select("*").eq("id", targetId).maybeSingle();
+            if (cur.data && cur.data.status !== "cancelled") {
+              state.activeRide = cur.data;
+              subscribeCustomerRide(targetId);
+              toast(cur.data.status === "started" ? "Ride already started — cannot cancel after OTP!" : "Ride status updated.");
+              render();
+              return;
+            }
+          }
+          state.activeRide = null;
+          state.assignedOwner = null;
+          state.ownerStats = null;
+          state.chatMsgs = [];
+          toast("Ride cancelled.");
+          render();
+        } finally {
+          state.cancelling = false;
         }
-        var res = await sb.from("rides").update({ status: "cancelled", cancel_reason: reason, cancelled_by: "customer" }).eq("id", state.activeRide.id);
-        if (res.error) {
-          var fb = await sb.from("rides").update({ status: "cancelled" }).eq("id", state.activeRide.id);
-          if (fb.error) { bCancel.disabled = false; bCancel.textContent = "Cancel Ride"; toast(fb.error.message || "Cancel failed"); return; }
-        }
-        state.activeRide = null; state.assignedOwner = null; state.ownerStats = null;
-        toast("Ride cancelled.");
-        render();
       });
     };
     var bNew = document.getElementById("btn-new-ride");
@@ -1849,7 +1914,7 @@
       b.onclick = function () {
         stopRingtone();
         var rid = b.getAttribute("data-reject");
-        if (state.rejectedIds.indexOf(rid) === -1) state.rejectedIds.push(rid);
+        persistRejectedId(rid);
         toast("Ride skipped.");
         render();
       };
@@ -1928,24 +1993,40 @@
     };
     var bCapCancel = document.getElementById("btn-cap-cancel-ride");
     if (bCapCancel) bCapCancel.onclick = function () {
-      if (!state.activeRide) return;
+      if (!state.activeRide || state.cancelling) return;
+      var targetId = state.activeRide.id;
       openCancelModal("rider", async function (reason) {
-        var res = await sb.from("rides").update({ status: "cancelled", cancel_reason: reason, cancelled_by: "rider" }).eq("id", state.activeRide.id).in("status", ["accepted", "arrived"]);
-        if (res.error) { toast(res.error.message); return; }
-        state.activeRide = null; state.captainCustomer = null; state.showCapQr = false;
-        toast("Ride cancelled: " + reason);
-        await loadCaptainData(); render();
+        if (state.cancelling) return;
+        state.cancelling = true;
+        try {
+          var res = await sb.from("rides")
+            .update({ status: "cancelled", cancel_reason: reason, cancelled_by: "rider" })
+            .eq("id", targetId)
+            .in("status", ["accepted", "arrived"])
+            .select("*")
+            .maybeSingle();
+          if (res.error) { toast(res.error.message); return; }
+          state.activeRide = null; state.captainCustomer = null; state.showCapQr = false; state.chatSubRideId = null;
+          toast("Ride cancelled: " + reason);
+          await loadCaptainData(); render();
+        } finally {
+          state.cancelling = false;
+        }
       });
     };
     var bCompCash = document.getElementById("btn-complete-cash");
     if (bCompCash) bCompCash.onclick = async function () {
+      if (!state.activeRide || bCompCash.disabled) return;
+      bCompCash.disabled = true;
       var doneId = state.activeRide.id;
       var bookedKm = Number(state.activeRide.distance_km || 0);
       var origFare = Number(state.activeRide.fare_amount || 0);
       var amt = origFare;
       var actualKm = bookedKm;
-      if (state.profile && state.profile.last_lat && state.profile.last_lng && state.activeRide.pickup_lat && state.activeRide.pickup_lng) {
-        var drv = crwoEta(state.activeRide.pickup_lat, state.activeRide.pickup_lng, state.profile.last_lat, state.profile.last_lng, state.activeRide.vehicle_type);
+      var rLat = state.capGps ? state.capGps.lat : (state.profile ? state.profile.current_lat : null);
+      var rLng = state.capGps ? state.capGps.lng : (state.profile ? state.profile.current_lng : null);
+      if (rLat != null && rLng != null && state.activeRide.pickup_lat && state.activeRide.pickup_lng) {
+        var drv = crwoEta(state.activeRide.pickup_lat, state.activeRide.pickup_lng, rLat, rLng, state.activeRide.vehicle_type);
         if (drv && drv.km > 0 && bookedKm > 0 && drv.km < bookedKm * 0.85) {
           var rc = (state.rateCards && state.rateCards[state.activeRide.vehicle_type]) || { base_fare: 20, per_km_rate: 10, min_fare: 25 };
           var newFare = Math.max(Number(rc.min_fare || 25), Math.round(Number(rc.base_fare || 20) + drv.km * Number(rc.per_km_rate || 10)));
@@ -1954,8 +2035,8 @@
         }
       }
       var res = await sb.from("rides").update({ status: "completed", completed_at: new Date().toISOString(), actual_distance_km: actualKm, original_fare_amount: origFare, fare_amount: amt }).eq("id", doneId);
-      if (res.error) { toast(res.error.message); return; }
-      state.activeRide = null; state.captainCustomer = null; state.showCapQr = false; state.lastCollected = { amount: amt, method: "Cash / UPI" };
+      if (res.error) { bCompCash.disabled = false; toast(res.error.message); return; }
+      state.activeRide = null; state.captainCustomer = null; state.showCapQr = false; state.chatSubRideId = null; state.lastCollected = { amount: amt, method: "Cash / UPI" };
       var prNew = await sb.from("profiles").select("*").eq("id", state.profile.id).maybeSingle();
       if (prNew.data) state.profile = prNew.data;
       await loadCaptainData(); render();
@@ -2328,43 +2409,83 @@
   }
 
   async function handleBookRide() {
-    if (!state.profile || !state.pickup || !state.drop || !state.routeInfo) return;
+    if (!state.profile || !state.pickup || !state.drop || !state.routeInfo || state.bookingBusy) return;
     var isP = state.serviceMode === "parcel";
     if (isP && (!String(state.receiverName || "").trim() || !String(state.receiverPhone || "").trim())) {
       toast("Enter Receiver Name & Phone Number for Parcel!");
       return;
     }
-    var wt = isP ? Number(state.parcelWeightKg || 0) : 0;
-    var fareAmt = isP
-      ? (function () {
-          var c = state.parcelRateCards[state.selectedVehicle] || state.parcelRateCards.bike;
-          return Math.max(Number(c.min_fare || 0), Math.round(Number(c.base_fare || 0) + state.routeInfo.km * Number(c.per_km_rate || 0) + wt * Number(c.per_kg_rate || 0)));
-        })()
-      : calcFare(state.routeInfo.km, state.selectedVehicle);
-    var otp = String(Math.floor(1000 + Math.random() * 9000));
-    var dropOtp = isP ? String(Math.floor(1000 + Math.random() * 9000)) : null;
-    var r = await sb.from("rides").insert({
-      customer_id: state.profile.id, vehicle_type: state.selectedVehicle,
-      service_type: isP ? "parcel" : "ride",
-      receiver_name: isP ? String(state.receiverName || "").trim() : null,
-      receiver_phone: isP ? String(state.receiverPhone || "").trim() : null,
-      parcel_weight_kg: isP ? wt : 0,
-      pickup_address: state.pickup.address, pickup_lat: state.pickup.lat, pickup_lng: state.pickup.lng,
-      drop_address: state.drop.address, drop_lat: state.drop.lat, drop_lng: state.drop.lng,
-      distance_km: state.routeInfo.km, fare_amount: fareAmt,
-      company_commission: 0, otp_code: otp, drop_otp_code: dropOtp, status: "searching"
-    }).select("*").single();
-    if (r.error) {
-      r = await sb.from("rides").insert({
+    state.bookingBusy = true;
+    var bBtn = document.getElementById("btn-book");
+    if (bBtn) { bBtn.disabled = true; bBtn.textContent = "Booking..."; }
+    try {
+      // Check if customer already has an active ride (prevent duplicates)
+      var ex = await sb.from("rides").select("*")
+        .eq("customer_id", state.profile.id)
+        .in("status", ["searching", "accepted", "arrived", "started"])
+        .order("created_at", { ascending: false })
+        .limit(1)
+        .maybeSingle();
+      if (ex.data) {
+        state.activeRide = ex.data;
+        toast("You already have an active ride.");
+        subscribeCustomerRide(ex.data.id);
+        render();
+        return;
+      }
+      var wt = isP ? Number(state.parcelWeightKg || 0) : 0;
+      var fareAmt = isP
+        ? (function () {
+            var c = state.parcelRateCards[state.selectedVehicle] || state.parcelRateCards.bike;
+            return Math.max(Number(c.min_fare || 0), Math.round(Number(c.base_fare || 0) + state.routeInfo.km * Number(c.per_km_rate || 0) + wt * Number(c.per_kg_rate || 0)));
+          })()
+        : calcFare(state.routeInfo.km, state.selectedVehicle);
+      var otp = String(Math.floor(1000 + Math.random() * 9000));
+      var dropOtp = isP ? String(Math.floor(1000 + Math.random() * 9000)) : null;
+      var r = await sb.from("rides").insert({
         customer_id: state.profile.id, vehicle_type: state.selectedVehicle,
+        service_type: isP ? "parcel" : "ride",
+        receiver_name: isP ? String(state.receiverName || "").trim() : null,
+        receiver_phone: isP ? String(state.receiverPhone || "").trim() : null,
+        parcel_weight_kg: isP ? wt : 0,
         pickup_address: state.pickup.address, pickup_lat: state.pickup.lat, pickup_lng: state.pickup.lng,
         drop_address: state.drop.address, drop_lat: state.drop.lat, drop_lng: state.drop.lng,
         distance_km: state.routeInfo.km, fare_amount: fareAmt,
-        company_commission: 0, otp_code: otp, status: "searching"
+        company_commission: 0, otp_code: otp, drop_otp_code: dropOtp, status: "searching"
       }).select("*").single();
+      if (r.error) {
+        if (r.error.code === "23505") {
+          var dup = await sb.from("rides").select("*")
+            .eq("customer_id", state.profile.id)
+            .in("status", ["searching", "accepted", "arrived", "started"])
+            .order("created_at", { ascending: false })
+            .limit(1)
+            .maybeSingle();
+          if (dup.data) {
+            state.activeRide = dup.data;
+            subscribeCustomerRide(dup.data.id);
+            render();
+            return;
+          }
+        }
+        var em = String(r.error.message || "");
+        if (r.error.code === "42703" || em.indexOf("service_type") !== -1 || em.indexOf("drop_otp_code") !== -1) {
+          r = await sb.from("rides").insert({
+            customer_id: state.profile.id, vehicle_type: state.selectedVehicle,
+            pickup_address: state.pickup.address, pickup_lat: state.pickup.lat, pickup_lng: state.pickup.lng,
+            drop_address: state.drop.address, drop_lat: state.drop.lat, drop_lng: state.drop.lng,
+            distance_km: state.routeInfo.km, fare_amount: fareAmt,
+            company_commission: 0, otp_code: otp, status: "searching"
+          }).select("*").single();
+        }
+      }
+      if (r.error) { toast(r.error.message); render(); return; }
+      state.activeRide = r.data;
+      subscribeCustomerRide(r.data.id);
+      render();
+    } finally {
+      state.bookingBusy = false;
     }
-    if (r.error) { toast(r.error.message); return; }
-    state.activeRide = r.data; subscribeCustomerRide(r.data.id); render();
   }
 
   async function handleSendChat(e) {
@@ -2529,14 +2650,18 @@
   async function loadChat(rideId) {
     var m = await sb.from("ride_messages").select("*").eq("ride_id", rideId).order("created_at", { ascending: true });
     state.chatMsgs = m.data || [];
-    var ch = sb.channel("chat-" + rideId).on("postgres_changes", { event: "INSERT", schema: "public", table: "ride_messages", filter: "ride_id=eq." + rideId }, function (pl) {
+    if (state.chatSubRideId === rideId) return;
+    state.chatSubRideId = rideId;
+    var ch = sb.channel("chat-" + rideId + "-" + state.rideSessionSeq).on("postgres_changes", { event: "INSERT", schema: "public", table: "ride_messages", filter: "ride_id=eq." + rideId }, function (pl) {
       if (!state.chatMsgs.some(function (x) { return x.id === pl.new.id; })) { state.chatMsgs.push(pl.new); render(); }
     }).subscribe();
     state.activeChannels.push(ch);
   }
 
   function subscribeOwnerLive(riderId) {
-    var ch = sb.channel("owner-gps-" + riderId).on("postgres_changes", { event: "UPDATE", schema: "public", table: "profiles", filter: "id=eq." + riderId }, function (pl) {
+    if (!riderId || state.ownerLiveSubId === riderId) return;
+    state.ownerLiveSubId = riderId;
+    var ch = sb.channel("owner-gps-" + riderId + "-" + state.rideSessionSeq).on("postgres_changes", { event: "UPDATE", schema: "public", table: "profiles", filter: "id=eq." + riderId }, function (pl) {
       state.assignedOwner = pl.new;
       updateRiderMarkerOnly();
     }).subscribe();
@@ -2544,51 +2669,84 @@
   }
 
   function subscribeCustomerRide(rideId) {
-    clearInterval(state.ridePollTimer);
-    var ch = sb.channel("cust-ride-" + rideId).on("postgres_changes", { event: "UPDATE", schema: "public", table: "rides", filter: "id=eq." + rideId }, async function (pl) {
+    var mySeq = ++state.rideSessionSeq;
+    if (state.ridePollTimer) { clearInterval(state.ridePollTimer); state.ridePollTimer = null; }
+    var ch = sb.channel("cust-ride-" + rideId + "-" + mySeq).on("postgres_changes", { event: "UPDATE", schema: "public", table: "rides", filter: "id=eq." + rideId }, async function (pl) {
+      if (mySeq !== state.rideSessionSeq || !pl.new) return;
+      if (pl.new.status === "cancelled") {
+        clearChannels();
+        state.activeRide = null; state.assignedOwner = null; state.ownerStats = null; state.chatMsgs = [];
+        toast("Ride was cancelled.");
+        render();
+        return;
+      }
       state.activeRide = pl.new;
       if (pl.new.rider_id) {
         var o = await sb.from("profiles").select("*").eq("id", pl.new.rider_id).maybeSingle();
+        if (mySeq !== state.rideSessionSeq) return;
         state.assignedOwner = o.data;
-        if (!state.ownerStats) { sb.from('rides').select('id').eq('rider_id', pl.new.rider_id).eq('status', 'completed').limit(200).then(function (cr) { var ids = (cr.data || []).map(function (x) { return x.id; }); if (!ids.length) { state.ownerStats = { avg: 0, count: 0, completed: 0 }; render(); return; } sb.from('ride_messages').select('message').in('ride_id', ids.slice(0, 100)).neq('sender_id', pl.new.rider_id).like('message', '__CRWO_RATING__:%').then(function (rm) { var vals = (rm.data || []).map(function (x) { return Number(String(x.message).split(':')[1]); }).filter(function (n) { return n >= 1 && n <= 5; }); var c = vals.length; state.ownerStats = { avg: c ? vals.reduce(function(a,b){return a+b;},0)/c : 0, count: c, completed: ids.length }; render(); }); }); }
+        if (!state.ownerStats) { sb.from('rides').select('id').eq('rider_id', pl.new.rider_id).eq('status', 'completed').limit(200).then(function (cr) { if (mySeq !== state.rideSessionSeq) return; var ids = (cr.data || []).map(function (x) { return x.id; }); if (!ids.length) { state.ownerStats = { avg: 0, count: 0, completed: 0 }; render(); return; } sb.from('ride_messages').select('message').in('ride_id', ids.slice(0, 100)).neq('sender_id', pl.new.rider_id).like('message', '__CRWO_RATING__:%').then(function (rm) { if (mySeq !== state.rideSessionSeq) return; var vals = (rm.data || []).map(function (x) { return Number(String(x.message).split(':')[1]); }).filter(function (n) { return n >= 1 && n <= 5; }); var c = vals.length; state.ownerStats = { avg: c ? vals.reduce(function(a,b){return a+b;},0)/c : 0, count: c, completed: ids.length }; render(); }); }); }
         subscribeOwnerLive(pl.new.rider_id);
         await loadChat(rideId);
+      }
+      if (pl.new.status === "completed" && state.lastCompletedTimerRideId !== rideId) {
+        state.lastCompletedTimerRideId = rideId;
+        if (state.ridePollTimer) { clearInterval(state.ridePollTimer); state.ridePollTimer = null; }
+        setTimeout(function () {
+          if (state.activeRide && state.activeRide.id === rideId && state.activeRide.status === "completed") {
+            clearChannels();
+            state.activeRide = null; state.assignedOwner = null; state.ownerStats = null; state.drop = null; state.routeInfo = null;
+            render();
+          }
+        }, 6000);
       }
       render();
     }).subscribe();
     state.activeChannels.push(ch);
 
     state.ridePollTimer = setInterval(async function () {
-      if (!state.activeRide || state.activeRide.id !== rideId || state.route !== "/ride") {
-        clearInterval(state.ridePollTimer);
+      if (mySeq !== state.rideSessionSeq || !state.activeRide || state.activeRide.id !== rideId || state.route !== "/ride") {
+        if (state.ridePollTimer) { clearInterval(state.ridePollTimer); state.ridePollTimer = null; }
         return;
       }
       var prevStatus = state.activeRide.status;
       var prevRider = state.activeRide.rider_id;
       var rr = await sb.from("rides").select("*").eq("id", rideId).maybeSingle();
+      if (mySeq !== state.rideSessionSeq) return;
       var changed = false;
       if (rr.data) {
+        if (rr.data.status === "cancelled") {
+          clearChannels();
+          state.activeRide = null; state.assignedOwner = null; state.ownerStats = null; state.chatMsgs = [];
+          toast("Ride was cancelled.");
+          render();
+          return;
+        }
         if (rr.data.status !== prevStatus || rr.data.rider_id !== prevRider) changed = true;
         state.activeRide = rr.data;
         if (rr.data.rider_id) {
           var ow = await sb.from("profiles").select("*").eq("id", rr.data.rider_id).maybeSingle();
+          if (mySeq !== state.rideSessionSeq) return;
           if (ow.data) {
             state.assignedOwner = ow.data;
             updateRiderMarkerOnly();
           }
           var ms = await sb.from("ride_messages").select("*").eq("ride_id", rideId).order("created_at", { ascending: true });
+          if (mySeq !== state.rideSessionSeq) return;
           if (ms.data && ms.data.length !== state.chatMsgs.length) {
             state.chatMsgs = ms.data;
             changed = true;
           }
         }
-        if (rr.data.status === "completed" || rr.data.status === "cancelled") {
-          clearInterval(state.ridePollTimer);
+        if (rr.data.status === "completed") {
+          if (state.ridePollTimer) { clearInterval(state.ridePollTimer); state.ridePollTimer = null; }
           changed = true;
-          if (rr.data.status === "completed") {
+          if (state.lastCompletedTimerRideId !== rideId) {
+            state.lastCompletedTimerRideId = rideId;
             setTimeout(function () {
               if (state.activeRide && state.activeRide.id === rideId && state.activeRide.status === "completed") {
-                state.activeRide = null; state.assignedOwner = null; state.drop = null; state.routeInfo = null;
+                clearChannels();
+                state.activeRide = null; state.assignedOwner = null; state.ownerStats = null; state.drop = null; state.routeInfo = null;
                 render();
               }
             }, 6000);
@@ -2632,10 +2790,11 @@
         ? state.incomingRides.filter(function (ir) {
             var s = (nowW2 - new Date(ir.created_at).getTime()) / 1000;
             var maxK = (!isFinite(s) || s < 15) ? 1.5 : (s < 30 ? 3.0 : 5.0);
-            return state.rejectedIds.indexOf(ir.id) === -1 && haversineKm(cLat, cLng, ir.pickup_lat, ir.pickup_lng) <= maxK;
+            return state.rejectedIds.indexOf(ir.id) === -1 && matchesServiceMode(ir, state.profile) && haversineKm(cLat, cLng, ir.pickup_lat, ir.pickup_lng) <= maxK;
           })
         : [];
-      if (state.profile.is_online && !state.activeRide && vis.length > 0 && vis[0].id !== state.lastRungRideId) {
+      if (state.profile.is_online && !state.activeRide && vis.length > 0 && !state.rungRideIds[vis[0].id]) {
+        state.rungRideIds[vis[0].id] = true;
         state.lastRungRideId = vis[0].id;
         playBeep();
       }
@@ -3090,7 +3249,7 @@
         state.activeChannels.push(rc);
         clearInterval(state.capPollTimer);
         state.capPollTimer = setInterval(function () {
-          if (state.route !== "/captain" || !state.profile || !state.profile.is_online) return;
+          if (state.route !== "/captain" || !state.profile || (!state.profile.is_online && !state.activeRide)) return;
           var prevKey = (state.incomingRides || []).map(function (x) { return x.id; }).join(",") + "|" + (state.activeRide ? state.activeRide.id + ":" + state.activeRide.status : "");
           loadCaptainData().then(function () {
             var nextKey = (state.incomingRides || []).map(function (x) { return x.id; }).join(",") + "|" + (state.activeRide ? state.activeRide.id + ":" + state.activeRide.status : "");

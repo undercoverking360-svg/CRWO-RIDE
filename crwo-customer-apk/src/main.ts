@@ -108,6 +108,10 @@ const state = {
   authLoaded: false,
   authMode: "signin" as "signin" | "signup",
   authBusy: false,
+  bookingBusy: false,
+  cancelling: false,
+  rideSessionSeq: 0,
+  lastCompletedTimerRideId: null as string | null,
   profile: null as any,
   rateCards: {
     bike: { vehicle_type: "bike", base_fare: 15, per_km_rate: 6, min_fare: 20 },
@@ -1007,8 +1011,8 @@ function mainTabsHtml(): string {
           })
           .join("")}
       </div>
-      <button id="btn-book" type="button" ${!state.pickup || !state.drop || !state.routeInfo ? "disabled" : ""} class="w-full rounded-2xl bg-emerald-500 py-4 text-base font-black text-slate-950 shadow-xl disabled:opacity-50">
-        ${state.routeInfo ? `${esc(t.bookBtn)} ${esc(t[state.vehicle])} · ₹${calcFare(km, state.vehicle)}` : esc(t.pickLoc)}
+      <button id="btn-book" type="button" ${!state.pickup || !state.drop || !state.routeInfo || state.bookingBusy ? "disabled" : ""} class="w-full rounded-2xl bg-emerald-500 py-4 text-base font-black text-slate-950 shadow-xl disabled:opacity-50">
+        ${state.bookingBusy ? "Booking..." : state.routeInfo ? `${esc(t.bookBtn)} ${esc(t[state.vehicle])} · ₹${calcFare(km, state.vehicle)}` : esc(t.pickLoc)}
       </button>
     </div>
   `;
@@ -1172,34 +1176,65 @@ function bindEvents() {
   const bc = document.getElementById("btn-cancel-ride") as HTMLButtonElement | null;
   if (bc) {
     bc.onclick = async () => {
-      if (!state.activeRide || bc.disabled) return;
+      if (!state.activeRide || bc.disabled || state.cancelling) return;
+      const targetId = state.activeRide.id;
+      state.cancelling = true;
       bc.disabled = true;
       bc.textContent = "Cancelling...";
-      if (state.ridePoll) clearInterval(state.ridePoll);
-      const res = await sb
-        .from("rides")
-        .update({ status: "cancelled" })
-        .eq("id", state.activeRide.id)
-        .in("status", ["searching", "accepted", "arrived"])
-        .select("*")
-        .maybeSingle();
-      if (res.error) {
-        bc.disabled = false;
-        bc.textContent = tr().cancel;
-        toast(res.error.message);
-        return;
+      // Tear down poll & realtime BEFORE awaiting DB update so stale callbacks never resurrect this ride
+      state.rideSessionSeq += 1;
+      clearRideSubscriptions();
+      try {
+        let res = await sb
+          .from("rides")
+          .update({
+            status: "cancelled",
+            cancel_reason: "Cancelled by customer",
+            cancelled_by: "customer",
+          })
+          .eq("id", targetId)
+          .in("status", ["searching", "accepted", "arrived"])
+          .select("*")
+          .maybeSingle();
+        if (res.error) {
+          const em = String(res.error.message || "");
+          if (em.includes("cancel_reason") || em.includes("cancelled_by") || res.error.code === "42703") {
+            res = await sb
+              .from("rides")
+              .update({ status: "cancelled" })
+              .eq("id", targetId)
+              .in("status", ["searching", "accepted", "arrived"])
+              .select("*")
+              .maybeSingle();
+          }
+        }
+        if (res.error) {
+          bc.disabled = false;
+          bc.textContent = tr().cancel;
+          subscribeRide(targetId);
+          toast(res.error.message);
+          return;
+        }
+        if (!res.data) {
+          const latest = await sb.from("rides").select("*").eq("id", targetId).maybeSingle();
+          if (latest.data && latest.data.status !== "cancelled") {
+            state.activeRide = latest.data;
+            subscribeRide(targetId);
+            toast(latest.data.status === "started" ? "Ride already started — cannot cancel!" : "Ride status updated.");
+            render();
+            return;
+          }
+        }
+        state.activeRide = null;
+        state.assignedOwner = null;
+        state.ownerStats = null;
+        state.chatMsgs = [];
+        toast("Ride cancelled.");
+        render();
+        void loadExtras();
+      } finally {
+        state.cancelling = false;
       }
-      if (!res.data) {
-        const latest = await sb.from("rides").select("*").eq("id", state.activeRide.id).maybeSingle();
-        if (latest.data) await handleRideUpdate(latest.data);
-        toast("Ride already started — cannot cancel!");
-        return;
-      }
-      state.activeRide = null;
-      state.assignedOwner = null;
-      toast("Ride cancelled.");
-      await loadExtras();
-      render();
     };
   }
 
@@ -1461,76 +1496,145 @@ async function handleAuth(e: Event) {
   }
 }
 
+function clearRideSubscriptions() {
+  if (state.ridePoll) {
+    clearInterval(state.ridePoll);
+    state.ridePoll = null;
+  }
+  while (state.channels.length) {
+    const ch = state.channels.pop();
+    if (ch) {
+      try {
+        void sb.removeChannel(ch);
+      } catch {}
+    }
+  }
+}
+
 async function handleBook() {
-  if (!state.profile || !state.pickup || !state.drop || !state.routeInfo) return;
+  if (!state.profile || !state.pickup || !state.drop || !state.routeInfo || state.bookingBusy) return;
+  state.bookingBusy = true;
+  const bb = document.getElementById("btn-book") as HTMLButtonElement | null;
+  if (bb) {
+    bb.disabled = true;
+    bb.textContent = "Booking...";
+  }
   try {
-    const vchk = await sb.rpc("is_app_version_allowed", { p_app_key: "customer", p_version: APP_VERSION });
-    if (vchk.data === false) {
-      await checkAppUpdate();
+    try {
+      const vchk = await sb.rpc("is_app_version_allowed", { p_app_key: "customer", p_version: APP_VERSION });
+      if (vchk.data === false) {
+        await checkAppUpdate();
+        return;
+      }
+    } catch {}
+    // Check if an active ride already exists (prevent duplicate rides)
+    const ex = await sb
+      .from("rides")
+      .select("*")
+      .eq("customer_id", state.profile.id)
+      .in("status", ["searching", "accepted", "arrived", "started"])
+      .order("created_at", { ascending: false })
+      .limit(1)
+      .maybeSingle();
+    if (ex.data) {
+      state.activeRide = ex.data;
+      state.lastNotifiedStatus = ex.data.status;
+      subscribeRide(ex.data.id);
+      toast("You already have an active ride.");
+      render();
       return;
     }
-  } catch {}
-  const fare = calcFare(state.routeInfo.km, state.vehicle);
-  const otp = String(Math.floor(1000 + Math.random() * 9000));
-  const r = await sb
-    .from("rides")
-    .insert({
-      customer_id: state.profile.id,
-      vehicle_type: state.vehicle,
-      pickup_address: state.pickup.address,
-      pickup_lat: state.pickup.lat,
-      pickup_lng: state.pickup.lng,
-      drop_address: state.drop.address,
-      drop_lat: state.drop.lat,
-      drop_lng: state.drop.lng,
-      distance_km: state.routeInfo.km,
-      fare_amount: fare,
-      company_commission: 0,
-      otp_code: otp,
-      status: "searching",
-    })
-    .select("*")
-    .single();
-  if (r.error) {
-    toast(r.error.message);
-    return;
+    const fare = calcFare(state.routeInfo.km, state.vehicle);
+    const otp = String(Math.floor(1000 + Math.random() * 9000));
+    const r = await sb
+      .from("rides")
+      .insert({
+        customer_id: state.profile.id,
+        vehicle_type: state.vehicle,
+        pickup_address: state.pickup.address,
+        pickup_lat: state.pickup.lat,
+        pickup_lng: state.pickup.lng,
+        drop_address: state.drop.address,
+        drop_lat: state.drop.lat,
+        drop_lng: state.drop.lng,
+        distance_km: state.routeInfo.km,
+        fare_amount: fare,
+        company_commission: 0,
+        otp_code: otp,
+        status: "searching",
+      })
+      .select("*")
+      .single();
+    if (r.error) {
+      if (r.error.code === "23505") {
+        const dup = await sb
+          .from("rides")
+          .select("*")
+          .eq("customer_id", state.profile.id)
+          .in("status", ["searching", "accepted", "arrived", "started"])
+          .order("created_at", { ascending: false })
+          .limit(1)
+          .maybeSingle();
+        if (dup.data) {
+          state.activeRide = dup.data;
+          state.lastNotifiedStatus = dup.data.status;
+          subscribeRide(dup.data.id);
+          render();
+          return;
+        }
+      }
+      toast(r.error.message);
+      render();
+      return;
+    }
+    state.activeRide = r.data;
+    state.lastNotifiedStatus = "searching";
+    subscribeRide(r.data.id);
+    render();
+  } finally {
+    state.bookingBusy = false;
   }
-  state.activeRide = r.data;
-  state.lastNotifiedStatus = "searching";
-  subscribeRide(r.data.id);
-  render();
 }
 
 function subscribeRide(rideId: string) {
-  if (state.ridePoll) clearInterval(state.ridePoll);
+  clearRideSubscriptions();
+  const mySeq = ++state.rideSessionSeq;
   const ch = sb
-    .channel(`apk-ride-${rideId}`)
+    .channel(`apk-ride-${rideId}-${mySeq}`)
     .on("postgres_changes", { event: "UPDATE", schema: "public", table: "rides", filter: `id=eq.${rideId}` }, (pl) => {
-      void handleRideUpdate(pl.new);
+      if (mySeq !== state.rideSessionSeq) return;
+      void handleRideUpdate(pl.new, mySeq);
     })
     .subscribe();
   state.channels.push(ch);
 
   state.ridePoll = setInterval(async () => {
-    if (!state.activeRide || state.activeRide.id !== rideId) {
-      if (state.ridePoll) clearInterval(state.ridePoll);
+    if (mySeq !== state.rideSessionSeq || !state.activeRide || state.activeRide.id !== rideId) {
+      if (state.ridePoll) {
+        clearInterval(state.ridePoll);
+        state.ridePoll = null;
+      }
       return;
     }
     const rr = await sb.from("rides").select("*").eq("id", rideId).maybeSingle();
-    if (rr.data) await handleRideUpdate(rr.data);
+    if (mySeq !== state.rideSessionSeq) return;
+    if (rr.data) await handleRideUpdate(rr.data, mySeq);
   }, 2500);
 }
 
-async function handleRideUpdate(latest: any) {
+async function handleRideUpdate(latest: any, seq?: number) {
+  if (seq !== undefined && seq !== state.rideSessionSeq) return;
   if (latest.status === "cancelled") {
-    if (state.ridePoll) clearInterval(state.ridePoll);
+    state.rideSessionSeq += 1;
+    clearRideSubscriptions();
     state.activeRide = null;
     state.assignedOwner = null;
+    state.ownerStats = null;
     state.chatMsgs = [];
     void notifyNative("Ride Cancelled", "This ride was cancelled.");
     toast("Ride was cancelled.");
-    await loadExtras();
     render();
+    void loadExtras();
     return;
   }
   const prev = state.activeRide?.status ?? null;
@@ -1587,13 +1691,15 @@ async function handleRideUpdate(latest: any) {
       }
     }
   }
-  if (latest.status === "completed" || latest.status === "cancelled") {
-    if (state.ridePoll) clearInterval(state.ridePoll);
-    if (latest.status === "completed") {
+  if (latest.status === "completed") {
+    clearRideSubscriptions();
+    if (state.lastCompletedTimerRideId !== latest.id) {
+      state.lastCompletedTimerRideId = latest.id;
       setTimeout(() => {
         if (state.activeRide && state.activeRide.id === latest.id && state.activeRide.status === "completed") {
           state.activeRide = null;
           state.assignedOwner = null;
+          state.ownerStats = null;
           state.drop = null;
           state.routeInfo = null;
           render();

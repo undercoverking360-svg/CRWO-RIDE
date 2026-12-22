@@ -80,12 +80,55 @@ export default function CaptainPage() {
   const [showQrPanel, setShowQrPanel] = useState(false);
   const [showLimitPopup, setShowLimitPopup] = useState(false);
   const [lastCollected, setLastCollected] = useState<{ amount: number; method: "Cash" | "UPI" } | null>(null);
-  const [rejectedIds, setRejectedIds] = useState<string[]>([]);
+  const [rejectedIds, setRejectedIds] = useState<string[]>(() => {
+    if (typeof window === "undefined") return [];
+    try {
+      const raw = localStorage.getItem("crwo_rejected_ids");
+      const arr = raw ? JSON.parse(raw) : [];
+      return Array.isArray(arr) ? arr.slice(-200) : [];
+    } catch {
+      return [];
+    }
+  });
 
   const soundRef = useRef(soundEnabled);
+  const activeRideRef = useRef<Ride | null>(activeRide);
+  const rejectedIdsRef = useRef<string[]>(rejectedIds);
+  const rungIdsRef = useRef<Set<string>>(new Set());
+  const profileRef = useRef<Profile | null>(profile);
   useEffect(() => {
     soundRef.current = soundEnabled;
   }, [soundEnabled]);
+  useEffect(() => {
+    activeRideRef.current = activeRide;
+  }, [activeRide]);
+  useEffect(() => {
+    rejectedIdsRef.current = rejectedIds;
+    if (typeof window !== "undefined") {
+      try {
+        localStorage.setItem("crwo_rejected_ids", JSON.stringify(rejectedIds.slice(-200)));
+      } catch {}
+    }
+  }, [rejectedIds]);
+  useEffect(() => {
+    profileRef.current = profile;
+  }, [profile]);
+
+  const matchesServiceMode = useCallback((ride: Ride & { service_type?: string | null }, prof: Profile | null) => {
+    if (!prof) return true;
+    const p = prof as Profile & {
+      mode_ride?: boolean;
+      mode_parcel?: boolean;
+      mode_food?: boolean;
+      mode_grocery?: boolean;
+    };
+    const st = String(ride.service_type || "ride").toLowerCase();
+    if (st === "parcel" && p.mode_parcel === false) return false;
+    if (st === "food" && p.mode_food === false) return false;
+    if (st === "grocery" && p.mode_grocery === false) return false;
+    if ((st === "ride" || !ride.service_type) && p.mode_ride === false) return false;
+    return true;
+  }, []);
 
   useEffect(() => {
     const unlock = () => {
@@ -256,7 +299,7 @@ export default function CaptainPage() {
     };
   }, [loadCustomer, loadIncomingRides, loadKyc, loadStats]);
 
-  // Listen to profile & rider_kyc changes in real time
+  // Listen to profile & rider_kyc changes in real time (single deduplicated channel)
   const profileId = profile?.id;
   useEffect(() => {
     if (!profileId || !isSupabaseConfigured) return;
@@ -272,7 +315,19 @@ export default function CaptainPage() {
           filter: `id=eq.${profileId}`,
         },
         (payload) => {
-          setProfile(payload.new as Profile);
+          if (payload.new) {
+            const nextP = payload.new as Profile;
+            setProfile(nextP);
+            if (
+              nextP.billing_enabled &&
+              (nextP.plan_type ?? "commission_2pct") === "commission_2pct" &&
+              Number(nextP.maintenance_due_balance ?? 0) > 99
+            ) {
+              stopIncomingBellRingtone();
+              setIncomingRides([]);
+              setShowLimitPopup(true);
+            }
+          }
         }
       )
       .on(
@@ -364,17 +419,26 @@ export default function CaptainPage() {
         },
         (payload) => {
           if (payload.eventType === "INSERT") {
-            const newRide = payload.new as Ride;
+            const newRide = payload.new as Ride & { service_type?: string | null };
             if (
               newRide.status === "searching" &&
-              newRide.vehicle_type === vehicleType
+              newRide.vehicle_type === vehicleType &&
+              !rejectedIdsRef.current.includes(newRide.id) &&
+              matchesServiceMode(newRide, profileRef.current)
             ) {
               setIncomingRides((prev) =>
                 prev.some((r) => r.id === newRide.id)
                   ? prev
                   : [newRide, ...prev]
               );
-              if (soundRef.current && isOnline && isVerified) {
+              if (
+                soundRef.current &&
+                isOnline &&
+                isVerified &&
+                !activeRideRef.current &&
+                !rungIdsRef.current.has(newRide.id)
+              ) {
+                rungIdsRef.current.add(newRide.id);
                 startIncomingBellRingtone();
               }
             }
@@ -385,36 +449,50 @@ export default function CaptainPage() {
                 prev.filter((r) => r.id !== updated.id)
               );
             }
-            setActiveRide((curr) =>
-              curr && curr.id === updated.id
-                ? updated.status === "cancelled"
-                  ? null
-                  : updated
-                : curr
-            );
+            setActiveRide((curr) => {
+              if (!curr || curr.id !== updated.id) return curr;
+              if (updated.status === "cancelled") {
+                setCustomerProfile(null);
+                setShowQrPanel(false);
+                setActionError("Customer cancelled the ride.");
+                return null;
+              }
+              return updated;
+            });
+          } else if (payload.eventType === "DELETE") {
+            const removed = payload.old as Partial<Ride>;
+            if (removed?.id) {
+              setIncomingRides((prev) => prev.filter((r) => r.id !== removed.id));
+            }
           }
         }
       )
       .subscribe();
 
     const pollIncoming = setInterval(async () => {
-      if (activeRide?.id) {
+      const currActive = activeRideRef.current;
+      if (currActive?.id) {
         const { data: ar } = await supabase
           .from("rides")
           .select("*")
-          .eq("id", activeRide.id)
+          .eq("id", currActive.id)
           .maybeSingle();
         if (ar) {
           if (ar.status === "cancelled") {
             setActiveRide(null);
             setCustomerProfile(null);
+            setShowQrPanel(false);
             setActionError("Customer cancelled the ride.");
-          } else if (ar.status !== activeRide.status) {
+          } else if (ar.status !== currActive.status) {
             setActiveRide(ar as Ride);
           }
+        } else {
+          setActiveRide(null);
+          setCustomerProfile(null);
+          setShowQrPanel(false);
         }
       }
-      if (!isOnline || !isVerified) return;
+      if (!isOnline || !isVerified || activeRideRef.current) return;
       const { data } = await supabase
         .from("rides")
         .select("*")
@@ -422,13 +500,15 @@ export default function CaptainPage() {
         .eq("vehicle_type", vehicleType)
         .order("created_at", { ascending: false });
       if (data) {
-        setIncomingRides((prev) => {
-          const next = data as Ride[];
-          const prevIds = new Set(prev.map((x) => x.id));
-          const hasNew = next.some((x) => !prevIds.has(x.id));
-          if (hasNew && soundRef.current) startIncomingBellRingtone();
-          return next;
-        });
+        const filtered = (data as (Ride & { service_type?: string | null })[]).filter(
+          (r) => !rejectedIdsRef.current.includes(r.id) && matchesServiceMode(r, profileRef.current)
+        );
+        const hasNewUnrung = filtered.some((x) => !rungIdsRef.current.has(x.id));
+        if (hasNewUnrung && soundRef.current) {
+          filtered.forEach((x) => rungIdsRef.current.add(x.id));
+          startIncomingBellRingtone();
+        }
+        setIncomingRides(filtered);
       }
     }, 3000);
 
@@ -436,7 +516,7 @@ export default function CaptainPage() {
       clearInterval(pollIncoming);
       supabase.removeChannel(channel);
     };
-  }, [vehicleType, isOnline, isVerified]);
+  }, [vehicleType, isOnline, isVerified, matchesServiceMode]);
 
   async function handleToggleOnline() {
     if (!profile || togglingOnline) return;
@@ -1403,7 +1483,7 @@ export default function CaptainPage() {
                     return 5.0;
                   };
                   const nearby = incomingRides
-                    .filter((ride) => !rejectedIds.includes(ride.id))
+                    .filter((ride) => !rejectedIds.includes(ride.id) && matchesServiceMode(ride as Ride & { service_type?: string | null }, profile))
                     .map((ride) => ({
                       ride,
                       pickupAwayKm: approxRoadDistanceKm(
@@ -1442,6 +1522,11 @@ export default function CaptainPage() {
                             <span className="rounded-full border border-sky-500/30 bg-sky-500/15 px-2.5 py-0.5 text-[10px] font-bold text-sky-300">
                               📍 Pickup: {pickupAwayKm} km away
                             </span>
+                            {(ride as Ride & { service_type?: string }).service_type === "parcel" && (
+                              <span className="rounded-full border border-amber-500/40 bg-amber-500/15 px-2.5 py-0.5 text-[10px] font-black uppercase text-amber-300">
+                                📦 PARCEL
+                              </span>
+                            )}
                             <span className="rounded-full bg-emerald-500/15 px-2.5 py-0.5 text-[10px] font-bold uppercase text-emerald-300">
                               {VEHICLE_META[ride.vehicle_type].emoji} Drop Trip:{" "}
                               {ride.distance_km} km • {t.zeroComm}

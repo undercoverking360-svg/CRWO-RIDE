@@ -54,6 +54,9 @@ interface State {
   togglingOnline: boolean;
   incomingRides: any[];
   rejectedIds: string[];
+  rungIds: Set<string>;
+  cancelling: boolean;
+  completing: boolean;
   activeRide: any | null;
   customerProfile: any | null;
   messages: any[];
@@ -86,7 +89,17 @@ const state: State = {
   soundEnabled: true,
   togglingOnline: false,
   incomingRides: [],
-  rejectedIds: [],
+  rejectedIds: (() => {
+    try {
+      const arr = JSON.parse(localStorage.getItem("crwo_rejected_ids") || "[]");
+      return Array.isArray(arr) ? arr.slice(-200) : [];
+    } catch {
+      return [];
+    }
+  })(),
+  rungIds: new Set<string>(),
+  cancelling: false,
+  completing: false,
   activeRide: null,
   customerProfile: null,
   messages: [],
@@ -540,7 +553,10 @@ function activeRideHtml(): string {
     <div class="space-y-3">
       <div class="surface-card rounded-3xl border border-emerald-500/35 bg-slate-900 p-4 space-y-3">
         <div class="flex items-center justify-between">
-          <span class="rounded-full bg-emerald-500/15 px-3 py-1 text-[11px] font-black uppercase text-emerald-300">${esc(st)}</span>
+          <div class="flex items-center gap-1.5">
+            <span class="rounded-full bg-emerald-500/15 px-3 py-1 text-[11px] font-black uppercase text-emerald-300">${esc(st)}</span>
+            ${String(r.service_type || "").toLowerCase() === "parcel" ? `<span class="rounded-full border border-amber-500/40 bg-amber-500/15 px-2.5 py-1 text-[10px] font-black uppercase text-amber-300">📦 PARCEL</span>` : ""}
+          </div>
           <span class="text-lg font-black text-emerald-400">₹${esc(r.fare_amount)} <span class="text-[10px] text-slate-400">(0% Comm)</span></span>
         </div>
 
@@ -736,7 +752,8 @@ function homeHtml(): string {
                             <div class="surface-card rounded-3xl border border-emerald-500/35 bg-slate-900 p-4 space-y-3 shadow-xl">
                               <div class="flex items-center justify-between">
                                 <span class="text-xl font-black text-emerald-400">₹${esc(r.fare_amount)}</span>
-                                <div class="flex gap-1.5 text-[10px] font-bold">
+                                <div class="flex flex-wrap gap-1.5 text-[10px] font-bold">
+                                  ${String(r.service_type || "").toLowerCase() === "parcel" ? `<span class="rounded-full border border-amber-500/40 bg-amber-500/15 px-2.5 py-0.5 text-amber-300">📦 PARCEL</span>` : ""}
                                   ${pKm ? `<span class="rounded-full bg-sky-500/15 px-2.5 py-0.5 text-sky-300">Pickup: ${pKm} km</span>` : ""}
                                   <span class="rounded-full bg-emerald-500/15 px-2.5 py-0.5 text-emerald-300">Trip: ${Number(r.distance_km || 0).toFixed(2)} km</span>
                                 </div>
@@ -1189,32 +1206,46 @@ function openQueryModal(rideId?: string) {
 }
 
 async function loadIncomingRides() {
-  if (!state.profile?.vehicle_type || !state.profile?.is_online) {
+  if (!state.profile?.vehicle_type || !state.profile?.is_online || state.activeRide) {
     state.incomingRides = [];
     return;
   }
+  const p = state.profile;
   const res = await sb
     .from("rides")
     .select("*")
     .eq("status", "searching")
-    .eq("vehicle_type", state.profile.vehicle_type)
+    .eq("vehicle_type", p.vehicle_type)
     .order("created_at", { ascending: false })
     .limit(15);
   if (res.data) {
-    const prevIds = new Set(state.incomingRides.map((x) => x.id));
-    state.incomingRides = res.data;
-    const waveVis = res.data.filter((r) => {
+    const allowed = res.data.filter((r) => {
       if (state.rejectedIds.includes(r.id)) return false;
+      const st = String(r.service_type || "ride").toLowerCase();
+      if (st === "parcel" && p.mode_parcel === false) return false;
+      if (st === "food" && p.mode_food === false) return false;
+      if (st === "grocery" && p.mode_grocery === false) return false;
+      if ((st === "ride" || !r.service_type) && p.mode_ride === false) return false;
+      return true;
+    });
+    state.incomingRides = allowed;
+    const waveVis = allowed.filter((r) => {
       if (!state.gps || !r.pickup_lat || !r.pickup_lng) return true;
       const s = (Date.now() - new Date(r.created_at).getTime()) / 1000;
       const maxK = !Number.isFinite(s) || s < 15 ? 1.5 : s < 30 ? 3.0 : 5.0;
       return haversineKm(state.gps.lat, state.gps.lng, Number(r.pickup_lat), Number(r.pickup_lng)) <= maxK;
     });
-    const hasNew = waveVis.some((x) => !prevIds.has(x.id));
-    if (hasNew && state.soundEnabled && !state.activeRide) {
+    const newUnrung = waveVis.filter((x) => !state.rungIds.has(x.id));
+    if (newUnrung.length > 0 && state.soundEnabled && !state.activeRide) {
+      newUnrung.forEach((x) => state.rungIds.add(x.id));
       startIncomingBellRingtone(15000);
-      const first = waveVis[0];
-      void notifyNative("New CRWO Ride Request!", `Fare: ₹${first.fare_amount} • ${first.pickup_address}`);
+      const first = newUnrung[0];
+      void notifyNative(
+        String(first.service_type || "").toLowerCase() === "parcel"
+          ? "New CRWO Parcel Request!"
+          : "New CRWO Ride Request!",
+        `Fare: ₹${first.fare_amount} • ${first.pickup_address}`
+      );
     }
   }
 }
@@ -1415,6 +1446,11 @@ async function onLoggedIn() {
     if (state.activeRide) {
       const rr = await sb.from("rides").select("*").eq("id", state.activeRide.id).maybeSingle();
       if (rr.data) await handleCaptainActiveRideUpdate(rr.data);
+      else {
+        await syncActiveRide(null);
+        await loadHistory();
+        render();
+      }
       return;
     }
     if (state.profile?.is_online) {
@@ -1697,7 +1733,14 @@ function bindEvents() {
     el.onclick = () => {
       stopIncomingBellRingtone();
       const id = el.dataset.rej;
-      if (id && !state.rejectedIds.includes(id)) state.rejectedIds.push(id);
+      if (id && !state.rejectedIds.includes(id)) {
+        state.rejectedIds.push(id);
+        if (state.rejectedIds.length > 200) state.rejectedIds = state.rejectedIds.slice(-200);
+        try {
+          localStorage.setItem("crwo_rejected_ids", JSON.stringify(state.rejectedIds));
+        } catch {}
+      }
+      state.incomingRides = state.incomingRides.filter((r) => r.id !== id);
       render();
     };
   });
@@ -1749,27 +1792,33 @@ function bindEvents() {
   });
 
   document.getElementById("btn-cap-cancel-ride")?.addEventListener("click", async () => {
-    if (!state.activeRide) return;
+    if (!state.activeRide || state.cancelling) return;
+    const targetId = state.activeRide.id;
     const reason = window.prompt(
       "Cancel Ride Reason:\n1. Customer not reachable\n2. Vehicle issue\n3. Pickup too far\n4. Wrong pickup pin\n\nEnter reason:",
       "Customer not reachable"
     );
     if (!reason) return;
-    const res = await sb
-      .from("rides")
-      .update({ status: "cancelled", cancel_reason: reason.trim(), cancelled_by: "rider" })
-      .eq("id", state.activeRide.id)
-      .in("status", ["accepted", "arrived"])
-      .select("*")
-      .maybeSingle();
-    if (res.error) {
-      toast(res.error.message);
-      return;
+    state.cancelling = true;
+    try {
+      const res = await sb
+        .from("rides")
+        .update({ status: "cancelled", cancel_reason: reason.trim(), cancelled_by: "rider" })
+        .eq("id", targetId)
+        .in("status", ["accepted", "arrived"])
+        .select("*")
+        .maybeSingle();
+      if (res.error) {
+        toast(res.error.message);
+        return;
+      }
+      await syncActiveRide(null);
+      await loadHistory();
+      toast("Ride cancelled: " + reason.trim());
+      render();
+    } finally {
+      state.cancelling = false;
     }
-    await syncActiveRide(null);
-    await loadHistory();
-    toast("Ride cancelled: " + reason.trim());
-    render();
   });
 
   document.getElementById("inp-otp")?.addEventListener("input", (e) => {
@@ -1803,66 +1852,72 @@ function bindEvents() {
   });
 
   document.getElementById("btn-complete-ride")?.addEventListener("click", async () => {
-    if (!state.activeRide) return;
-    const r = state.activeRide;
-    const bookedKm = Number(r.distance_km || 0);
-    const origFare = Number(r.fare_amount || 0);
-    let finalFare = origFare;
-    let actualKm = bookedKm;
-    const lat1 = Number(r.pickup_lat || 0), lng1 = Number(r.pickup_lng || 0);
-    const lat2 = Number(state.profile?.last_lat || 0), lng2 = Number(state.profile?.last_lng || 0);
-    if (lat1 && lng1 && lat2 && lng2 && bookedKm > 0) {
-      const R = 6371, dLat = (lat2 - lat1) * Math.PI / 180, dLng = (lng2 - lng1) * Math.PI / 180;
-      const a = Math.sin(dLat / 2) ** 2 + Math.cos(lat1 * Math.PI / 180) * Math.cos(lat2 * Math.PI / 180) * Math.sin(dLng / 2) ** 2;
-      const drvKm = Math.round(R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a)) * 1.25 * 10) / 10;
-      if (drvKm > 0 && drvKm < bookedKm * 0.85) {
-        const base = r.vehicle_type === "cab" ? 40 : r.vehicle_type === "auto" ? 25 : 20;
-        const perKm = r.vehicle_type === "cab" ? 14 : r.vehicle_type === "auto" ? 11 : 8;
-        const minF = r.vehicle_type === "cab" ? 50 : r.vehicle_type === "auto" ? 30 : 25;
-        const calcFare = Math.max(minF, Math.round(base + drvKm * perKm));
-        const ok = window.confirm(
-          `Early Ride End Detected!\nBooked: ${bookedKm} km (₹${origFare})\nDriven from pickup: ${drvKm} km\nRecalculated Fare: ₹${calcFare}\n\nOK = End with ₹${calcFare} | Cancel = Keep ₹${origFare}`
-        );
-        if (ok) { finalFare = calcFare; actualKm = drvKm; }
+    if (!state.activeRide || state.completing) return;
+    state.completing = true;
+    try {
+      const r = state.activeRide;
+      const bookedKm = Number(r.distance_km || 0);
+      const origFare = Number(r.fare_amount || 0);
+      let finalFare = origFare;
+      let actualKm = bookedKm;
+      const lat1 = Number(r.pickup_lat || 0), lng1 = Number(r.pickup_lng || 0);
+      const lat2 = Number(state.gps?.lat ?? state.profile?.current_lat ?? 0);
+      const lng2 = Number(state.gps?.lng ?? state.profile?.current_lng ?? 0);
+      if (lat1 && lng1 && lat2 && lng2 && bookedKm > 0) {
+        const R = 6371, dLat = (lat2 - lat1) * Math.PI / 180, dLng = (lng2 - lng1) * Math.PI / 180;
+        const a = Math.sin(dLat / 2) ** 2 + Math.cos(lat1 * Math.PI / 180) * Math.cos(lat2 * Math.PI / 180) * Math.sin(dLng / 2) ** 2;
+        const drvKm = Math.round(R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a)) * 1.25 * 10) / 10;
+        if (drvKm > 0 && drvKm < bookedKm * 0.85) {
+          const base = r.vehicle_type === "cab" ? 40 : r.vehicle_type === "auto" ? 25 : 20;
+          const perKm = r.vehicle_type === "cab" ? 14 : r.vehicle_type === "auto" ? 11 : 8;
+          const minF = r.vehicle_type === "cab" ? 50 : r.vehicle_type === "auto" ? 30 : 25;
+          const calcFare = Math.max(minF, Math.round(base + drvKm * perKm));
+          const ok = window.confirm(
+            `Early Ride End Detected!\nBooked: ${bookedKm} km (₹${origFare})\nDriven from pickup: ${drvKm} km\nRecalculated Fare: ₹${calcFare}\n\nOK = End with ₹${calcFare} | Cancel = Keep ₹${origFare}`
+          );
+          if (ok) { finalFare = calcFare; actualKm = drvKm; }
+        }
       }
-    }
-    const res = await sb
-      .from("rides")
-      .update({
-        status: "completed",
-        completed_at: new Date().toISOString(),
-        actual_distance_km: actualKm,
-        original_fare_amount: origFare,
-        fare_amount: finalFare,
-      })
-      .eq("id", state.activeRide.id)
-      .select("*")
-      .single();
-    if (res.data) {
-      const doneId = res.data.id;
-      await syncActiveRide(null);
-      await loadHistory();
-      const pr = await sb.from("profiles").select("*").eq("id", state.profile.id).maybeSingle();
-      if (pr.data) state.profile = pr.data;
-      const gate = getBillingGate(state.profile);
-      toast("Ride completed! 100% fare earned.");
+      const res = await sb
+        .from("rides")
+        .update({
+          status: "completed",
+          completed_at: new Date().toISOString(),
+          actual_distance_km: actualKm,
+          original_fare_amount: origFare,
+          fare_amount: finalFare,
+        })
+        .eq("id", r.id)
+        .select("*")
+        .single();
+      if (res.data) {
+        const doneId = res.data.id;
+        await syncActiveRide(null);
+        await loadHistory();
+        const pr = await sb.from("profiles").select("*").eq("id", state.profile.id).maybeSingle();
+        if (pr.data) state.profile = pr.data;
+        const gate = getBillingGate(state.profile);
+        toast("Ride completed! 100% fare earned.");
+        render();
+        if (gate.blocked) {
+          stopIncomingBellRingtone();
+          state.incomingRides = [];
+          void notifyNative(
+            "⚠️ Account Temporarily Offline",
+            gate.blockedDue
+              ? `Maintenance Wallet ₹${gate.due.toFixed(2)} (> ₹99 limit). Pay karke Online aayein!`
+              : "Monthly Subscription (₹99) expired. Renew karke Online aayein!"
+          );
+          openBillingLimitPopup(gate);
+        } else {
+          openRateCustomerModal(doneId);
+        }
+        return;
+      }
       render();
-      if (gate.blocked) {
-        stopIncomingBellRingtone();
-        state.incomingRides = [];
-        void notifyNative(
-          "⚠️ Account Temporarily Offline",
-          gate.blockedDue
-            ? `Maintenance Wallet ₹${gate.due.toFixed(2)} (> ₹99 limit). Pay karke Online aayein!`
-            : "Monthly Subscription (₹99) expired. Renew karke Online aayein!"
-        );
-        openBillingLimitPopup(gate);
-      } else {
-        openRateCustomerModal(doneId);
-      }
-      return;
+    } finally {
+      state.completing = false;
     }
-    render();
   });
 
   document.getElementById("chat-form")?.addEventListener("submit", async (e) => {

@@ -127,6 +127,10 @@ export default function RidePage() {
 
   const dropDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const pickupDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const bookingRef = useRef(false);
+  const rideSessionSeqRef = useRef(0);
+  const loadedOwnerRef = useRef<string | null>(null);
+  const selfCancelledRef = useRef(false);
 
   // Load live rate cards
   const fetchRateCards = useCallback(async () => {
@@ -371,8 +375,11 @@ export default function RidePage() {
   useEffect(() => {
     if (!activeRideId || !currentUserId || !isSupabaseConfigured) return;
 
+    const mySeq = ++rideSessionSeqRef.current;
+    let active = true;
+
     const channel = supabase
-      .channel(`customer-ride-${activeRideId}`)
+      .channel(`customer-ride-${activeRideId}-${mySeq}`)
       .on(
         "postgres_changes",
         {
@@ -382,31 +389,43 @@ export default function RidePage() {
           filter: `id=eq.${activeRideId}`,
         },
         (payload) => {
+          if (!active || mySeq !== rideSessionSeqRef.current) return;
           const updated = payload.new as Ride;
           setActiveRide(updated);
-          if (updated.rider_id) {
-            loadOwnerAndFavorite(updated.rider_id, currentUserId);
+          if (updated.rider_id && loadedOwnerRef.current !== updated.rider_id) {
+            loadedOwnerRef.current = updated.rider_id;
+            void loadOwnerAndFavorite(updated.rider_id, currentUserId);
           }
         }
       )
       .subscribe();
 
     const poll = setInterval(async () => {
+      if (!active || mySeq !== rideSessionSeqRef.current) return;
       const { data } = await supabase
         .from("rides")
         .select("*")
         .eq("id", activeRideId)
         .maybeSingle();
+      if (!active || mySeq !== rideSessionSeqRef.current) return;
       if (data) {
         const latest = data as Ride;
-        setActiveRide(latest);
-        if (latest.rider_id) {
-          loadOwnerAndFavorite(latest.rider_id, currentUserId);
+        setActiveRide((curr) =>
+          !curr || curr.id !== latest.id
+            ? curr
+            : curr.status === latest.status && curr.rider_id === latest.rider_id && curr.fare_amount === latest.fare_amount
+              ? curr
+              : latest
+        );
+        if (latest.rider_id && loadedOwnerRef.current !== latest.rider_id) {
+          loadedOwnerRef.current = latest.rider_id;
+          void loadOwnerAndFavorite(latest.rider_id, currentUserId);
         }
       }
     }, 2500);
 
     return () => {
+      active = false;
       clearInterval(poll);
       supabase.removeChannel(channel);
     };
@@ -452,14 +471,21 @@ export default function RidePage() {
   const activeRideStatus = activeRide?.status;
   useEffect(() => {
     if (activeRideStatus === "cancelled") {
+      rideSessionSeqRef.current += 1;
+      loadedOwnerRef.current = null;
       setActiveRide(null);
       setAssignedOwner(null);
       setOwnerStats(null);
-      setActionError("Ride was cancelled.");
+      if (!selfCancelledRef.current) {
+        setActionError("Ride was cancelled.");
+      }
+      selfCancelledRef.current = false;
       return;
     }
     if (activeRideStatus !== "completed") return;
     const timer = setTimeout(() => {
+      rideSessionSeqRef.current += 1;
+      loadedOwnerRef.current = null;
       setActiveRide(null);
       setAssignedOwner(null);
       setDrop(null);
@@ -480,11 +506,31 @@ export default function RidePage() {
   }, [route?.distanceKm, rateCards]);
 
   async function handleBookRide() {
-    if (!profile || !pickup || !drop || !route) return;
+    if (!profile || !pickup || !drop || !route || booking || bookingRef.current) return;
+    bookingRef.current = true;
     setActionError(null);
     setBooking(true);
 
     try {
+      // Prevent creating duplicate active rides
+      const { data: existing } = await supabase
+        .from("rides")
+        .select("*")
+        .eq("customer_id", profile.id)
+        .in("status", ["searching", "accepted", "arrived", "started"])
+        .order("created_at", { ascending: false })
+        .limit(1)
+        .maybeSingle();
+
+      if (existing) {
+        loadedOwnerRef.current = null;
+        setActiveRide(existing as Ride);
+        if ((existing as Ride).rider_id) {
+          void loadOwnerAndFavorite((existing as Ride).rider_id as string, profile.id);
+        }
+        return;
+      }
+
       const fareAmount = fareByVehicle[vehicleType];
       const otpCode = generateOtp();
 
@@ -508,7 +554,24 @@ export default function RidePage() {
         .select("*")
         .single();
 
-      if (error) throw error;
+      if (error) {
+        if (error.code === "23505") {
+          const { data: activeRow } = await supabase
+            .from("rides")
+            .select("*")
+            .eq("customer_id", profile.id)
+            .in("status", ["searching", "accepted", "arrived", "started"])
+            .order("created_at", { ascending: false })
+            .limit(1)
+            .maybeSingle();
+          if (activeRow) {
+            setActiveRide(activeRow as Ride);
+            return;
+          }
+        }
+        throw error;
+      }
+      loadedOwnerRef.current = null;
       setActiveRide(data as Ride);
       setAssignedOwner(null);
       setIsFavorite(false);
@@ -517,31 +580,75 @@ export default function RidePage() {
         err instanceof Error ? err.message : "Ride book nahi ho payi."
       );
     } finally {
+      bookingRef.current = false;
       setBooking(false);
     }
   }
 
   async function handleCancelRide() {
     if (!activeRide || cancelling) return;
+    const targetId = activeRide.id;
     setCancelling(true);
     setActionError(null);
+    selfCancelledRef.current = true;
+    rideSessionSeqRef.current += 1;
+
     const { data, error } = await supabase
       .from("rides")
-      .update({ status: "cancelled" })
-      .eq("id", activeRide.id)
+      .update({
+        status: "cancelled",
+        cancel_reason: "Cancelled by customer",
+        cancelled_by: "customer",
+      })
+      .eq("id", targetId)
       .in("status", ["searching", "accepted", "arrived"])
       .select("*")
       .maybeSingle();
 
     if (error) {
-      setActionError(error.message);
+      // Fallback if optional cancel columns are unavailable
+      const fb = await supabase
+        .from("rides")
+        .update({ status: "cancelled" })
+        .eq("id", targetId)
+        .in("status", ["searching", "accepted", "arrived"])
+        .select("*")
+        .maybeSingle();
+      if (fb.error) {
+        selfCancelledRef.current = false;
+        setActionError(fb.error.message);
+        setCancelling(false);
+        return;
+      }
+      if (!fb.data) {
+        selfCancelledRef.current = false;
+        setActionError("Ride already started — cannot cancel after OTP verification.");
+        setCancelling(false);
+        return;
+      }
     } else if (!data) {
-      setActionError("Ride already started — cannot cancel after OTP verification.");
-    } else {
-      setActiveRide(null);
-      setAssignedOwner(null);
-      setOwnerStats(null);
+      selfCancelledRef.current = false;
+      const { data: latest } = await supabase
+        .from("rides")
+        .select("*")
+        .eq("id", targetId)
+        .maybeSingle();
+      if (latest && latest.status === "cancelled") {
+        loadedOwnerRef.current = null;
+        setActiveRide(null);
+        setAssignedOwner(null);
+        setOwnerStats(null);
+      } else {
+        setActionError("Ride already started — cannot cancel after OTP verification.");
+      }
+      setCancelling(false);
+      return;
     }
+
+    loadedOwnerRef.current = null;
+    setActiveRide(null);
+    setAssignedOwner(null);
+    setOwnerStats(null);
     setCancelling(false);
   }
 
