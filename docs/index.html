@@ -1297,7 +1297,7 @@
                   '<div class="flex items-center justify-between"><span class="rounded-full px-2 py-0.5 text-[10px] font-bold uppercase ' + (isD ? 'bg-emerald-500/15 text-emerald-300' : 'bg-red-500/15 text-red-300') + '">' + esc(hr.status) + '</span><span class="txt-em font-mono text-sm font-black text-emerald-400">+₹' + esc(hr.fare_amount) + ' <span class="text-[10px] text-slate-500">(₹0 Comm.)</span></span></div>' +
                   '<p class="txt-sub text-xs text-slate-400 truncate">● ' + esc(hr.pickup_address) + '</p>' +
                   '<p class="txt-main text-xs text-white truncate">● ' + esc(hr.drop_address) + '</p>' +
-                  '<div class="flex items-center justify-between pt-2 border-t border-slate-800/80 text-[11px] txt-sub text-slate-400"><span>' + fmtDate(hr.created_at) + ' · ' + Number(hr.distance_km).toFixed(1) + ' km</span><button type="button" data-qride="' + esc(hr.id) + '" class="rounded-lg border border-amber-500/30 bg-amber-500/10 px-2.5 py-1 font-bold text-amber-300">Help / Query</button></div>' +
+                  '<div class="flex items-center justify-between pt-2 border-t border-slate-800/80 text-[11px] txt-sub text-slate-400"><span>' + fmtDate(hr.created_at) + ' · Total: ' + Number(hr.actual_distance_km > 0 ? hr.actual_distance_km : hr.distance_km || 0).toFixed(1) + ' km' + (hr.actual_distance_km > 0 && Math.abs(Number(hr.actual_distance_km) - Number(hr.distance_km || 0)) > 0.2 ? ' (booked ' + Number(hr.distance_km || 0).toFixed(1) + ' km)' : '') + '</span><button type="button" data-qride="' + esc(hr.id) + '" class="rounded-lg border border-amber-500/30 bg-amber-500/10 px-2.5 py-1 font-bold text-amber-300">Help / Query</button></div>' +
                 '</div>';
               }).join("")) +
           '</div>' +
@@ -2960,6 +2960,20 @@
       '</div>'
     );
   }
+
+  async function refreshWebBillingProfile() {
+    if (!state.profile || !state.profile.id) return;
+    try {
+      var pr = await sb.from("profiles").select("*").eq("id", state.profile.id).maybeSingle();
+      if (pr.data) state.profile = pr.data;
+      var ph = await sb.from("payment_history").select("*").eq("user_id", state.profile.id).order("paid_at", { ascending: false }).limit(100);
+      state.capPayments = ph.data || [];
+      render();
+    } catch (e) {}
+  }
+
+  window.addEventListener("focus", function () { if (state.profile && state.profile.role === "rider") refreshWebBillingProfile(); });
+  document.addEventListener("visibilitychange", function () { if (document.visibilityState === "visible" && state.profile && state.profile.role === "rider") refreshWebBillingProfile(); });
 
   async function launchWebRazorpay(purpose, amountInr) {
     try {

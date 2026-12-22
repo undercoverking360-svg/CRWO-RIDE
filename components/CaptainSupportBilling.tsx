@@ -137,11 +137,12 @@ export default function CaptainSupportBilling({
 
   useEffect(() => {
     void loadPaymentHistory();
+    void refreshProfile();
     if (billingEnabled) {
       void loadCompletedEarnings();
     }
     const ch = supabase
-      .channel(`cap-payments-${profile.id}`)
+      .channel(`cap-billing-rt-${profile.id}`)
       .on(
         "postgres_changes",
         {
@@ -152,14 +153,43 @@ export default function CaptainSupportBilling({
         },
         () => {
           void loadPaymentHistory();
+          void refreshProfile();
+        }
+      )
+      .on(
+        "postgres_changes",
+        {
+          event: "UPDATE",
+          schema: "public",
+          table: "profiles",
+          filter: `id=eq.${profile.id}`,
+        },
+        (payload) => {
+          if (payload.new) {
+            onProfileUpdated(payload.new as Profile);
+          } else {
+            void refreshProfile();
+          }
         }
       )
       .subscribe();
 
+    const syncNow = () => {
+      void refreshProfile();
+      void loadPaymentHistory();
+    };
+    const onVisible = () => {
+      if (document.visibilityState === "visible") syncNow();
+    };
+    window.addEventListener("focus", syncNow);
+    document.addEventListener("visibilitychange", onVisible);
+
     return () => {
+      window.removeEventListener("focus", syncNow);
+      document.removeEventListener("visibilitychange", onVisible);
       supabase.removeChannel(ch);
     };
-  }, [billingEnabled, loadCompletedEarnings, loadPaymentHistory, profile.id]);
+  }, [billingEnabled, loadCompletedEarnings, loadPaymentHistory, onProfileUpdated, profile.id, refreshProfile]);
 
   const breakdown = useMemo(() => {
     const now = new Date();

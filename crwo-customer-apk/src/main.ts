@@ -1181,66 +1181,123 @@ function bindEvents() {
 
   const bc = document.getElementById("btn-cancel-ride") as HTMLButtonElement | null;
   if (bc) {
-    bc.onclick = async () => {
+    bc.onclick = () => {
       if (!state.activeRide || bc.disabled || state.cancelling) return;
       const targetId = state.activeRide.id;
-      state.cancelling = true;
-      bc.disabled = true;
-      bc.textContent = "Cancelling...";
-      // Tear down poll & realtime BEFORE awaiting DB update so stale callbacks never resurrect this ride
-      state.rideSessionSeq += 1;
-      clearRideSubscriptions();
-      try {
-        let res = await sb
-          .from("rides")
-          .update({
-            status: "cancelled",
-            cancel_reason: "Cancelled by customer",
-            cancelled_by: "customer",
-          })
-          .eq("id", targetId)
-          .in("status", ["searching", "accepted", "arrived"])
-          .select("*")
-          .maybeSingle();
-        if (res.error) {
-          const em = String(res.error.message || "");
-          if (em.includes("cancel_reason") || em.includes("cancelled_by") || res.error.code === "42703") {
-            res = await sb
-              .from("rides")
-              .update({ status: "cancelled" })
-              .eq("id", targetId)
-              .in("status", ["searching", "accepted", "arrived"])
-              .select("*")
-              .maybeSingle();
+      const modal = document.getElementById("modal");
+      const presets = [
+        "Changed my mind",
+        "Rider taking too long",
+        "Wrong pickup/drop location",
+        "Booked another ride",
+        "Price / fare issue",
+      ];
+      const runCancel = async (reason: string) => {
+        if (state.cancelling) return;
+        state.cancelling = true;
+        bc.disabled = true;
+        bc.textContent = "Cancelling...";
+        // Tear down poll & realtime BEFORE awaiting DB update so stale callbacks never resurrect this ride
+        state.rideSessionSeq += 1;
+        clearRideSubscriptions();
+        try {
+          let res = await sb
+            .from("rides")
+            .update({
+              status: "cancelled",
+              cancel_reason: reason,
+              cancelled_by: "customer",
+            })
+            .eq("id", targetId)
+            .in("status", ["searching", "accepted", "arrived"])
+            .select("*")
+            .maybeSingle();
+          if (res.error) {
+            const em = String(res.error.message || "");
+            if (em.includes("cancel_reason") || em.includes("cancelled_by") || res.error.code === "42703") {
+              res = await sb
+                .from("rides")
+                .update({ status: "cancelled" })
+                .eq("id", targetId)
+                .in("status", ["searching", "accepted", "arrived"])
+                .select("*")
+                .maybeSingle();
+            }
           }
-        }
-        if (res.error) {
-          bc.disabled = false;
-          bc.textContent = tr().cancel;
-          subscribeRide(targetId);
-          toast(res.error.message);
-          return;
-        }
-        if (!res.data) {
-          const latest = await sb.from("rides").select("*").eq("id", targetId).maybeSingle();
-          if (latest.data && latest.data.status !== "cancelled") {
-            state.activeRide = latest.data;
+          if (res.error) {
+            bc.disabled = false;
+            bc.textContent = tr().cancel;
             subscribeRide(targetId);
-            toast(latest.data.status === "started" ? "Ride already started — cannot cancel!" : "Ride status updated.");
-            render();
+            toast(res.error.message);
             return;
           }
+          if (!res.data) {
+            const latest = await sb.from("rides").select("*").eq("id", targetId).maybeSingle();
+            if (latest.data && latest.data.status !== "cancelled") {
+              state.activeRide = latest.data;
+              subscribeRide(targetId);
+              toast(latest.data.status === "started" ? "Ride already started — cannot cancel!" : "Ride status updated.");
+              render();
+              return;
+            }
+          }
+          state.activeRide = null;
+          state.assignedOwner = null;
+          state.ownerStats = null;
+          state.chatMsgs = [];
+          toast("Ride cancelled: " + reason);
+          render();
+          void loadExtras();
+        } finally {
+          state.cancelling = false;
         }
-        state.activeRide = null;
-        state.assignedOwner = null;
-        state.ownerStats = null;
-        state.chatMsgs = [];
-        toast("Ride cancelled.");
-        render();
-        void loadExtras();
-      } finally {
-        state.cancelling = false;
+      };
+
+      if (!modal) {
+        toast("Cancel modal unavailable");
+        return;
       }
+      modal.classList.remove("hidden");
+      modal.innerHTML = `
+        <div class="w-full max-w-sm rounded-3xl border border-red-500/35 bg-slate-900 p-5 shadow-2xl space-y-3">
+          <div class="flex items-center justify-between">
+            <div>
+              <h3 class="text-sm font-black text-white">Cancel Ride Reason</h3>
+              <p class="text-[11px] text-slate-400">Select a reason to cancel instantly</p>
+            </div>
+            <button id="cm-close" type="button" class="text-xs font-bold text-slate-400">Close</button>
+          </div>
+          <div class="space-y-1.5">
+            ${presets
+              .map(
+                (rs, i) => `
+              <label class="flex cursor-pointer items-center gap-2 rounded-xl border border-slate-800 bg-slate-950 px-3 py-2.5 text-xs text-slate-200">
+                <input type="radio" name="crwo_cust_rs" value="${esc(rs)}" ${i === 0 ? "checked" : ""} class="accent-red-500" />
+                <span>${esc(rs)}</span>
+              </label>`
+              )
+              .join("")}
+          </div>
+          <input id="cm-other" placeholder="Other reason (optional)..." class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white" />
+          <div class="flex gap-2 pt-1">
+            <button id="cm-back" type="button" class="flex-1 rounded-xl border border-slate-700 bg-slate-950 py-2.5 text-xs font-bold text-slate-300">Keep Ride</button>
+            <button id="cm-ok" type="button" class="flex-1 rounded-xl bg-red-500 py-2.5 text-xs font-black text-white">Confirm Cancel</button>
+          </div>
+        </div>
+      `;
+      const closeModal = () => {
+        modal.classList.add("hidden");
+        modal.innerHTML = "";
+      };
+      document.getElementById("cm-close")?.addEventListener("click", closeModal);
+      document.getElementById("cm-back")?.addEventListener("click", closeModal);
+      document.getElementById("cm-ok")?.addEventListener("click", () => {
+        const sel = modal.querySelector<HTMLInputElement>('input[name="crwo_cust_rs"]:checked');
+        const oth = ((document.getElementById("cm-other") as HTMLInputElement | null)?.value || "").trim();
+        const reason = oth || sel?.value || "Cancelled by customer";
+        closeModal();
+        void runCancel(reason);
+      });
     };
   }
 

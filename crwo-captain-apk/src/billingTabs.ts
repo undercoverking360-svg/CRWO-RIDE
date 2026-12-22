@@ -67,9 +67,58 @@ export async function loadCaptainPaymentHistory(sb: SupabaseClient, userId: stri
   billingState.payments = data ?? [];
 }
 
+let billingRtCh: any = null;
+let billingPollTimer: number | null = null;
+
+export function startBillingRealtimeSync(
+  sb: SupabaseClient,
+  userId: string,
+  onSync: () => Promise<void>,
+  render: () => void
+) {
+  if (billingRtCh) {
+    sb.removeChannel(billingRtCh);
+    billingRtCh = null;
+  }
+  billingRtCh = sb
+    .channel(`apk-billing-rt-${userId}`)
+    .on(
+      "postgres_changes",
+      {
+        event: "*",
+        schema: "public",
+        table: "payment_history",
+        filter: `user_id=eq.${userId}`,
+      },
+      () => {
+        void onSync().then(render);
+      }
+    )
+    .on(
+      "postgres_changes",
+      {
+        event: "UPDATE",
+        schema: "public",
+        table: "profiles",
+        filter: `id=eq.${userId}`,
+      },
+      () => {
+        void onSync().then(render);
+      }
+    )
+    .subscribe();
+}
+
+function stopBillingPoll() {
+  if (billingPollTimer !== null) {
+    window.clearInterval(billingPollTimer);
+    billingPollTimer = null;
+  }
+}
+
 async function launchApkRazorpay(
   sb: SupabaseClient,
-  _profile: any,
+  profile: any,
   purpose: "donation" | "subscription_99" | "commission_clearance",
   amountInr: number,
   onDone: () => Promise<void>,
@@ -77,6 +126,9 @@ async function launchApkRazorpay(
   render: () => void
 ) {
   if (billingState.payBusy) return;
+  const prevCount = billingState.payments.length;
+  const prevDue = Number(profile?.maintenance_due_balance || 0);
+  const prevSub = String(profile?.subscription_expires_at || "");
   billingState.payBusy = true;
   render();
   try {
@@ -97,12 +149,32 @@ async function launchApkRazorpay(
       throw new Error(lJson.error || "Payment link creation failed.");
     }
 
+    billingState.showClearModal = false;
     toast("Opening Razorpay Payment Page...");
     window.open(lJson.shortUrl, "_blank");
-    // Refresh after returning from browser
-    setTimeout(() => {
-      void onDone().then(render);
-    }, 6000);
+
+    // Immediately poll for payment completion for up to 2 minutes (stops early once updated)
+    stopBillingPoll();
+    let tries = 0;
+    billingPollTimer = window.setInterval(async () => {
+      tries += 1;
+      await onDone();
+      const freshProf = await sb
+        .from("profiles")
+        .select("maintenance_due_balance, subscription_expires_at")
+        .eq("id", profile.id)
+        .maybeSingle();
+      const changed =
+        billingState.payments.length > prevCount ||
+        (freshProf.data != null &&
+          (Number(freshProf.data.maintenance_due_balance || 0) !== prevDue ||
+            String(freshProf.data.subscription_expires_at || "") !== prevSub));
+      render();
+      if (changed || tries >= 40) {
+        stopBillingPoll();
+        if (changed) toast("Payment updated!");
+      }
+    }, 3000);
   } catch (err: any) {
     toast(err?.message || "Razorpay error");
   } finally {
