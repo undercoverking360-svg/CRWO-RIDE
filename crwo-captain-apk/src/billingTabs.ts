@@ -67,18 +67,6 @@ export async function loadCaptainPaymentHistory(sb: SupabaseClient, userId: stri
   billingState.payments = data ?? [];
 }
 
-function loadRazorpayScript(): Promise<boolean> {
-  if ((window as any).Razorpay) return Promise.resolve(true);
-  return new Promise((resolve) => {
-    const s = document.createElement("script");
-    s.src = "https://checkout.razorpay.com/v1/checkout.js";
-    s.async = true;
-    s.onload = () => resolve(Boolean((window as any).Razorpay));
-    s.onerror = () => resolve(false);
-    document.body.appendChild(s);
-  });
-}
-
 async function launchApkRazorpay(
   sb: SupabaseClient,
   _profile: any,

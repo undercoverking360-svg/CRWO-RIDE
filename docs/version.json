@@ -1,20 +1,20 @@
 {
   "customer": {
-    "latestVersion": "1.0.3",
-    "minSupportedVersion": "1.0.3",
+    "latestVersion": "1.0.7",
+    "minSupportedVersion": "1.0.6",
     "forceUpdate": true,
-    "updateType": "apk",
+    "updateType": "ota",
     "apkUrl": "https://github.com/undercoverking360-svg/CRWO-RIDE/releases/download/v1.0-customer/CRWO-Customer.apk",
-    "bundleUrl": "https://github.com/undercoverking360-svg/CRWO-RIDE/releases/download/v1.0-customer/CRWO-Customer-bundle.zip",
-    "notes": "One-time upgrade: unlocks instant in-app auto-updates + duplicate booking & cancel fixes."
+    "bundleUrl": "https://fkwncejhcahnqfmvbban.supabase.co/storage/v1/object/public/ota-bundles/CRWO-Customer-bundle.zip?v=1.0.7",
+    "notes": "In-App Update Size: 0.37 MB (Installs inside app, no reinstall) • feat(ui): update offline popup text to pure English"
   },
   "rider": {
-    "latestVersion": "1.0.8",
-    "minSupportedVersion": "1.0.8",
+    "latestVersion": "1.0.15",
+    "minSupportedVersion": "1.0.11",
     "forceUpdate": true,
-    "updateType": "apk",
+    "updateType": "ota",
     "apkUrl": "https://github.com/undercoverking360-svg/CRWO-RIDE/releases/download/v1.0-rider/CRWO-Rider.apk",
-    "bundleUrl": "https://github.com/undercoverking360-svg/CRWO-RIDE/releases/download/v1.0-rider/CRWO-Rider-bundle.zip",
-    "notes": "One-time upgrade: unlocks instant in-app auto-updates + parcel filter & popup fixes."
+    "bundleUrl": "https://fkwncejhcahnqfmvbban.supabase.co/storage/v1/object/public/ota-bundles/CRWO-Rider-bundle.zip?v=1.0.15",
+    "notes": "In-App Update Size: 0.10 MB (Installs inside app, no reinstall) • perf(rider): compress avatars to 400px and auto-clean old ID card PDFs from storage"
   }
 }

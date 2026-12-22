@@ -21,14 +21,6 @@ import {
   type Profile,
 } from "@/lib/supabase";
 
-declare global {
-  interface Window {
-    Razorpay?: new (options: Record<string, unknown>) => {
-      open: () => void;
-    };
-  }
-}
-
 interface Props {
   tab: "support" | "payments";
   profile: Profile;
@@ -41,27 +33,6 @@ type HistoryFilter = "all" | PaymentPurpose;
 interface CompletedTripRow {
   amount: number;
   ts: number;
-}
-
-function loadRazorpayCheckoutScript(): Promise<boolean> {
-  if (typeof window === "undefined") return Promise.resolve(false);
-  if (window.Razorpay) return Promise.resolve(true);
-  return new Promise((resolve) => {
-    const existing = document.querySelector<HTMLScriptElement>(
-      'script[src="https://checkout.razorpay.com/v1/checkout.js"]'
-    );
-    if (existing) {
-      existing.addEventListener("load", () => resolve(Boolean(window.Razorpay)));
-      existing.addEventListener("error", () => resolve(false));
-      return;
-    }
-    const script = document.createElement("script");
-    script.src = "https://checkout.razorpay.com/v1/checkout.js";
-    script.async = true;
-    script.onload = () => resolve(Boolean(window.Razorpay));
-    script.onerror = () => resolve(false);
-    document.body.appendChild(script);
-  });
 }
 
 export default function CaptainSupportBilling({
@@ -156,23 +127,6 @@ export default function CaptainSupportBilling({
           }
         }
       );
-    } catch {
-      // Optional table not installed
-    }
-
-    try {
-      const { data: mData } = await supabase
-        .from("marketplace_orders")
-        .select("delivery_fee, created_at")
-        .eq("rider_id", profile.id)
-        .eq("status", "completed")
-        .limit(1000);
-      (mData ?? []).forEach((m: { delivery_fee: number; created_at: string }) => {
-        const ts = new Date(m.created_at).getTime();
-        if (Number.isFinite(ts)) {
-          collected.push({ amount: Number(m.delivery_fee || 0), ts });
-        }
-      });
     } catch {
       // Optional table not installed
     }

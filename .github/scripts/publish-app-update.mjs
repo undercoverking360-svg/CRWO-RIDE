@@ -53,9 +53,17 @@ function detectNativeChanged(prevSha) {
       .map((s) => s.trim())
       .filter(Boolean);
     if (files.length === 0) return false;
+    const generatedPaths = new Set([
+      `${appDir}/android/app/src/main/assets/capacitor.config.json`,
+      `${appDir}/android/app/src/main/assets/capacitor.plugins.json`,
+      `${appDir}/android/app/src/main/res/xml/config.xml`,
+    ]);
+    const isGeneratedAsset = (f) =>
+      f.startsWith(`${appDir}/android/app/src/main/assets/public/`) ||
+      generatedPaths.has(f);
     return files.some(
       (f) =>
-        f.startsWith(`${appDir}/android/`) ||
+        (f.startsWith(`${appDir}/android/`) && !isGeneratedAsset(f)) ||
         f === `${appDir}/package.json` ||
         f === `${appDir}/package-lock.json` ||
         f === `${appDir}/capacitor.config.ts`
