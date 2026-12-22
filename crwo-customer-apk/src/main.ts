@@ -1786,18 +1786,6 @@ async function handleBook() {
       render();
       return;
     }
-    // Lock fresh high-accuracy GPS pin right before booking if current fix is coarse (> 50m)
-    if (lastPickupAccuracy == null || lastPickupAccuracy > 50) {
-      if (bb) bb.textContent = "Locking exact GPS...";
-      const freshPin = await getBestHighAccuracyFix(3500);
-      if (freshPin && (lastPickupAccuracy == null || freshPin.accuracy < lastPickupAccuracy)) {
-        lastPickupAccuracy = freshPin.accuracy;
-        const freshAddr = await reverseAddr(freshPin.lat, freshPin.lng);
-        state.pickup = { lat: freshPin.lat, lng: freshPin.lng, address: freshAddr };
-        await calcRoute();
-      }
-      if (bb) bb.textContent = "Booking...";
-    }
     const fare = calcFare(state.routeInfo.km, state.vehicle);
     const otp = String(Math.floor(1000 + Math.random() * 9000));
     const r = await sb
