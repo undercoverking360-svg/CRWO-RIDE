@@ -26,6 +26,7 @@ import {
   loadCaptainPaymentHistory,
   renderBillingTabHtml,
 } from "./billingTabs";
+import { generateIdCardPdfBlob } from "./idCardPdf";
 
 type VehicleType = "bike" | "auto" | "cab";
 type TabId = "home" | "wallet" | "history" | "profile" | "idcard" | "support" | "payments";
@@ -74,6 +75,7 @@ interface State {
   kycError: string | null;
   walletRange: "daily" | "weekly" | "monthly" | "yearly";
   docsUploading: boolean;
+  avatarUploading: boolean;
   riderStats: { avg: number; count: number; completed: number } | null;
   ridesCh: RealtimeChannel | null;
   chatCh: RealtimeChannel | null;
@@ -117,6 +119,7 @@ const state: State = {
   kycError: null,
   walletRange: "daily",
   docsUploading: false,
+  avatarUploading: false,
   riderStats: null,
   ridesCh: null,
   chatCh: null,
@@ -982,6 +985,22 @@ function profileHtml(): string {
   const pendingCount = [!hasDl, !hasIns, !hasPuc].filter(Boolean).length;
   return `
     <div class="mx-auto max-w-xl px-3 py-4 space-y-4">
+      <div class="surface-card rounded-3xl border border-emerald-500/35 bg-slate-900 p-5 flex items-center gap-4">
+        ${
+          p.avatar_url
+            ? `<img src="${esc(p.avatar_url)}" alt="Captain Photo" class="h-16 w-16 shrink-0 rounded-2xl object-cover ring-2 ring-emerald-400/60" />`
+            : `<div class="flex h-16 w-16 shrink-0 items-center justify-center rounded-2xl bg-emerald-500 text-slate-950 font-black text-xl">CR</div>`
+        }
+        <div class="min-w-0 flex-1 space-y-1.5">
+          <h3 class="text-sm font-black text-white">Profile Photo (ID Card)</h3>
+          <p class="text-[11px] text-slate-400 leading-snug">Upload your photo to show in the top-left corner of your CRWO Official Captain ID Card.</p>
+          <label class="inline-flex cursor-pointer items-center gap-2 rounded-xl bg-emerald-500 px-3.5 py-2 text-xs font-black text-slate-950 ${state.avatarUploading ? "opacity-60 pointer-events-none" : ""}">
+            <span>${state.avatarUploading ? "Uploading..." : p.avatar_url ? "Change Photo" : "Upload Photo"}</span>
+            <input id="inp-avatar-file" type="file" accept="image/*" class="hidden" ${state.avatarUploading ? "disabled" : ""} />
+          </label>
+        </div>
+      </div>
+
       <form id="prof-form" class="surface-card rounded-3xl border border-slate-800 bg-slate-900 p-5 space-y-3">
         <h2 class="text-base font-black text-white">Captain Profile</h2>
         <input name="full_name" value="${esc(p.full_name || "")}" required placeholder="Full Name" class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2.5 text-sm text-white"/>
@@ -1081,7 +1100,11 @@ function idCardHtml(): string {
       <div class="relative overflow-hidden rounded-3xl border border-emerald-500/40 bg-gradient-to-br from-slate-900 via-slate-950 to-emerald-950/60 p-5 shadow-2xl space-y-4">
         <div class="flex items-center justify-between border-b border-emerald-500/20 pb-3">
           <div class="flex items-center gap-2.5">
-            <div class="flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-500 text-slate-950 font-black text-base">CR</div>
+            ${
+              p.avatar_url
+                ? `<img src="${esc(p.avatar_url)}" alt="Captain Photo" class="h-11 w-11 shrink-0 rounded-xl object-cover ring-2 ring-emerald-400/60" />`
+                : `<div class="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-emerald-500 text-slate-950 font-black text-base">CR</div>`
+            }
             <div>
               <p class="text-[10px] font-black tracking-widest uppercase text-emerald-400">CRWO OFFICIAL CAPTAIN</p>
               <h2 class="text-base font-black tracking-wide text-white">ID CARD</h2>
@@ -1166,6 +1189,87 @@ function render() {
 }
 
 // ===================== ACTIONS & REALTIME =====================
+let idCardPdfObjectUrl: string | null = null;
+
+async function openIdCardPdfModal() {
+  const m = document.getElementById("modal");
+  if (!m) return;
+  const p = state.profile || {};
+  const kyc = state.kyc;
+  const isAct = Boolean(p.is_verified);
+  const kycDone = kyc?.kyc_status === "approved";
+  const fullAddr = [p.address, p.city, p.state].filter(Boolean).join(", ");
+  const dlNo = kyc?.dl_number || "Pending";
+
+  toast("Generating PDF ID Card...");
+  try {
+    const { pdfBlob, filename, previewDataUrl } = await generateIdCardPdfBlob({
+      crwoId: p.crwo_id || "PENDING PIN",
+      fullName: p.full_name || "—",
+      phone: p.phone || "—",
+      address: fullAddr || "Not set",
+      pincode: p.pincode || "—",
+      dlNo,
+      kycStatus: kycDone ? "VERIFIED" : "PENDING",
+      vehicle: `${p.vehicle_type || "—"} · ${p.vehicle_number || "—"}`,
+      isActive: isAct,
+      avatarUrl: p.avatar_url || null,
+    });
+
+    if (idCardPdfObjectUrl) URL.revokeObjectURL(idCardPdfObjectUrl);
+    idCardPdfObjectUrl = URL.createObjectURL(pdfBlob);
+    const pdfFile = new File([pdfBlob], filename, { type: "application/pdf" });
+    const canShareFile =
+      typeof navigator !== "undefined" &&
+      typeof navigator.share === "function" &&
+      typeof navigator.canShare === "function" &&
+      navigator.canShare({ files: [pdfFile] });
+
+    m.classList.remove("hidden");
+    m.innerHTML = `
+      <div class="surface-card w-full max-w-sm rounded-3xl border border-emerald-500/40 bg-slate-900 p-4 space-y-3 shadow-2xl">
+        <div class="flex items-center justify-between">
+          <div>
+            <h3 class="text-sm font-black text-white">CRWO ID Card PDF Ready</h3>
+            <p class="text-[10px] text-slate-400">${esc(filename)}</p>
+          </div>
+          <button id="mid-x" type="button" class="rounded-lg border border-slate-700 px-2.5 py-1 text-xs font-bold text-slate-300">Close</button>
+        </div>
+        <div class="overflow-hidden rounded-2xl border border-slate-800 bg-slate-950">
+          <img src="${previewDataUrl}" alt="ID Card Preview" class="w-full h-auto block" />
+        </div>
+        <div class="grid grid-cols-2 gap-2">
+          <a id="mid-dl" href="${idCardPdfObjectUrl}" download="${esc(filename)}" class="flex items-center justify-center rounded-xl bg-emerald-500 py-2.5 text-xs font-black text-slate-950">Download PDF</a>
+          <button id="mid-share" type="button" class="rounded-xl border border-emerald-500/40 bg-emerald-500/15 py-2.5 text-xs font-black text-emerald-300">${canShareFile ? "Print / Share PDF" : "Print ID Card"}</button>
+        </div>
+      </div>
+    `;
+    document.getElementById("mid-x")?.addEventListener("click", () => m.classList.add("hidden"));
+    document.getElementById("mid-dl")?.addEventListener("click", () => {
+      toast(`Downloading ${filename}`);
+    });
+    document.getElementById("mid-share")?.addEventListener("click", async () => {
+      if (canShareFile) {
+        try {
+          await navigator.share({
+            files: [pdfFile],
+            title: "CRWO Captain ID Card",
+            text: `CRWO Official Captain ID Card (${p.crwo_id || "Captain"})`,
+          });
+        } catch (err: any) {
+          if (err?.name !== "AbortError") toast("Share cancelled or unavailable.");
+        }
+      } else {
+        const a = document.getElementById("mid-dl") as HTMLAnchorElement | null;
+        a?.click();
+        if (!isNative) window.print();
+      }
+    });
+  } catch (err: any) {
+    toast(err?.message || "Failed to generate ID Card PDF");
+  }
+}
+
 function openQueryModal(rideId?: string) {
   const m = document.getElementById("modal");
   if (!m) return;
@@ -1515,7 +1619,40 @@ function bindEvents() {
   });
 
   document.getElementById("btn-apk-id-print")?.addEventListener("click", () => {
-    window.print();
+    void openIdCardPdfModal();
+  });
+
+  document.getElementById("inp-avatar-file")?.addEventListener("change", async (e) => {
+    const input = e.target as HTMLInputElement;
+    const file = input.files?.[0];
+    if (!file || !state.profile || state.avatarUploading) return;
+    state.avatarUploading = true;
+    render();
+    try {
+      const compressed = await compressImage(file);
+      const path = `${state.profile.id}/avatar.jpg`;
+      const upFile = await sb.storage.from("avatars").upload(path, compressed, {
+        contentType: "image/jpeg",
+        upsert: true,
+      });
+      if (upFile.error) throw upFile.error;
+      const pub = sb.storage.from("avatars").getPublicUrl(path);
+      const avatarUrl = `${pub.data.publicUrl}?t=${Date.now()}`;
+      const upProf = await sb
+        .from("profiles")
+        .update({ avatar_url: avatarUrl })
+        .eq("id", state.profile.id)
+        .select("*")
+        .single();
+      if (upProf.error) throw upProf.error;
+      if (upProf.data) state.profile = upProf.data;
+      toast("Profile photo updated! Visible on your ID Card.");
+    } catch (err: any) {
+      toast(err?.message || "Profile photo upload failed");
+    } finally {
+      state.avatarUploading = false;
+      render();
+    }
   });
 
   document.getElementById("idcard-addr-form")?.addEventListener("submit", async (e) => {
