@@ -125,7 +125,33 @@ async function run() {
     const bundleMb = Number((bundleStat.size / (1024 * 1024)).toFixed(2));
 
     const apkUrl = `https://github.com/${repo}/releases/download/${releaseTag}/${apkName}`;
-    const bundleUrl = `https://github.com/${repo}/releases/download/${releaseTag}/${bundleName}`;
+    let bundleUrl = `https://github.com/${repo}/releases/download/${releaseTag}/${bundleName}`;
+
+    // Upload OTA zip to public Supabase Storage bucket so Android CapacitorUpdater gets direct HTTP 200 (no 302 redirect)
+    try {
+      const zipBuf = fs.readFileSync(bundleName);
+      const upRes = await fetch(
+        `${supabaseUrl}/storage/v1/object/ota-bundles/${encodeURIComponent(bundleName)}`,
+        {
+          method: "POST",
+          headers: {
+            apikey: supabaseKey,
+            Authorization: `Bearer ${supabaseKey}`,
+            "Content-Type": "application/zip",
+            "x-upsert": "true",
+          },
+          body: zipBuf,
+        }
+      );
+      if (upRes.ok) {
+        bundleUrl = `${supabaseUrl}/storage/v1/object/public/ota-bundles/${encodeURIComponent(bundleName)}?v=${encodeURIComponent(String(nextVer))}`;
+        console.log("Uploaded OTA bundle to Supabase Storage:", bundleUrl);
+      } else {
+        console.warn("Supabase Storage upload failed, falling back to GitHub Release URL:", upRes.status, await upRes.text());
+      }
+    } catch (e) {
+      console.warn("Supabase Storage upload error:", e?.message || e);
+    }
 
     const commitMsg = (() => {
       try {

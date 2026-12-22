@@ -202,8 +202,9 @@ function showUpdateOverlay(opts: UpdaterOptions, info: AppConfigRow, effectiveVe
           errEl.textContent = err?.message || "In-app download failed. You can retry or download the APK.";
           errEl.classList.remove("hidden");
         }
-        if (info.apk_url && errEl) {
+        if (info.apk_url && errEl && !document.getElementById("crwo-ota-fallback-link")) {
           const fb = document.createElement("a");
+          fb.id = "crwo-ota-fallback-link";
           fb.href = info.apk_url;
           fb.target = "_blank";
           fb.rel = "noopener noreferrer";
