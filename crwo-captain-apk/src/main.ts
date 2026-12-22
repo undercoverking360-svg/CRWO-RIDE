@@ -2279,19 +2279,127 @@ function bindEvents() {
       const lat1 = Number(r.pickup_lat || 0), lng1 = Number(r.pickup_lng || 0);
       const lat2 = Number(state.gps?.lat ?? state.profile?.current_lat ?? 0);
       const lng2 = Number(state.gps?.lng ?? state.profile?.current_lng ?? 0);
+      const startedMs = r.started_at ? Date.parse(r.started_at) : NaN;
+      const elapsedSec = Number.isFinite(startedMs) ? Math.max(0, Math.floor((Date.now() - startedMs) / 1000)) : 0;
+      const totalTimeStr =
+        elapsedSec >= 3600
+          ? `${Math.floor(elapsedSec / 3600)}h ${Math.floor((elapsedSec % 3600) / 60)}m`
+          : `${Math.floor(elapsedSec / 60)}m ${elapsedSec % 60}s`;
+
+      const showDecisionModal = (html: string): Promise<string> =>
+        new Promise((resolve) => {
+          const m = document.getElementById("modal");
+          if (!m) return resolve("cancel_modal");
+          m.classList.remove("hidden");
+          m.innerHTML = html;
+          const finish = (choice: string) => {
+            m.classList.add("hidden");
+            resolve(choice);
+          };
+          m.querySelectorAll<HTMLElement>("[data-rend]").forEach((btn) => {
+            btn.onclick = () => finish(btn.dataset.rend || "cancel_modal");
+          });
+        });
+
       if (lat1 && lng1 && lat2 && lng2 && bookedKm > 0) {
         const R = 6371, dLat = (lat2 - lat1) * Math.PI / 180, dLng = (lng2 - lng1) * Math.PI / 180;
         const a = Math.sin(dLat / 2) ** 2 + Math.cos(lat1 * Math.PI / 180) * Math.cos(lat2 * Math.PI / 180) * Math.sin(dLng / 2) ** 2;
-        const drvKm = Math.round(R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a)) * 1.25 * 10) / 10;
-        if (drvKm > 0 && drvKm < bookedKm * 0.85) {
-          const base = r.vehicle_type === "cab" ? 40 : r.vehicle_type === "auto" ? 25 : 20;
-          const perKm = r.vehicle_type === "cab" ? 14 : r.vehicle_type === "auto" ? 11 : 8;
-          const minF = r.vehicle_type === "cab" ? 50 : r.vehicle_type === "auto" ? 30 : 25;
-          const calcFare = Math.max(minF, Math.round(base + drvKm * perKm));
-          const ok = window.confirm(
-            `Early Ride End Detected!\nBooked: ${bookedKm} km (₹${origFare})\nDriven from pickup: ${drvKm} km\nRecalculated Fare: ₹${calcFare}\n\nOK = End with ₹${calcFare} | Cancel = Keep ₹${origFare}`
-          );
-          if (ok) { finalFare = calcFare; actualKm = drvKm; }
+        const rawKm = R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a)) * 1.25;
+        const drvKm = Math.round(rawKm * 100) / 100;
+
+        // Case 1: Rider moved less than 100 meters (0.1 km) -> ₹0 Free Cancel
+        if (drvKm < 0.1) {
+          const choice = await showDecisionModal(`
+            <div class="w-full max-w-sm rounded-3xl border border-amber-400/50 bg-gradient-to-br from-slate-900 via-slate-950 to-red-950/60 p-5 shadow-2xl space-y-4">
+              <div class="flex items-center justify-between">
+                <span class="rounded-full bg-red-500/20 px-3 py-1 text-[10px] font-black uppercase text-red-300">No Movement (&lt;100m)</span>
+                <span class="text-xs font-bold text-amber-300">⏱ ${esc(totalTimeStr)}</span>
+              </div>
+              <div class="text-center space-y-1">
+                <p class="text-xs font-semibold text-slate-300">Rider 100m bhi move nahi hua hai</p>
+                <p class="text-4xl font-black text-emerald-400">₹0</p>
+                <p class="text-[11px] text-slate-400">Free Cancellation • Driven: ${Math.round(drvKm * 1000)}m / ${bookedKm} km</p>
+              </div>
+              <div class="grid grid-cols-2 gap-2 text-xs">
+                <div class="rounded-xl border border-slate-800 bg-slate-950/80 p-2.5 text-center">
+                  <p class="text-[10px] uppercase text-slate-400">Total Time</p>
+                  <p class="mt-0.5 font-black text-sky-300">${esc(totalTimeStr)}</p>
+                </div>
+                <div class="rounded-xl border border-slate-800 bg-slate-950/80 p-2.5 text-center">
+                  <p class="text-[10px] uppercase text-slate-400">Booked Fare</p>
+                  <p class="mt-0.5 font-black text-slate-400 line-through">₹${origFare}</p>
+                </div>
+              </div>
+              <div class="space-y-2">
+                <button type="button" data-rend="cancel_zero" class="w-full rounded-xl bg-red-500 py-3 text-sm font-black text-white">Cancel Ride (₹0)</button>
+                <button type="button" data-rend="abort" class="w-full rounded-xl border border-slate-700 bg-slate-900 py-2.5 text-xs font-bold text-slate-300">Keep Ride Active</button>
+              </div>
+            </div>
+          `);
+          if (choice === "cancel_zero") {
+            const can = await sb
+              .from("rides")
+              .update({
+                status: "cancelled",
+                cancelled_by: "rider",
+                cancel_reason: `No movement (${Math.round(drvKm * 1000)}m < 100m) — ₹0 free cancel`,
+                actual_distance_km: drvKm,
+                original_fare_amount: origFare,
+                fare_amount: 0,
+              })
+              .eq("id", r.id)
+              .select("*")
+              .maybeSingle();
+            if (can.data) {
+              await syncActiveRide(null);
+              await loadHistory();
+              toast("Ride cancelled — ₹0 charged (under 100m).");
+              render();
+            }
+          }
+          return;
+        }
+
+        // Case 2: Early ride end (>= 100m and < 85% of booked distance)
+        if (drvKm < bookedKm * 0.85) {
+          const live = computeLiveFare(r, lat2, lng2);
+          const calcFare = live.fare;
+          const choice = await showDecisionModal(`
+            <div class="w-full max-w-sm rounded-3xl border border-emerald-400/45 bg-gradient-to-br from-slate-900 via-slate-950 to-emerald-950/60 p-5 shadow-2xl space-y-4">
+              <div class="flex items-center justify-between">
+                <span class="rounded-full bg-amber-500/20 px-3 py-1 text-[10px] font-black uppercase text-amber-300">⚡ Early Ride End</span>
+                <span class="text-xs font-bold text-sky-300">⏱ ${esc(totalTimeStr)}</span>
+              </div>
+              <div class="grid grid-cols-3 gap-2 text-xs text-center">
+                <div class="rounded-xl border border-slate-800 bg-slate-950/80 p-2.5">
+                  <p class="text-[10px] uppercase text-slate-400">Driven</p>
+                  <p class="mt-0.5 font-black text-emerald-300">${drvKm.toFixed(2)} km</p>
+                </div>
+                <div class="rounded-xl border border-slate-800 bg-slate-950/80 p-2.5">
+                  <p class="text-[10px] uppercase text-slate-400">Booked</p>
+                  <p class="mt-0.5 font-black text-white">${bookedKm} km</p>
+                </div>
+                <div class="rounded-xl border border-slate-800 bg-slate-950/80 p-2.5">
+                  <p class="text-[10px] uppercase text-slate-400">Total Time</p>
+                  <p class="mt-0.5 font-black text-sky-300">${esc(totalTimeStr)}</p>
+                </div>
+              </div>
+              <div class="rounded-2xl border border-emerald-500/35 bg-emerald-500/10 p-3 text-center">
+                <p class="text-[10px] font-bold uppercase text-emerald-200">Proportional Early Fare</p>
+                <p class="text-3xl font-black text-emerald-400">₹${calcFare}</p>
+                <p class="text-[11px] text-slate-400">Booked Fare: ₹${origFare}</p>
+              </div>
+              <div class="space-y-2">
+                <button type="button" data-rend="early" class="w-full rounded-xl bg-emerald-500 py-3 text-sm font-black text-slate-950">End Ride with ₹${calcFare}</button>
+                <button type="button" data-rend="full" class="w-full rounded-xl border border-amber-400/40 bg-amber-500/15 py-2.5 text-xs font-bold text-amber-200">Keep Booked Fare ₹${origFare}</button>
+              </div>
+            </div>
+          `);
+          if (choice === "abort" || choice === "cancel_modal") return;
+          if (choice === "early") {
+            finalFare = calcFare;
+            actualKm = drvKm;
+          }
         }
       }
       const res = await sb
