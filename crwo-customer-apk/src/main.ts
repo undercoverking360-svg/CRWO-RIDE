@@ -411,15 +411,52 @@ function earlyEndBreakdownHtml(hr: any): string {
     </div>`;
 }
 
-// High-accuracy GPS lock so direct bookings pin the exact user location
+// High-accuracy GPS lock: instant (<1s) first fix + silent high-accuracy refine (<=20m)
 let lastPickupAccuracy: number | null = null;
+let gpsRunSeq = 0;
 
-async function getBestHighAccuracyFix(maxWaitMs = 4000): Promise<{ lat: number; lng: number; accuracy: number } | null> {
+async function getInstantGpsFix(): Promise<{ lat: number; lng: number; accuracy: number } | null> {
+  if (isNative) {
+    try {
+      const fast = await Geolocation.getCurrentPosition({
+        enableHighAccuracy: false,
+        timeout: 2000,
+        maximumAge: 30000,
+      });
+      if (fast?.coords) {
+        return {
+          lat: fast.coords.latitude,
+          lng: fast.coords.longitude,
+          accuracy: Number(fast.coords.accuracy || 999),
+        };
+      }
+    } catch {}
+  }
+  if (!navigator.geolocation) return null;
+  return new Promise((resolve) => {
+    try {
+      navigator.geolocation.getCurrentPosition(
+        (pos) =>
+          resolve({
+            lat: pos.coords.latitude,
+            lng: pos.coords.longitude,
+            accuracy: Number(pos.coords.accuracy || 999),
+          }),
+        () => resolve(null),
+        { enableHighAccuracy: false, timeout: 2000, maximumAge: 30000 }
+      );
+    } catch {
+      resolve(null);
+    }
+  });
+}
+
+async function getBestHighAccuracyFix(maxWaitMs = 5000): Promise<{ lat: number; lng: number; accuracy: number } | null> {
   if (isNative) {
     try {
       const fine = await Geolocation.getCurrentPosition({
         enableHighAccuracy: true,
-        timeout: Math.max(maxWaitMs, 6000),
+        timeout: maxWaitMs,
         maximumAge: 0,
       });
       if (fine?.coords) {
@@ -451,13 +488,13 @@ async function getBestHighAccuracyFix(maxWaitMs = 4000): Promise<{ lat: number; 
           const acc = Number(pos.coords.accuracy || 999);
           const candidate = { lat: pos.coords.latitude, lng: pos.coords.longitude, accuracy: acc };
           if (!best || acc < best.accuracy) best = candidate;
-          if (acc <= 25) {
+          if (acc <= 20) {
             window.clearTimeout(timer);
             finish();
           }
         },
         () => {},
-        { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 }
+        { enableHighAccuracy: true, timeout: maxWaitMs, maximumAge: 0 }
       );
     } catch {
       window.clearTimeout(timer);
@@ -467,13 +504,26 @@ async function getBestHighAccuracyFix(maxWaitMs = 4000): Promise<{ lat: number; 
 }
 
 async function detectGps() {
+  const mySeq = ++gpsRunSeq;
   state.gpsStatus = "detecting";
   state.gpsError = "";
   renderPickupHeaderOnly();
 
-  const applyCoords = async (lat: number, lng: number, accuracy?: number) => {
+  const applyCoords = async (lat: number, lng: number, accuracy?: number, showPinFirst = false) => {
+    if (mySeq !== gpsRunSeq || state.editPickup) return;
     if (accuracy != null) lastPickupAccuracy = accuracy;
+    if (showPinFirst) {
+      state.pickup = {
+        lat,
+        lng,
+        address: state.pickup?.address || "Current Location",
+      };
+      state.gpsStatus = "ready";
+      state.gpsError = "";
+      render();
+    }
     const addr = await reverseAddr(lat, lng);
+    if (mySeq !== gpsRunSeq || state.editPickup) return;
     state.pickup = { lat, lng, address: addr };
     state.gpsStatus = "ready";
     state.gpsError = "";
@@ -486,45 +536,39 @@ async function detectGps() {
       try {
         await Geolocation.requestPermissions();
       } catch {}
-      // Stage 1: Exact high-accuracy fix first (no stale 60s cache)
-      const fine = await getBestHighAccuracyFix(4500);
-      if (fine) {
-        await applyCoords(fine.lat, fine.lng, fine.accuracy);
-        // Silent second refine if first fix was still > 30m
-        if (fine.accuracy > 30) {
-          getBestHighAccuracyFix(5000)
-            .then((better) => {
-              if (better && better.accuracy < fine.accuracy) {
-                void applyCoords(better.lat, better.lng, better.accuracy);
-              }
-            })
-            .catch(() => {});
-        }
-        return;
+    }
+
+    // Stage 1: Instant (<1s) cached/network fix so pin appears immediately
+    const fast = await getInstantGpsFix();
+    if (fast) {
+      void applyCoords(fast.lat, fast.lng, fast.accuracy, true);
+      // Stage 2: Silent high-accuracy satellite refine in background
+      if (fast.accuracy > 20) {
+        getBestHighAccuracyFix(5500)
+          .then((better) => {
+            if (better && mySeq === gpsRunSeq && !state.editPickup && better.accuracy < fast.accuracy) {
+              void applyCoords(better.lat, better.lng, better.accuracy, false);
+            }
+          })
+          .catch(() => {});
       }
+      return;
     }
 
     if (!navigator.geolocation) {
       throw new Error("GPS not supported on this device.");
     }
 
-    const best = await getBestHighAccuracyFix(4500);
+    // If no instant fix was cached, run high-accuracy fix directly
+    const best = await getBestHighAccuracyFix(5000);
     if (best) {
-      await applyCoords(best.lat, best.lng, best.accuracy);
+      await applyCoords(best.lat, best.lng, best.accuracy, true);
       return;
     }
 
-    // Last-resort fallback if high accuracy is unavailable
-    const pos = await new Promise<GeolocationPosition>((resolve, reject) => {
-      navigator.geolocation.getCurrentPosition(resolve, reject, {
-        enableHighAccuracy: false,
-        timeout: 6000,
-        maximumAge: 15000,
-      });
-    });
-
-    await applyCoords(pos.coords.latitude, pos.coords.longitude, Number(pos.coords.accuracy || 999));
+    throw new Error("GPS unavailable");
   } catch {
+    if (mySeq !== gpsRunSeq) return;
     state.gpsStatus = "error";
     state.gpsError = "Enable GPS or tap Edit Pickup";
     render();
