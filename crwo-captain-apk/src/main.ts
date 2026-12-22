@@ -258,22 +258,22 @@ async function getFastGps(): Promise<{ lat: number; lng: number } | null> {
       navigator.geolocation.getCurrentPosition(
         (p) => resolve({ lat: p.coords.latitude, lng: p.coords.longitude }),
         () => resolve(null),
-        { enableHighAccuracy: highAcc, timeout, maximumAge: highAcc ? 0 : 60000 }
+        { enableHighAccuracy: highAcc, timeout, maximumAge: highAcc ? 0 : 15000 }
       );
     });
 
   if (isNative) {
     try {
-      const p = await Geolocation.getCurrentPosition({ enableHighAccuracy: false, timeout: 4500, maximumAge: 60000 });
+      const p = await Geolocation.getCurrentPosition({ enableHighAccuracy: true, timeout: 8000, maximumAge: 0 });
       return { lat: p.coords.latitude, lng: p.coords.longitude };
     } catch {
       try {
-        const p2 = await Geolocation.getCurrentPosition({ enableHighAccuracy: true, timeout: 8000 });
+        const p2 = await Geolocation.getCurrentPosition({ enableHighAccuracy: false, timeout: 4500, maximumAge: 15000 });
         return { lat: p2.coords.latitude, lng: p2.coords.longitude };
       } catch {}
     }
   }
-  return (await tryWeb(false, 4500)) || (await tryWeb(true, 8000));
+  return (await tryWeb(true, 8000)) || (await tryWeb(false, 4500));
 }
 
 async function pushGpsToProfile(): Promise<void> {
@@ -962,6 +962,42 @@ function walletHtml(): string {
 }
 
 function historyHtml(): string {
+  const earlyBox = (r: any): string => {
+    const bookedKm = Number(r.distance_km || 0);
+    const actualKm = Number(r.actual_distance_km || 0);
+    const finalFare = Number(r.fare_amount || 0);
+    const origFare = Number(r.original_fare_amount || 0);
+    const isEarly =
+      (actualKm > 0 && bookedKm > 0 && actualKm < bookedKm - 0.2) ||
+      (origFare > 0 && origFare > finalFare + 0.5);
+    if (!isEarly) return "";
+    const shownKm = actualKm > 0 ? actualKm : bookedKm;
+    const pct = bookedKm > 0 ? Math.min(100, Math.max(5, Math.round((shownKm / bookedKm) * 100))) : 100;
+    const saved = origFare > finalFare ? Math.round((origFare - finalFare) * 100) / 100 : 0;
+    return `
+      <div class="mt-2 rounded-2xl border border-amber-400/40 bg-gradient-to-r from-amber-500/15 via-emerald-500/15 to-sky-500/15 p-3 space-y-2">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <span class="inline-flex items-center gap-1 rounded-full bg-amber-400/20 px-2.5 py-0.5 text-[10px] font-black uppercase tracking-wide text-amber-300">⚡ Early End · Fare Recalculated</span>
+          ${saved > 0 ? `<span class="rounded-full bg-emerald-500/25 px-2.5 py-0.5 text-[10px] font-black text-emerald-200">Saved ₹${saved}</span>` : ""}
+        </div>
+        <div class="flex items-end justify-between gap-3">
+          <div>
+            <p class="text-[10px] font-bold uppercase text-slate-300">Final Fare Earned</p>
+            <p class="font-mono text-xl font-black leading-tight text-emerald-300">₹${finalFare.toFixed(0)}${origFare > finalFare ? ` <span class="ml-1 text-xs font-semibold text-slate-400 line-through">₹${origFare.toFixed(0)}</span>` : ""}</p>
+          </div>
+          <div class="text-right">
+            <p class="text-[10px] font-bold uppercase text-sky-300">Distance Driven</p>
+            <p class="font-mono text-sm font-black text-white">${shownKm.toFixed(1)} <span class="text-[11px] font-semibold text-slate-400">/ ${bookedKm.toFixed(1)} km</span></p>
+          </div>
+        </div>
+        <div class="space-y-1">
+          <div class="h-2 w-full overflow-hidden rounded-full bg-slate-900/90">
+            <div class="h-full rounded-full bg-gradient-to-r from-amber-400 via-emerald-400 to-sky-400" style="width:${pct}%"></div>
+          </div>
+          <p class="text-[10px] font-semibold text-slate-300">${pct}% of booked route completed</p>
+        </div>
+      </div>`;
+  };
   return `
     <div class="mx-auto max-w-xl px-3 py-4 space-y-3">
       <div class="flex items-center justify-between">
@@ -983,6 +1019,7 @@ function historyHtml(): string {
                     </div>
                     <p class="text-xs text-slate-300 truncate">${esc(r.pickup_address)}</p>
                     <p class="text-xs text-slate-400 truncate">→ ${esc(r.drop_address)}</p>
+                    ${earlyBox(r)}
                     <div class="flex items-center justify-between border-t border-slate-800/80 pt-2 text-[11px] text-slate-400">
                       <span>${new Date(r.created_at).toLocaleString("en-IN", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" })} · Total: ${Number(r.actual_distance_km > 0 ? r.actual_distance_km : r.distance_km || 0).toFixed(1)} km${r.actual_distance_km > 0 && Math.abs(Number(r.actual_distance_km) - Number(r.distance_km || 0)) > 0.2 ? ` (booked ${Number(r.distance_km || 0).toFixed(1)} km)` : ""}</span>
                       <button type="button" data-qride="${esc(r.id)}" class="rounded-xl border border-amber-500/35 bg-amber-500/10 px-3 py-1.5 text-[11px] font-bold text-amber-300">Help / Raise Query</button>

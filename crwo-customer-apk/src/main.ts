@@ -375,13 +375,105 @@ async function searchPlaces(q: string): Promise<PlaceResult[]> {
   return out;
 }
 
-// Fast 2-stage GPS so it NEVER hangs on "Detecting GPS..."
+function earlyEndBreakdownHtml(hr: any): string {
+  const bookedKm = Number(hr.distance_km || 0);
+  const actualKm = Number(hr.actual_distance_km || 0);
+  const finalFare = Number(hr.fare_amount || 0);
+  const origFare = Number(hr.original_fare_amount || 0);
+  const isEarly =
+    (actualKm > 0 && bookedKm > 0 && actualKm < bookedKm - 0.2) ||
+    (origFare > 0 && origFare > finalFare + 0.5);
+  if (!isEarly) return "";
+  const shownKm = actualKm > 0 ? actualKm : bookedKm;
+  const pct = bookedKm > 0 ? Math.min(100, Math.max(5, Math.round((shownKm / bookedKm) * 100))) : 100;
+  const saved = origFare > finalFare ? Math.round((origFare - finalFare) * 100) / 100 : 0;
+  return `
+    <div class="mt-2 rounded-2xl border border-amber-400/40 bg-gradient-to-r from-amber-500/15 via-emerald-500/15 to-sky-500/15 p-3 space-y-2">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <span class="inline-flex items-center gap-1 rounded-full bg-amber-400/20 px-2.5 py-0.5 text-[10px] font-black uppercase tracking-wide text-amber-300">⚡ Early End · Fare Recalculated</span>
+        ${saved > 0 ? `<span class="rounded-full bg-emerald-500/25 px-2.5 py-0.5 text-[10px] font-black text-emerald-200">Saved ₹${saved}</span>` : ""}
+      </div>
+      <div class="flex items-end justify-between gap-3">
+        <div>
+          <p class="text-[10px] font-bold uppercase text-slate-300">Final Fare Paid</p>
+          <p class="font-mono text-xl font-black leading-tight text-emerald-300">₹${finalFare.toFixed(0)}${origFare > finalFare ? ` <span class="ml-1 text-xs font-semibold text-slate-400 line-through">₹${origFare.toFixed(0)}</span>` : ""}</p>
+        </div>
+        <div class="text-right">
+          <p class="text-[10px] font-bold uppercase text-sky-300">Distance Driven</p>
+          <p class="font-mono text-sm font-black text-white">${shownKm.toFixed(1)} <span class="text-[11px] font-semibold text-slate-400">/ ${bookedKm.toFixed(1)} km</span></p>
+        </div>
+      </div>
+      <div class="space-y-1">
+        <div class="h-2 w-full overflow-hidden rounded-full bg-slate-900/90">
+          <div class="h-full rounded-full bg-gradient-to-r from-amber-400 via-emerald-400 to-sky-400" style="width:${pct}%"></div>
+        </div>
+        <p class="text-[10px] font-semibold text-slate-300">${pct}% of booked route completed</p>
+      </div>
+    </div>`;
+}
+
+// High-accuracy GPS lock so direct bookings pin the exact user location
+let lastPickupAccuracy: number | null = null;
+
+async function getBestHighAccuracyFix(maxWaitMs = 4000): Promise<{ lat: number; lng: number; accuracy: number } | null> {
+  if (isNative) {
+    try {
+      const fine = await Geolocation.getCurrentPosition({
+        enableHighAccuracy: true,
+        timeout: Math.max(maxWaitMs, 6000),
+        maximumAge: 0,
+      });
+      if (fine?.coords) {
+        return {
+          lat: fine.coords.latitude,
+          lng: fine.coords.longitude,
+          accuracy: Number(fine.coords.accuracy || 999),
+        };
+      }
+    } catch {}
+  }
+  if (!navigator.geolocation) return null;
+  return new Promise((resolve) => {
+    let best: { lat: number; lng: number; accuracy: number } | null = null;
+    let settled = false;
+    let watchId: number | null = null;
+    const finish = () => {
+      if (settled) return;
+      settled = true;
+      if (watchId !== null) {
+        try { navigator.geolocation.clearWatch(watchId); } catch {}
+      }
+      resolve(best);
+    };
+    const timer = window.setTimeout(finish, maxWaitMs);
+    try {
+      watchId = navigator.geolocation.watchPosition(
+        (pos) => {
+          const acc = Number(pos.coords.accuracy || 999);
+          const candidate = { lat: pos.coords.latitude, lng: pos.coords.longitude, accuracy: acc };
+          if (!best || acc < best.accuracy) best = candidate;
+          if (acc <= 25) {
+            window.clearTimeout(timer);
+            finish();
+          }
+        },
+        () => {},
+        { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 }
+      );
+    } catch {
+      window.clearTimeout(timer);
+      finish();
+    }
+  });
+}
+
 async function detectGps() {
   state.gpsStatus = "detecting";
   state.gpsError = "";
   renderPickupHeaderOnly();
 
-  const applyCoords = async (lat: number, lng: number) => {
+  const applyCoords = async (lat: number, lng: number, accuracy?: number) => {
+    if (accuracy != null) lastPickupAccuracy = accuracy;
     const addr = await reverseAddr(lat, lng);
     state.pickup = { lat, lng, address: addr };
     state.gpsStatus = "ready";
@@ -395,25 +487,21 @@ async function detectGps() {
       try {
         await Geolocation.requestPermissions();
       } catch {}
-      try {
-        // Stage 1: fast coarse fix (<1s)
-        const coarse = await Geolocation.getCurrentPosition({
-          enableHighAccuracy: false,
-          timeout: 4000,
-          maximumAge: 60000,
-        });
-        if (coarse?.coords) {
-          await applyCoords(coarse.coords.latitude, coarse.coords.longitude);
-          // Stage 2: silent high-accuracy refine
-          Geolocation.getCurrentPosition({ enableHighAccuracy: true, timeout: 8000, maximumAge: 5000 })
-            .then((fine) => {
-              if (fine?.coords) void applyCoords(fine.coords.latitude, fine.coords.longitude);
+      // Stage 1: Exact high-accuracy fix first (no stale 60s cache)
+      const fine = await getBestHighAccuracyFix(4500);
+      if (fine) {
+        await applyCoords(fine.lat, fine.lng, fine.accuracy);
+        // Silent second refine if first fix was still > 30m
+        if (fine.accuracy > 30) {
+          getBestHighAccuracyFix(5000)
+            .then((better) => {
+              if (better && better.accuracy < fine.accuracy) {
+                void applyCoords(better.lat, better.lng, better.accuracy);
+              }
             })
             .catch(() => {});
-          return;
         }
-      } catch {
-        // Fall through to browser geolocation
+        return;
       }
     }
 
@@ -421,21 +509,22 @@ async function detectGps() {
       throw new Error("GPS not supported on this device.");
     }
 
+    const best = await getBestHighAccuracyFix(4500);
+    if (best) {
+      await applyCoords(best.lat, best.lng, best.accuracy);
+      return;
+    }
+
+    // Last-resort fallback if high accuracy is unavailable
     const pos = await new Promise<GeolocationPosition>((resolve, reject) => {
-      navigator.geolocation.getCurrentPosition(resolve, () => {
-        navigator.geolocation.getCurrentPosition(resolve, reject, {
-          enableHighAccuracy: true,
-          timeout: 6000,
-          maximumAge: 15000,
-        });
-      }, {
+      navigator.geolocation.getCurrentPosition(resolve, reject, {
         enableHighAccuracy: false,
-        timeout: 4000,
-        maximumAge: 60000,
+        timeout: 6000,
+        maximumAge: 15000,
       });
     });
 
-    await applyCoords(pos.coords.latitude, pos.coords.longitude);
+    await applyCoords(pos.coords.latitude, pos.coords.longitude, Number(pos.coords.accuracy || 999));
   } catch {
     state.gpsStatus = "error";
     state.gpsError = "Enable GPS or tap Edit Pickup";
@@ -809,27 +898,29 @@ function activeRideHtml(): string {
       ${
         own
           ? `<div class="surface-card rounded-3xl border border-slate-800 bg-slate-900 p-4 space-y-3">
-              <div class="flex items-start justify-between gap-2.5">
-                <div class="flex items-start gap-3">
+              <div class="flex items-center justify-between gap-3">
+                <div class="flex min-w-0 items-center gap-3">
                   ${
                     own.avatar_url
                       ? `<img src="${esc(own.avatar_url)}" alt="${esc(own.full_name || "Captain")}" class="h-14 w-14 shrink-0 rounded-2xl border-2 border-emerald-500/40 object-cover shadow-md" />`
                       : `<div class="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl border-2 border-emerald-500/30 bg-emerald-500/15 text-lg font-black text-emerald-300">${esc((own.full_name || "C").trim().charAt(0).toUpperCase())}</div>`
                   }
-                  <div>
-                    <p class="text-[10px] font-bold uppercase text-emerald-400">Vehicle Owner</p>
-                    <h3 class="text-lg font-bold text-white">${esc(own.full_name)}</h3>
-                    <p class="text-xs text-slate-400">${esc(own.vehicle_type || "")} • ${esc(own.vehicle_number || "")}</p>
-                    ${
-                      state.ownerStats
-                        ? `<p class="mt-1 inline-flex items-center gap-1.5 rounded-full border border-amber-500/30 bg-amber-500/10 px-2.5 py-0.5 text-[11px] font-bold text-amber-300">★ ${
-                            state.ownerStats.count > 0 ? `${state.ownerStats.avg.toFixed(1)} (${state.ownerStats.count})` : "New"
-                          } • ${state.ownerStats.completed} Completed Rides</p>`
-                        : ""
-                    }
+                  <div class="min-w-0">
+                    <p class="text-[10px] font-bold uppercase tracking-wider text-emerald-400">Vehicle Owner</p>
+                    <h3 class="truncate text-lg font-bold leading-tight text-white">${esc(own.full_name)}</h3>
+                    <p class="truncate text-xs text-slate-400">${esc(own.vehicle_type || "")} • ${esc(own.vehicle_number || "")}</p>
                   </div>
                 </div>
-                <button id="btn-fav" type="button" class="shrink-0 rounded-xl border border-pink-500/40 px-3 py-1.5 text-xs font-bold text-pink-400">${state.isFavorite ? "Favorite ✓" : "Save Owner"}</button>
+                <div class="flex shrink-0 flex-col items-end gap-1.5">
+                  <button id="btn-fav" type="button" class="whitespace-nowrap rounded-xl border border-pink-500/40 bg-pink-500/10 px-3 py-1.5 text-xs font-bold text-pink-300">${state.isFavorite ? "♥ Favorite" : "Save Owner"}</button>
+                  ${
+                    state.ownerStats
+                      ? `<p class="inline-flex items-center gap-1 whitespace-nowrap rounded-full border border-amber-500/30 bg-amber-500/10 px-2.5 py-0.5 text-[10px] font-bold text-amber-300">★ ${
+                          state.ownerStats.count > 0 ? `${state.ownerStats.avg.toFixed(1)} (${state.ownerStats.count})` : "New"
+                        } · ${state.ownerStats.completed} Rides</p>`
+                      : ""
+                  }
+                </div>
               </div>
               <div class="grid grid-cols-2 gap-2">
                 ${own.phone ? `<a href="tel:${esc(own.phone)}" class="inline-flex items-center justify-center gap-1.5 rounded-xl border border-emerald-500/30 bg-emerald-500/10 py-2.5 text-xs font-bold text-emerald-400">${ICONS.phone} Call</a>` : ""}
@@ -923,7 +1014,8 @@ function mainTabsHtml(): string {
                       <div class="flex items-center justify-between"><span class="rounded-full px-2 py-0.5 text-[10px] font-bold uppercase ${isD ? "bg-emerald-500/15 text-emerald-300" : "bg-red-500/15 text-red-300"}">${esc(hr.status)} · ${esc(hr.vehicle_type)}</span><span class="font-mono text-sm font-black text-emerald-400">₹${esc(hr.fare_amount)}</span></div>
                       <p class="text-xs text-slate-400 truncate">• ${esc(hr.pickup_address)}</p>
                       <p class="text-xs text-white truncate">• ${esc(hr.drop_address)}</p>
-                      <div class="flex items-center justify-between pt-2 border-t border-slate-800 text-[11px] text-slate-400"><span>${fmtDate(hr.created_at)} · ${Number(hr.distance_km).toFixed(1)} km</span><div class="flex gap-1.5"><button type="button" data-qride="${esc(hr.id)}" class="rounded-lg border border-amber-500/30 bg-amber-500/10 px-2.5 py-1 font-bold text-amber-300">Help / Query</button><button type="button" data-rebook="${esc(hr.id)}" class="rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1 font-bold text-emerald-300">Rebook</button></div></div>
+                      ${earlyEndBreakdownHtml(hr)}
+                      <div class="flex items-center justify-between pt-2 border-t border-slate-800 text-[11px] text-slate-400"><span>${fmtDate(hr.created_at)} · Total: ${Number(hr.actual_distance_km > 0 ? hr.actual_distance_km : hr.distance_km || 0).toFixed(1)} km</span><div class="flex gap-1.5"><button type="button" data-qride="${esc(hr.id)}" class="rounded-lg border border-amber-500/30 bg-amber-500/10 px-2.5 py-1 font-bold text-amber-300">Help / Query</button><button type="button" data-rebook="${esc(hr.id)}" class="rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1 font-bold text-emerald-300">Rebook</button></div></div>
                     </div>`;
                   })
                   .join("")
@@ -1129,6 +1221,7 @@ function bindEvents() {
           .join("");
         box.querySelectorAll<HTMLElement>("[data-plat]").forEach((b) => {
           b.onclick = async () => {
+            lastPickupAccuracy = 0;
             state.pickup = {
               lat: Number(b.getAttribute("data-plat")),
               lng: Number(b.getAttribute("data-plng")),
@@ -1387,6 +1480,7 @@ function bindEvents() {
     b.onclick = async () => {
       const hr = state.history.find((x) => x.id === b.getAttribute("data-rebook"));
       if (!hr) return;
+      lastPickupAccuracy = 0;
       state.pickup = { lat: hr.pickup_lat, lng: hr.pickup_lng, address: hr.pickup_address };
       state.drop = { lat: hr.drop_lat, lng: hr.drop_lng, address: hr.drop_address };
       state.vehicle = hr.vehicle_type;
@@ -1613,6 +1707,18 @@ async function handleBook() {
       toast("You already have an active ride.");
       render();
       return;
+    }
+    // Lock fresh high-accuracy GPS pin right before booking if current fix is coarse (> 50m)
+    if (lastPickupAccuracy == null || lastPickupAccuracy > 50) {
+      if (bb) bb.textContent = "Locking exact GPS...";
+      const freshPin = await getBestHighAccuracyFix(3500);
+      if (freshPin && (lastPickupAccuracy == null || freshPin.accuracy < lastPickupAccuracy)) {
+        lastPickupAccuracy = freshPin.accuracy;
+        const freshAddr = await reverseAddr(freshPin.lat, freshPin.lng);
+        state.pickup = { lat: freshPin.lat, lng: freshPin.lng, address: freshAddr };
+        await calcRoute();
+      }
+      if (bb) bb.textContent = "Booking...";
     }
     const fare = calcFare(state.routeInfo.km, state.vehicle);
     const otp = String(Math.floor(1000 + Math.random() * 9000));

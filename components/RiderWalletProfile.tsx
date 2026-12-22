@@ -443,6 +443,76 @@ export default function RiderWalletProfile({
                       <span className="line-clamp-1">{r.drop_address}</span>
                     </p>
                   </div>
+                  {(() => {
+                    const bookedKm = Number(r.distance_km || 0);
+                    const actualKm = Number(r.actual_distance_km || 0);
+                    const finalFare = Number(r.fare_amount || 0);
+                    const origFare = Number(r.original_fare_amount || 0);
+                    const isEarly =
+                      (actualKm > 0 && bookedKm > 0 && actualKm < bookedKm - 0.2) ||
+                      (origFare > 0 && origFare > finalFare + 0.5);
+                    if (!isEarly) return null;
+                    const shownKm = actualKm > 0 ? actualKm : bookedKm;
+                    const pct =
+                      bookedKm > 0
+                        ? Math.min(100, Math.max(5, Math.round((shownKm / bookedKm) * 100)))
+                        : 100;
+                    const saved =
+                      origFare > finalFare
+                        ? Math.round((origFare - finalFare) * 100) / 100
+                        : 0;
+                    return (
+                      <div className="mt-2.5 rounded-2xl border border-amber-400/40 bg-gradient-to-r from-amber-500/15 via-emerald-500/15 to-sky-500/15 p-3 space-y-2">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="inline-flex items-center gap-1 rounded-full bg-amber-400/20 px-2.5 py-0.5 text-[10px] font-black uppercase tracking-wide text-amber-300">
+                            ⚡ Early End · Fare Recalculated
+                          </span>
+                          {saved > 0 && (
+                            <span className="rounded-full bg-emerald-500/25 px-2.5 py-0.5 text-[10px] font-black text-emerald-200">
+                              Saved ₹{saved}
+                            </span>
+                          )}
+                        </div>
+                        <div className="flex items-end justify-between gap-3">
+                          <div>
+                            <p className="text-[10px] font-bold uppercase text-slate-300">
+                              Final Fare Earned
+                            </p>
+                            <p className="font-mono text-xl font-black leading-tight text-emerald-300">
+                              ₹{finalFare.toFixed(0)}
+                              {origFare > finalFare && (
+                                <span className="ml-1.5 text-xs font-semibold text-slate-400 line-through">
+                                  ₹{origFare.toFixed(0)}
+                                </span>
+                              )}
+                            </p>
+                          </div>
+                          <div className="text-right">
+                            <p className="text-[10px] font-bold uppercase text-sky-300">
+                              Distance Driven
+                            </p>
+                            <p className="font-mono text-sm font-black text-white">
+                              {shownKm.toFixed(1)}{" "}
+                              <span className="text-[11px] font-semibold text-slate-400">
+                                / {bookedKm.toFixed(1)} km
+                              </span>
+                            </p>
+                          </div>
+                        </div>
+                        <div className="space-y-1">
+                          <div className="h-2 w-full overflow-hidden rounded-full bg-slate-900/90">
+                            <div
+                              className="h-full rounded-full bg-gradient-to-r from-amber-400 via-emerald-400 to-sky-400"
+                              style={{ width: `${pct}%` }}
+                            />
+                          </div>
+                          <p className="text-[10px] font-semibold text-slate-300">
+                            {pct}% of booked route completed
+                          </p>
+                        </div>
+                      </div>
+                    );
+                  })()}
                   <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 border-t border-slate-800/80 pt-2 text-[11px] text-slate-400">
                     <span>
                       {new Date(r.created_at).toLocaleString("en-IN", {

@@ -877,8 +877,8 @@ export default function RidePage() {
             {/* Owner Info Card */}
             {assignedOwner && (
               <div className="rounded-3xl border border-slate-800 bg-slate-900/80 p-4">
-                <div className="flex items-start justify-between gap-3">
-                  <div className="flex items-start gap-3">
+                <div className="flex items-center justify-between gap-3">
+                  <div className="flex min-w-0 items-center gap-3">
                     {assignedOwner.avatar_url ? (
                       <img
                         src={assignedOwner.avatar_url}
@@ -890,47 +890,49 @@ export default function RidePage() {
                         {(assignedOwner.full_name || "C").trim().charAt(0).toUpperCase()}
                       </div>
                     )}
-                    <div>
+                    <div className="min-w-0">
                       <p className="text-[11px] font-semibold uppercase tracking-wider text-emerald-400">
                         {t.rideOwnerLabel}
                       </p>
-                      <h2 className="text-lg font-bold text-white">
+                      <h2 className="truncate text-lg font-bold leading-tight text-white">
                         {assignedOwner.full_name}
                       </h2>
-                      <p className="text-xs text-slate-400">
+                      <p className="truncate text-xs text-slate-400">
                         {VEHICLE_META[activeRide.vehicle_type].emoji}{" "}
                         {getVehicleLabel(t, activeRide.vehicle_type)} •{" "}
                         <span className="font-mono font-semibold text-slate-200">
                           {assignedOwner.vehicle_number ?? "Verified"}
                         </span>
                       </p>
-                      {ownerStats && (
-                        <p className="mt-1.5 inline-flex items-center gap-1.5 rounded-full border border-amber-500/30 bg-amber-500/10 px-2.5 py-0.5 text-[11px] font-bold text-amber-300">
-                          ★{" "}
-                          {ownerStats.count > 0
-                            ? `${ownerStats.avg.toFixed(1)} (${ownerStats.count})`
-                            : "New"}{" "}
-                          • {ownerStats.completed} Completed Rides
-                        </p>
-                      )}
                     </div>
                   </div>
 
-                  <button
-                    type="button"
-                    onClick={handleToggleFavorite}
-                    disabled={favBusy}
-                    className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-semibold transition ${
-                      isFavorite
-                        ? "border-pink-500/40 bg-pink-500/15 text-pink-300"
-                        : "border-slate-700 bg-slate-950 text-slate-300 hover:border-pink-500/40 hover:text-pink-300"
-                    }`}
-                  >
-                    <Heart
-                      className={`h-3.5 w-3.5 ${isFavorite ? "fill-current" : ""}`}
-                    />
-                    {isFavorite ? t.rideFavorite : t.rideSaveOwner}
-                  </button>
+                  <div className="flex shrink-0 flex-col items-end gap-1.5">
+                    <button
+                      type="button"
+                      onClick={handleToggleFavorite}
+                      disabled={favBusy}
+                      className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-xl border px-3 py-1.5 text-xs font-semibold transition ${
+                        isFavorite
+                          ? "border-pink-500/40 bg-pink-500/15 text-pink-300"
+                          : "border-slate-700 bg-slate-950 text-slate-300 hover:border-pink-500/40 hover:text-pink-300"
+                      }`}
+                    >
+                      <Heart
+                        className={`h-3.5 w-3.5 ${isFavorite ? "fill-current" : ""}`}
+                      />
+                      {isFavorite ? t.rideFavorite : t.rideSaveOwner}
+                    </button>
+                    {ownerStats && (
+                      <p className="inline-flex items-center gap-1 whitespace-nowrap rounded-full border border-amber-500/30 bg-amber-500/10 px-2.5 py-0.5 text-[10px] font-bold text-amber-300">
+                        ★{" "}
+                        {ownerStats.count > 0
+                          ? `${ownerStats.avg.toFixed(1)} (${ownerStats.count})`
+                          : "New"}{" "}
+                        · {ownerStats.completed} Rides
+                      </p>
+                    )}
+                  </div>
                 </div>
 
                 {/* Direct Call + Direct UPI */}
