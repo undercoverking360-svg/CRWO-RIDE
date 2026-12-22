@@ -3330,8 +3330,9 @@
     } else if (state.route === "/captain") {
       await loadCaptainData();
       if (state.profile.role === "rider" && (state.profile.is_online || state.activeRide)) startGpsLoop();
-      if (state.profile.role === "rider" && state.profile.vehicle_type) {
-        var rc = sb.channel("cap-live-" + state.profile.vehicle_type).on("postgres_changes", { event: "*", schema: "public", table: "rides" }, function () {
+      if (state.profile.role === "rider" && state.profile.vehicle_type && (state.profile.is_online || state.activeRide)) {
+        var rc = sb.channel("cap-live-" + state.profile.vehicle_type).on("postgres_changes", { event: "*", schema: "public", table: "rides", filter: "vehicle_type=eq." + state.profile.vehicle_type }, function () {
+          if (!state.profile || (!state.profile.is_online && !state.activeRide)) return;
           loadCaptainData().then(render);
         }).subscribe();
         state.activeChannels.push(rc);

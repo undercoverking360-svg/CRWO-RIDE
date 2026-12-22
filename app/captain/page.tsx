@@ -140,40 +140,6 @@ export default function CaptainPage() {
     return () => window.removeEventListener("pointerdown", unlock);
   }, []);
 
-  useEffect(() => {
-    if (!profile?.id) return;
-    const ch = supabase
-      .channel(`cap-prof-${profile.id}`)
-      .on(
-        "postgres_changes",
-        {
-          event: "UPDATE",
-          schema: "public",
-          table: "profiles",
-          filter: `id=eq.${profile.id}`,
-        },
-        (payload) => {
-          if (payload.new) {
-            const nextP = payload.new as Profile;
-            setProfile(nextP);
-            if (
-              nextP.billing_enabled &&
-              (nextP.plan_type ?? "commission_2pct") === "commission_2pct" &&
-              Number(nextP.maintenance_due_balance ?? 0) > 99
-            ) {
-              stopIncomingBellRingtone();
-              setIncomingRides([]);
-              setShowLimitPopup(true);
-            }
-          }
-        }
-      )
-      .subscribe();
-    return () => {
-      supabase.removeChannel(ch);
-    };
-  }, [profile?.id]);
-
   const loadStats = useCallback(async (riderId: string) => {
     const { data } = await supabase
       .from("rides")
@@ -416,7 +382,7 @@ export default function CaptainPage() {
   const isVerified = Boolean(profile?.is_verified);
 
   useEffect(() => {
-    if (!vehicleType || !isSupabaseConfigured) return;
+    if (!vehicleType || (!isOnline && !hasActiveRide) || !isSupabaseConfigured) return;
 
     const channel = supabase
       .channel(`captain-rides-${vehicleType}`)
@@ -426,15 +392,27 @@ export default function CaptainPage() {
           event: "*",
           schema: "public",
           table: "rides",
+          filter: `vehicle_type=eq.${vehicleType}`,
         },
         (payload) => {
           if (payload.eventType === "INSERT") {
             const newRide = payload.new as Ride & { service_type?: string | null };
+            const capLat = profileRef.current?.current_lat;
+            const capLng = profileRef.current?.current_lng;
+            const ageSec = (Date.now() - new Date(newRide.created_at).getTime()) / 1000;
+            const waveMax = !Number.isFinite(ageSec) || ageSec < 15 ? 1.5 : ageSec < 30 ? 3.0 : 5.0;
+            const withinWave =
+              capLat == null || capLng == null || !newRide.pickup_lat || !newRide.pickup_lng
+                ? false
+                : approxRoadDistanceKm(capLat, capLng, newRide.pickup_lat, newRide.pickup_lng) <= waveMax;
             if (
               newRide.status === "searching" &&
               newRide.vehicle_type === vehicleType &&
+              isOnline &&
+              !activeRideRef.current &&
               !rejectedIdsRef.current.includes(newRide.id) &&
-              matchesServiceMode(newRide, profileRef.current)
+              matchesServiceMode(newRide, profileRef.current) &&
+              withinWave
             ) {
               setIncomingRides((prev) =>
                 prev.some((r) => r.id === newRide.id)
@@ -443,9 +421,7 @@ export default function CaptainPage() {
               );
               if (
                 soundRef.current &&
-                isOnline &&
                 isVerified &&
-                !activeRideRef.current &&
                 !rungIdsRef.current.has(newRide.id)
               ) {
                 rungIdsRef.current.add(newRide.id);

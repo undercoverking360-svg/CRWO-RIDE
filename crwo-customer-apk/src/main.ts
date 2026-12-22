@@ -10,7 +10,6 @@ import { ICONS } from "./icons";
 import {
   checkAppUpdate as runUpdaterCheck,
   notifyUpdaterReady,
-  subscribeRealtimeUpdates,
 } from "./updater";
 import { startNetworkGuard, verifyInternetNow } from "./networkGuard";
 
@@ -1985,7 +1984,6 @@ async function boot() {
   });
   await initNative();
   void checkAppUpdate();
-  subscribeRealtimeUpdates(UPDATER_OPTS);
   if (isNative) {
     CapApp.addListener("appStateChange", ({ isActive }) => {
       if (isActive) {

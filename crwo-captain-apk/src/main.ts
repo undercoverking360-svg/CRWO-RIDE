@@ -10,7 +10,6 @@ import { ICONS } from "./icons";
 import {
   checkAppUpdate as runUpdaterCheck,
   notifyUpdaterReady,
-  subscribeRealtimeUpdates,
 } from "./updater";
 import { startNetworkGuard, verifyInternetNow } from "./networkGuard";
 import {
@@ -1453,13 +1452,13 @@ async function loadIncomingRides() {
       if ((st === "ride" || !r.service_type) && p.mode_ride === false) return false;
       return true;
     });
-    state.incomingRides = allowed;
     const waveVis = allowed.filter((r) => {
-      if (!state.gps || !r.pickup_lat || !r.pickup_lng) return true;
+      if (!state.gps || !r.pickup_lat || !r.pickup_lng) return false;
       const s = (Date.now() - new Date(r.created_at).getTime()) / 1000;
       const maxK = !Number.isFinite(s) || s < 15 ? 1.5 : s < 30 ? 3.0 : 5.0;
       return haversineKm(state.gps.lat, state.gps.lng, Number(r.pickup_lat), Number(r.pickup_lng)) <= maxK;
     });
+    state.incomingRides = waveVis;
     const newUnrung = waveVis.filter((x) => !state.rungIds.has(x.id));
     if (newUnrung.length > 0 && state.soundEnabled && !state.activeRide) {
       newUnrung.forEach((x) => state.rungIds.add(x.id));
@@ -1630,6 +1629,38 @@ async function handleCaptainActiveRideUpdate(latest: any) {
   }
 }
 
+function syncRidesRealtime() {
+  if (state.ridesCh) {
+    sb.removeChannel(state.ridesCh);
+    state.ridesCh = null;
+  }
+  const p = state.profile;
+  if (!p?.vehicle_type || (!p.is_online && !state.activeRide)) return;
+  const vt = p.vehicle_type;
+  state.ridesCh = sb
+    .channel(`cap-rides-rt-${vt}`)
+    .on(
+      "postgres_changes",
+      {
+        event: "*",
+        schema: "public",
+        table: "rides",
+        filter: `vehicle_type=eq.${vt}`,
+      },
+      async (payload) => {
+        const row = (payload.new || payload.old) as any;
+        if (state.activeRide && row && row.id === state.activeRide.id) {
+          await handleCaptainActiveRideUpdate(payload.new as any);
+          return;
+        }
+        if (!state.profile?.is_online || state.activeRide) return;
+        await loadIncomingRides();
+        render();
+      }
+    )
+    .subscribe();
+}
+
 async function onLoggedIn() {
   if (!state.user) return;
   const p = await sb.from("profiles").select("*").eq("id", state.user.id).maybeSingle();
@@ -1653,19 +1684,7 @@ async function onLoggedIn() {
     if (state.profile.is_online) await loadIncomingRides();
   }
 
-  if (state.ridesCh) sb.removeChannel(state.ridesCh);
-  state.ridesCh = sb
-    .channel("cap-rides-rt")
-    .on("postgres_changes", { event: "*", schema: "public", table: "rides" }, async (payload) => {
-      const row = (payload.new || payload.old) as any;
-      if (state.activeRide && row && row.id === state.activeRide.id) {
-        await handleCaptainActiveRideUpdate(payload.new as any);
-        return;
-      }
-      await loadIncomingRides();
-      render();
-    })
-    .subscribe();
+  syncRidesRealtime();
 
   if (state.user) {
     startBillingRealtimeSync(
@@ -1998,10 +2017,12 @@ function bindEvents() {
     if (up.data) state.profile = up.data;
     if (next) {
       if (state.soundEnabled) playOnlineTapTone();
+      syncRidesRealtime();
       await loadIncomingRides();
     } else {
       stopIncomingBellRingtone();
       state.incomingRides = [];
+      syncRidesRealtime();
     }
     state.togglingOnline = false;
     render();
@@ -2432,7 +2453,6 @@ async function boot() {
   });
   void initNative();
   void checkAppUpdate();
-  subscribeRealtimeUpdates(UPDATER_OPTS);
   if (isNative) {
     CapApp.addListener("appStateChange", ({ isActive }) => {
       if (isActive) {
