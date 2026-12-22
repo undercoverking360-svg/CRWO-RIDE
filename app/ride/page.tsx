@@ -428,7 +428,7 @@ export default function RidePage() {
           void loadOwnerAndFavorite(latest.rider_id, currentUserId);
         }
       }
-    }, 2500);
+    }, 25000);
 
     return () => {
       active = false;
@@ -465,7 +465,7 @@ export default function RidePage() {
         .eq("id", assignedOwnerId)
         .maybeSingle();
       if (data) setAssignedOwner(data as Profile);
-    }, 3000);
+    }, 25000);
 
     return () => {
       clearInterval(pollOwner);
@@ -866,6 +866,8 @@ export default function RidePage() {
               rider={
                 assignedOwner?.current_lat != null &&
                 assignedOwner?.current_lng != null &&
+                Boolean(assignedOwner.last_location_at) &&
+                Date.now() - Date.parse(assignedOwner.last_location_at!) <= 3 * 60 * 1000 &&
                 ["accepted", "arrived", "started"].includes(activeRide.status)
                   ? {
                       lat: assignedOwner.current_lat,

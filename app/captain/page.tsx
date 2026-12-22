@@ -337,16 +337,27 @@ export default function CaptainPage() {
       return;
     }
 
+    const lastWrite: { lat: number; lng: number; at: number } = { lat: NaN, lng: NaN, at: 0 };
     const saveCoords = async (latitude: number, longitude: number) => {
       setLiveGps({ lat: latitude, lng: longitude });
-      await supabase
-        .from("profiles")
-        .update({
-          current_lat: latitude,
-          current_lng: longitude,
-          last_location_at: new Date().toISOString(),
-        })
-        .eq("id", profileId);
+      const now = Date.now();
+      const movedKm = Number.isFinite(lastWrite.lat)
+        ? approxRoadDistanceKm(lastWrite.lat, lastWrite.lng, latitude, longitude)
+        : Infinity;
+      const elapsedMs = now - lastWrite.at;
+      if (movedKm >= 0.1 || elapsedMs >= 60_000) {
+        lastWrite.lat = latitude;
+        lastWrite.lng = longitude;
+        lastWrite.at = now;
+        await supabase
+          .from("profiles")
+          .update({
+            current_lat: latitude,
+            current_lng: longitude,
+            last_location_at: new Date(now).toISOString(),
+          })
+          .eq("id", profileId);
+      }
 
       setGpsStatus(
         `Live GPS (${latitude.toFixed(4)}, ${longitude.toFixed(4)})`
@@ -373,7 +384,7 @@ export default function CaptainPage() {
     };
 
     pushLocation();
-    const timer = setInterval(pushLocation, hasActiveRide ? 4000 : 10000);
+    const timer = setInterval(pushLocation, 15000);
     return () => clearInterval(timer);
   }, [profileId, isOnline, hasActiveRide]);
 
@@ -479,12 +490,20 @@ export default function CaptainPage() {
         }
       }
       if (!isOnline || !isVerified || activeRideRef.current) return;
-      const { data } = await supabase
-        .from("rides")
-        .select("*")
-        .eq("status", "searching")
-        .eq("vehicle_type", vehicleType)
-        .order("created_at", { ascending: false });
+      const rpcRes = await supabase.rpc("get_searching_rides_safe", {
+        p_vehicle_type: vehicleType,
+      });
+      const data =
+        !rpcRes.error && Array.isArray(rpcRes.data)
+          ? rpcRes.data
+          : (
+              await supabase
+                .from("rides")
+                .select("id, vehicle_type, service_type, distance_km, fare_amount, pickup_lat, pickup_lng, pickup_address, drop_address, status, created_at")
+                .eq("status", "searching")
+                .eq("vehicle_type", vehicleType)
+                .order("created_at", { ascending: false })
+            ).data;
       if (data) {
         const filtered = (data as (Ride & { service_type?: string | null })[]).filter(
           (r) => !rejectedIdsRef.current.includes(r.id) && matchesServiceMode(r, profileRef.current)
@@ -496,7 +515,7 @@ export default function CaptainPage() {
         }
         setIncomingRides(filtered);
       }
-    }, 3000);
+    }, 25000);
 
     return () => {
       clearInterval(pollIncoming);

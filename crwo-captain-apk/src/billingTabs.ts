@@ -170,11 +170,11 @@ async function launchApkRazorpay(
           (Number(freshProf.data.maintenance_due_balance || 0) !== prevDue ||
             String(freshProf.data.subscription_expires_at || "") !== prevSub));
       render();
-      if (changed || tries >= 40) {
+      if (changed || tries >= 12) {
         stopBillingPoll();
         if (changed) toast("Payment updated!");
       }
-    }, 3000);
+    }, 10000);
   } catch (err: any) {
     toast(err?.message || "Razorpay error");
   } finally {

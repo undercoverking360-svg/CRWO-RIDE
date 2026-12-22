@@ -586,10 +586,22 @@ function createPinEl(label: string, bg: string, fg: string): HTMLElement {
   return el;
 }
 
+function isLocationFresh(lastLocationAt?: string | null): boolean {
+  if (!lastLocationAt) return false;
+  const ts = Date.parse(lastLocationAt);
+  return Number.isFinite(ts) && Date.now() - ts <= 3 * 60 * 1000;
+}
+
 function updateRiderMarkerOnly() {
   if (!state.map) return;
   const own = state.assignedOwner;
-  if (!own || own.current_lat == null || own.current_lng == null) return;
+  if (!own || own.current_lat == null || own.current_lng == null || !isLocationFresh(own.last_location_at)) {
+    if (state.riderMarker) {
+      state.riderMarker.remove();
+      state.riderMarker = null;
+    }
+    return;
+  }
   if (!state.riderMarker) {
     const el = document.createElement("div");
     el.innerHTML =
@@ -1817,7 +1829,7 @@ function subscribeRide(rideId: string) {
     const rr = await sb.from("rides").select("*").eq("id", rideId).maybeSingle();
     if (mySeq !== state.rideSessionSeq) return;
     if (rr.data) await handleRideUpdate(rr.data, mySeq);
-  }, 2500);
+  }, 25000);
 }
 
 async function handleRideUpdate(latest: any, seq?: number) {

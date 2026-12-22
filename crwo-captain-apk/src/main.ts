@@ -275,7 +275,11 @@ async function getFastGps(): Promise<{ lat: number; lng: number } | null> {
   return (await tryWeb(true, 8000)) || (await tryWeb(false, 4500));
 }
 
-async function pushGpsToProfile(): Promise<void> {
+let lastGpsWrite: { lat: number; lng: number; at: number } | null = null;
+const GPS_MIN_MOVE_KM = 0.1; // 100 meters
+const GPS_MAX_IDLE_MS = 60_000; // 60 seconds
+
+async function pushGpsToProfile(force = false): Promise<void> {
   if (!state.profile) return;
   const pos = await getFastGps();
   if (!pos) {
@@ -284,16 +288,24 @@ async function pushGpsToProfile(): Promise<void> {
   }
   state.gps = pos;
   state.gpsStatus = `${pos.lat.toFixed(4)}, ${pos.lng.toFixed(4)}`;
-  if (state.profile.is_online) {
-    await sb
-      .from("profiles")
-      .update({
-        current_lat: pos.lat,
-        current_lng: pos.lng,
-        last_location_at: new Date().toISOString(),
-      })
-      .eq("id", state.profile.id);
+  if (!state.profile.is_online && !state.activeRide) return;
+  const now = Date.now();
+  const movedKm = lastGpsWrite
+    ? haversineKm(lastGpsWrite.lat, lastGpsWrite.lng, pos.lat, pos.lng)
+    : Infinity;
+  const elapsedMs = lastGpsWrite ? now - lastGpsWrite.at : Infinity;
+  if (!force && movedKm < GPS_MIN_MOVE_KM && elapsedMs < GPS_MAX_IDLE_MS) {
+    return;
   }
+  lastGpsWrite = { lat: pos.lat, lng: pos.lng, at: now };
+  await sb
+    .from("profiles")
+    .update({
+      current_lat: pos.lat,
+      current_lng: pos.lng,
+      last_location_at: new Date(now).toISOString(),
+    })
+    .eq("id", state.profile.id);
 }
 
 async function compressImage(file: File, maxW = 1000, quality = 0.65): Promise<Blob> {
@@ -1716,12 +1728,12 @@ async function onLoggedIn() {
       await loadIncomingRides();
       render();
     }
-  }, 3000);
+  }, 25000);
 
   if (state.gpsTimer) clearInterval(state.gpsTimer);
   state.gpsTimer = window.setInterval(() => {
-    if (state.profile?.is_online) void pushGpsToProfile();
-  }, 12000);
+    if (state.profile?.is_online || state.activeRide) void pushGpsToProfile();
+  }, 15000);
 }
 
 function bindEvents() {

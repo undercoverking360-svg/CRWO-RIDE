@@ -60,7 +60,7 @@ export default function RideChat({
 
     const pollChat = setInterval(() => {
       if (active) void loadMessages();
-    }, 2500);
+    }, 25000);
 
     return () => {
       active = false;
