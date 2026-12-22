@@ -312,6 +312,19 @@
       auto: { vehicle_type: "auto", base_fare: 25, per_km_rate: 10, min_fare: 30 },
       cab: { vehicle_type: "cab", base_fare: 45, per_km_rate: 14, min_fare: 60 }
     },
+    serviceMode: "ride",
+    receiverName: "",
+    receiverPhone: "",
+    parcelWeightKg: 5,
+    parcelRateCards: {
+      bike: { vehicle_type: "bike", base_fare: 20, per_km_rate: 8, per_kg_rate: 2, min_fare: 30 },
+      auto: { vehicle_type: "auto", base_fare: 35, per_km_rate: 12, per_kg_rate: 3, min_fare: 50 },
+      cab: { vehicle_type: "cab", base_fare: 60, per_km_rate: 16, per_kg_rate: 4, min_fare: 80 },
+      van: { vehicle_type: "van", base_fare: 120, per_km_rate: 22, per_kg_rate: 5, min_fare: 150 },
+      truck: { vehicle_type: "truck", base_fare: 350, per_km_rate: 35, per_kg_rate: 6, min_fare: 500 },
+      hyva: { vehicle_type: "hyva", base_fare: 800, per_km_rate: 55, per_kg_rate: 8, min_fare: 1200 },
+      container: { vehicle_type: "container", base_fare: 1500, per_km_rate: 75, per_kg_rate: 10, min_fare: 2500 }
+    },
     profile: null,
     userEmail: "",
     authLoaded: false,
@@ -1088,7 +1101,11 @@
         (state.profile.role !== "customer"
           ? '<div class="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-amber-500/30 bg-amber-500/10 px-4 py-2.5 text-xs text-amber-300"><span>Signed in as <strong>' + esc(state.profile.full_name) + '</strong> (' + esc(state.profile.role) + ')</span><button id="btn-switch-cust" type="button" class="rounded-lg bg-emerald-500 px-3 py-1 text-[11px] font-bold text-slate-950">Switch / Sign Up</button></div>'
           : '') +
-        '<div class="flex items-center justify-between"><div><h1 class="txt-main text-2xl font-black text-white">' + esc(t.whereTo) + '</h1><p class="txt-sub text-xs text-slate-400">100% fair fare directly to owner · ₹0 Commission</p></div><a href="tel:112" class="rounded-xl border border-red-500/30 bg-red-500/10 px-3 py-1.5 text-[11px] font-bold text-red-400">SOS 112</a></div>' +
+        '<div class="grid grid-cols-2 gap-1.5 rounded-2xl border border-slate-800 bg-slate-950 p-1">' +
+          '<button type="button" data-smode="ride" class="rounded-xl py-2.5 text-xs font-black transition ' + (state.serviceMode !== "parcel" ? 'bg-emerald-500 text-slate-950' : 'text-slate-400 hover:text-white') + '">🚗 Ride</button>' +
+          '<button type="button" data-smode="parcel" class="rounded-xl py-2.5 text-xs font-black transition ' + (state.serviceMode === "parcel" ? 'bg-amber-400 text-slate-950' : 'text-slate-400 hover:text-white') + '">📦 Parcel</button>' +
+        '</div>' +
+        '<div class="flex items-center justify-between"><div><h1 class="txt-main text-2xl font-black text-white">' + (state.serviceMode === "parcel" ? 'Send a Parcel' : esc(t.whereTo)) + '</h1><p class="txt-sub text-xs text-slate-400">100% fair fare directly to owner · ₹0 Commission</p></div><a href="tel:112" class="rounded-xl border border-red-500/30 bg-red-500/10 px-3 py-1.5 text-[11px] font-bold text-red-400">SOS 112</a></div>' +
         '<div class="surface-card rounded-3xl border border-emerald-500/20 bg-slate-900 p-4 space-y-3">' +
           '<div><div class="mb-1 flex items-center justify-between"><span class="txt-em text-[11px] font-bold uppercase text-emerald-400">● ' + esc(t.pickup) + '</span><div class="flex items-center gap-2"><button id="btn-edit-pickup" type="button" class="text-[11px] font-semibold text-slate-400 hover:text-white">' + (state.editPickup ? 'Done' : 'Edit') + '</button><button id="btn-gps" type="button" class="rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 text-[10px] font-bold text-emerald-400">' + esc(t.refreshGps) + '</button></div></div>' +
           (!state.editPickup
@@ -1103,18 +1120,33 @@
           '<div class="flex items-center justify-between px-1"><span class="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/25 bg-emerald-500/10 px-3 py-1 text-[11px] font-semibold text-emerald-300">📍 Tap anywhere on map to set Drop</span></div>' +
           '<div id="free-map" class="h-60 w-full cursor-crosshair overflow-hidden rounded-2xl border border-emerald-500/20 bg-slate-900"></div>' +
         '</div>' +
+        (state.serviceMode === "parcel"
+          ? '<div class="surface-card rounded-3xl border border-amber-500/35 bg-slate-900 p-4 space-y-2.5">' +
+              '<p class="text-[11px] font-black uppercase tracking-wider text-amber-300">📦 Drop Customer / Receiver Details</p>' +
+              '<div class="grid gap-2 sm:grid-cols-3">' +
+                '<input id="inp-rcv-name" value="' + esc(state.receiverName || "") + '" placeholder="Receiver Name" class="rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white"/>' +
+                '<input id="inp-rcv-phone" type="tel" value="' + esc(state.receiverPhone || "") + '" placeholder="Receiver Phone No" class="rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white"/>' +
+                '<input id="inp-rcv-wt" type="number" min="0" value="' + esc(state.parcelWeightKg || 0) + '" placeholder="Weight (kg)" class="rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs font-mono text-white"/>' +
+              '</div>' +
+            '</div>'
+          : '') +
         (state.routeInfo ? '<div class="flex justify-between rounded-2xl border border-emerald-500/25 bg-emerald-950/25 px-4 py-2 text-xs"><strong class="txt-main text-white">' + state.routeInfo.km + ' km · ~' + state.routeInfo.min + ' min</strong><span class="txt-em font-semibold text-emerald-400">' + state.routeInfo.src + '</span></div>' : '') +
         '<div class="space-y-2">' +
-          ["bike", "auto", "cab"].map(function (v) {
-            var c = state.rateCards[v], em = v === "bike" ? "🏍️" : (v === "auto" ? "🛺" : "🚗"), act = state.selectedVehicle === v;
-            var price = state.routeInfo ? calcFare(km, v) : null;
+          (state.serviceMode === "parcel" ? ["bike", "auto", "cab", "van", "truck", "hyva", "container"] : ["bike", "auto", "cab"]).map(function (v) {
+            var isP = state.serviceMode === "parcel";
+            var c = isP ? (state.parcelRateCards[v] || state.parcelRateCards.bike) : state.rateCards[v];
+            var emMap = { bike: "🏍️", auto: "🛺", cab: "🚗", van: "🚐", truck: "🚚", hyva: "🚛", container: "🚢" };
+            var lbl = t[v] || (v.charAt(0).toUpperCase() + v.slice(1));
+            var act = state.selectedVehicle === v;
+            var wt = Number(state.parcelWeightKg || 0);
+            var price = state.routeInfo ? (isP ? Math.max(Number(c.min_fare || 0), Math.round(Number(c.base_fare || 0) + km * Number(c.per_km_rate || 0) + wt * Number(c.per_kg_rate || 0))) : calcFare(km, v)) : null;
             return '<button type="button" data-veh="' + v + '" class="surface-card flex w-full items-center justify-between rounded-2xl border p-4 text-left ' + (act ? 'border-emerald-500 bg-emerald-500/15' : 'border-slate-800 bg-slate-900') + '">' +
-              '<div class="flex items-center gap-3"><span class="text-2xl">' + em + '</span><div><p class="txt-main text-sm font-bold text-white">' + esc(t[v]) + ' <span class="ml-1 rounded-full bg-emerald-500/20 px-2 py-0.5 text-[10px] font-bold text-emerald-400">₹0 Comm.</span></p><p class="txt-sub text-[10px] text-slate-400">₹' + c.base_fare + ' + ₹' + c.per_km_rate + '/km (Min ₹' + c.min_fare + ')</p></div></div>' +
+              '<div class="flex items-center gap-3"><span class="text-2xl">' + (emMap[v] || "🚗") + '</span><div><p class="txt-main text-sm font-bold text-white">' + esc(lbl) + ' <span class="ml-1 rounded-full bg-emerald-500/20 px-2 py-0.5 text-[10px] font-bold text-emerald-400">₹0 Comm.</span></p><p class="txt-sub text-[10px] text-slate-400">₹' + c.base_fare + ' + ₹' + c.per_km_rate + '/km' + (isP ? ' + ₹' + (c.per_kg_rate || 0) + '/kg' : '') + ' (Min ₹' + c.min_fare + ')</p></div></div>' +
               '<p class="txt-em text-lg font-black text-emerald-400">' + (price !== null ? '₹' + price : 'Min ₹' + c.min_fare) + '</p></button>';
           }).join("") +
         '</div>' +
         '<button id="btn-book" type="button" ' + (!state.pickup || !state.drop || !state.routeInfo ? 'disabled="disabled"' : '') + ' class="w-full rounded-2xl bg-emerald-500 py-4 text-sm font-black text-slate-950 disabled:opacity-50">' +
-          (state.routeInfo ? 'Book ' + esc(t[state.selectedVehicle]) + ' · ₹' + calcFare(km, state.selectedVehicle) + ' (₹0 Comm.)' : 'Select Pickup & Drop Locations') +
+          (state.routeInfo ? (state.serviceMode === "parcel" ? 'Book Parcel (' + esc(state.selectedVehicle.toUpperCase()) + ')' : 'Book ' + esc(t[state.selectedVehicle] || state.selectedVehicle)) + ' (₹0 Comm.)' : 'Select Pickup & Drop Locations') +
         '</button>' +
       '</div>'
     );
@@ -1515,6 +1547,17 @@
             return '<div class="surface-base rounded-2xl border border-slate-800 bg-slate-950/80 p-4 space-y-3"><p class="txt-main text-sm font-bold capitalize text-white">' + em + ' ' + v + '</p>' +
               '<div class="grid grid-cols-3 gap-2 text-[11px]"><label class="txt-sub text-slate-400">Base (₹)<input id="rc-b-' + v + '" type="number" value="' + c.base_fare + '" class="mt-1 w-full rounded-lg border border-slate-700 bg-slate-900 px-2 py-1.5 font-mono text-white"/></label><label class="txt-sub text-slate-400">Per km<input id="rc-k-' + v + '" type="number" value="' + c.per_km_rate + '" class="mt-1 w-full rounded-lg border border-slate-700 bg-slate-900 px-2 py-1.5 font-mono text-white"/></label><label class="txt-sub text-slate-400">Min (₹)<input id="rc-m-' + v + '" type="number" value="' + c.min_fare + '" class="mt-1 w-full rounded-lg border border-slate-700 bg-slate-900 px-2 py-1.5 font-mono text-white"/></label></div>' +
               '<button data-saverate="' + v + '" type="button" class="w-full rounded-xl bg-emerald-500 py-2 text-xs font-bold text-slate-950 hover:bg-emerald-400">Save Rate</button></div>';
+          }).join("") + '</div>' +
+        '</section>' +
+
+        '<section class="surface-card rounded-3xl border border-amber-500/25 bg-slate-900/80 p-5 space-y-4">' +
+          '<div class="flex items-center justify-between"><div><h2 class="txt-main text-lg font-bold text-white">📦 Parcel Rate Card Editor (7 Vehicles)</h2><p class="txt-sub text-xs text-slate-400">Base + Per KM + Per KG Weight + Min Fare for Bike, Auto, Cab, Van, Truck, Hyva &amp; Container.</p></div><span class="rounded-full bg-amber-500/15 px-3 py-1 text-[10px] font-bold text-amber-300">Parcel</span></div>' +
+          '<div class="grid gap-3 md:grid-cols-2 lg:grid-cols-3">' + ["bike", "auto", "cab", "van", "truck", "hyva", "container"].map(function (v) {
+            var c = state.parcelRateCards[v] || { base_fare: 25, per_km_rate: 10, per_kg_rate: 2, min_fare: 35 };
+            var emMap = { bike: "🏍️", auto: "🛺", cab: "🚗", van: "🚐", truck: "🚚", hyva: "🚛", container: "🚢" };
+            return '<div class="surface-base rounded-2xl border border-slate-800 bg-slate-950/80 p-4 space-y-3"><p class="txt-main text-sm font-bold capitalize text-white">' + emMap[v] + ' ' + v + '</p>' +
+              '<div class="grid grid-cols-2 gap-2 text-[11px]"><label class="txt-sub text-slate-400">Base (₹)<input id="prc-b-' + v + '" type="number" value="' + c.base_fare + '" class="mt-1 w-full rounded-lg border border-slate-700 bg-slate-900 px-2 py-1.5 font-mono text-white"/></label><label class="txt-sub text-slate-400">Per km<input id="prc-k-' + v + '" type="number" value="' + c.per_km_rate + '" class="mt-1 w-full rounded-lg border border-slate-700 bg-slate-900 px-2 py-1.5 font-mono text-white"/></label><label class="txt-sub text-slate-400">Per kg<input id="prc-w-' + v + '" type="number" value="' + (c.per_kg_rate || 0) + '" class="mt-1 w-full rounded-lg border border-slate-700 bg-slate-900 px-2 py-1.5 font-mono text-white"/></label><label class="txt-sub text-slate-400">Min (₹)<input id="prc-m-' + v + '" type="number" value="' + c.min_fare + '" class="mt-1 w-full rounded-lg border border-slate-700 bg-slate-900 px-2 py-1.5 font-mono text-white"/></label></div>' +
+              '<button data-saveprate="' + v + '" type="button" class="w-full rounded-xl bg-amber-400 py-2 text-xs font-black text-slate-950 hover:bg-amber-300">Save Parcel Rate</button></div>';
           }).join("") + '</div>' +
         '</section>' +
 
@@ -2359,12 +2402,28 @@
 
   async function handleBookRide() {
     if (!state.profile || !state.pickup || !state.drop || !state.routeInfo) return;
+    var isP = state.serviceMode === "parcel";
+    if (isP && (!String(state.receiverName || "").trim() || !String(state.receiverPhone || "").trim())) {
+      toast("Enter Receiver Name & Phone Number for Parcel!");
+      return;
+    }
+    var wt = isP ? Number(state.parcelWeightKg || 0) : 0;
+    var fareAmt = isP
+      ? (function () {
+          var c = state.parcelRateCards[state.selectedVehicle] || state.parcelRateCards.bike;
+          return Math.max(Number(c.min_fare || 0), Math.round(Number(c.base_fare || 0) + state.routeInfo.km * Number(c.per_km_rate || 0) + wt * Number(c.per_kg_rate || 0)));
+        })()
+      : calcFare(state.routeInfo.km, state.selectedVehicle);
     var otp = String(Math.floor(1000 + Math.random() * 9000));
     var r = await sb.from("rides").insert({
       customer_id: state.profile.id, vehicle_type: state.selectedVehicle,
+      service_type: isP ? "parcel" : "ride",
+      receiver_name: isP ? String(state.receiverName || "").trim() : null,
+      receiver_phone: isP ? String(state.receiverPhone || "").trim() : null,
+      parcel_weight_kg: isP ? wt : 0,
       pickup_address: state.pickup.address, pickup_lat: state.pickup.lat, pickup_lng: state.pickup.lng,
       drop_address: state.drop.address, drop_lat: state.drop.lat, drop_lng: state.drop.lng,
-      distance_km: state.routeInfo.km, fare_amount: calcFare(state.routeInfo.km, state.selectedVehicle),
+      distance_km: state.routeInfo.km, fare_amount: fareAmt,
       company_commission: 0, otp_code: otp, status: "searching"
     }).select("*").single();
     if (r.error) { toast(r.error.message); return; }
@@ -2858,6 +2917,29 @@
       var base = "https://undercoverking360-svg.github.io/CRWO-RIDE/poster-studio.html?city=" + city + "&phone=" + phone + (mode ? "&print=" + mode : "");
       window.open(base, "_blank", "noopener");
     }
+    document.querySelectorAll("[data-smode]").forEach(function (sbBtn) {
+      sbBtn.onclick = function () { state.serviceMode = sbBtn.getAttribute("data-smode") || "ride"; render(); };
+    });
+    var iRn = document.getElementById("inp-rcv-name"); if (iRn) iRn.oninput = function () { state.receiverName = iRn.value; };
+    var iRp = document.getElementById("inp-rcv-phone"); if (iRp) iRp.oninput = function () { state.receiverPhone = iRp.value; };
+    var iRw = document.getElementById("inp-rcv-wt"); if (iRw) iRw.oninput = function () { state.parcelWeightKg = Number(iRw.value || 0); };
+    document.querySelectorAll("[data-saveprate]").forEach(function (pb) {
+      pb.onclick = async function () {
+        var v = pb.getAttribute("data-saveprate");
+        var rec = {
+          vehicle_type: v,
+          base_fare: Number((document.getElementById("prc-b-" + v) || {}).value || 0),
+          per_km_rate: Number((document.getElementById("prc-k-" + v) || {}).value || 0),
+          per_kg_rate: Number((document.getElementById("prc-w-" + v) || {}).value || 0),
+          min_fare: Number((document.getElementById("prc-m-" + v) || {}).value || 0),
+          updated_at: new Date().toISOString()
+        };
+        var up = await sb.from("parcel_rate_cards").upsert(rec);
+        if (up.error) { toast(up.error.message); return; }
+        state.parcelRateCards[v] = rec;
+        toast("Saved Parcel Rate for " + v.toUpperCase() + "!");
+      };
+    });
     var bPO = document.getElementById("btn-poster-open"); if (bPO) bPO.onclick = function () { openPosterUrl(""); };
     var bPR = document.getElementById("btn-print-rider"); if (bPR) bPR.onclick = function () { openPosterUrl("rider"); };
     var bPC = document.getElementById("btn-print-cust"); if (bPC) bPC.onclick = function () { openPosterUrl("customer"); };
