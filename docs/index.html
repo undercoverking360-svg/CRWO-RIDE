@@ -577,6 +577,17 @@
               '<a href="#/terms" class="transition hover:text-emerald-400">' + esc(t.terms) + '</a>' +
             '</div>' +
           '</div>' +
+          '<div class="mt-5 rounded-2xl border border-emerald-500/25 bg-slate-900/80 p-3.5 flex flex-wrap items-center justify-between gap-3">' +
+            '<div class="flex items-center gap-2.5">' +
+              '<span class="flex h-8 w-8 items-center justify-center rounded-xl bg-emerald-500/15 text-emerald-400 text-sm">🎬</span>' +
+              '<div><p class="text-xs font-black text-white">CRWO Official Videos</p><p class="text-[10px] text-slate-400">4 HD reels — tap to watch in slide-up player</p></div>' +
+            '</div>' +
+            '<div class="flex flex-wrap gap-1.5">' +
+              [0, 1, 2, 3].map(function (idx) {
+                return '<button type="button" data-openreel="' + idx + '" class="rounded-xl border border-emerald-500/35 bg-emerald-500/10 px-3 py-1.5 text-[11px] font-bold text-emerald-300 transition hover:bg-emerald-500 hover:text-slate-950">▶ Reel ' + (idx + 1) + '</button>';
+              }).join("") +
+            '</div>' +
+          '</div>' +
           '<p class="mt-6 border-t border-slate-800/60 pt-4 text-center text-[11px] text-slate-500 sm:text-left">© 2026 CRWO — ' + esc(tagline) + '</p>' +
         '</div>' +
       '</footer>'
@@ -647,7 +658,8 @@
         '<div class="absolute inset-0 bg-cover bg-center" style="background-image:url(\'' + CONFIG.HERO_IMG + '\')"></div>' +
         '<div class="absolute inset-0 bg-gradient-to-r from-slate-950 via-slate-950/90 to-slate-950/45"></div>' +
         '<div class="relative z-10 w-full px-3 pb-10 pt-8 sm:px-6 sm:pb-14 sm:pt-12">' +
-          '<div class="max-w-2xl crwo-anim-in">' +
+          '<div class="grid items-center gap-8 lg:grid-cols-12">' +
+          '<div class="max-w-2xl crwo-anim-in lg:col-span-6">' +
             '<span class="inline-flex items-center gap-2 rounded-full border border-emerald-400/30 bg-emerald-500/15 px-3.5 py-1 text-xs font-semibold text-emerald-300"><span class="h-2 w-2 rounded-full bg-emerald-400 animate-pulse"></span> ' + esc(t.heroBadge) + '</span>' +
             '<h1 class="txt-hero mt-5 text-4xl font-black leading-[1.08] tracking-tight sm:text-6xl">' + esc(t.heroTitle) + '</h1>' +
             '<p class="txt-hero-sub mt-5 max-w-xl text-base leading-relaxed sm:text-lg">' + esc(t.heroDesc) + '</p>' +
@@ -660,6 +672,19 @@
               '<span><strong class="txt-hero">' + esc(t.auto) + '</strong> · ₹' + rc.auto.base_fare + ' base · ₹' + rc.auto.per_km_rate + '/km</span>' +
               '<span><strong class="txt-hero">' + esc(t.cab) + '</strong> · ₹' + rc.cab.base_fare + ' base · ₹' + rc.cab.per_km_rate + '/km</span>' +
             '</div>' +
+          '</div>' +
+          '<div class="lg:col-span-6 w-full">' +
+            '<div class="relative overflow-hidden rounded-3xl border border-emerald-500/40 bg-slate-950/75 p-2 shadow-2xl shadow-emerald-950/40 backdrop-blur-md">' +
+              '<div class="flex items-center justify-between px-2.5 pb-2 pt-1">' +
+                '<span class="inline-flex items-center gap-1.5 text-[11px] font-black uppercase tracking-wider text-emerald-300"><span class="h-2 w-2 rounded-full bg-emerald-400 animate-pulse"></span> CRWO Official Film · 3 Min</span>' +
+                '<div class="flex items-center gap-1.5">' +
+                  '<button id="btn-hero-play" type="button" class="rounded-lg border border-emerald-500/35 bg-emerald-500/15 px-2.5 py-1 text-[10px] font-bold text-emerald-300 hover:bg-emerald-500 hover:text-slate-950">▶ Play / Pause</button>' +
+                  '<button id="btn-hero-fs" type="button" class="rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1 text-[10px] font-bold text-white hover:border-emerald-400">⛶ Fullscreen</button>' +
+                '</div>' +
+              '</div>' +
+              '<video id="hero-crwo-vid" src="https://github.com/undercoverking360-svg/CRWO-RIDE/releases/download/v1.0-videos/crwo-hero-film.mp4" controls playsinline preload="metadata" class="aspect-video w-full rounded-2xl bg-black object-cover"></video>' +
+            '</div>' +
+          '</div>' +
           '</div>' +
         '</div>' +
       '</section>' +
@@ -1320,6 +1345,19 @@
           '<div class="surface-card rounded-2xl border border-slate-800 bg-slate-900/80 p-4"><span class="text-[11px] font-medium txt-sub text-slate-400">Online Now</span><p class="txt-em mt-2 text-xl font-black text-emerald-400">' + onlineCount + '</p></div>' +
           '<div class="surface-card rounded-2xl border border-slate-800 bg-slate-900/80 p-4"><span class="text-[11px] font-medium txt-sub text-slate-400">Pending KYC</span><p class="mt-2 text-xl font-black text-amber-300">' + pendCount + '</p></div>' +
         '</div>' +
+
+        '<section class="surface-card rounded-3xl border border-emerald-500/30 bg-slate-900/85 p-5 space-y-3">' +
+          '<div class="flex flex-wrap items-center justify-between gap-2"><div><h2 class="txt-main text-lg font-bold text-white">🖨️ Print Poster Studio (A4 Super-HD • Auto-Sync QR)</h2><p class="txt-sub text-xs text-slate-400">QR codes auto-update with every latest APK release in version.json. Enter location &amp; contact below to print PDF.</p></div><button id="btn-poster-open" type="button" class="rounded-xl border border-emerald-500/40 bg-emerald-500/15 px-3.5 py-2 text-xs font-bold text-emerald-300 hover:bg-emerald-500 hover:text-slate-950">Open Full Studio ↗</button></div>' +
+          '<div class="grid gap-2.5 sm:grid-cols-2">' +
+            '<input id="poster-city" value="Manesar • Gurugram • Delhi NCR" placeholder="City / Area (शहर का नाम)" class="rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2.5 text-xs text-white"/>' +
+            '<input id="poster-phone" value="ride.crwo.in | WhatsApp Support" placeholder="Helpline / WhatsApp (संपर्क नंबर)" class="rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2.5 text-xs text-white"/>' +
+          '</div>' +
+          '<div class="grid gap-2 sm:grid-cols-3">' +
+            '<button id="btn-print-rider" type="button" class="rounded-xl bg-emerald-500 py-2.5 text-xs font-black text-slate-950 hover:bg-emerald-400">🖨️ Print Rider PDF</button>' +
+            '<button id="btn-print-cust" type="button" class="rounded-xl bg-sky-400 py-2.5 text-xs font-black text-slate-950 hover:bg-sky-300">🖨️ Print Customer PDF</button>' +
+            '<button id="btn-print-both" type="button" class="rounded-xl border border-emerald-500/40 bg-slate-950 py-2.5 text-xs font-black text-emerald-300 hover:bg-emerald-500/15">🖨️ Print Both (Dual) PDF</button>' +
+          '</div>' +
+        '</section>' +
 
         '<section class="surface-card rounded-3xl border border-emerald-500/25 bg-slate-900/85 p-5 space-y-3">' +
           '<div class="flex flex-wrap items-center justify-between gap-2"><div><h2 class="txt-main text-lg font-bold text-white">📢 Moving Notification Ticker</h2><p class="txt-sub text-xs text-slate-400">Runs left-to-right across every page. Delete anytime to restore the default 8-language welcome greeting.</p></div><span class="rounded-full bg-emerald-500/15 px-3 py-1 text-[10px] font-bold text-emerald-300">' + (state.tickerSetting ? "Custom Active" : "Default Welcome Active") + '</span></div>' +
@@ -2711,6 +2749,52 @@
       var amt = Number(window.prompt("Enter clearance amount (₹1 to ₹" + due.toFixed(2) + "):", String(Math.ceil(due))));
       if (amt >= 1 && amt <= due) launchWebRazorpay("commission_clearance", amt);
     };
+    var hv = document.getElementById("hero-crwo-vid");
+    var bp = document.getElementById("btn-hero-play");
+    var bf = document.getElementById("btn-hero-fs");
+    if (hv && bp) bp.onclick = function () { if (hv.paused) { hv.play(); bp.textContent = "⏸ Pause"; } else { hv.pause(); bp.textContent = "▶ Play"; } };
+    if (hv && bf) bf.onclick = function () { if (hv.requestFullscreen) hv.requestFullscreen(); else if (hv.webkitRequestFullscreen) hv.webkitRequestFullscreen(); };
+    function openPosterUrl(mode) {
+      var city = encodeURIComponent(String((document.getElementById("poster-city") || {}).value || "India"));
+      var phone = encodeURIComponent(String((document.getElementById("poster-phone") || {}).value || "ride.crwo.in"));
+      var base = "https://undercoverking360-svg.github.io/CRWO-RIDE/poster-studio.html?city=" + city + "&phone=" + phone + (mode ? "&print=" + mode : "");
+      window.open(base, "_blank", "noopener");
+    }
+    var bPO = document.getElementById("btn-poster-open"); if (bPO) bPO.onclick = function () { openPosterUrl(""); };
+    var bPR = document.getElementById("btn-print-rider"); if (bPR) bPR.onclick = function () { openPosterUrl("rider"); };
+    var bPC = document.getElementById("btn-print-cust"); if (bPC) bPC.onclick = function () { openPosterUrl("customer"); };
+    var bPB = document.getElementById("btn-print-both"); if (bPB) bPB.onclick = function () { openPosterUrl("both"); };
+    document.querySelectorAll("[data-openreel]").forEach(function (rb) {
+      rb.onclick = function () {
+        var idx = Number(rb.getAttribute("data-openreel") || 0);
+        var urls = [
+          "https://github.com/undercoverking360-svg/CRWO-RIDE/releases/download/v1.0-videos/crwo-reel-1.mp4",
+          "https://github.com/undercoverking360-svg/CRWO-RIDE/releases/download/v1.0-videos/crwo-reel-2.mp4",
+          "https://github.com/undercoverking360-svg/CRWO-RIDE/releases/download/v1.0-videos/crwo-reel-3.mp4",
+          "https://github.com/undercoverking360-svg/CRWO-RIDE/releases/download/v1.0-videos/crwo-reel-4.mp4"
+        ];
+        var m = document.getElementById("crwo-modal");
+        if (!m) return;
+        function showReel(i) {
+          i = (i + urls.length) % urls.length;
+          m.classList.remove("hidden");
+          m.innerHTML = '<div class="fixed inset-x-0 bottom-0 z-50 mx-auto w-full max-w-lg rounded-t-3xl border border-emerald-500/35 bg-slate-950/95 p-4 shadow-2xl backdrop-blur-xl space-y-3" style="animation:crwoSlideUp .28s ease-out">' +
+            '<style>@keyframes crwoSlideUp{from{transform:translateY(100%);opacity:.4}to{transform:translateY(0);opacity:1}}</style>' +
+            '<div class="mx-auto h-1 w-10 rounded-full bg-slate-700"></div>' +
+            '<div class="flex items-center justify-between"><p class="text-xs font-black text-emerald-400">🎬 CRWO Reel ' + (i + 1) + ' / ' + urls.length + '</p><button id="reel-x" type="button" class="rounded-lg border border-slate-700 px-3 py-1 text-xs font-bold text-white">Close</button></div>' +
+            '<video id="reel-vid" src="' + urls[i] + '" controls autoplay playsinline preload="metadata" class="w-full max-h-[65vh] rounded-2xl bg-black"></video>' +
+            '<div class="flex items-center justify-between gap-2">' +
+              '<button id="reel-prev" type="button" class="flex-1 rounded-xl border border-slate-700 bg-slate-900 py-2 text-xs font-bold text-slate-200">← Prev</button>' +
+              '<button id="reel-next" type="button" class="flex-1 rounded-xl bg-emerald-500 py-2 text-xs font-black text-slate-950">Next →</button>' +
+            '</div>' +
+          '</div>';
+          document.getElementById("reel-x").onclick = function () { m.classList.add("hidden"); m.innerHTML = ""; };
+          document.getElementById("reel-prev").onclick = function () { showReel(i - 1); };
+          document.getElementById("reel-next").onclick = function () { showReel(i + 1); };
+        }
+        showReel(idx);
+      };
+    });
     var bIdPr = document.getElementById("btn-id-print");
     if (bIdPr) bIdPr.onclick = function () { window.print(); };
     var idF = document.getElementById("idcard-addr-form");

@@ -1,0 +1,559 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>CRWO — A4 Super-HD Poster Studio (300 DPI)</title>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcode-generator/1.4.4/qrcode.min.js"></script>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: 'Segoe UI', 'Nirmala UI', system-ui, sans-serif;
+      background: #020617;
+      color: #f8fafc;
+      padding: 24px;
+    }
+    .topbar {
+      max-width: 1320px;
+      margin: 0 auto 24px;
+      background: #0f172a;
+      border: 1px solid #1e293b;
+      border-radius: 20px;
+      padding: 20px;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 14px;
+      align-items: end;
+      justify-content: space-between;
+    }
+    .topbar h1 { margin: 0 0 4px; font-size: 22px; color: #10b981; }
+    .topbar p { margin: 0; font-size: 13px; color: #94a3b8; }
+    .controls { display: flex; flex-wrap: wrap; gap: 12px; align-items: end; }
+    .field label { display: block; font-size: 11px; color: #94a3b8; margin-bottom: 4px; }
+    .field input {
+      background: #020617;
+      border: 1px solid #334155;
+      color: #fff;
+      padding: 10px 14px;
+      border-radius: 10px;
+      font-size: 14px;
+      min-width: 210px;
+    }
+    .btn {
+      background: #10b981;
+      color: #020617;
+      border: none;
+      padding: 11px 16px;
+      border-radius: 10px;
+      font-weight: 800;
+      font-size: 13px;
+      cursor: pointer;
+    }
+    .btn:hover { background: #34d399; }
+    .btn-sec {
+      background: #020617;
+      color: #38bdf8;
+      border: 1px solid #38bdf8;
+      padding: 10px 16px;
+      border-radius: 10px;
+      font-weight: 800;
+      font-size: 13px;
+      cursor: pointer;
+    }
+    .btn-sec:hover { background: rgba(56,189,248,0.12); }
+    .btn-row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+    .grid {
+      max-width: 1320px;
+      margin: 0 auto;
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(340px, 1fr));
+      gap: 24px;
+    }
+    .card {
+      background: #0f172a;
+      border: 1px solid #1e293b;
+      border-radius: 20px;
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .card h2 { margin: 0; font-size: 16px; color: #e2e8f0; }
+    canvas {
+      width: 100%;
+      height: auto;
+      border-radius: 12px;
+      border: 1px solid #334155;
+      background: #020617;
+    }
+    @media print {
+      body { background: #fff; padding: 0; }
+      .topbar, .card h2, .btn-row { display: none !important; }
+      .card { border: none; padding: 0; background: #fff; }
+      .card:not(.print-target) { display: none !important; }
+      canvas { width: 100vw; height: auto; border: none; border-radius: 0; }
+    }
+  </style>
+</head>
+<body>
+  <div class="topbar">
+    <div>
+      <h1>CRWO — A4 Super-HD Ad Poster Studio (2480 × 3508 px • 300 DPI)</h1>
+      <p id="verBadge">Auto-syncing latest APK QR links from GitHub version.json...</p>
+    </div>
+    <div class="controls">
+      <div class="field">
+        <label>City / Area (शहर का नाम)</label>
+        <input id="cityInput" value="Manesar • Gurugram • Delhi NCR" />
+      </div>
+      <div class="field">
+        <label>Helpline / WhatsApp (संपर्क नंबर)</label>
+        <input id="phoneInput" value="ride.crwo.in | WhatsApp Support" />
+      </div>
+      <button class="btn" onclick="renderAll()">🔄 Update Posters</button>
+    </div>
+  </div>
+
+  <div class="grid">
+    <div class="card" id="card-c1">
+      <h2>1. Rider Job Poster (नौकरी नहीं, मालिक बनें!)</h2>
+      <canvas id="c1" width="2480" height="3508"></canvas>
+      <div class="btn-row">
+        <button class="btn" onclick="downloadPoster('c1', 'CRWO-Rider-Job-A4-HD.png')">⬇️ PNG (HD)</button>
+        <button class="btn-sec" onclick="printPoster('card-c1')">🖨️ Print / PDF</button>
+      </div>
+    </div>
+
+    <div class="card" id="card-c2">
+      <h2>2. Customer Ride Poster (सस्ता और तेज़ सफर)</h2>
+      <canvas id="c2" width="2480" height="3508"></canvas>
+      <div class="btn-row">
+        <button class="btn" onclick="downloadPoster('c2', 'CRWO-Customer-Ride-A4-HD.png')">⬇️ PNG (HD)</button>
+        <button class="btn-sec" onclick="printPoster('card-c2')">🖨️ Print / PDF</button>
+      </div>
+    </div>
+
+    <div class="card" id="card-c3">
+      <h2>3. Dual QR Shop/Wall Poster (दोनों ऐप एक साथ)</h2>
+      <canvas id="c3" width="2480" height="3508"></canvas>
+      <div class="btn-row">
+        <button class="btn" onclick="downloadPoster('c3', 'CRWO-Both-Apps-Dual-A4-HD.png')">⬇️ PNG (HD)</button>
+        <button class="btn-sec" onclick="printPoster('card-c3')">🖨️ Print / PDF</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    let CUSTOMER_URL = 'https://github.com/undercoverking360-svg/CRWO-RIDE/releases/download/v1.0-customer/CRWO-Customer.apk';
+    let RIDER_URL = 'https://github.com/undercoverking360-svg/CRWO-RIDE/releases/download/v1.0-rider/CRWO-Rider.apk';
+    let CUSTOMER_VER = '1.0.2';
+    let RIDER_VER = '1.0.5';
+    const FONT = "'Segoe UI', 'Nirmala UI', Arial, sans-serif";
+
+    function roundRect(ctx, x, y, w, h, r) {
+      ctx.beginPath();
+      ctx.moveTo(x + r, y);
+      ctx.arcTo(x + w, y, x + w, y + h, r);
+      ctx.arcTo(x + w, y + h, x, y + h, r);
+      ctx.arcTo(x, y + h, x, y, r);
+      ctx.arcTo(x, y, x + w, y, r);
+      ctx.closePath();
+    }
+
+    function drawQR(ctx, url, x, y, boxSize, accentColor) {
+      ctx.save();
+      ctx.fillStyle = '#ffffff';
+      roundRect(ctx, x, y, boxSize, boxSize, 42);
+      ctx.fill();
+      ctx.lineWidth = 10;
+      ctx.strokeStyle = accentColor;
+      ctx.stroke();
+
+      qrcode.stringToBytes = qrcode.stringToBytesFuncs['UTF-8'];
+      const qr = qrcode(0, 'M');
+      qr.addData(url);
+      qr.make();
+      const count = qr.getModuleCount();
+      const pad = 44;
+      const cell = (boxSize - pad * 2) / count;
+
+      ctx.fillStyle = '#020617';
+      for (let r = 0; r < count; r++) {
+        for (let c = 0; c < count; c++) {
+          if (qr.isDark(r, c)) {
+            ctx.fillRect(
+              Math.floor(x + pad + c * cell),
+              Math.floor(y + pad + r * cell),
+              Math.ceil(cell),
+              Math.ceil(cell)
+            );
+          }
+        }
+      }
+      ctx.restore();
+    }
+
+    function drawBrandHeader(ctx, badgeText, accent) {
+      const grad = ctx.createLinearGradient(0, 0, 2480, 440);
+      grad.addColorStop(0, '#020617');
+      grad.addColorStop(1, '#064e3b');
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, 2480, 430);
+
+      ctx.fillStyle = accent;
+      roundRect(ctx, 120, 95, 160, 160, 40);
+      ctx.fill();
+      ctx.fillStyle = '#020617';
+      ctx.font = `900 95px ${FONT}`;
+      ctx.textAlign = 'center';
+      ctx.fillText('⚡', 200, 208);
+
+      ctx.textAlign = 'left';
+      ctx.fillStyle = '#ffffff';
+      ctx.font = `900 120px ${FONT}`;
+      ctx.fillText('CR', 320, 185);
+      ctx.fillStyle = accent;
+      ctx.fillText('WO', 495, 185);
+
+      ctx.fillStyle = '#cbd5e1';
+      ctx.font = `600 40px ${FONT}`;
+      ctx.fillText('Commission-free Ride With Owners', 320, 245);
+
+      ctx.fillStyle = 'rgba(16, 185, 129, 0.18)';
+      roundRect(ctx, 1520, 115, 840, 110, 55);
+      ctx.fill();
+      ctx.lineWidth = 4;
+      ctx.strokeStyle = accent;
+      ctx.stroke();
+      ctx.fillStyle = '#6ee7b7';
+      ctx.textAlign = 'center';
+      ctx.font = `800 40px ${FONT}`;
+      ctx.fillText(badgeText, 1940, 185);
+
+      ctx.fillStyle = accent;
+      ctx.fillRect(0, 424, 2480, 10);
+    }
+
+    function drawFooter(ctx, city, phone, accent) {
+      ctx.fillStyle = '#0f172a';
+      ctx.fillRect(0, 3230, 2480, 278);
+      ctx.fillStyle = accent;
+      ctx.fillRect(0, 3230, 2480, 8);
+
+      ctx.textAlign = 'left';
+      ctx.fillStyle = '#94a3b8';
+      ctx.font = `700 38px ${FONT}`;
+      ctx.fillText('AREA / शहर:', 120, 3330);
+      ctx.fillStyle = '#ffffff';
+      ctx.font = `800 48px ${FONT}`;
+      ctx.fillText(city, 120, 3405);
+
+      ctx.textAlign = 'right';
+      ctx.fillStyle = accent;
+      ctx.font = `700 38px ${FONT}`;
+      ctx.fillText('WEBSITE & SUPPORT / संपर्क:', 2360, 3330);
+      ctx.fillStyle = '#ffffff';
+      ctx.font = `800 48px ${FONT}`;
+      ctx.fillText(phone, 2360, 3405);
+    }
+
+    function drawFeatureCard(ctx, x, y, w, h, icon, title, sub, accent) {
+      ctx.fillStyle = '#0f172a';
+      roundRect(ctx, x, y, w, h, 36);
+      ctx.fill();
+      ctx.lineWidth = 4;
+      ctx.strokeStyle = '#1e293b';
+      ctx.stroke();
+
+      ctx.fillStyle = 'rgba(16, 185, 129, 0.14)';
+      roundRect(ctx, x + 45, y + 50, 130, 130, 32);
+      ctx.fill();
+      ctx.font = `75px ${FONT}`;
+      ctx.textAlign = 'center';
+      ctx.fillText(icon, x + 110, y + 142);
+
+      ctx.textAlign = 'left';
+      ctx.fillStyle = accent;
+      ctx.font = `800 48px ${FONT}`;
+      ctx.fillText(title, x + 210, y + 115);
+
+      ctx.fillStyle = '#e2e8f0';
+      ctx.font = `600 40px ${FONT}`;
+      const lines = sub.split('\n');
+      lines.forEach((ln, i) => ctx.fillText(ln, x + 210, y + 185 + i * 56));
+    }
+
+    function renderRiderPoster(city, phone) {
+      const c = document.getElementById('c1');
+      const ctx = c.getContext('2d');
+      ctx.fillStyle = '#020617';
+      ctx.fillRect(0, 0, 2480, 3508);
+      drawBrandHeader(ctx, 'RIDER RECRUITMENT • JOIN NOW', '#10b981');
+      ctx.textAlign = 'center';
+      ctx.fillStyle = '#ffffff';
+      ctx.font = `900 132px ${FONT}`;
+      ctx.fillText('DRIVE & EARN 100%', 1240, 620);
+      ctx.fillStyle = '#34d399';
+      ctx.font = `900 118px ${FONT}`;
+      ctx.fillText('नौकरी नहीं, खुद मालिक बनें!', 1240, 775);
+      ctx.fillStyle = '#94a3b8';
+      ctx.font = `600 46px ${FONT}`;
+      ctx.fillText('Bike • Auto • Cab • Parcel • Van • Truck Drivers Wanted', 1240, 865);
+      ctx.fillStyle = '#10b981';
+      roundRect(ctx, 180, 930, 2120, 150, 75);
+      ctx.fill();
+      ctx.fillStyle = '#020617';
+      ctx.font = `900 62px ${FONT}`;
+      ctx.fillText('0% COMMISSION • ₹100 की राइड पर पूरे ₹100 आपके!', 1240, 1028);
+      drawFeatureCard(ctx, 120, 1160, 1090, 350, '💸', 'Zero 25% Loot', 'दूसरी ऐप्स जैसी 25% कटौती नहीं!\nहर महीने ₹5,000–₹10,000+ बचत', '#34d399');
+      drawFeatureCard(ctx, 1270, 1160, 1090, 350, '⚡', 'Instant UPI / Cash', 'कस्टमर से सीधा कैश या अपने UPI\nपर तुरंत पेमेंट पाएं (No Hold)', '#34d399');
+      drawFeatureCard(ctx, 120, 1560, 1090, 350, '📍', 'Zero-Surprise Rides', 'राइड लेने से पहले Pickup, Drop\nऔर पूरा किराया साफ देखें!', '#34d399');
+      drawFeatureCard(ctx, 1270, 1560, 1090, 350, '📦', '4 Ways to Earn', 'Ride + Parcel + Food + Grocery\nएक ही CRWO Rider ऐप में!', '#34d399');
+      ctx.fillStyle = '#091526';
+      roundRect(ctx, 120, 2000, 2240, 1140, 48);
+      ctx.fill();
+      ctx.lineWidth = 6;
+      ctx.strokeStyle = '#10b981';
+      ctx.stroke();
+      drawQR(ctx, RIDER_URL, 210, 2100, 680, '#10b981');
+      ctx.textAlign = 'center';
+      ctx.fillStyle = '#ffffff';
+      ctx.font = `900 46px ${FONT}`;
+      ctx.fillText('SCAN TO DOWNLOAD', 550, 2865);
+      ctx.fillStyle = '#34d399';
+      ctx.font = `800 44px ${FONT}`;
+      ctx.fillText('CRWO RIDER APK v' + RIDER_VER, 550, 2935);
+      ctx.fillStyle = '#94a3b8';
+      ctx.font = `600 32px ${FONT}`;
+      ctx.fillText('स्कैन करें और अभी जुड़ें', 550, 2995);
+      ctx.textAlign = 'left';
+      ctx.fillStyle = '#fbbf24';
+      ctx.font = `900 58px ${FONT}`;
+      ctx.fillText('कैसे जुड़ें? (3 आसान स्टेप)', 980, 2180);
+      const steps = [
+        ['1.', 'QR स्कैन करें & CRWO Rider APK डाउनलोड करें'],
+        ['2.', 'नाम, फोन, गाड़ी नंबर व UPI ID से साइनअप करें'],
+        ['3.', 'Aadhaar, PAN & RC से KYC भरें (DL/PUC बाद में)'],
+        ['4.', 'Approve होते ही Online जाएं & रोज़ ₹1500–₹2500+ कमाएं!'],
+      ];
+      steps.forEach(([num, txt], i) => {
+        const sy = 2320 + i * 180;
+        ctx.fillStyle = '#10b981';
+        roundRect(ctx, 980, sy - 68, 92, 92, 24);
+        ctx.fill();
+        ctx.fillStyle = '#020617';
+        ctx.textAlign = 'center';
+        ctx.font = `900 50px ${FONT}`;
+        ctx.fillText(num, 1026, sy - 4);
+        ctx.textAlign = 'left';
+        ctx.fillStyle = '#f1f5f9';
+        ctx.font = `700 44px ${FONT}`;
+        ctx.fillText(txt, 1105, sy - 6);
+      });
+      drawFooter(ctx, city, phone, '#10b981');
+    }
+
+    function renderCustomerPoster(city, phone) {
+      const c = document.getElementById('c2');
+      const ctx = c.getContext('2d');
+      ctx.fillStyle = '#020617';
+      ctx.fillRect(0, 0, 2480, 3508);
+      drawBrandHeader(ctx, 'INSTANT RIDE • ZERO SURGE LOOT', '#38bdf8');
+      ctx.textAlign = 'center';
+      ctx.fillStyle = '#ffffff';
+      ctx.font = `900 126px ${FONT}`;
+      ctx.fillText('INSTANT RIDE IN 2 CLICKS', 1240, 620);
+      ctx.fillStyle = '#38bdf8';
+      ctx.font = `900 108px ${FONT}`;
+      ctx.fillText('तेज़, सस्ता और सुरक्षित सफर!', 1240, 770);
+      ctx.fillStyle = '#94a3b8';
+      ctx.font = `600 46px ${FONT}`;
+      ctx.fillText('Fair Fares • Zero Cancellation Drama • Direct Driver Support', 1240, 860);
+      ctx.fillStyle = '#38bdf8';
+      roundRect(ctx, 180, 930, 2120, 150, 75);
+      ctx.fill();
+      ctx.fillStyle = '#020617';
+      ctx.font = `900 60px ${FONT}`;
+      ctx.fillText('NO SURGE LOOT • पक्का किराया और 4-Digit OTP सेफ्टी!', 1240, 1028);
+      drawFeatureCard(ctx, 120, 1160, 1090, 350, '🛵', 'Bike / Auto / Cab', 'हर बजट के लिए तुरंत सवारी\nकम से कम किराया ₹20 से शुरू', '#38bdf8');
+      drawFeatureCard(ctx, 1270, 1160, 1090, 350, '📦', 'Parcel & Truck', 'बाइक से लेकर ट्रक/कंटेनर तक\nसुरक्षित Pickup & Drop OTP के साथ', '#38bdf8');
+      drawFeatureCard(ctx, 120, 1560, 1090, 350, '🍔', 'Food & Grocery', 'आसपास के रेस्टोरेंट और किराना\nदुकान से सीधा ऑर्डर & डिलीवरी', '#38bdf8');
+      drawFeatureCard(ctx, 1270, 1560, 1090, 350, '🛡️', '100% Safe & Private', 'In-App प्राइवेट चैट, SOS 112\nऔर Favorite Rider सेव करने का फीचर', '#38bdf8');
+      ctx.fillStyle = '#091526';
+      roundRect(ctx, 120, 2000, 2240, 1140, 48);
+      ctx.fill();
+      ctx.lineWidth = 6;
+      ctx.strokeStyle = '#38bdf8';
+      ctx.stroke();
+      drawQR(ctx, CUSTOMER_URL, 210, 2100, 680, '#38bdf8');
+      ctx.textAlign = 'center';
+      ctx.fillStyle = '#ffffff';
+      ctx.font = `900 46px ${FONT}`;
+      ctx.fillText('SCAN TO DOWNLOAD', 550, 2865);
+      ctx.fillStyle = '#38bdf8';
+      ctx.font = `800 42px ${FONT}`;
+      ctx.fillText('CRWO CUSTOMER APK v' + CUSTOMER_VER, 550, 2935);
+      ctx.fillStyle = '#94a3b8';
+      ctx.font = `600 32px ${FONT}`;
+      ctx.fillText('अभी स्कैन करें और सफर शुरू करें', 550, 2995);
+      ctx.textAlign = 'left';
+      ctx.fillStyle = '#38bdf8';
+      ctx.font = `900 58px ${FONT}`;
+      ctx.fillText('क्यों चुनें CRWO Customer App?', 980, 2180);
+      const pts = [
+        ['✅', 'ड्राइवर को 100% कमाई मिलती है — इसलिए राइड कैंसिल नहीं होती!'],
+        ['✅', 'कोई छिपा चार्ज या बारिश में डबल Surge लूट नहीं'],
+        ['✅', 'नंबर शेयर किए बिना App के अंदर ही सुरक्षित चैट'],
+        ['✅', 'Pay Direct Cash या सीधा Driver/Shop UPI पर स्कैन पेमेंट'],
+      ];
+      pts.forEach(([ic, txt], i) => {
+        const py = 2325 + i * 180;
+        ctx.font = `54px ${FONT}`;
+        ctx.fillText(ic, 980, py);
+        ctx.fillStyle = '#f1f5f9';
+        ctx.font = `700 42px ${FONT}`;
+        ctx.fillText(txt, 1065, py - 2);
+      });
+      drawFooter(ctx, city, phone, '#38bdf8');
+    }
+
+    function renderDualPoster(city, phone) {
+      const c = document.getElementById('c3');
+      const ctx = c.getContext('2d');
+      ctx.fillStyle = '#020617';
+      ctx.fillRect(0, 0, 2480, 3508);
+      drawBrandHeader(ctx, '0% COMMISSION MOBILITY NETWORK', '#10b981');
+      ctx.textAlign = 'center';
+      ctx.fillStyle = '#ffffff';
+      ctx.font = `900 92px ${FONT}`;
+      ctx.fillText('सवारी भी • रोज़गार भी — एक ही CRWO!', 1240, 580);
+      ctx.fillStyle = '#94a3b8';
+      ctx.font = `600 44px ${FONT}`;
+      ctx.fillText('Scan Customer QR for Instant Ride / Parcel / Food   •   Scan Rider QR for 0% Commission Earning', 1240, 660);
+      ctx.fillStyle = '#091526';
+      roundRect(ctx, 110, 740, 1090, 2400, 46);
+      ctx.fill();
+      ctx.lineWidth = 6;
+      ctx.strokeStyle = '#38bdf8';
+      ctx.stroke();
+      ctx.fillStyle = '#38bdf8';
+      roundRect(ctx, 180, 810, 950, 115, 58);
+      ctx.fill();
+      ctx.fillStyle = '#020617';
+      ctx.font = `900 50px ${FONT}`;
+      ctx.fillText('🙋 FOR CUSTOMERS (सवारी के लिए)', 655, 886);
+      ctx.fillStyle = '#ffffff';
+      ctx.font = `900 66px ${FONT}`;
+      ctx.fillText('Instant Ride & Delivery', 655, 1030);
+      ctx.fillStyle = '#7dd3fc';
+      ctx.font = `800 54px ${FONT}`;
+      ctx.fillText('सबसे सस्ता किराया • नो सर्ज लूट', 655, 1115);
+      ctx.textAlign = 'left';
+      ['🛵  Bike, Auto & Cab तुरंत बुकिंग', '📦  Parcel & Truck Logistics (OTP Safe)', '🍔  Nearby Food & Grocery ऑर्डर', '🛡️  4-Digit OTP + SOS 112 + Chat'].forEach((t, i) => {
+        ctx.fillStyle = '#e2e8f0';
+        ctx.font = `700 44px ${FONT}`;
+        ctx.fillText(t, 180, 1270 + i * 115);
+      });
+      drawQR(ctx, CUSTOMER_URL, 265, 1780, 780, '#38bdf8');
+      ctx.textAlign = 'center';
+      ctx.fillStyle = '#ffffff';
+      ctx.font = `900 52px ${FONT}`;
+      ctx.fillText('SCAN CUSTOMER APK', 655, 2665);
+      ctx.fillStyle = '#38bdf8';
+      ctx.font = `700 42px ${FONT}`;
+      ctx.fillText('स्कैन करें • तुरंत राइड बुक करें', 655, 2740);
+      ctx.fillStyle = '#94a3b8';
+      ctx.font = `600 32px ${FONT}`;
+      ctx.fillText('v' + CUSTOMER_VER + ' • Direct Android Download', 655, 2810);
+
+      ctx.fillStyle = '#061c17';
+      roundRect(ctx, 1280, 740, 1090, 2400, 46);
+      ctx.fill();
+      ctx.lineWidth = 6;
+      ctx.strokeStyle = '#10b981';
+      ctx.stroke();
+      ctx.fillStyle = '#10b981';
+      roundRect(ctx, 1350, 810, 950, 115, 58);
+      ctx.fill();
+      ctx.fillStyle = '#020617';
+      ctx.font = `900 50px ${FONT}`;
+      ctx.fillText('🛵 FOR RIDERS / DRIVERS (रोज़गार)', 1825, 886);
+      ctx.fillStyle = '#ffffff';
+      ctx.font = `900 66px ${FONT}`;
+      ctx.fillText('0% Commission Job', 1825, 1030);
+      ctx.fillStyle = '#34d399';
+      ctx.font = `800 54px ${FONT}`;
+      ctx.fillText('100% कमाई आपकी • मालिक बनें!', 1825, 1115);
+      ctx.textAlign = 'left';
+      ['💸  ₹0 कमीशन — पूरा किराया आपका', '⚡  Cash या Direct UPI से तुरंत पैसा', '📍  Pickup-Drop पहले से साफ दिखेगा', '🚛  Bike, Auto, Cab, Van, Truck जोड़ें'].forEach((t, i) => {
+        ctx.fillStyle = '#e2e8f0';
+        ctx.font = `700 44px ${FONT}`;
+        ctx.fillText(t, 1350, 1270 + i * 115);
+      });
+      drawQR(ctx, RIDER_URL, 1435, 1780, 780, '#10b981');
+      ctx.textAlign = 'center';
+      ctx.fillStyle = '#ffffff';
+      ctx.font = `900 52px ${FONT}`;
+      ctx.fillText('SCAN RIDER APK', 1825, 2665);
+      ctx.fillStyle = '#10b981';
+      ctx.font = `700 42px ${FONT}`;
+      ctx.fillText('स्कैन करें • अपनी गाड़ी से कमाएं', 1825, 2740);
+      ctx.fillStyle = '#94a3b8';
+      ctx.font = `600 32px ${FONT}`;
+      ctx.fillText('v' + RIDER_VER + ' • Direct Android Download', 1825, 2810);
+      drawFooter(ctx, city, phone, '#10b981');
+    }
+
+    function renderAll() {
+      const city = document.getElementById('cityInput').value || 'India';
+      const phone = document.getElementById('phoneInput').value || 'ride.crwo.in';
+      renderRiderPoster(city, phone);
+      renderCustomerPoster(city, phone);
+      renderDualPoster(city, phone);
+    }
+
+    function downloadPoster(canvasId, filename) {
+      const canvas = document.getElementById(canvasId);
+      const link = document.createElement('a');
+      link.download = filename;
+      link.href = canvas.toDataURL('image/png', 1.0);
+      link.click();
+    }
+
+    function printPoster(cardId) {
+      document.querySelectorAll('.card').forEach((el) => el.classList.remove('print-target'));
+      const target = document.getElementById(cardId);
+      if (target) target.classList.add('print-target');
+      window.print();
+    }
+
+    async function syncLatestVersions() {
+      try {
+        const res = await fetch('https://raw.githubusercontent.com/undercoverking360-svg/CRWO-RIDE/main/docs/version.json?t=' + Date.now());
+        if (res.ok) {
+          const data = await res.json();
+          if (data.customer?.apkUrl) CUSTOMER_URL = data.customer.apkUrl;
+          if (data.customer?.latestVersion) CUSTOMER_VER = data.customer.latestVersion;
+          if (data.rider?.apkUrl) RIDER_URL = data.rider.apkUrl;
+          if (data.rider?.latestVersion) RIDER_VER = data.rider.latestVersion;
+          document.getElementById('verBadge').textContent = `Live QR Synced • Customer v${CUSTOMER_VER} | Rider v${RIDER_VER} • Print-Ready 300 DPI`;
+        }
+      } catch (e) {}
+      renderAll();
+    }
+
+    window.onload = async function () {
+      const params = new URLSearchParams(window.location.search);
+      if (params.get('city')) document.getElementById('cityInput').value = params.get('city');
+      if (params.get('phone')) document.getElementById('phoneInput').value = params.get('phone');
+      renderAll();
+      await syncLatestVersions();
+      const pr = params.get('print');
+      if (pr === 'rider') setTimeout(() => printPoster('card-c1'), 400);
+      if (pr === 'customer') setTimeout(() => printPoster('card-c2'), 400);
+      if (pr === 'both') setTimeout(() => printPoster('card-c3'), 400);
+    };
+  </script>
+</body>
+</html>
