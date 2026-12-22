@@ -26,6 +26,7 @@ import AuthPanel from "@/components/AuthPanel";
 import CustomerPanelExtras from "@/components/CustomerPanelExtras";
 import HelpSupportBox from "@/components/HelpSupportBox";
 import RideChat from "@/components/RideChat";
+import CancelRideModal from "@/components/CancelRideModal";
 import { useLanguage } from "@/components/LanguageProvider";
 import { getVehicleLabel, getVehicleSub } from "@/lib/i18n";
 import {
@@ -124,6 +125,7 @@ export default function RidePage() {
   const [favBusy, setFavBusy] = useState(false);
   const [upiCopied, setUpiCopied] = useState(false);
   const [cancelling, setCancelling] = useState(false);
+  const [showCancelModal, setShowCancelModal] = useState(false);
 
   const dropDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const pickupDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -585,9 +587,11 @@ export default function RidePage() {
     }
   }
 
-  async function handleCancelRide() {
+  async function handleCancelRide(reason: string) {
     if (!activeRide || cancelling) return;
     const targetId = activeRide.id;
+    const cleanReason = reason.trim() || "Cancelled by customer";
+    setShowCancelModal(false);
     setCancelling(true);
     setActionError(null);
     selfCancelledRef.current = true;
@@ -597,7 +601,7 @@ export default function RidePage() {
       .from("rides")
       .update({
         status: "cancelled",
-        cancel_reason: "Cancelled by customer",
+        cancel_reason: cleanReason,
         cancelled_by: "customer",
       })
       .eq("id", targetId)
@@ -1073,17 +1077,26 @@ export default function RidePage() {
                 ["searching", "accepted", "arrived"].includes(
                   activeRide.status
                 ) && (
-                  <button
-                    type="button"
-                    onClick={handleCancelRide}
-                    disabled={cancelling}
-                    className="mt-4 flex w-full items-center justify-center gap-2 rounded-xl border border-red-500/30 bg-red-500/10 py-2.5 text-xs font-bold text-red-300 transition hover:bg-red-500/20"
-                  >
-                    {cancelling && (
-                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                    )}
-                    {t.rideCancelRide}
-                  </button>
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => setShowCancelModal(true)}
+                      disabled={cancelling}
+                      className="mt-4 flex w-full items-center justify-center gap-2 rounded-xl border border-red-500/30 bg-red-500/10 py-2.5 text-xs font-bold text-red-300 transition hover:bg-red-500/20"
+                    >
+                      {cancelling && (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      )}
+                      {t.rideCancelRide}
+                    </button>
+                    <CancelRideModal
+                      open={showCancelModal}
+                      role="customer"
+                      busy={cancelling}
+                      onClose={() => setShowCancelModal(false)}
+                      onConfirm={handleCancelRide}
+                    />
+                  </>
                 )
               )}
             </div>

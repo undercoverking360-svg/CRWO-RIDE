@@ -23,6 +23,7 @@ import {
 import {
   bindBillingTabEvents,
   getBillingGate,
+  startBillingRealtimeSync,
   loadCaptainPaymentHistory,
   renderBillingTabHtml,
 } from "./billingTabs";
@@ -982,7 +983,10 @@ function historyHtml(): string {
                     </div>
                     <p class="text-xs text-slate-300 truncate">${esc(r.pickup_address)}</p>
                     <p class="text-xs text-slate-400 truncate">→ ${esc(r.drop_address)}</p>
-                    <button type="button" data-qride="${esc(r.id)}" class="rounded-xl border border-amber-500/35 bg-amber-500/10 px-3 py-1.5 text-[11px] font-bold text-amber-300">Help / Raise Query</button>
+                    <div class="flex items-center justify-between border-t border-slate-800/80 pt-2 text-[11px] text-slate-400">
+                      <span>${new Date(r.created_at).toLocaleString("en-IN", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" })} · Total: ${Number(r.actual_distance_km > 0 ? r.actual_distance_km : r.distance_km || 0).toFixed(1)} km${r.actual_distance_km > 0 && Math.abs(Number(r.actual_distance_km) - Number(r.distance_km || 0)) > 0.2 ? ` (booked ${Number(r.distance_km || 0).toFixed(1)} km)` : ""}</span>
+                      <button type="button" data-qride="${esc(r.id)}" class="rounded-xl border border-amber-500/35 bg-amber-500/10 px-3 py-1.5 text-[11px] font-bold text-amber-300">Help / Raise Query</button>
+                    </div>
                   </div>
                 `
               )
@@ -1566,6 +1570,20 @@ async function onLoggedIn() {
     })
     .subscribe();
 
+  if (state.user) {
+    startBillingRealtimeSync(
+      sb,
+      state.user.id,
+      async () => {
+        if (!state.user) return;
+        const p2 = await sb.from("profiles").select("*").eq("id", state.user.id).maybeSingle();
+        if (p2.data) state.profile = p2.data;
+        await loadCaptainPaymentHistory(sb, state.user.id);
+      },
+      render
+    );
+  }
+
   if (state.pollTimer) clearInterval(state.pollTimer);
   state.pollTimer = window.setInterval(async () => {
     if (state.activeRide) {
@@ -1949,34 +1967,98 @@ function bindEvents() {
     render();
   });
 
-  document.getElementById("btn-cap-cancel-ride")?.addEventListener("click", async () => {
+  document.getElementById("btn-cap-cancel-ride")?.addEventListener("click", () => {
     if (!state.activeRide || state.cancelling) return;
     const targetId = state.activeRide.id;
-    const reason = window.prompt(
-      "Cancel Ride Reason:\n1. Customer not reachable\n2. Vehicle issue\n3. Pickup too far\n4. Wrong pickup pin\n\nEnter reason:",
-      "Customer not reachable"
-    );
-    if (!reason) return;
-    state.cancelling = true;
-    try {
-      const res = await sb
-        .from("rides")
-        .update({ status: "cancelled", cancel_reason: reason.trim(), cancelled_by: "rider" })
-        .eq("id", targetId)
-        .in("status", ["accepted", "arrived"])
-        .select("*")
-        .maybeSingle();
-      if (res.error) {
-        toast(res.error.message);
-        return;
+    const modal = document.getElementById("modal");
+    const presets = [
+      "Customer not reachable",
+      "Vehicle / Tyre issue",
+      "Pickup too far",
+      "Wrong pickup pin",
+      "Personal emergency",
+    ];
+    const runCancel = async (reason: string) => {
+      if (state.cancelling) return;
+      state.cancelling = true;
+      try {
+        let res = await sb
+          .from("rides")
+          .update({ status: "cancelled", cancel_reason: reason, cancelled_by: "rider" })
+          .eq("id", targetId)
+          .in("status", ["accepted", "arrived"])
+          .select("*")
+          .maybeSingle();
+        if (res.error) {
+          const em = String(res.error.message || "");
+          if (em.includes("cancel_reason") || em.includes("cancelled_by") || res.error.code === "42703") {
+            res = await sb
+              .from("rides")
+              .update({ status: "cancelled" })
+              .eq("id", targetId)
+              .in("status", ["accepted", "arrived"])
+              .select("*")
+              .maybeSingle();
+          }
+        }
+        if (res.error) {
+          toast(res.error.message);
+          return;
+        }
+        await syncActiveRide(null);
+        await loadHistory();
+        toast("Ride cancelled: " + reason);
+        render();
+      } finally {
+        state.cancelling = false;
       }
-      await syncActiveRide(null);
-      await loadHistory();
-      toast("Ride cancelled: " + reason.trim());
-      render();
-    } finally {
-      state.cancelling = false;
+    };
+
+    if (!modal) {
+      toast("Cancel modal unavailable");
+      return;
     }
+    modal.classList.remove("hidden");
+    modal.innerHTML = `
+      <div class="w-full max-w-sm rounded-3xl border border-red-500/35 bg-slate-900 p-5 shadow-2xl space-y-3">
+        <div class="flex items-center justify-between">
+          <div>
+            <h3 class="text-sm font-black text-white">Cancel Ride Reason</h3>
+            <p class="text-[11px] text-slate-400">Select a reason to cancel instantly</p>
+          </div>
+          <button id="cm-close" type="button" class="text-xs font-bold text-slate-400">Close</button>
+        </div>
+        <div class="space-y-1.5">
+          ${presets
+            .map(
+              (rs, i) => `
+            <label class="flex cursor-pointer items-center gap-2 rounded-xl border border-slate-800 bg-slate-950 px-3 py-2.5 text-xs text-slate-200">
+              <input type="radio" name="crwo_cap_rs" value="${esc(rs)}" ${i === 0 ? "checked" : ""} class="accent-red-500" />
+              <span>${esc(rs)}</span>
+            </label>`
+            )
+            .join("")}
+        </div>
+        <input id="cm-other" placeholder="Other reason (optional)..." class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white" />
+        <div class="flex gap-2 pt-1">
+          <button id="cm-back" type="button" class="flex-1 rounded-xl border border-slate-700 bg-slate-950 py-2.5 text-xs font-bold text-slate-300">Keep Ride</button>
+          <button id="cm-ok" type="button" class="flex-1 rounded-xl bg-red-500 py-2.5 text-xs font-black text-white">Confirm Cancel</button>
+        </div>
+      </div>
+    `;
+    const closeModal = () => {
+      modal.classList.add("hidden");
+      modal.innerHTML = "";
+    };
+    document.getElementById("cm-close")?.addEventListener("click", closeModal);
+    document.getElementById("cm-back")?.addEventListener("click", closeModal);
+    document.getElementById("cm-ok")?.addEventListener("click", () => {
+      const sel = modal.querySelector<HTMLInputElement>('input[name="crwo_cap_rs"]:checked');
+      const oth = ((document.getElementById("cm-other") as HTMLInputElement | null)?.value || "").trim();
+      const reason = oth || sel?.value || "Cancelled by rider";
+      closeModal();
+      void runCancel(reason);
+    });
   });
 
   document.getElementById("inp-otp")?.addEventListener("input", (e) => {
@@ -2228,6 +2310,14 @@ async function boot() {
       if (isActive) {
         void verifyInternetNow();
         void checkAppUpdate();
+        if (state.user) {
+          void (async () => {
+            const p2 = await sb.from("profiles").select("*").eq("id", state.user!.id).maybeSingle();
+            if (p2.data) state.profile = p2.data;
+            await loadCaptainPaymentHistory(sb, state.user!.id);
+            render();
+          })();
+        }
       }
     });
   }

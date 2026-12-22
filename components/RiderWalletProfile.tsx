@@ -451,7 +451,20 @@ export default function RiderWalletProfile({
                         hour: "2-digit",
                         minute: "2-digit",
                       })}{" "}
-                      • {Number(r.distance_km).toFixed(1)} km
+                      • Total:{" "}
+                      {Number(
+                        r.actual_distance_km && r.actual_distance_km > 0
+                          ? r.actual_distance_km
+                          : r.distance_km
+                      ).toFixed(1)}{" "}
+                      km
+                      {r.actual_distance_km &&
+                        r.actual_distance_km > 0 &&
+                        Math.abs(Number(r.actual_distance_km) - Number(r.distance_km)) > 0.2 && (
+                          <span className="ml-1 text-slate-500">
+                            (booked {Number(r.distance_km).toFixed(1)} km)
+                          </span>
+                        )}
                     </span>
                     <button
                       type="button"

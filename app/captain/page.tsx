@@ -25,6 +25,7 @@ import AppHeader from "@/components/AppHeader";
 import AuthPanel from "@/components/AuthPanel";
 import CaptainSupportBilling from "@/components/CaptainSupportBilling";
 import RideChat from "@/components/RideChat";
+import CancelRideModal from "@/components/CancelRideModal";
 import RiderIdCard from "@/components/RiderIdCard";
 import RiderKycForm from "@/components/RiderKycForm";
 import RiderWalletProfile from "@/components/RiderWalletProfile";
@@ -73,6 +74,7 @@ export default function CaptainPage() {
   const [otpInput, setOtpInput] = useState("");
   const [actionError, setActionError] = useState<string | null>(null);
   const [actionBusy, setActionBusy] = useState(false);
+  const [showCancelModal, setShowCancelModal] = useState(false);
   const [kycNotice, setKycNotice] = useState<string | null>(null);
   const [capTab, setCapTab] = useState<
     "radar" | "wallet" | "history" | "profile" | "idcard" | "support" | "payments"
@@ -694,15 +696,32 @@ export default function CaptainPage() {
     setActionBusy(false);
   }
 
-  async function handleCaptainCancelRide() {
+  async function handleCaptainCancelRide(reason: string) {
     if (!activeRide || actionBusy) return;
+    const cleanReason = reason.trim() || "Cancelled by rider";
+    setShowCancelModal(false);
     setActionBusy(true);
     setActionError(null);
-    const { error } = await supabase
+    let { error } = await supabase
       .from("rides")
-      .update({ status: "cancelled" })
+      .update({
+        status: "cancelled",
+        cancel_reason: cleanReason,
+        cancelled_by: "rider",
+      })
       .eq("id", activeRide.id)
       .in("status", ["accepted", "arrived"]);
+    if (error) {
+      const em = String(error.message || "");
+      if (em.includes("cancel_reason") || em.includes("cancelled_by") || error.code === "42703") {
+        const fb = await supabase
+          .from("rides")
+          .update({ status: "cancelled" })
+          .eq("id", activeRide.id)
+          .in("status", ["accepted", "arrived"]);
+        error = fb.error;
+      }
+    }
     if (error) {
       setActionError(error.message);
     } else {
@@ -1301,14 +1320,23 @@ export default function CaptainPage() {
 
                     {(activeRide.status === "accepted" ||
                       activeRide.status === "arrived") && (
-                      <button
-                        type="button"
-                        disabled={actionBusy}
-                        onClick={() => void handleCaptainCancelRide()}
-                        className="flex w-full items-center justify-center gap-2 rounded-xl border border-red-500/35 bg-red-500/10 py-2.5 text-xs font-bold text-red-300 transition hover:bg-red-500/20"
-                      >
-                        Cancel Ride
-                      </button>
+                      <>
+                        <button
+                          type="button"
+                          disabled={actionBusy}
+                          onClick={() => setShowCancelModal(true)}
+                          className="flex w-full items-center justify-center gap-2 rounded-xl border border-red-500/35 bg-red-500/10 py-2.5 text-xs font-bold text-red-300 transition hover:bg-red-500/20"
+                        >
+                          Cancel Ride
+                        </button>
+                        <CancelRideModal
+                          open={showCancelModal}
+                          role="rider"
+                          busy={actionBusy}
+                          onClose={() => setShowCancelModal(false)}
+                          onConfirm={handleCaptainCancelRide}
+                        />
+                      </>
                     )}
 
                     {activeRide.status === "arrived" && (

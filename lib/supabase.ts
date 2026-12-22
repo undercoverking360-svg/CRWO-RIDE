@@ -79,10 +79,14 @@ export interface Ride {
   drop_lat: number;
   drop_lng: number;
   distance_km: number;
+  actual_distance_km?: number | null;
   fare_amount: number;
+  original_fare_amount?: number | null;
   company_commission: number;
   otp_code: string;
   status: RideStatus;
+  cancel_reason?: string | null;
+  cancelled_by?: string | null;
   created_at: string;
   accepted_at: string | null;
   started_at: string | null;
