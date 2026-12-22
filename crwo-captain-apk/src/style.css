@@ -53,6 +53,12 @@ a[href]:active {
   transform: scale(0.96);
 }
 
+@keyframes crwo-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
 input:-webkit-autofill {
   -webkit-box-shadow: 0 0 0 1000px #020617 inset !important;
   -webkit-text-fill-color: #f8fafc !important;

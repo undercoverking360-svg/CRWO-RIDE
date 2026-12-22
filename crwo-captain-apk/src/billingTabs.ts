@@ -198,6 +198,8 @@ async function launchApkRazorpay(
   }
 }
 
+const PAY_SPINNER_HTML = `<span style="display:inline-block;width:14px;height:14px;border:2px solid currentColor;border-top-color:transparent;border-radius:9999px;animation:crwo-spin 0.7s linear infinite;"></span>`;
+
 export function renderBillingTabHtml(tab: BillingTab, p: any, rides: any[]): string {
   if (tab === "payments") {
     const filtered = billingState.payments.filter((x) =>
@@ -295,8 +297,8 @@ export function renderBillingTabHtml(tab: BillingTab, p: any, rides: any[]): str
         </div>
         <div class="flex gap-2">
           <input id="inp-apk-don" type="number" min="1" value="${esc(billingState.donateAmt)}" class="flex-1 rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm font-bold text-white"/>
-          <button id="btn-apk-don-pay" type="button" ${billingState.payBusy ? "disabled" : ""} class="rounded-xl bg-emerald-500 px-4 py-2 text-xs font-black text-slate-950 disabled:opacity-50">
-            ${billingState.payBusy ? "Opening..." : "Donate via Razorpay"}
+          <button id="btn-apk-don-pay" type="button" ${billingState.payBusy ? "disabled" : ""} class="inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-500 px-4 py-2 text-xs font-black text-slate-950 disabled:opacity-60">
+            ${billingState.payBusy ? `${PAY_SPINNER_HTML}<span>Opening...</span>` : "Donate via Razorpay"}
           </button>
         </div>
       </div>
@@ -325,8 +327,8 @@ export function renderBillingTabHtml(tab: BillingTab, p: any, rides: any[]): str
             <div class="rounded-2xl border p-3 space-y-2 ${planType === "subscription_99" ? "border-emerald-500 bg-emerald-500/10" : "border-slate-800 bg-slate-950"}">
               <p class="text-xs font-black text-white">Monthly Subscription (₹99/mo)</p>
               <p class="text-[11px] text-slate-300">Best for regular Captains earning ₹5,000+/mo — stays fixed at ₹99!</p>
-              <button id="btn-apk-plan-99" type="button" ${billingState.payBusy ? "disabled" : ""} class="w-full rounded-xl bg-emerald-500 py-2 text-xs font-black text-slate-950">
-                ${subAct ? "Extend +30 Days (₹99)" : "Pay & Activate ₹99/mo"}
+              <button id="btn-apk-plan-99" type="button" ${billingState.payBusy ? "disabled" : ""} class="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-500 py-2 text-xs font-black text-slate-950 disabled:opacity-60">
+                ${billingState.payBusy ? `${PAY_SPINNER_HTML}<span>Opening Razorpay...</span>` : subAct ? "Extend +30 Days (₹99)" : "Pay & Activate ₹99/mo"}
               </button>
             </div>
             <div class="rounded-2xl border p-3 space-y-2 ${planType === "commission_2pct" ? "border-emerald-500 bg-emerald-500/10" : "border-slate-800 bg-slate-950"}">
@@ -372,7 +374,9 @@ export function renderBillingTabHtml(tab: BillingTab, p: any, rides: any[]): str
             <div class="flex items-center justify-between"><h3 class="text-sm font-black text-white">Clear Maintenance Wallet</h3><button id="btn-apk-clr-x" type="button" class="text-xs text-slate-400">Close</button></div>
             <p class="text-xs text-slate-300">Due: <strong class="text-amber-300">₹${due.toFixed(2)}</strong>. Enter partial or full amount (min ₹1):</p>
             <input id="inp-apk-clr" type="number" step="0.01" min="1" max="${due}" value="${esc(billingState.clearInput)}" class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 font-mono text-sm font-bold text-white"/>
-            <button id="btn-apk-clr-pay" type="button" class="w-full rounded-xl bg-emerald-500 py-2.5 text-xs font-black text-slate-950">Pay via Razorpay</button>
+            <button id="btn-apk-clr-pay" type="button" ${billingState.payBusy ? "disabled" : ""} class="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-500 py-2.5 text-xs font-black text-slate-950 disabled:opacity-60">
+              ${billingState.payBusy ? `${PAY_SPINNER_HTML}<span>Opening Razorpay...</span>` : "Pay via Razorpay"}
+            </button>
           </div>
         </div>`
           : ""
