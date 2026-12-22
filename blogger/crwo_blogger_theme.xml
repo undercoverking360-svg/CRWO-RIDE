@@ -2452,6 +2452,15 @@
       distance_km: state.routeInfo.km, fare_amount: fareAmt,
       company_commission: 0, otp_code: otp, drop_otp_code: dropOtp, status: "searching"
     }).select("*").single();
+    if (r.error) {
+      r = await sb.from("rides").insert({
+        customer_id: state.profile.id, vehicle_type: state.selectedVehicle,
+        pickup_address: state.pickup.address, pickup_lat: state.pickup.lat, pickup_lng: state.pickup.lng,
+        drop_address: state.drop.address, drop_lat: state.drop.lat, drop_lng: state.drop.lng,
+        distance_km: state.routeInfo.km, fare_amount: fareAmt,
+        company_commission: 0, otp_code: otp, status: "searching"
+      }).select("*").single();
+    }
     if (r.error) { toast(r.error.message); return; }
     state.activeRide = r.data; subscribeCustomerRide(r.data.id); render();
   }
