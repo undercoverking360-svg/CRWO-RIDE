@@ -845,7 +845,7 @@ function homeHtml(): string {
                                 <span class="text-xl font-black text-emerald-400">₹${esc(r.fare_amount)}</span>
                                 <div class="flex flex-wrap gap-1.5 text-[10px] font-bold">
                                   ${String(r.service_type || "").toLowerCase() === "parcel" ? `<span class="rounded-full border border-amber-500/40 bg-amber-500/15 px-2.5 py-0.5 text-amber-300">📦 PARCEL</span>` : ""}
-                                  ${pKm ? `<span class="rounded-full bg-sky-500/15 px-2.5 py-0.5 text-sky-300">Pickup: ${pKm} km</span>` : ""}
+                                  ${pKm ? `<span class="rounded-full bg-sky-500/15 px-2.5 py-0.5 text-sky-300">🏍️ Pickup: ${pKm} km</span>` : `<span class="rounded-full bg-slate-800 px-2 py-0.5 text-amber-300">🏍️</span>`}
                                   <span class="rounded-full bg-emerald-500/15 px-2.5 py-0.5 text-emerald-300">Trip: ${Number(r.distance_km || 0).toFixed(2)} km</span>
                                 </div>
                               </div>
