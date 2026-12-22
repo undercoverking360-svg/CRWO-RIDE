@@ -810,9 +810,13 @@ function homeHtml(): string {
           }
           <p class="mt-0.5 flex items-center gap-1 text-[10px] text-emerald-400">${ICONS.gps} ${esc(state.gpsStatus)}</p>
         </div>
-        <button id="btn-online" type="button" ${state.togglingOnline ? "disabled" : ""} class="rounded-2xl px-4 py-2.5 text-xs font-black shadow-lg ${
-          p.is_online ? "bg-emerald-500 text-slate-950" : "border border-slate-700 bg-slate-950 text-slate-300"
-        }">${p.is_online ? `● ${esc(t.online)}` : esc(t.offline)}</button>
+        <button id="btn-online" type="button" ${state.togglingOnline || state.activeRide ? "disabled" : ""} title="${state.activeRide ? "Complete your active ride before going offline" : ""}" class="rounded-2xl px-4 py-2.5 text-xs font-black shadow-lg ${
+          state.activeRide
+            ? "cursor-not-allowed border border-amber-500/40 bg-amber-500/15 text-amber-300 opacity-70"
+            : p.is_online
+              ? "bg-emerald-500 text-slate-950"
+              : "border border-slate-700 bg-slate-950 text-slate-300"
+        }">${state.activeRide ? "● On Ride" : p.is_online ? `● ${esc(t.online)}` : esc(t.offline)}</button>
       </div>
 
       ${
@@ -2016,6 +2020,10 @@ function bindEvents() {
     if (!state.profile || state.togglingOnline) return;
     unlockRingtoneAudio();
     const next = !state.profile.is_online;
+    if (!next && state.activeRide) {
+      toast("Complete or cancel your active ride before going offline.");
+      return;
+    }
     const gate = getBillingGate(state.profile);
     if (next && gate.blocked) {
       toast(
