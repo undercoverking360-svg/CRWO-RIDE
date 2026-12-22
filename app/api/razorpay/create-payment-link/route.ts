@@ -6,6 +6,8 @@ import {
 } from "@/lib/razorpayServer";
 import type { PaymentPurpose } from "@/lib/supabase";
 
+export const preferredRegion = ["bom1"];
+
 export async function OPTIONS(req: Request) {
   return new NextResponse(null, { status: 204, headers: getCorsHeaders(req) });
 }

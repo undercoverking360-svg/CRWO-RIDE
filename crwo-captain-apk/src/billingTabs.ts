@@ -57,7 +57,15 @@ export function getBillingGate(p: any): {
   };
 }
 
+let warmedUp = false;
+
 export async function loadCaptainPaymentHistory(sb: SupabaseClient, userId: string) {
+  if (!warmedUp) {
+    warmedUp = true;
+    void fetch(`${RAZORPAY_API_BASE}/api/razorpay/create-payment-link`, {
+      method: "OPTIONS",
+    }).catch(() => {});
+  }
   const { data } = await sb
     .from("payment_history")
     .select("*")
@@ -151,7 +159,14 @@ async function launchApkRazorpay(
 
     billingState.showClearModal = false;
     toast("Opening Razorpay Payment Page...");
-    window.open(lJson.shortUrl, "_blank");
+    // Direct anchor click opens immediately in Android system browser without WebView popup delay
+    const linkEl = document.createElement("a");
+    linkEl.href = lJson.shortUrl;
+    linkEl.target = "_blank";
+    linkEl.rel = "noopener noreferrer";
+    document.body.appendChild(linkEl);
+    linkEl.click();
+    linkEl.remove();
 
     // Immediately poll for payment completion for up to 2 minutes (stops early once updated)
     stopBillingPoll();
