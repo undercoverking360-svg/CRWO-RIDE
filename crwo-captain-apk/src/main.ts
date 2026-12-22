@@ -258,22 +258,23 @@ async function getFastGps(): Promise<{ lat: number; lng: number } | null> {
       navigator.geolocation.getCurrentPosition(
         (p) => resolve({ lat: p.coords.latitude, lng: p.coords.longitude }),
         () => resolve(null),
-        { enableHighAccuracy: highAcc, timeout, maximumAge: highAcc ? 0 : 15000 }
+        { enableHighAccuracy: highAcc, timeout, maximumAge: highAcc ? 0 : 30000 }
       );
     });
 
   if (isNative) {
+    // Fast cached/network fix first (<0.5s), then high-accuracy fallback
     try {
-      const p = await Geolocation.getCurrentPosition({ enableHighAccuracy: true, timeout: 8000, maximumAge: 0 });
+      const p = await Geolocation.getCurrentPosition({ enableHighAccuracy: false, timeout: 2000, maximumAge: 30000 });
       return { lat: p.coords.latitude, lng: p.coords.longitude };
     } catch {
       try {
-        const p2 = await Geolocation.getCurrentPosition({ enableHighAccuracy: false, timeout: 4500, maximumAge: 15000 });
+        const p2 = await Geolocation.getCurrentPosition({ enableHighAccuracy: true, timeout: 4000, maximumAge: 15000 });
         return { lat: p2.coords.latitude, lng: p2.coords.longitude };
       } catch {}
     }
   }
-  return (await tryWeb(true, 8000)) || (await tryWeb(false, 4500));
+  return (await tryWeb(false, 2000)) || (await tryWeb(true, 4000));
 }
 
 let lastGpsWrite: { lat: number; lng: number; at: number } | null = null;
@@ -1676,9 +1677,11 @@ function syncRidesRealtime() {
 
 async function onLoggedIn() {
   if (!state.user) return;
-  const p = await sb.from("profiles").select("*").eq("id", state.user.id).maybeSingle();
+  const [p, k] = await Promise.all([
+    sb.from("profiles").select("*").eq("id", state.user.id).maybeSingle(),
+    sb.from("rider_kyc").select("*").eq("rider_id", state.user.id).maybeSingle(),
+  ]);
   state.profile = p.data;
-  const k = await sb.from("rider_kyc").select("*").eq("rider_id", state.user.id).maybeSingle();
   state.kyc = k.data;
 
   if (state.profile) {
@@ -1695,9 +1698,13 @@ async function onLoggedIn() {
       .limit(1)
       .maybeSingle();
     if (act.data) await syncActiveRide(act.data);
-    await loadHistory();
-    await pushGpsToProfile();
-    if (state.profile.is_online) await loadIncomingRides();
+    render();
+    // Run heavy fetches in background so login opens in ~1-2 seconds
+    void loadHistory().then(render);
+    void pushGpsToProfile(true).then(() => {
+      if (state.profile?.is_online) void loadIncomingRides().then(render);
+    });
+    if (state.profile.is_online) void loadIncomingRides().then(render);
   }
 
   syncRidesRealtime();
@@ -2020,29 +2027,32 @@ function bindEvents() {
       return;
     }
     state.togglingOnline = true;
-    const pos = next ? await getFastGps() : null;
-    if (pos) state.gps = pos;
+    // Instant toggle using cached GPS (if available), then silently refresh GPS in background
+    const cachedPos = next ? state.gps : null;
     const up = await sb
       .from("profiles")
       .update({
         is_online: next,
-        ...(pos ? { current_lat: pos.lat, current_lng: pos.lng, last_location_at: new Date().toISOString() } : {}),
+        ...(cachedPos
+          ? { current_lat: cachedPos.lat, current_lng: cachedPos.lng, last_location_at: new Date().toISOString() }
+          : {}),
       })
       .eq("id", state.profile.id)
       .select("*")
       .single();
     if (up.data) state.profile = up.data;
+    state.togglingOnline = false;
     if (next) {
       if (state.soundEnabled) playOnlineTapTone();
       syncRidesRealtime();
-      await loadIncomingRides();
+      render();
+      void pushGpsToProfile(true).then(() => loadIncomingRides().then(render));
     } else {
       stopIncomingBellRingtone();
       state.incomingRides = [];
       syncRidesRealtime();
+      render();
     }
-    state.togglingOnline = false;
-    render();
   });
 
   document.getElementById("btn-ref-rides")?.addEventListener("click", async () => {
