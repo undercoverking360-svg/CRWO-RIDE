@@ -153,13 +153,14 @@ export function renderCustomerFoodTabHtml(pickup: { lat: number; lng: number; ad
 
   return `
     <div class="mx-auto w-full max-w-xl px-3 py-4 space-y-4">
-      <div class="flex flex-wrap items-center gap-2">
-        <input id="apf-search" value="${esc(custFoodApkState.search)}" placeholder="Search dish or restaurant..." class="min-w-[150px] flex-1 rounded-2xl border border-slate-700 bg-slate-900 px-3.5 py-2.5 text-xs text-white"/>
-        <select id="apf-city" class="rounded-xl border border-emerald-500/40 bg-slate-900 px-2.5 py-2 text-[11px] font-bold text-emerald-300">
+      <div class="flex flex-wrap items-center gap-1.5">
+        <input id="apf-search" value="${esc(custFoodApkState.search)}" placeholder="Search dish or restaurant..." class="min-w-[130px] flex-1 rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-white"/>
+        <select id="apf-city" class="rounded-xl border border-emerald-500/40 bg-slate-900 px-2 py-2 text-[11px] font-bold text-emerald-300">
           <option value="all"${custFoodApkState.cityFilter === "all" ? " selected" : ""}>All Cities</option>
           ${cities.map((c) => `<option value="${esc(c)}"${custFoodApkState.cityFilter.toLowerCase() === c.toLowerCase() ? " selected" : ""}>${esc(c)}</option>`).join("")}
         </select>
-        <div class="flex rounded-xl border border-slate-800 bg-slate-900 p-1 text-[10px] font-bold">
+        <button id="apf-nearby" type="button" class="shrink-0 rounded-xl border border-sky-500/40 bg-sky-500/15 px-2.5 py-2 text-[11px] font-bold text-sky-300">Nearby</button>
+        <div class="flex shrink-0 rounded-xl border border-slate-800 bg-slate-900 p-0.5 text-[10px] font-bold">
           ${(["all", "veg", "nonveg"] as const)
             .map(
               (v) =>
@@ -175,29 +176,6 @@ export function renderCustomerFoodTabHtml(pickup: { lat: number; lng: number; ad
             )
             .join("")}
         </div>
-      </div>
-
-      <div class="flex items-center gap-1.5 overflow-x-auto pb-1">
-        <button type="button" data-apfcity="all" class="shrink-0 rounded-full border px-3 py-1 text-[11px] font-bold ${
-          custFoodApkState.cityFilter === "all"
-            ? "border-amber-400 bg-amber-400 text-slate-950"
-            : "border-slate-700 bg-slate-900 text-slate-300"
-        }">All Cities</button>
-        ${currentCityName ? `<button type="button" data-apfcity="${esc(currentCityName)}" class="shrink-0 rounded-full border px-3 py-1 text-[11px] font-bold ${
-          custFoodApkState.cityFilter.toLowerCase() === currentCityName.toLowerCase()
-            ? "border-emerald-400 bg-emerald-500 text-slate-950"
-            : "border-slate-700 bg-slate-900 text-slate-300"
-        }">${esc(currentCityName)}</button>` : ""}
-        ${otherCities
-          .map((c) => {
-            const active = custFoodApkState.cityFilter.toLowerCase() === c.toLowerCase();
-            return `<button type="button" data-apfcity="${esc(c)}" class="shrink-0 rounded-full border px-3 py-1 text-[11px] font-bold ${
-              active
-                ? "border-sky-400 bg-sky-400 text-slate-950"
-                : "border-slate-700 bg-slate-900 text-slate-300"
-            }">${esc(c)}</button>`;
-          })
-          .join("")}
       </div>
 
       ${
@@ -319,12 +297,11 @@ export function bindCustomerFoodApkEvents(
     custFoodApkState.selectedRestId = "";
     render();
   });
-  document.querySelectorAll<HTMLElement>("[data-apfcity]").forEach((b) => {
-    b.onclick = () => {
-      custFoodApkState.cityFilter = b.dataset.apfcity || "auto";
-      custFoodApkState.selectedRestId = "";
-      render();
-    };
+  document.getElementById("apf-nearby")?.addEventListener("click", () => {
+    custFoodApkState.cityFilter = "auto";
+    custFoodApkState.selectedRestId = "";
+    toast("Showing restaurants within 30 km of your location.");
+    render();
   });
   document.getElementById("apf-allr")?.addEventListener("click", () => {
     custFoodApkState.selectedRestId = "";

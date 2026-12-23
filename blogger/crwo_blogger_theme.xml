@@ -1989,30 +1989,20 @@
 
     return (
       '<div class="space-y-4">' +
-        /* Search + City + Auto GPS + Veg/Non-Veg */
-        '<div class="flex flex-wrap items-center gap-2">' +
-          '<input id="cf-search" value="' + esc(custFood.search) + '" placeholder="Search dish or restaurant (e.g. Litti Chokha)..." class="min-w-[180px] flex-1 rounded-2xl border border-slate-700 bg-slate-900 px-4 py-2.5 text-xs text-white placeholder-slate-400"/>' +
-          '<select id="cf-city" class="rounded-xl border border-emerald-500/40 bg-slate-900 px-2.5 py-2 text-[11px] font-bold text-emerald-300">' +
+        /* Single Compact Row: Search + City Dropdown + GPS + Veg Mode */
+        '<div class="flex flex-wrap items-center gap-1.5">' +
+          '<input id="cf-search" value="' + esc(custFood.search) + '" placeholder="Search dish or restaurant..." class="min-w-[140px] flex-1 rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-white placeholder-slate-400"/>' +
+          '<select id="cf-city" class="rounded-xl border border-emerald-500/40 bg-slate-900 px-2 py-2 text-[11px] font-bold text-emerald-300">' +
             '<option value="all"' + (custFood.cityFilter === "all" ? ' selected="selected"' : '') + '>All Cities</option>' +
             cities.map(function (c) { return '<option value="' + esc(c) + '"' + (custFood.cityFilter.toLowerCase() === c.toLowerCase() ? ' selected="selected"' : '') + '>' + esc(c) + '</option>'; }).join("") +
           '</select>' +
-          '<button id="cf-autogps" type="button" class="rounded-xl border border-sky-500/40 bg-sky-500/15 px-2.5 py-2 text-[11px] font-bold text-sky-300">GPS</button>' +
-          '<div class="flex rounded-xl border border-slate-800 bg-slate-900 p-1 text-[11px] font-bold">' +
+          '<button id="cf-autogps" type="button" title="Fetch nearby restaurants (30 km)" class="shrink-0 rounded-xl border border-sky-500/40 bg-sky-500/15 px-2.5 py-2 text-[11px] font-bold text-sky-300">Nearby</button>' +
+          '<div class="flex shrink-0 rounded-xl border border-slate-800 bg-slate-900 p-0.5 text-[10px] font-bold">' +
             ["all","veg","nonveg"].map(function (v) {
               var cls = custFood.vegFilter === v ? (v === "veg" ? "bg-emerald-500 text-slate-950" : v === "nonveg" ? "bg-red-500 text-white" : "bg-amber-400 text-slate-950") : "text-slate-400";
-              return '<button type="button" data-cfveg="' + v + '" class="rounded-lg px-2.5 py-1.5 ' + cls + '">' + (v === "nonveg" ? "Non-Veg" : v === "veg" ? "Veg" : "All") + '</button>';
+              return '<button type="button" data-cfveg="' + v + '" class="rounded-lg px-2 py-1.5 ' + cls + '">' + (v === "nonveg" ? "Non-Veg" : v === "veg" ? "Veg" : "All") + '</button>';
             }).join("") +
           '</div>' +
-        '</div>' +
-
-        /* Auto-Populated Tap-to-Select City Chips */
-        '<div class="flex items-center gap-1.5 overflow-x-auto pb-1">' +
-          '<button type="button" data-cfcity="all" class="shrink-0 rounded-full border px-3 py-1 text-[11px] font-bold transition ' + (custFood.cityFilter === "all" ? 'border-amber-400 bg-amber-400 text-slate-950' : 'border-slate-700 bg-slate-900 text-slate-300') + '">All Cities</button>' +
-          (currentCityName ? '<button type="button" data-cfcity="' + esc(currentCityName) + '" class="shrink-0 rounded-full border px-3 py-1 text-[11px] font-bold transition ' + (custFood.cityFilter.toLowerCase() === currentCityName.toLowerCase() ? 'border-emerald-400 bg-emerald-500 text-slate-950' : 'border-slate-700 bg-slate-900 text-slate-300') + '">' + esc(currentCityName) + '</button>' : '') +
-          otherCities.map(function (c) {
-            var active = custFood.cityFilter.toLowerCase() === c.toLowerCase();
-            return '<button type="button" data-cfcity="' + esc(c) + '" class="shrink-0 rounded-full border px-3 py-1 text-[11px] font-bold transition ' + (active ? 'border-sky-400 bg-sky-400 text-slate-950' : 'border-slate-700 bg-slate-900 text-slate-300 hover:border-sky-500/40') + '">' + esc(c) + '</button>';
-          }).join("") +
         '</div>' +
 
         /* Swiggy/Zomato Style Nearby Restaurants Strip */
