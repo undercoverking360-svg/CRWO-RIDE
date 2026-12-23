@@ -1098,6 +1098,26 @@
             '<div class="grid gap-3 sm:grid-cols-2"><input name="full_name" required="required" value="' + esc(state.profile.full_name) + '" placeholder="Full Name" class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white"/><input name="phone" value="' + esc(state.profile.phone || localStorage.getItem("crwo_saved_phone_" + state.profile.id) || "") + '" placeholder="Phone" class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white"/></div>' + '<label class="flex cursor-pointer items-start gap-3 rounded-2xl border border-emerald-500/25 bg-slate-950 p-3 text-xs"><input id="chk-cust-hide-phone" type="checkbox"' + (localStorage.getItem("crwo_hide_phone_" + state.profile.id) === "1" || !state.profile.phone ? ' checked="checked"' : '') + ' class="mt-0.5 h-4 w-4 accent-emerald-500"/><div><p class="font-bold text-white">Hide Mobile Number from Riders (Privacy Mode)</p><p class="text-[11px] text-slate-400">ON करने पर राइडर को आपका नंबर और Call बटन नहीं दिखेगा — सिर्फ इन-ऐप चैट काम करेगी।</p></div></label>' +
             '<button type="submit" class="rounded-xl bg-emerald-500 px-4 py-2 text-xs font-bold text-slate-950">Save Profile</button>' +
           '</form>' +
+          '<div class="surface-card rounded-3xl border border-amber-500/35 bg-slate-900 p-5 space-y-3 text-xs">' +
+            '<div class="flex flex-wrap items-center justify-between gap-2"><h3 class="text-sm font-black text-white">📍 Saved Delivery Addresses (Map Pin / GPS)</h3><button id="ca-gps" type="button" class="rounded-xl bg-emerald-500 px-3 py-1.5 text-[11px] font-black text-slate-950">Detect Live GPS</button></div>' +
+            '<div id="ca-map" class="h-52 w-full overflow-hidden rounded-2xl border border-emerald-500/30 bg-slate-950"></div>' +
+            '<p class="text-[10px] text-emerald-300">Tap anywhere on map to lock exact delivery pin for Rider Google Maps navigation.</p>' +
+            '<div class="grid gap-2 sm:grid-cols-2">' +
+              '<select id="ca-lbl" class="rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-white"><option value="Home">🏠 Home</option><option value="Office">💼 Office</option><option value="Flat">🏢 Apartment / Flat</option><option value="Village">🌾 Village</option></select>' +
+              '<input id="ca-rname" value="' + esc(state.profile.full_name || "") + '" placeholder="Name of Customer *" class="rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-white"/>' +
+              '<input id="ca-phone" value="' + esc(state.profile.phone || "") + '" placeholder="Phone No *" class="rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-white"/>' +
+              '<input id="ca-state" placeholder="State *" class="rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-white"/>' +
+              '<input id="ca-city" placeholder="City / Village *" class="rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-white"/>' +
+              '<input id="ca-road" placeholder="Road / Colony *" class="rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-white"/>' +
+              '<input id="ca-flat" placeholder="Apartment / Flat / Office *" class="rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-white sm:col-span-2"/>' +
+              '<input id="ca-lat" value="' + esc(custFood.newAddrLat || (state.pickup ? state.pickup.lat : "")) + '" placeholder="Latitude (auto)" class="rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 font-mono text-white"/>' +
+              '<input id="ca-lng" value="' + esc(custFood.newAddrLng || (state.pickup ? state.pickup.lng : "")) + '" placeholder="Longitude (auto)" class="rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 font-mono text-white"/>' +
+            '</div>' +
+            '<button id="ca-save" type="button" class="w-full rounded-xl bg-amber-400 py-3 text-sm font-black text-slate-950">💾 Save Delivery Address</button>' +
+            (custFood.savedAddresses.length > 0 ? '<div class="space-y-1.5 pt-2">' + custFood.savedAddresses.map(function (a) {
+              return '<div class="flex items-center justify-between gap-2 rounded-xl border border-slate-800 bg-slate-950 px-3 py-2"><div class="min-w-0"><p class="font-bold text-amber-300">' + esc(a.label) + (a.city ? ' · ' + esc(a.city) : '') + '</p><p class="truncate text-[11px] text-slate-300">' + esc(a.full_address) + '</p><p class="font-mono text-[10px] text-slate-500">' + Number(a.lat).toFixed(5) + ', ' + Number(a.lng).toFixed(5) + '</p></div><button type="button" data-cadel="' + esc(a.id) + '" class="shrink-0 text-[11px] font-bold text-red-400">Delete</button></div>';
+            }).join("") + '</div>' : '<p class="text-[11px] text-slate-500">No saved delivery addresses yet.</p>') +
+          '</div>' +
           '<div class="surface-card rounded-3xl border border-slate-800 bg-slate-900 p-5 space-y-2">' +
             '<h3 class="txt-main text-sm font-bold text-white">Favorite Owners (' + state.custFavs.length + ')</h3>' +
             (state.custFavs.length === 0 ? '<p class="text-xs txt-sub text-slate-500">No favorite owners saved yet.</p>' :
@@ -1743,6 +1763,88 @@
 
 
 
+
+  function bindCustAddressEvents() {
+    var mapEl = document.getElementById("ca-map");
+    if (mapEl && window.L && !mapEl._leaflet_id) {
+      var initLat = Number((document.getElementById("ca-lat") || {}).value) || (state.pickup ? state.pickup.lat : 25.146);
+      var initLng = Number((document.getElementById("ca-lng") || {}).value) || (state.pickup ? state.pickup.lng : 82.569);
+      var cmap = L.map(mapEl).setView([initLat, initLng], 14);
+      L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19 }).addTo(cmap);
+      var mk = L.marker([initLat, initLng]).addTo(cmap);
+      cmap.on("click", function (ev) {
+        var la = ev.latlng.lat.toFixed(6), ln = ev.latlng.lng.toFixed(6);
+        mk.setLatLng([ev.latlng.lat, ev.latlng.lng]);
+        custFood.newAddrLat = la; custFood.newAddrLng = ln;
+        var elLa = document.getElementById("ca-lat"), elLn = document.getElementById("ca-lng");
+        if (elLa) elLa.value = la; if (elLn) elLn.value = ln;
+        fetch("https://nominatim.openstreetmap.org/reverse?format=json&lat=" + la + "&lon=" + ln)
+          .then(function (r) { return r.json(); })
+          .then(function (d) {
+            var ad = (d && d.address) || {};
+            if (ad.state && document.getElementById("ca-state")) document.getElementById("ca-state").value = ad.state;
+            var city = ad.city || ad.town || ad.village || ad.county || "";
+            if (city && document.getElementById("ca-city")) document.getElementById("ca-city").value = city;
+            var road = ad.suburb || ad.neighbourhood || ad.road || "";
+            if (road && document.getElementById("ca-road")) document.getElementById("ca-road").value = road;
+          }).catch(function () {});
+      });
+      setTimeout(function () { cmap.invalidateSize(); }, 180);
+    }
+    var gBtn = document.getElementById("ca-gps");
+    if (gBtn) gBtn.onclick = function () {
+      if (!navigator.geolocation) { toast("GPS unavailable"); return; }
+      toast("Detecting exact GPS...");
+      navigator.geolocation.getCurrentPosition(function (pos) {
+        custFood.newAddrLat = pos.coords.latitude.toFixed(6);
+        custFood.newAddrLng = pos.coords.longitude.toFixed(6);
+        fetch("https://nominatim.openstreetmap.org/reverse?format=json&lat=" + custFood.newAddrLat + "&lon=" + custFood.newAddrLng)
+          .then(function (r) { return r.json(); })
+          .then(function (d) {
+            var ad = (d && d.address) || {};
+            var elLa = document.getElementById("ca-lat"), elLn = document.getElementById("ca-lng");
+            if (elLa) elLa.value = custFood.newAddrLat; if (elLn) elLn.value = custFood.newAddrLng;
+            if (ad.state && document.getElementById("ca-state")) document.getElementById("ca-state").value = ad.state;
+            var city = ad.city || ad.town || ad.village || ad.county || "";
+            if (city && document.getElementById("ca-city")) document.getElementById("ca-city").value = city;
+            var road = ad.suburb || ad.neighbourhood || ad.road || "";
+            if (road && document.getElementById("ca-road")) document.getElementById("ca-road").value = road;
+            toast("Exact GPS & address auto-filled!");
+          }).catch(function () { render(); });
+      }, function () { toast("Allow GPS permission"); }, { enableHighAccuracy: true, timeout: 10000 });
+    };
+    var svBtn = document.getElementById("ca-save");
+    if (svBtn) svBtn.onclick = async function () {
+      if (!state.profile) return;
+      var la = Number((document.getElementById("ca-lat") || {}).value);
+      var ln = Number((document.getElementById("ca-lng") || {}).value);
+      if (!isFinite(la) || !isFinite(ln)) { toast("Pin location on map or detect GPS first."); return; }
+      var lbl = (document.getElementById("ca-lbl") || {}).value || "Home";
+      var rn = ((document.getElementById("ca-rname") || {}).value || "").trim();
+      var ph = ((document.getElementById("ca-phone") || {}).value || "").trim();
+      var st = ((document.getElementById("ca-state") || {}).value || "").trim();
+      var ct = ((document.getElementById("ca-city") || {}).value || "").trim();
+      var rd = ((document.getElementById("ca-road") || {}).value || "").trim();
+      var fl = ((document.getElementById("ca-flat") || {}).value || "").trim();
+      var full = [fl, rd, ct, st].filter(Boolean).join(", ");
+      if (!full) { toast("Enter address details."); return; }
+      var ins = await sb.from("customer_addresses").insert({
+        customer_id: state.profile.id, label: lbl, recipient_name: rn, phone: ph,
+        state: st, city: ct, road_colony: rd, apartment_flat: fl, full_address: full,
+        lat: la, lng: ln
+      });
+      if (ins.error) { toast(ins.error.message); return; }
+      toast("Address saved! Now selectable in Food checkout.");
+      await loadCustomerFoodData(); render();
+    };
+    document.querySelectorAll("[data-cadel]").forEach(function (b) {
+      b.onclick = async function () {
+        await sb.from("customer_addresses").delete().eq("id", b.getAttribute("data-cadel"));
+        await loadCustomerFoodData(); render();
+      };
+    });
+  }
+
   // ===================== CUSTOMER FOOD ORDERING (Page 5 inside #/ride) =====================
   var custFood = {
     loaded: false,
@@ -1873,13 +1975,18 @@
               '<button id="cf-pm-cod" type="button" class="rounded-xl py-2.5 ' + (custFood.payMode === "cod" ? 'bg-amber-400 text-slate-950' : 'border border-slate-700 bg-slate-950 text-slate-300') + '">COD (Cash)</button>' +
               '<button id="cf-pm-on" type="button" class="rounded-xl py-2.5 ' + (custFood.payMode === "online" ? 'bg-emerald-500 text-slate-950' : 'border border-slate-700 bg-slate-950 text-slate-300') + '">Online UPI Pay</button>' +
             '</div>' +
-            (custFood.payMode === "online" ? (
-              '<div class="space-y-2 rounded-2xl border border-emerald-500/35 bg-slate-950 p-3">' +
-                '<p class="font-bold text-emerald-300">Pay ₹' + grand + ' to UPI: <span class="font-mono">' + esc(cartMerc.upi_id) + '</span></p>' +
-                '<input id="cf-utr" value="' + esc(custFood.utr) + '" placeholder="UTR / Ref Number (Mandatory)" class="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-white"/>' +
+            (custFood.payMode === "online" ? (function () {
+              var upiUri = "upi://pay?pa=" + encodeURIComponent(cartMerc.upi_id) + "&pn=" + encodeURIComponent(cartMerc.shop_name || "Restaurant") + "&am=" + Number(grand).toFixed(2) + "&cu=INR&tn=" + encodeURIComponent("CRWO Food Order");
+              var qrUrl = "https://api.qrserver.com/v1/create-qr-code/?size=220x220&data=" + encodeURIComponent(upiUri);
+              return '<div class="space-y-3 rounded-2xl border border-emerald-500/40 bg-slate-950 p-4 text-center">' +
+                '<p class="font-black text-emerald-300 text-xs uppercase tracking-wider">Scan Merchant QR to Pay ₹' + grand + '</p>' +
+                '<div class="mx-auto inline-block rounded-2xl bg-white p-2.5 shadow-xl"><img src="' + qrUrl + '" alt="Merchant QR" class="h-44 w-44 rounded-lg"/></div>' +
+                '<p class="font-mono text-xs text-white">UPI ID: <span class="text-emerald-300 font-bold">' + esc(cartMerc.upi_id) + '</span></p>' +
+                '<a href="' + upiUri + '" class="inline-flex w-full items-center justify-center rounded-xl bg-sky-500 py-2.5 text-xs font-black text-slate-950">Open UPI App to Pay ₹' + grand + '</a>' +
+                '<input id="cf-utr" value="' + esc(custFood.utr) + '" placeholder="Enter UTR / Ref Number (Mandatory)" class="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-white"/>' +
                 '<label class="flex cursor-pointer items-center justify-between rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-[11px]"><span class="truncate ' + (custFood.proofFile ? 'text-emerald-300 font-bold' : 'text-slate-400') + '">' + esc(custFood.proofFile ? "✓ " + custFood.proofFile.name : "Upload Payment Screenshot (Mandatory)") + '</span><span class="rounded-lg bg-emerald-500 px-2.5 py-1 text-[10px] font-black text-slate-950">Browse</span><input id="cf-proof" type="file" accept="image/*" class="hidden"/></label>' +
-              '</div>'
-            ) : '') +
+              '</div>';
+            })() : '') +
             '<button id="cf-place" type="button" class="w-full rounded-xl bg-emerald-500 py-3 text-sm font-black text-slate-950">' + (custFood.busy ? 'Placing Order...' : 'Place Order (₹' + grand + ')') + '</button>' +
           '</div>'
         ) : '') +
@@ -2021,7 +2128,8 @@
     histFilter: "all",
     histSearch: "",
     dishFile: null,
-    dishPreview: ""
+    dishPreview: "",
+    addingDish: false
   };
 
   async function loadFoodPortalData() {
@@ -2185,7 +2293,7 @@
           '<input id="fi-unit" value="1 plate" placeholder="Unit (e.g. 1 plate)" class="rounded-xl border border-slate-600 bg-slate-950 px-3.5 py-2.5 font-semibold text-white placeholder-slate-400"/>' +
           '<input id="fi-minqty" type="number" min="1" value="1" placeholder="Min Qty" class="rounded-xl border border-slate-600 bg-slate-950 px-3.5 py-2.5 font-semibold text-white placeholder-slate-400"/>' +
         '</div>' +
-        '<button type="submit" class="w-full rounded-xl bg-emerald-500 py-3 text-sm font-black text-slate-950 shadow-lg hover:bg-emerald-400">+ Add Food to Live Menu</button>' +
+        '<button type="submit" ' + (foodState.addingDish ? 'disabled="disabled" ' : '') + 'class="flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-500 py-3 text-sm font-black text-slate-950 shadow-lg hover:bg-emerald-400 disabled:opacity-70">' + (foodState.addingDish ? '<span class="inline-block h-4 w-4 animate-spin rounded-full border-2 border-slate-950 border-t-transparent"></span> Adding Food Item...' : '+ Add Food to Live Menu') + '</button>' +
       '</form>' +
       '<div class="mt-4 grid gap-2.5 sm:grid-cols-2">' + (foodState.menu.length === 0 ? '<p class="sm:col-span-2 rounded-2xl border border-slate-800 bg-slate-900 p-6 text-center text-xs text-slate-400">No dishes added yet. Add your first food item above!</p>' : foodState.menu.map(function (it) {
         return '<div class="flex items-center gap-3 rounded-2xl border border-slate-700 bg-slate-900 p-3 text-xs">' +
@@ -2362,26 +2470,36 @@
     var fai = document.getElementById("f-add-item");
     if (fai && foodState.merchant) fai.onsubmit = async function (e) {
       e.preventDefault();
+      if (foodState.addingDish) return;
       var dName = document.getElementById("fi-name").value.trim();
       var dPrice = Number(document.getElementById("fi-price").value);
       var dPrep = Number(document.getElementById("fi-prep").value) || 20;
       var dVeg = document.getElementById("fi-veg").value === "1";
       var dUnit = document.getElementById("fi-unit").value.trim() || "1 plate";
       var dMin = Number(document.getElementById("fi-minqty").value) || 1;
-      var dImgUrl = null;
-      if (foodState.dishFile) {
-        var dp = "dishes/" + foodState.merchant.id + "-" + Date.now() + ".jpg";
-        var dup = await sb.storage.from("food-images").upload(dp, foodState.dishFile, { upsert: true });
-        if (!dup.error) dImgUrl = sb.storage.from("food-images").getPublicUrl(dp).data.publicUrl;
+      var dFile = foodState.dishFile;
+      foodState.addingDish = true; render();
+      try {
+        var dImgUrl = null;
+        if (dFile) {
+          var dp = "dishes/" + foodState.merchant.id + "-" + Date.now() + ".jpg";
+          var dup = await sb.storage.from("food-images").upload(dp, dFile, { upsert: true });
+          if (!dup.error) dImgUrl = sb.storage.from("food-images").getPublicUrl(dp).data.publicUrl;
+        }
+        var ins = await sb.from("merchant_items").insert({
+          merchant_id: foodState.merchant.id, service_type: "food",
+          name: dName, price: dPrice, prep_time_min: dPrep,
+          is_veg: dVeg, unit: dUnit, min_qty: dMin,
+          image_url: dImgUrl, is_published: true
+        }).select("*").single();
+        if (ins.error) { toast(ins.error.message); return; }
+        if (ins.data) foodState.menu.unshift(ins.data);
+        foodState.dishFile = null; foodState.dishPreview = "";
+        toast("Food item added to live menu!");
+      } finally {
+        foodState.addingDish = false;
+        render();
       }
-      await sb.from("merchant_items").insert({
-        merchant_id: foodState.merchant.id, service_type: "food",
-        name: dName, price: dPrice, prep_time_min: dPrep,
-        is_veg: dVeg, unit: dUnit, min_qty: dMin,
-        image_url: dImgUrl, is_published: true
-      });
-      foodState.dishFile = null; foodState.dishPreview = "";
-      toast("Food item added to live menu!"); await loadFoodPortalData(); render();
     };
     if (foodState.tab === "support" || foodState.tab === "payments") {
       bindBillingWebEvents();
@@ -2411,6 +2529,7 @@
     bindEvents();
     if (state.route === "/food") bindFoodEvents();
     if (state.route === "/ride" && state.serviceMode === "food") bindCustomerFoodWebEvents();
+    if (state.route === "/ride" && state.custTab === "profile") { setTimeout(bindCustAddressEvents, 80); if (!custFood.loaded) loadCustomerFoodData().then(function () { if (state.custTab === "profile") render(); }); }
     if (((state.route === "/ride" && state.serviceMode !== "food") || (state.route === "/captain" && state.activeParcel)) && state.profile) setTimeout(mountMap, 50);
   }
 
