@@ -35,6 +35,10 @@ export interface Profile {
   state?: string | null;
   pincode?: string | null;
   avatar_url?: string | null;
+  food_floating_cash_limit?: number | null;
+  food_cod_blocked?: boolean;
+  food_id_blocked?: boolean;
+  food_blocked_reason?: string | null;
   created_at: string;
 }
 

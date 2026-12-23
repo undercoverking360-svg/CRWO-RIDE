@@ -78,6 +78,10 @@ export const riderFoodState = {
     balance: 0,
     limit: 500,
     has_overdue: false,
+    max_overdue_days: 0,
+    food_cod_blocked: false,
+    food_id_blocked: false,
+    food_blocked_reason: null as string | null,
     by_merchant: [] as Array<{
       merchant_id: string;
       shop_name: string;
@@ -235,8 +239,23 @@ export function renderRiderFoodFloatingWalletHtml(): string {
           <p class="text-[10px] font-black uppercase tracking-wider text-amber-300">🍔 Food Floating Cash Wallet</p>
           <p class="text-xl font-black text-white">₹${Number(fs.balance || 0).toFixed(0)} <span class="text-xs font-semibold text-slate-400">/ ₹${Number(fs.limit || 500).toFixed(0)} limit</span></p>
         </div>
-        ${fs.has_overdue ? `<span class="rounded-full bg-red-500/20 px-2.5 py-1 text-[10px] font-black text-red-300">OVERDUE (3d+)</span>` : `<span class="rounded-full bg-emerald-500/15 px-2.5 py-1 text-[10px] font-bold text-emerald-300">Active</span>`}
+        ${
+          fs.food_id_blocked
+            ? `<span class="rounded-full bg-red-600 px-2.5 py-1 text-[10px] font-black text-white">FOOD ID BLOCKED</span>`
+            : fs.food_cod_blocked
+            ? `<span class="rounded-full bg-amber-500/25 px-2.5 py-1 text-[10px] font-black text-amber-300">COD BLOCKED</span>`
+            : fs.has_overdue
+            ? `<span class="rounded-full bg-red-500/20 px-2.5 py-1 text-[10px] font-black text-red-300">OVERDUE (${fs.max_overdue_days || 3}d+)</span>`
+            : `<span class="rounded-full bg-emerald-500/15 px-2.5 py-1 text-[10px] font-bold text-emerald-300">Active</span>`
+        }
       </div>
+      ${
+        fs.food_id_blocked
+          ? `<div class="rounded-xl border border-red-500/60 bg-red-950/60 px-3 py-2 text-[11px] font-bold text-red-200">Food ID Blocked: ${esc(fs.food_blocked_reason || "Clear unpaid COD floating cash (6+ days overdue) to reactivate food orders.")}</div>`
+          : fs.food_cod_blocked
+          ? `<div class="rounded-xl border border-amber-500/60 bg-amber-950/50 px-3 py-2 text-[11px] font-bold text-amber-200">COD Orders Blocked: ${esc(fs.food_blocked_reason || "Clear overdue floating cash (3+ days) to receive COD orders again.")}</div>`
+          : ""
+      }
       <div class="h-2 w-full overflow-hidden rounded-full bg-slate-950">
         <div class="h-full rounded-full ${fs.has_overdue || pct >= 100 ? "bg-red-500" : "bg-amber-400"}" style="width:${pct}%"></div>
       </div>
@@ -295,6 +314,8 @@ export function renderRiderFoodFloatingWalletHtml(): string {
                     const lbl =
                       row.entry_type === "cod_collected"
                         ? "COD PAYMENT RECEIVED"
+                        : row.entry_type === "merchant_direct_settle"
+                        ? "Direct to Restaurant (Zeroed)"
                         : row.entry_type === "delivery_auto_settle"
                         ? "Online Auto-Settle"
                         : row.entry_type === "overdue_delivery_deduct"
@@ -571,6 +592,11 @@ export function renderRiderFoodSectionHtml(
   }
 
   if (!profile?.is_online || profile?.mode_food === false) return "";
+  if (riderFoodState.floatingSummary.food_id_blocked) {
+    return `<div class="rounded-3xl border border-red-500/60 bg-red-950/40 p-4 text-center text-xs font-bold text-red-200">
+      Food ID Blocked — Clear pending COD floating cash in Wallet to receive food orders again.
+    </div>`;
+  }
   const cLat = gps ? gps.lat : profile?.current_lat;
   const cLng = gps ? gps.lng : profile?.current_lng;
   const list = riderFoodState.incoming.filter((o) => {
@@ -590,6 +616,7 @@ export function renderRiderFoodSectionHtml(
           const pFee = Math.round(pKm * riderFoodState.settings.pickup_per_km);
           const dFee = Number(o.delivery_fee || Math.round(Number(o.distance_km || 1) * riderFoodState.settings.drop_per_km));
           const totalEarn = pFee + dFee;
+          const isCodBlockedOrder = riderFoodState.floatingSummary.food_cod_blocked && o.payment_mode !== "online_paid";
           return `
             <div class="surface-card rounded-3xl border border-rose-500/45 bg-slate-900 p-4 space-y-2.5 shadow-xl">
               <div class="flex items-center justify-between gap-1.5">
@@ -604,7 +631,7 @@ export function renderRiderFoodSectionHtml(
               <p class="text-xs font-semibold text-red-300">● ${esc(o.drop_address)}</p>
               <div class="grid grid-cols-3 gap-2">
                 <button data-rf-rej="${esc(o.id)}" type="button" class="rounded-xl border border-red-500/35 bg-red-500/10 py-2.5 text-xs font-bold text-red-300">Reject</button>
-                <button data-rf-acc="${esc(o.id)}" type="button" class="col-span-2 rounded-xl bg-rose-500 py-2.5 text-xs font-black text-white">Accept Food Order</button>
+                <button data-rf-acc="${esc(o.id)}" type="button" ${isCodBlockedOrder ? "disabled" : ""} class="col-span-2 rounded-xl ${isCodBlockedOrder ? "bg-slate-800 text-amber-300" : "bg-rose-500 text-white"} py-2.5 text-xs font-black disabled:opacity-70">${isCodBlockedOrder ? "COD Blocked — Clear Floating" : "Accept Food Order"}</button>
               </div>
             </div>`;
         })
@@ -710,6 +737,14 @@ export function bindRiderFoodEvents(
       const oid = b.dataset.rfAcc || "";
       const target = riderFoodState.incoming.find((x) => x.id === oid);
       if (!target) return;
+      if (riderFoodState.floatingSummary.food_id_blocked) {
+        toast("Food ID is blocked. Clear pending COD floating cash first.");
+        return;
+      }
+      if (riderFoodState.floatingSummary.food_cod_blocked && target.payment_mode !== "online_paid") {
+        toast("COD orders are blocked until overdue floating cash is cleared.");
+        return;
+      }
       const cLat = gps ? gps.lat : profile?.current_lat;
       const cLng = gps ? gps.lng : profile?.current_lng;
       const pKm = cLat != null && cLng != null && target.pickup_lat && target.pickup_lng ? hKm(cLat, cLng, target.pickup_lat, target.pickup_lng) : 0;
@@ -867,7 +902,7 @@ export function bindRiderFoodEvents(
         return;
       }
 
-      if (mode === "cash") {
+      if (mode === "cash" && !upd.data.cod_confirmed_by_merchant) {
         const oCode = foodOrderCode(af, riderFoodState.merchantPhones[af.merchant_id]);
         const netCod = Math.max(0, Number(af.total_amount || 0) - totalFee);
         const dueDate = new Date(Date.now() + (riderFoodState.settings.cod_deadline_days || 3) * 86400000).toISOString();

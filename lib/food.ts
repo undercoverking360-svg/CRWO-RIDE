@@ -107,6 +107,17 @@ export interface FoodOrderRow {
   auto_settled_delivery_fee: number;
   customer_rating?: number | null;
   merchant_rating?: number | null;
+  order_code?: string | null;
+  gst_amount?: number | null;
+  payment_verified_by_merchant?: boolean;
+  payment_verified_at?: string | null;
+  cod_settlement_status?: "unpaid" | "paid";
+  cod_collected_by?: "company" | "customer" | "rider_hand_cash" | null;
+  cod_payment_date?: string | null;
+  cod_confirmed_by_merchant?: boolean;
+  cod_confirmed_at?: string | null;
+  cod_utr_no?: string | null;
+  cod_proof_url?: string | null;
   created_at: string;
 }
 
@@ -119,13 +130,47 @@ export interface FloatingCashLedgerRow {
     | "cod_collected"
     | "delivery_auto_settle"
     | "overdue_delivery_deduct"
-    | "admin_manual_clear";
+    | "admin_manual_clear"
+    | "merchant_direct_settle";
   amount: number;
   utr_no?: string | null;
   note?: string | null;
   due_at?: string | null;
   created_by?: string | null;
   created_at: string;
+}
+
+export interface FoodCodAutoscanRow {
+  order_id: string;
+  order_code: string | null;
+  merchant_id: string;
+  merchant_name: string;
+  merchant_phone: string;
+  rider_id: string | null;
+  rider_name: string;
+  rider_phone: string;
+  rider_food_cod_blocked: boolean;
+  rider_food_id_blocked: boolean;
+  items_json: FoodOrderItem[];
+  items_total: number;
+  gst_amount: number;
+  delivery_fee: number;
+  total_amount: number;
+  order_status: string;
+  order_created_at: string;
+  delivered_at: string | null;
+  cod_collected_at: string;
+  cod_net_amount: number;
+  direct_settled_amount: number;
+  company_allocated_amount: number;
+  remaining_due: number;
+  passed_days: number;
+  payment_status: "paid" | "unpaid" | "pending_delivery";
+  settled_via: "company" | "customer" | "rider_hand_cash" | null;
+  payment_date: string | null;
+  utr_no: string | null;
+  cod_confirmed_by_merchant: boolean;
+  cod_proof_url: string | null;
 }
 
 export const DEFAULT_FOOD_SETTINGS: FoodSettings = {

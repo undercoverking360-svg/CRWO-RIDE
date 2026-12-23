@@ -45,6 +45,16 @@ const state = {
   orders: [] as any[],
   menu: [] as any[],
   ledger: [] as any[],
+  codSettlementMap: {} as Record<string, any>,
+  proofSignedUrls: {} as Record<string, string>,
+  proofZoomUrl: "",
+  proofZoomTitle: "",
+  proofZoomUtr: "",
+  ledgerSearch: "",
+  ledgerShowCancelled: false,
+  codCollectedByDraft: {} as Record<string, string>,
+  codBusyId: "",
+  verifyBusyId: "",
   partyMap: {} as Record<string, any>,
   sirenOrder: null as any | null,
   detailOrderId: "",
@@ -218,15 +228,44 @@ async function loadAllData(triggerSirenForNew = false) {
   state.merchant = mr.data || null;
   if (!state.merchant) return;
 
-  const [mRes, oRes, lRes] = await Promise.all([
+  const [mRes, oRes, lRes, codRes] = await Promise.all([
     sb.from("merchant_items").select("*").eq("merchant_id", state.merchant.id).order("created_at", { ascending: false }),
-    sb.from("commerce_orders").select("*").eq("order_type", "food").eq("merchant_id", state.merchant.id).order("created_at", { ascending: false }).limit(100),
-    sb.from("food_floating_cash_ledger").select("*").eq("merchant_id", state.merchant.id).order("created_at", { ascending: false }).limit(100),
+    sb.from("commerce_orders").select("*").eq("order_type", "food").eq("merchant_id", state.merchant.id).order("created_at", { ascending: false }).limit(150),
+    sb.from("food_floating_cash_ledger").select("*").eq("merchant_id", state.merchant.id).order("created_at", { ascending: false }).limit(150),
+    sb.rpc("get_merchant_cod_settlements", { p_merchant_id: state.merchant.id }),
   ]);
 
   state.menu = mRes.data || [];
   state.orders = oRes.data || [];
   state.ledger = lRes.data || [];
+  const nextCodMap: Record<string, any> = {};
+  if (!codRes.error && Array.isArray(codRes.data)) {
+    codRes.data.forEach((row: any) => {
+      if (row?.order_id) nextCodMap[row.order_id] = row;
+    });
+  }
+  state.codSettlementMap = nextCodMap;
+
+  // Generate signed URLs for customer & doorstep payment screenshots in private bucket
+  const proofPaths = Array.from(
+    new Set(
+      state.orders
+        .flatMap((o) => [o.payment_proof_path, o.doorstep_proof_path])
+        .filter((p): p is string => typeof p === "string" && p.trim().length > 0 && !p.startsWith("http"))
+    )
+  ).filter((p) => !state.proofSignedUrls[p]);
+  if (proofPaths.length > 0) {
+    try {
+      const sRes = await sb.storage.from("payment-proofs").createSignedUrls(proofPaths, 3600);
+      if (!sRes.error && Array.isArray(sRes.data)) {
+        sRes.data.forEach((item: any) => {
+          if (item?.path && item?.signedUrl) {
+            state.proofSignedUrls[item.path] = item.signedUrl;
+          }
+        });
+      }
+    } catch {}
+  }
 
   const uIds = Array.from(
     new Set(
@@ -293,6 +332,19 @@ function subscribeMerchantOrders() {
       },
       async () => {
         await loadAllData(true);
+        render();
+      }
+    )
+    .on(
+      "postgres_changes",
+      {
+        event: "*",
+        schema: "public",
+        table: "food_floating_cash_ledger",
+        filter: `merchant_id=eq.${state.merchant.id}`,
+      },
+      async () => {
+        await loadAllData(false);
         render();
       }
     )
@@ -396,6 +448,13 @@ function renderSirenOverlay(): string {
   return "";
 }
 
+function resolveProofUrl(pathOrUrl?: string | null): string {
+  const raw = String(pathOrUrl || "").trim();
+  if (!raw) return "";
+  if (raw.startsWith("http://") || raw.startsWith("https://")) return raw;
+  return state.proofSignedUrls[raw] || "";
+}
+
 function renderOrdersTab(): string {
   const newOrds = state.orders.filter((o) => o.status === "received");
   const prepOrds = state.orders.filter((o) => o.status === "preparing");
@@ -424,11 +483,29 @@ function renderOrdersTab(): string {
         <button type="button" data-odetail="${esc(o.id)}" class="w-full text-left space-y-2">
           <div class="flex flex-wrap gap-1.5">${items}</div>
           <div class="flex items-center justify-between text-[11px] text-slate-300">
-            <span>${o.payment_mode === "online_paid" ? "PAID ONLINE ✓" : "COD"} • ₹${esc(o.total_amount)}</span>
+            <span>${o.payment_mode === "online_paid" ? (o.payment_verified_by_merchant ? "PAID ONLINE ✓ (Verified)" : "PAID ONLINE • Verify Proof") : "COD"} • ₹${esc(o.total_amount)}</span>
             <span class="font-bold text-sky-300">${cust ? esc(cust.full_name) : "Customer"} · View Details →</span>
           </div>
           <p class="truncate text-[11px] text-slate-400">📍 ${esc(o.drop_address || "")}</p>
         </button>
+        ${
+          o.payment_mode === "online_paid"
+            ? (() => {
+                const pUrl = resolveProofUrl(o.payment_proof_path);
+                return `<div class="flex items-center justify-between gap-2 rounded-2xl border ${o.payment_verified_by_merchant ? "border-emerald-500/35 bg-emerald-950/20" : "border-amber-400/50 bg-amber-950/25"} px-3 py-2 text-[11px]">
+                  <div class="min-w-0">
+                    <p class="text-[9px] font-black uppercase ${o.payment_verified_by_merchant ? "text-emerald-300" : "text-amber-300"}">${o.payment_verified_by_merchant ? "✓ Payment Verified" : "⚠ Verify UTR & Proof"}</p>
+                    <p class="truncate font-mono font-bold text-white">UTR: ${esc(o.payment_utr || "Missing")}</p>
+                  </div>
+                  ${
+                    pUrl
+                      ? `<button type="button" data-zoomproof="${esc(pUrl)}" data-zoomtitle="${esc(oCode + " • ₹" + o.total_amount)}" data-zoomutr="${esc(o.payment_utr || "")}" class="flex shrink-0 items-center gap-1.5 rounded-xl border border-sky-400/50 bg-sky-500/15 px-2.5 py-1.5 text-[10px] font-black text-sky-300"><img src="${esc(pUrl)}" class="h-6 w-6 rounded object-cover"/>Proof</button>`
+                      : `<span class="shrink-0 rounded-lg bg-red-500/20 px-2 py-1 text-[9px] font-black text-red-300">No Image</span>`
+                  }
+                </div>`;
+              })()
+            : ""
+        }
         ${
           rdr
             ? `<div class="flex items-center justify-between rounded-2xl border border-emerald-500/30 bg-emerald-950/20 px-3 py-2 text-xs">
@@ -443,7 +520,7 @@ function renderOrdersTab(): string {
           ${
             o.status === "received"
               ? `<button data-ocanc="${esc(o.id)}" class="rounded-xl border border-red-500/40 bg-red-950/40 px-3 py-2.5 text-xs font-bold text-red-300">Reject</button>
-                 <button data-oprep="${esc(o.id)}" class="flex-1 rounded-xl bg-amber-400 py-2.5 text-xs font-black text-slate-950">Accept &amp; Start Preparing</button>`
+                 <button data-oprep="${esc(o.id)}" class="flex-1 rounded-xl bg-amber-400 py-2.5 text-xs font-black text-slate-950">${o.payment_mode === "online_paid" && !o.payment_verified_by_merchant ? "Verify Proof & Cook" : "Accept & Start Preparing"}</button>`
               : o.status === "preparing"
               ? `<button data-oready="${esc(o.id)}" class="w-full rounded-xl bg-emerald-500 py-3 text-xs font-black text-slate-950 shadow">Mark Ready &amp; Dispatch to Riders</button>`
               : ""
@@ -495,9 +572,33 @@ function renderOrdersTab(): string {
                         ${cust ? `<p class="text-slate-300">Customer: <b>${esc(cust.full_name || "Guest")}</b></p>` : ""}
                         <p class="truncate text-slate-400">📍 ${esc(o.drop_address || "Delivery Address")}</p>
                       </button>
+                      ${
+                        o.payment_mode === "online_paid"
+                          ? (() => {
+                              const pUrl = resolveProofUrl(o.payment_proof_path);
+                              return `<div class="rounded-2xl border border-emerald-400/50 bg-slate-950/95 p-3 text-left text-xs space-y-2">
+                                <div class="flex items-center justify-between gap-2">
+                                  <div class="min-w-0">
+                                    <p class="text-[9px] font-black uppercase text-emerald-300">Mandatory Payment Verification</p>
+                                    <p class="truncate font-mono text-xs font-black text-white">UTR: ${esc(o.payment_utr || "Missing")}</p>
+                                  </div>
+                                  <span class="shrink-0 rounded-full px-2 py-0.5 text-[9px] font-black ${o.payment_verified_by_merchant ? "bg-emerald-500 text-slate-950" : "bg-amber-400 text-slate-950"}">${o.payment_verified_by_merchant ? "VERIFIED" : "VERIFY FIRST"}</span>
+                                </div>
+                                ${
+                                  pUrl
+                                    ? `<button type="button" data-zoomproof="${esc(pUrl)}" data-zoomtitle="${esc(oCode + " • ₹" + o.total_amount)}" data-zoomutr="${esc(o.payment_utr || "")}" class="block w-full overflow-hidden rounded-xl border border-sky-400/40 bg-slate-900">
+                                        <img src="${esc(pUrl)}" alt="Payment Proof" class="h-36 w-full object-contain bg-slate-950"/>
+                                        <span class="block bg-sky-500/20 py-1.5 text-center text-[10px] font-black text-sky-300">🔍 Tap to Zoom Payment Screenshot</span>
+                                      </button>`
+                                    : `<p class="rounded-xl bg-red-950/50 py-2 text-center text-[10px] font-bold text-red-300">No screenshot uploaded yet — verify carefully!</p>`
+                                }
+                              </div>`;
+                            })()
+                          : ""
+                      }
                       <div class="grid grid-cols-2 gap-2.5">
                         <button data-ocanc="${esc(o.id)}" type="button" class="rounded-2xl border border-red-500/50 bg-red-950/50 py-3 text-xs font-black text-red-300">REJECT</button>
-                        <button data-oprep="${esc(o.id)}" type="button" class="rounded-2xl bg-gradient-to-r from-emerald-400 to-amber-400 py-3 text-xs font-black text-slate-950 shadow-lg">ACCEPT &amp; COOK</button>
+                        <button data-oprep="${esc(o.id)}" type="button" class="rounded-2xl bg-gradient-to-r from-emerald-400 to-amber-400 py-3 text-xs font-black text-slate-950 shadow-lg">${o.payment_mode === "online_paid" && !o.payment_verified_by_merchant ? "VERIFY &amp; COOK" : "ACCEPT &amp; COOK"}</button>
                       </div>
                     </div>`;
                 })
@@ -574,34 +675,313 @@ function renderMenuTab(): string {
     </div>`;
 }
 
+function settledByLabel(v?: string | null): string {
+  if (v === "company") return "Company (Auto)";
+  if (v === "customer") return "By Customer";
+  if (v === "rider_hand_cash") return "By Rider (In-Hand Cash)";
+  return "Pending";
+}
+
 function renderWalletTab(): string {
-  const delivered = state.orders.filter((o) => o.status === "delivered" || o.status === "completed");
-  const totalSales = delivered.reduce((s, o) => s + Number(o.subtotal_amount || o.total_amount || 0), 0);
-  const codTotal = delivered.filter((o) => o.payment_mode !== "online_paid").reduce((s, o) => s + Number(o.total_amount || 0), 0);
-  const onlineTotal = delivered.filter((o) => o.payment_mode === "online_paid").reduce((s, o) => s + Number(o.total_amount || 0), 0);
+  const pool = state.orders
+    .filter((o) => state.ledgerShowCancelled || o.status !== "cancelled")
+    .sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime());
+
+  const q = state.ledgerSearch.trim().toLowerCase();
+  const matchesSearch = (o: any, extraUtr = "") => {
+    if (!q) return true;
+    const cust = o.customer_id ? state.partyMap[o.customer_id] : null;
+    const rdr = o.rider_id ? state.partyMap[o.rider_id] : null;
+    const oCode = foodOrderCode(o);
+    const itemsStr = (o.items_json || []).map((i: any) => i.name).join(" ");
+    const dtStr = formatDateTime(o.created_at);
+    return (
+      oCode.toLowerCase().includes(q) ||
+      String(cust?.full_name || "").toLowerCase().includes(q) ||
+      String(rdr?.full_name || "").toLowerCase().includes(q) ||
+      String(o.payment_utr || "").toLowerCase().includes(q) ||
+      extraUtr.toLowerCase().includes(q) ||
+      itemsStr.toLowerCase().includes(q) ||
+      dtStr.toLowerCase().includes(q)
+    );
+  };
+
+  const codAll = pool.filter((o) => o.payment_mode !== "online_paid");
+  const paidAll = pool.filter((o) => o.payment_mode === "online_paid");
+
+  const codRows = codAll.filter((o) => {
+    const cs = state.codSettlementMap[o.id];
+    return matchesSearch(o, String(cs?.utr_no || o.cod_utr_no || ""));
+  });
+  const paidRows = paidAll.filter((o) => matchesSearch(o, String(o.payment_utr || "")));
+
+  const codTotalAmt = codAll.reduce((s, o) => s + Number(o.total_amount || 0), 0);
+  const paidTotalAmt = paidAll.reduce((s, o) => s + Number(o.total_amount || 0), 0);
+  const totalSales = codTotalAmt + paidTotalAmt;
+
+  let codUnpaidCount = 0;
+  let companyPendingDue = 0;
+  codAll.forEach((o) => {
+    const cs = state.codSettlementMap[o.id];
+    const isPaid = cs ? cs.payment_status === "paid" : Boolean(o.cod_confirmed_by_merchant);
+    if (!isPaid && (o.status === "delivered" || o.status === "completed")) {
+      codUnpaidCount += 1;
+      companyPendingDue += Number(cs?.remaining_due ?? Math.max(0, Number(o.total_amount || 0) - Number(o.delivery_fee || 0) - Number(o.pickup_fee || 0)));
+    }
+  });
+
+  const renderCodGrid = () => `
+    <div class="space-y-2 rounded-3xl border-2 border-amber-500/45 bg-slate-900 p-3.5 shadow-xl">
+      <div class="flex flex-wrap items-center justify-between gap-2 px-1">
+        <div>
+          <p class="text-xs font-black uppercase tracking-wider text-amber-300">COD Orders Only (${codRows.length})</p>
+          <p class="text-[10px] text-slate-400">Company auto-updates when Rider clears floating cash • Mark Customer / Rider cash to zero Rider floating cash</p>
+        </div>
+        <span class="rounded-full bg-amber-500/20 px-2.5 py-1 font-mono text-[10px] font-black text-amber-300">Unpaid: ${codUnpaidCount} (₹${companyPendingDue.toFixed(0)})</span>
+      </div>
+      <div class="overflow-x-auto rounded-2xl border border-slate-800 bg-slate-950">
+        <table class="min-w-[1180px] w-full text-left text-[11px] border-collapse">
+          <thead>
+            <tr class="border-b border-slate-800 bg-slate-900 text-[10px] font-black uppercase tracking-wider text-amber-200">
+              <th class="px-3 py-2.5">Sl No</th>
+              <th class="px-3 py-2.5">Date &amp; Time</th>
+              <th class="px-3 py-2.5">Order ID</th>
+              <th class="px-3 py-2.5">Particulars</th>
+              <th class="px-3 py-2.5">Total Order Bill</th>
+              <th class="px-3 py-2.5">Payment Status</th>
+              <th class="px-3 py-2.5">UTR</th>
+              <th class="px-3 py-2.5">Payment Proof</th>
+              <th class="px-3 py-2.5">Payment Date</th>
+              <th class="px-3 py-2.5">Payment Collected By</th>
+              <th class="px-3 py-2.5">Confirm</th>
+            </tr>
+          </thead>
+          <tbody class="divide-y divide-slate-800/80">
+            ${
+              codRows.length === 0
+                ? `<tr><td colspan="11" class="px-4 py-8 text-center text-xs text-slate-500">No COD orders found.</td></tr>`
+                : codRows
+                    .map((o, idx) => {
+                      const cs = state.codSettlementMap[o.id];
+                      const cust = o.customer_id ? state.partyMap[o.customer_id] : null;
+                      const rdr = o.rider_id ? state.partyMap[o.rider_id] : null;
+                      const oCode = foodOrderCode(o);
+                      const isDelivered = o.status === "delivered" || o.status === "completed";
+                      const isPaid = cs ? cs.payment_status === "paid" : Boolean(o.cod_confirmed_by_merchant);
+                      const settledVia = cs?.settled_via || o.cod_collected_by || null;
+                      const utrDisp = cs?.utr_no || o.cod_utr_no || o.doorstep_utr || "—";
+                      const payDate = cs?.payment_date || o.cod_payment_date || null;
+                      const remDue = Number(cs?.remaining_due ?? 0);
+                      const foodBill = Number(o.items_total || 0);
+                      const gstAmt = Number(o.gst_amount ?? Math.round(foodBill * 0.05));
+                      const proofUrl = resolveProofUrl(o.cod_proof_url || o.doorstep_proof_path);
+                      const draft = state.codCollectedByDraft[o.id] || "";
+                      const busy = state.codBusyId === o.id;
+                      const particulars = (o.items_json || []).map((i: any) => `${esc(i.name)} ×${esc(i.qty)}`).join(", ") || "Food Order";
+                      return `
+                        <tr class="hover:bg-slate-900/70">
+                          <td class="px-3 py-2.5 font-mono font-bold text-slate-400">${idx + 1}</td>
+                          <td class="px-3 py-2.5 whitespace-nowrap text-slate-300">${esc(formatDateTime(o.created_at))}</td>
+                          <td class="px-3 py-2.5 whitespace-nowrap">
+                            <button type="button" data-odetail="${esc(o.id)}" class="font-mono font-black text-amber-300 underline decoration-dotted">${esc(oCode)}</button>
+                          </td>
+                          <td class="px-3 py-2.5 max-w-[220px]">
+                            <p class="truncate font-bold text-white">${particulars}</p>
+                            <p class="truncate text-[10px] text-slate-400">C: ${esc(cust?.full_name || "Customer")}${rdr ? ` • R: ${esc(rdr.full_name)}` : ""}</p>
+                          </td>
+                          <td class="px-3 py-2.5 whitespace-nowrap">
+                            <p class="font-mono text-xs font-black text-white">₹${esc(o.total_amount)}</p>
+                            <p class="text-[9px] text-slate-400">Food ₹${foodBill} + GST ₹${gstAmt}</p>
+                          </td>
+                          <td class="px-3 py-2.5 whitespace-nowrap">
+                            ${
+                              !isDelivered
+                                ? `<span class="rounded-full bg-sky-500/20 px-2.5 py-0.5 text-[9px] font-black text-sky-300">IN PROGRESS</span>`
+                                : isPaid
+                                ? `<span class="rounded-full bg-emerald-500/20 px-2.5 py-0.5 text-[9px] font-black text-emerald-300">PAID</span>`
+                                : `<span class="rounded-full bg-red-500/25 px-2.5 py-0.5 text-[9px] font-black text-red-300">UNPAID${remDue > 0 ? ` • ₹${remDue.toFixed(0)}` : ""}</span>`
+                            }
+                          </td>
+                          <td class="px-3 py-2.5 whitespace-nowrap font-mono text-[10px] ${isPaid ? "text-emerald-300 font-bold" : "text-slate-500"}">${esc(utrDisp)}</td>
+                          <td class="px-3 py-2.5 whitespace-nowrap">
+                            ${
+                              proofUrl
+                                ? `<button type="button" data-zoomproof="${esc(proofUrl)}" data-zoomtitle="${esc(oCode + " • COD Proof")}" data-zoomutr="${esc(utrDisp)}" class="inline-flex items-center gap-1 rounded-lg border border-sky-500/40 bg-sky-500/15 px-2 py-1 text-[10px] font-bold text-sky-300"><img src="${esc(proofUrl)}" class="h-5 w-5 rounded object-cover"/>View</button>`
+                                : `<span class="text-slate-600">—</span>`
+                            }
+                          </td>
+                          <td class="px-3 py-2.5 whitespace-nowrap text-[10px] text-slate-300">${payDate ? esc(formatDateTime(payDate)) : `<span class="text-amber-400/80">Pending</span>`}</td>
+                          <td class="px-3 py-2.5 whitespace-nowrap">
+                            ${
+                              isPaid
+                                ? `<span class="rounded-lg bg-emerald-500/15 px-2.5 py-1 text-[10px] font-black text-emerald-300">${esc(settledByLabel(settledVia))}</span>`
+                                : !isDelivered
+                                ? `<span class="text-[10px] text-slate-500">Wait Delivery</span>`
+                                : `<select data-codsrc="${esc(o.id)}" class="rounded-lg border border-amber-400/45 bg-slate-900 px-2 py-1.5 text-[10px] font-bold text-white">
+                                    <option value="">Select Source...</option>
+                                    <option value="company" disabled>Company (Auto via Floating Cash)</option>
+                                    <option value="customer"${draft === "customer" ? " selected" : ""}>By Customer</option>
+                                    <option value="rider_hand_cash"${draft === "rider_hand_cash" ? " selected" : ""}>By Rider (In-Hand Cash)</option>
+                                  </select>`
+                            }
+                          </td>
+                          <td class="px-3 py-2.5 whitespace-nowrap">
+                            ${
+                              isPaid
+                                ? `<span class="rounded-lg bg-emerald-500/15 px-2.5 py-1 text-[10px] font-black text-emerald-300">LOCKED ✓</span>`
+                                : !isDelivered
+                                ? `<span class="text-slate-600">—</span>`
+                                : `<button type="button" data-codconf="${esc(o.id)}" ${busy ? "disabled" : ""} class="rounded-lg bg-emerald-500 px-3 py-1.5 text-[10px] font-black text-slate-950 disabled:opacity-50">${busy ? "Saving..." : "Confirm"}</button>`
+                            }
+                          </td>
+                        </tr>`;
+                    })
+                    .join("")
+            }
+          </tbody>
+        </table>
+      </div>
+    </div>`;
+
+  const renderPaidGrid = () => `
+    <div class="space-y-2 rounded-3xl border-2 border-emerald-500/45 bg-slate-900 p-3.5 shadow-xl">
+      <div class="flex flex-wrap items-center justify-between gap-2 px-1">
+        <div>
+          <p class="text-xs font-black uppercase tracking-wider text-emerald-300">Paid Orders Only (${paidRows.length})</p>
+          <p class="text-[10px] text-slate-400">Online UPI paid orders auto-marked PAID with mandatory UTR &amp; Screenshot verification</p>
+        </div>
+        <span class="rounded-full bg-emerald-500/20 px-2.5 py-1 font-mono text-[10px] font-black text-emerald-300">Total: ₹${paidTotalAmt.toFixed(0)}</span>
+      </div>
+      <div class="overflow-x-auto rounded-2xl border border-slate-800 bg-slate-950">
+        <table class="min-w-[1180px] w-full text-left text-[11px] border-collapse">
+          <thead>
+            <tr class="border-b border-slate-800 bg-slate-900 text-[10px] font-black uppercase tracking-wider text-emerald-200">
+              <th class="px-3 py-2.5">Sl No</th>
+              <th class="px-3 py-2.5">Date &amp; Time</th>
+              <th class="px-3 py-2.5">Order ID</th>
+              <th class="px-3 py-2.5">Particulars</th>
+              <th class="px-3 py-2.5">Total Order Bill</th>
+              <th class="px-3 py-2.5">Payment Status</th>
+              <th class="px-3 py-2.5">UTR</th>
+              <th class="px-3 py-2.5">Payment Proof</th>
+              <th class="px-3 py-2.5">Payment Date</th>
+              <th class="px-3 py-2.5">Payment Collected By</th>
+              <th class="px-3 py-2.5">Verification</th>
+            </tr>
+          </thead>
+          <tbody class="divide-y divide-slate-800/80">
+            ${
+              paidRows.length === 0
+                ? `<tr><td colspan="11" class="px-4 py-8 text-center text-xs text-slate-500">No online paid orders found.</td></tr>`
+                : paidRows
+                    .map((o, idx) => {
+                      const cust = o.customer_id ? state.partyMap[o.customer_id] : null;
+                      const rdr = o.rider_id ? state.partyMap[o.rider_id] : null;
+                      const oCode = foodOrderCode(o);
+                      const foodBill = Number(o.items_total || 0);
+                      const gstAmt = Number(o.gst_amount ?? Math.round(foodBill * 0.05));
+                      const pUrl = resolveProofUrl(o.payment_proof_path);
+                      const verified = Boolean(o.payment_verified_by_merchant);
+                      const particulars = (o.items_json || []).map((i: any) => `${esc(i.name)} ×${esc(i.qty)}`).join(", ") || "Food Order";
+                      return `
+                        <tr class="hover:bg-slate-900/70">
+                          <td class="px-3 py-2.5 font-mono font-bold text-slate-400">${idx + 1}</td>
+                          <td class="px-3 py-2.5 whitespace-nowrap text-slate-300">${esc(formatDateTime(o.created_at))}</td>
+                          <td class="px-3 py-2.5 whitespace-nowrap">
+                            <button type="button" data-odetail="${esc(o.id)}" class="font-mono font-black text-emerald-300 underline decoration-dotted">${esc(oCode)}</button>
+                          </td>
+                          <td class="px-3 py-2.5 max-w-[220px]">
+                            <p class="truncate font-bold text-white">${particulars}</p>
+                            <p class="truncate text-[10px] text-slate-400">C: ${esc(cust?.full_name || "Customer")}${rdr ? ` • R: ${esc(rdr.full_name)}` : ""}</p>
+                          </td>
+                          <td class="px-3 py-2.5 whitespace-nowrap">
+                            <p class="font-mono text-xs font-black text-emerald-400">₹${esc(o.total_amount)}</p>
+                            <p class="text-[9px] text-slate-400">Food ₹${foodBill} + GST ₹${gstAmt}</p>
+                          </td>
+                          <td class="px-3 py-2.5 whitespace-nowrap">
+                            <span class="rounded-full bg-emerald-500/20 px-2.5 py-0.5 text-[9px] font-black text-emerald-300">PAID</span>
+                          </td>
+                          <td class="px-3 py-2.5 whitespace-nowrap font-mono font-black text-white">${esc(o.payment_utr || "Missing")}</td>
+                          <td class="px-3 py-2.5 whitespace-nowrap">
+                            ${
+                              pUrl
+                                ? `<button type="button" data-zoomproof="${esc(pUrl)}" data-zoomtitle="${esc(oCode + " • ₹" + o.total_amount + " (Online Paid)")}" data-zoomutr="${esc(o.payment_utr || "")}" class="inline-flex items-center gap-1.5 rounded-lg border border-emerald-500/40 bg-emerald-500/15 px-2.5 py-1 text-[10px] font-black text-emerald-300"><img src="${esc(pUrl)}" class="h-6 w-6 rounded object-cover"/>Zoom</button>`
+                                : `<span class="text-[10px] font-bold text-red-400">No Image</span>`
+                            }
+                          </td>
+                          <td class="px-3 py-2.5 whitespace-nowrap text-[10px] text-slate-300">${esc(formatDateTime(o.created_at))}</td>
+                          <td class="px-3 py-2.5 whitespace-nowrap">
+                            <span class="rounded-lg bg-sky-500/15 px-2.5 py-1 text-[10px] font-bold text-sky-300">Online (Direct UPI)</span>
+                          </td>
+                          <td class="px-3 py-2.5 whitespace-nowrap">
+                            ${
+                              verified
+                                ? `<span class="rounded-lg bg-emerald-500 px-2.5 py-1 text-[10px] font-black text-slate-950">VERIFIED ✓</span>`
+                                : `<button type="button" data-verifypay="${esc(o.id)}" class="rounded-lg bg-amber-400 px-3 py-1.5 text-[10px] font-black text-slate-950">Verify Proof</button>`
+                            }
+                          </td>
+                        </tr>`;
+                    })
+                    .join("")
+            }
+          </tbody>
+        </table>
+      </div>
+    </div>`;
+
   return `
     <div class="space-y-4">
-      <div class="rounded-3xl border border-amber-400/30 bg-gradient-to-br from-amber-500/15 via-slate-900 to-emerald-500/10 p-5 text-center space-y-1">
-        <p class="text-[11px] font-bold uppercase tracking-wider text-slate-300">Total Food Revenue</p>
-        <p class="font-mono text-4xl font-black text-emerald-400">₹${totalSales.toFixed(0)}</p>
-        <p class="text-[11px] text-amber-300">${delivered.length} Completed Orders · 0% Commission</p>
+      <div class="rounded-3xl border border-amber-400/30 bg-gradient-to-br from-amber-500/15 via-slate-900 to-emerald-500/10 p-4 text-center space-y-1">
+        <p class="text-[10px] font-bold uppercase tracking-wider text-slate-300">Total Food Revenue (COD + Online Paid)</p>
+        <p class="font-mono text-3xl font-black text-emerald-400">₹${totalSales.toFixed(0)}</p>
+        <p class="text-[11px] text-amber-300">${pool.length} Orders · 0% Commission</p>
       </div>
-      <div class="grid grid-cols-2 gap-3 text-center">
-        <div class="rounded-2xl border border-slate-800 bg-slate-900 p-4">
-          <p class="text-[10px] font-bold uppercase text-slate-400">Cash (COD)</p>
-          <p class="mt-1 font-mono text-xl font-black text-amber-300">₹${codTotal.toFixed(0)}</p>
+      <div class="grid grid-cols-2 gap-2.5 text-center">
+        <div class="rounded-2xl border border-amber-500/35 bg-slate-900 p-3">
+          <p class="text-[10px] font-bold uppercase text-amber-300">COD Orders (${codAll.length})</p>
+          <p class="mt-0.5 font-mono text-xl font-black text-amber-300">₹${codTotalAmt.toFixed(0)}</p>
+          <p class="text-[9px] text-slate-400">Pending: ₹${companyPendingDue.toFixed(0)} (${codUnpaidCount})</p>
         </div>
-        <div class="rounded-2xl border border-slate-800 bg-slate-900 p-4">
-          <p class="text-[10px] font-bold uppercase text-slate-400">Online UPI</p>
-          <p class="mt-1 font-mono text-xl font-black text-emerald-400">₹${onlineTotal.toFixed(0)}</p>
+        <div class="rounded-2xl border border-emerald-500/35 bg-slate-900 p-3">
+          <p class="text-[10px] font-bold uppercase text-emerald-300">Online Paid (${paidAll.length})</p>
+          <p class="mt-0.5 font-mono text-xl font-black text-emerald-400">₹${paidTotalAmt.toFixed(0)}</p>
+          <p class="text-[9px] text-slate-400">Auto-Marked PAID</p>
         </div>
       </div>
+
+      <!-- Unified Search Bar for both COD & Paid Grids -->
+      <div class="flex items-center gap-2">
+        <input id="ledger-search" value="${esc(state.ledgerSearch)}" placeholder="Search Order ID, rider, customer, UTR, date..." class="min-w-0 flex-1 rounded-2xl border border-slate-700 bg-slate-900 px-3.5 py-2.5 text-xs text-white placeholder-slate-400"/>
+        ${state.ledgerSearch ? `<button id="ledger-search-clr" type="button" class="shrink-0 rounded-xl border border-slate-700 bg-slate-900 px-3 py-2.5 text-xs font-bold text-slate-300">Clear</button>` : ""}
+      </div>
+
+      <!-- UPPER GRID: COD ORDERS ONLY -->
+      ${renderCodGrid()}
+
+      <!-- LOWER GRID: PAID ORDERS ONLY -->
+      ${renderPaidGrid()}
+
+      <p class="text-center text-[10px] text-slate-500">Scroll each table left/right to inspect all 11 columns. Direct Customer/Rider COD confirmation immediately zeros that order's floating cash for the rider.</p>
+
+      <!-- Raw Floating Cash Ledger Audit -->
       <div class="rounded-3xl border border-slate-800 bg-slate-900 p-4 space-y-2 text-xs">
-        <p class="font-black uppercase text-slate-400 text-[10px]">Floating Cash Ledger (${state.ledger.length})</p>
+        <p class="font-black uppercase text-slate-400 text-[10px]">Floating Cash Ledger Audit (${state.ledger.length})</p>
         ${
           state.ledger.length === 0
             ? `<p class="text-slate-500">No ledger entries yet.</p>`
-            : state.ledger.slice(0, 20).map((l) => `<div class="flex justify-between border-b border-slate-800 pb-2"><span>${esc(l.note || l.entry_type)}</span><span class="font-mono font-bold text-amber-300">₹${esc(l.amount)}</span></div>`).join("")
+            : state.ledger
+                .slice(0, 25)
+                .map((l) => {
+                  const isAdd = l.entry_type === "cod_collected";
+                  return `<div class="flex items-center justify-between gap-2 border-b border-slate-800 pb-2">
+                    <div class="min-w-0">
+                      <p class="truncate font-bold text-white">${esc(l.note || l.entry_type)}</p>
+                      <p class="text-[10px] text-slate-400">${esc(formatDateTime(l.created_at))}${l.utr_no ? ` • ${esc(l.utr_no)}` : ""}</p>
+                    </div>
+                    <span class="shrink-0 font-mono font-black ${isAdd ? "text-amber-300" : "text-emerald-400"}">${isAdd ? "+" : "-"}₹${esc(l.amount)}</span>
+                  </div>`;
+                })
+                .join("")
         }
       </div>
     </div>`;
@@ -980,6 +1360,47 @@ function render() {
               <div class="flex justify-between text-base font-black text-emerald-400 border-t border-slate-800 pt-2"><span>Customer Total (${o.payment_mode === "online_paid" ? "PAID" : "COD"})</span><span>₹${esc(o.total_amount)}</span></div>
             </div>
             ${
+              o.payment_mode === "online_paid" || o.doorstep_utr || o.doorstep_proof_path
+                ? (() => {
+                    const isOnline = o.payment_mode === "online_paid";
+                    const utrVal = isOnline ? String(o.payment_utr || "") : String(o.doorstep_utr || "");
+                    const proofUrl = resolveProofUrl(isOnline ? o.payment_proof_path : o.doorstep_proof_path);
+                    const verified = Boolean(o.payment_verified_by_merchant);
+                    return `
+                      <div class="rounded-3xl border-2 ${verified ? "border-emerald-500/50" : "border-amber-400/60"} bg-slate-900 p-4 space-y-3 text-xs shadow-xl">
+                        <div class="flex items-center justify-between gap-2">
+                          <p class="font-black uppercase text-[10px] ${verified ? "text-emerald-300" : "text-amber-300"}">${isOnline ? "Mandatory Online Payment Proof" : "Doorstep QR Payment Proof"}</p>
+                          <span class="rounded-full px-2.5 py-0.5 text-[9px] font-black ${verified ? "bg-emerald-500 text-slate-950" : "bg-amber-400 text-slate-950"}">${verified ? "VERIFIED ✓" : "ACTION REQUIRED"}</span>
+                        </div>
+                        <div class="flex items-center justify-between gap-2 rounded-2xl bg-slate-950 px-3 py-2.5">
+                          <div class="min-w-0">
+                            <p class="text-[9px] font-bold uppercase text-slate-400">UTR / Reference Number</p>
+                            <p class="truncate font-mono text-sm font-black text-white">${esc(utrVal || "Missing")}</p>
+                          </div>
+                          ${utrVal ? `<button type="button" data-copyutr="${esc(utrVal)}" class="shrink-0 rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-[10px] font-bold text-amber-300">Copy</button>` : ""}
+                        </div>
+                        ${
+                          proofUrl
+                            ? `<div class="space-y-2">
+                                <button type="button" data-zoomproof="${esc(proofUrl)}" data-zoomtitle="${esc(oCode + " • ₹" + o.total_amount)}" data-zoomutr="${esc(utrVal)}" class="block w-full overflow-hidden rounded-2xl border border-sky-400/40 bg-slate-950">
+                                  <img src="${esc(proofUrl)}" alt="Customer Payment Screenshot" class="max-h-64 w-full object-contain bg-slate-950"/>
+                                  <span class="block bg-sky-500/20 py-2 text-center text-[11px] font-black text-sky-300">🔍 Tap to Zoom Full Screenshot</span>
+                                </button>
+                              </div>`
+                            : `<p class="rounded-2xl bg-red-950/40 py-3 text-center text-[11px] font-bold text-red-300">No payment screenshot attached.</p>`
+                        }
+                        ${
+                          isOnline
+                            ? verified
+                              ? `<p class="rounded-xl bg-emerald-500/15 py-2 text-center text-[11px] font-black text-emerald-300">✓ Payment verified by restaurant${o.payment_verified_at ? ` • ${esc(formatDateTime(o.payment_verified_at))}` : ""}</p>`
+                              : `<button type="button" data-verifycook="${esc(o.id)}" ${state.verifyBusyId === o.id ? "disabled" : ""} class="w-full rounded-2xl bg-gradient-to-r from-emerald-400 to-amber-400 py-3 text-xs font-black text-slate-950 shadow-lg disabled:opacity-50">${state.verifyBusyId === o.id ? "Verifying..." : o.status === "received" ? "✓ Confirm Payment & Start Preparing" : "✓ Mark Payment Verified"}</button>`
+                            : ""
+                        }
+                      </div>`;
+                  })()
+                : ""
+            }
+            ${
               o.rider_id
                 ? (() => {
                     const rFee = Number(o.delivery_fee || 0) + Number(o.pickup_fee || 0);
@@ -1032,6 +1453,28 @@ function render() {
           </div>
         </div>`;
     })()}
+    ${
+      state.proofZoomUrl
+        ? `<div class="fixed inset-0 z-[10001] flex items-center justify-center bg-slate-950/95 p-4 backdrop-blur-md">
+            <div class="w-full max-w-md rounded-3xl border border-sky-400/50 bg-slate-900 p-4 space-y-3 shadow-2xl">
+              <div class="flex items-center justify-between gap-2">
+                <div class="min-w-0">
+                  <p class="truncate text-xs font-black text-amber-300">${esc(state.proofZoomTitle || "Payment Proof")}</p>
+                  ${state.proofZoomUtr ? `<p class="font-mono text-sm font-black text-emerald-400">UTR: ${esc(state.proofZoomUtr)}</p>` : ""}
+                </div>
+                <button id="btn-zoomproof-x" type="button" class="shrink-0 rounded-xl border border-slate-700 bg-slate-950 px-3 py-1.5 text-xs font-black text-white">Close ✕</button>
+              </div>
+              <div class="overflow-hidden rounded-2xl border border-slate-800 bg-slate-950">
+                <img src="${esc(state.proofZoomUrl)}" alt="Payment Proof Full" class="max-h-[65vh] w-full object-contain"/>
+              </div>
+              <div class="grid grid-cols-2 gap-2">
+                ${state.proofZoomUtr ? `<button type="button" data-copyutr="${esc(state.proofZoomUtr)}" class="rounded-xl bg-amber-400 py-2.5 text-xs font-black text-slate-950">Copy UTR</button>` : `<div></div>`}
+                <a href="${esc(state.proofZoomUrl)}" target="_blank" class="rounded-xl bg-sky-500 py-2.5 text-center text-xs font-black text-slate-950">Open Full ↗</a>
+              </div>
+            </div>
+          </div>`
+        : ""
+    }
     ${toastHtml()}`;
 
   bindMainEvents();
@@ -1373,10 +1816,131 @@ function bindMainEvents() {
     await loadAllData(false);
     render();
   });
+  // Proof zoom modal & UTR copy handlers
+  document.querySelectorAll<HTMLElement>("[data-zoomproof]").forEach((b) => {
+    b.onclick = (e) => {
+      e.stopPropagation();
+      state.proofZoomUrl = b.dataset.zoomproof || "";
+      state.proofZoomTitle = b.dataset.zoomtitle || "Payment Proof";
+      state.proofZoomUtr = b.dataset.zoomutr || "";
+      render();
+    };
+  });
+  document.getElementById("btn-zoomproof-x")?.addEventListener("click", () => {
+    state.proofZoomUrl = "";
+    state.proofZoomTitle = "";
+    state.proofZoomUtr = "";
+    render();
+  });
+  document.querySelectorAll<HTMLElement>("[data-copyutr]").forEach((b) => {
+    b.onclick = async () => {
+      const txt = b.dataset.copyutr || "";
+      try {
+        await navigator.clipboard.writeText(txt);
+        toast(`Copied UTR: ${txt}`);
+      } catch {
+        toast(`UTR: ${txt}`);
+      }
+    };
+  });
+
+  // Ledger (COD & Paid Orders grids) search & COD direct settlement
+  document.getElementById("ledger-search")?.addEventListener("input", (e) => {
+    const inp = e.target as HTMLInputElement;
+    state.ledgerSearch = inp.value;
+    const pos = inp.selectionStart ?? inp.value.length;
+    render();
+    const ns = document.getElementById("ledger-search") as HTMLInputElement | null;
+    if (ns) {
+      ns.focus();
+      try { ns.setSelectionRange(pos, pos); } catch {}
+    }
+  });
+  document.getElementById("ledger-search-clr")?.addEventListener("click", () => {
+    state.ledgerSearch = "";
+    render();
+  });
+  document.querySelectorAll<HTMLSelectElement>("[data-codsrc]").forEach((sel) => {
+    sel.onchange = () => {
+      const oid = sel.dataset.codsrc || "";
+      if (oid) state.codCollectedByDraft[oid] = sel.value;
+    };
+  });
+  document.querySelectorAll<HTMLElement>("[data-codconf]").forEach((b) => {
+    b.onclick = async () => {
+      const oid = b.dataset.codconf || "";
+      if (!oid || state.codBusyId) return;
+      const src = state.codCollectedByDraft[oid] || "";
+      if (!src || src === "company") {
+        toast("Select 'By Customer' or 'By Rider (In-Hand Cash)'. Company updates automatically.");
+        return;
+      }
+      const o = state.orders.find((x) => x.id === oid);
+      const oCode = o ? foodOrderCode(o) : "";
+      if (!window.confirm(`Confirm COD payment collected (${settledByLabel(src)}) for ${oCode}? This will mark the order PAID and zero the rider's floating cash for this order.`)) {
+        return;
+      }
+      state.codBusyId = oid;
+      render();
+      try {
+        const res = await sb.rpc("merchant_confirm_cod_settlement", {
+          p_order_id: oid,
+          p_collected_by: src,
+        });
+        if (res.error) throw res.error;
+        delete state.codCollectedByDraft[oid];
+        const zeroed = Number((res.data as any)?.zeroed_amount || 0);
+        toast(`Marked PAID (${settledByLabel(src)})! Rider floating cash reduced by ₹${zeroed.toFixed(0)}.`);
+        await loadAllData(false);
+      } catch (err: any) {
+        toast(err?.message || "Failed to confirm COD settlement.");
+      } finally {
+        state.codBusyId = "";
+        render();
+      }
+    };
+  });
+
+  // Verify online payment (from Paid Grid or Zoom Modal)
+  const runVerifyPayment = async (oid: string, startPrep: boolean) => {
+    if (!oid || state.verifyBusyId) return;
+    state.verifyBusyId = oid;
+    render();
+    try {
+      stopOrderSiren();
+      const res = await sb.rpc("merchant_verify_online_payment", {
+        p_order_id: oid,
+        p_start_preparing: startPrep,
+      });
+      if (res.error) throw res.error;
+      toast(startPrep ? "Payment verified & order moved to Preparing!" : "Online payment marked Verified ✓");
+      await loadAllData(false);
+    } catch (err: any) {
+      toast(err?.message || "Verification failed.");
+    } finally {
+      state.verifyBusyId = "";
+      render();
+    }
+  };
+  document.querySelectorAll<HTMLElement>("[data-verifypay]").forEach((b) => {
+    b.onclick = () => void runVerifyPayment(b.dataset.verifypay || "", false);
+  });
+  document.querySelectorAll<HTMLElement>("[data-verifycook]").forEach((b) => {
+    b.onclick = () => void runVerifyPayment(b.dataset.verifycook || "", true);
+  });
+
   document.querySelectorAll<HTMLElement>("[data-oprep]").forEach((b) => {
     b.onclick = async () => {
+      const oid = b.dataset.oprep || "";
+      const target = state.orders.find((x) => x.id === oid);
+      if (target && target.payment_mode === "online_paid" && !target.payment_verified_by_merchant) {
+        state.detailOrderId = oid;
+        toast("Verify Customer UTR & Payment Screenshot before starting prep.");
+        render();
+        return;
+      }
       stopOrderSiren();
-      await sb.from("commerce_orders").update({ status: "preparing", accepted_at: new Date().toISOString() }).eq("id", b.dataset.oprep);
+      await sb.from("commerce_orders").update({ status: "preparing", accepted_at: new Date().toISOString() }).eq("id", oid);
       toast("Order moved to Preparing.");
       await loadAllData(false);
       render();
