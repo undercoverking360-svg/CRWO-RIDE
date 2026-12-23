@@ -380,7 +380,7 @@ function renderOnboarding(): string {
           <input name="shop_name" required placeholder="Restaurant / Cloud Kitchen Name *" class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-3 text-white"/>
           <input name="phone" required value="${esc(state.profile?.phone || "")}" placeholder="Order Contact Phone *" class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-3 text-white"/>
           <input name="city_village" required placeholder="City / Area (e.g. Manesar) *" class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-3 text-white"/>
-          <textarea name="full_address" required rows="2" placeholder="Full Kitchen Address *" class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-3 text-white"></textarea>
+          <textarea name="area_locality" required rows="2" placeholder="Full Kitchen Address *" class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-3 text-white"></textarea>
           <input name="upi_id" required placeholder="UPI ID for Direct Payments (e.g. shop@upi) *" class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-3 text-white"/>
           <button type="submit" ${state.busy ? "disabled" : ""} class="w-full rounded-2xl bg-gradient-to-r from-amber-400 to-emerald-400 py-3.5 text-sm font-black text-slate-950">
             ${state.busy ? "Saving & Locking GPS..." : "Submit Restaurant Profile"}
@@ -847,7 +847,7 @@ function renderShopTab(): string {
         <input name="city_village" value="${esc(m.city_village || "")}" placeholder="City / Area" class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 text-white"/>
         <input name="phone" value="${esc(m.phone || "")}" placeholder="Phone" class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 text-white"/>
         <input name="upi_id" value="${esc(m.upi_id || "")}" placeholder="UPI ID" class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 text-white"/>
-        <textarea name="full_address" rows="2" placeholder="Address" class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 text-white">${esc(m.full_address || "")}</textarea>
+        <textarea name="area_locality" rows="2" placeholder="Address" class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 text-white">${esc(m.area_locality || "")}</textarea>
         <button id="btn-gps-lock" type="button" class="w-full rounded-xl border border-sky-500/40 bg-sky-500/15 py-2.5 font-bold text-sky-300">📍 Update Kitchen GPS ${m.shop_lat ? `(${Number(m.shop_lat).toFixed(3)}, ${Number(m.shop_lng).toFixed(3)})` : ""}</button>
         <button type="submit" class="w-full rounded-xl bg-amber-400 py-3 font-black text-slate-950">Save Restaurant Details</button>
       </form>
@@ -1104,7 +1104,7 @@ function bindOnboardingEvents() {
         shop_name: String(fd.get("shop_name") || "").trim(),
         phone: String(fd.get("phone") || "").trim(),
         city_village: String(fd.get("city_village") || "").trim(),
-        full_address: String(fd.get("full_address") || "").trim(),
+        area_locality: String(fd.get("area_locality") || "").trim(),
         upi_id: String(fd.get("upi_id") || "").trim(),
         shop_lat: gps?.lat || null,
         shop_lng: gps?.lng || null,
@@ -1484,7 +1484,7 @@ function bindMainEvents() {
       city_village: String(fd.get("city_village") || "").trim(),
       phone: String(fd.get("phone") || "").trim(),
       upi_id: String(fd.get("upi_id") || "").trim(),
-      full_address: String(fd.get("full_address") || "").trim(),
+      area_locality: String(fd.get("area_locality") || "").trim(),
       shop_image_url,
     };
     const up = await sb.from("merchants").update(patch).eq("id", state.merchant.id);

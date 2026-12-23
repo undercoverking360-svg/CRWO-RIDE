@@ -177,7 +177,7 @@ export async function refreshRiderFood(sb: SupabaseClient, profile: any) {
     )
   );
   if (mIds.length > 0) {
-    const mRes = await sb.from("merchants").select("id, shop_name, phone, upi_id, shop_image_url, full_address, city_village").in("id", mIds);
+    const mRes = await sb.from("merchants").select("id, shop_name, phone, upi_id, shop_image_url, area_locality, city_village, district, state, pin_code").in("id", mIds);
     (mRes.data || []).forEach((m: any) => {
       riderFoodState.merchantNames[m.id] = m.shop_name || "Restaurant";
       riderFoodState.merchantPhones[m.id] = m.phone || "";
@@ -485,7 +485,7 @@ export function renderRiderFoodSectionHtml(
                       <div class="min-w-0">
                         <p class="text-[10px] font-bold uppercase text-amber-300">Pickup Restaurant</p>
                         <p class="truncate text-base font-black text-white">${esc(merc?.shop_name || "Restaurant")}</p>
-                        <p class="text-xs text-slate-400">${esc(merc?.full_address || af.pickup_address)}</p>
+                        <p class="text-xs text-slate-400">${esc([merc?.area_locality, merc?.city_village].filter(Boolean).join(", ") || af.pickup_address)}</p>
                       </div>
                     </div>
                     ${merc?.phone ? `<a href="tel:${esc(merc.phone)}" class="shrink-0 rounded-xl bg-amber-400 px-3.5 py-2 text-xs font-black text-slate-950">📞 Call</a>` : ""}
