@@ -565,8 +565,15 @@ export function bindRiderFoodEvents(
       });
       const j = await res.json();
       if (!res.ok || !j.shortUrl) throw new Error(j.error || "Could not create Razorpay link.");
-      window.open(j.shortUrl, "_blank");
-      toast("Complete payment in Razorpay browser window!");
+      toast("Opening Razorpay Payment Page...");
+      // Direct anchor click opens immediately in Android system browser (avoids WebView window.open block)
+      const linkEl = document.createElement("a");
+      linkEl.href = j.shortUrl;
+      linkEl.target = "_blank";
+      linkEl.rel = "noopener noreferrer";
+      document.body.appendChild(linkEl);
+      linkEl.click();
+      linkEl.remove();
     } catch (err: any) {
       toast(err?.message || "Razorpay error");
     } finally {
