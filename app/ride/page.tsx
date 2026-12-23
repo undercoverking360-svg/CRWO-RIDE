@@ -22,6 +22,7 @@ import {
   X,
 } from "lucide-react";
 import AppHeader from "@/components/AppHeader";
+import CustomerFoodTab from "@/components/CustomerFoodTab";
 import AuthPanel from "@/components/AuthPanel";
 import CustomerPanelExtras from "@/components/CustomerPanelExtras";
 import HelpSupportBox from "@/components/HelpSupportBox";
@@ -112,6 +113,7 @@ export default function RidePage() {
   // Route & booking
   const [route, setRoute] = useState<RouteEstimate | null>(null);
   const [routeLoading, setRouteLoading] = useState(false);
+  const [customerSection, setCustomerSection] = useState<"ride" | "food">("ride");
   const [vehicleType, setVehicleType] = useState<VehicleType>("bike");
   const [booking, setBooking] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
@@ -787,6 +789,26 @@ export default function RidePage() {
             subtitle={t.authRideSubtitle}
             onAuthenticated={(prof) => setProfile(prof)}
           />
+        ) : customerSection === "food" ? (
+          <div className="space-y-4">
+            <div className="flex items-center gap-1 rounded-2xl border border-slate-800 bg-slate-900 p-1 text-xs font-black">
+              <button
+                type="button"
+                onClick={() => setCustomerSection("ride")}
+                className="flex-1 rounded-xl py-2 text-slate-400"
+              >
+                🚗 Book Ride
+              </button>
+              <button
+                type="button"
+                onClick={() => setCustomerSection("food")}
+                className="flex-1 rounded-xl bg-amber-400 py-2 text-slate-950"
+              >
+                🍔 Order Food
+              </button>
+            </div>
+            <CustomerFoodTab profile={profile} />
+          </div>
         ) : activeRide ? (
           /* ================= ACTIVE / COMPLETED RIDE VIEW ================= */
           <div className="space-y-4">
@@ -1200,9 +1222,16 @@ export default function RidePage() {
             )}
           </div>
         ) : (
-          /* ================= BOOKING / HISTORY / PROFILE ================= */
+          /* ================= BOOKING / FOOD / HISTORY / PROFILE ================= */
           <div className="space-y-4">
-            <div className="grid grid-cols-3 gap-1 rounded-2xl border border-slate-800 bg-slate-900/90 p-1">
+            <div className="grid grid-cols-4 gap-1 rounded-2xl border border-slate-800 bg-slate-900/90 p-1">
+              <button
+                type="button"
+                onClick={() => setCustomerSection("food")}
+                className="rounded-xl py-2.5 text-xs font-bold text-amber-300 transition hover:bg-slate-800 hover:text-amber-200"
+              >
+                🍔 Food
+              </button>
               {(
                 [
                   { id: "book", label: "Book Ride" },
