@@ -1760,7 +1760,9 @@
     panFile: null,
     aadhaarFile: null,
     histFilter: "all",
-    histSearch: ""
+    histSearch: "",
+    dishFile: null,
+    dishPreview: ""
   };
 
   async function loadFoodPortalData() {
@@ -1772,11 +1774,13 @@
         var res = await Promise.all([
           sb.from("merchant_items").select("*").eq("merchant_id", foodState.merchant.id).order("created_at", { ascending: false }),
           sb.from("commerce_orders").select("*").eq("order_type", "food").eq("merchant_id", foodState.merchant.id).order("created_at", { ascending: false }).limit(100),
-          sb.from("food_floating_cash_ledger").select("*").eq("merchant_id", foodState.merchant.id).order("created_at", { ascending: false }).limit(100)
+          sb.from("food_floating_cash_ledger").select("*").eq("merchant_id", foodState.merchant.id).order("created_at", { ascending: false }).limit(100),
+          sb.from("payment_history").select("*").eq("user_id", state.profile.id).order("paid_at", { ascending: false }).limit(100)
         ]);
         foodState.menu = res[0].data || [];
         foodState.orders = res[1].data || [];
         foodState.ledger = res[2].data || [];
+        state.capPayments = res[3].data || [];
       }
     } catch (e) {}
     foodState.loaded = true;
@@ -1880,7 +1884,7 @@
     var ready = foodState.orders.filter(function (o) { return o.status === "ready"; });
     var deliv = foodState.orders.filter(function (o) { return o.status === "delivered"; });
     var codDue = foodState.ledger.reduce(function (s, r) { return s + (r.entry_type === "cod_collected" ? Number(r.amount) : -Number(r.amount)); }, 0);
-    var tabs = [["radar","Radar"],["wallet","Wallet"],["history","History"],["catalog","Catalog"],["delivery","Delivery"],["profile","Profile"],["support","Support"]];
+    var tabs = [["radar","Radar"],["wallet","Wallet"],["history","History"],["catalog","Catalog"],["delivery","Delivery"],["profile","Profile"],["support","Support Us"],["payments","Payments"]];
     var tabHtml = tabs.map(function (tb) {
       return '<button type="button" data-ftab="' + tb[0] + '" class="rounded-xl px-3.5 py-2 ' + (foodState.tab === tb[0] ? 'bg-amber-400 text-slate-950' : 'text-slate-400') + '">' + tb[1] + '</button>';
     }).join("");
@@ -1907,17 +1911,30 @@
         '<div class="rounded-2xl border border-amber-500/40 bg-slate-900 p-4"><p class="text-[10px] font-bold text-amber-300">FLOATING COD DUE</p><p class="mt-1 text-2xl font-black text-amber-300">₹' + Math.max(0, codDue).toFixed(0) + '</p></div>' +
       '</div>';
     } else if (foodState.tab === "catalog") {
-      content = '<form id="f-add-item" class="grid gap-2 rounded-3xl border border-emerald-500/30 bg-slate-900 p-4 text-xs sm:grid-cols-3">' +
-        '<input id="fi-name" required="required" placeholder="Food Name" class="rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-white"/>' +
-        '<input id="fi-price" type="number" required="required" placeholder="Rate (₹)" class="rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-white"/>' +
-        '<input id="fi-prep" type="number" value="20" placeholder="Prep Time (min)" class="rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-white"/>' +
-        '<select id="fi-veg" class="rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-white"><option value="1">Veg</option><option value="0">Non-Veg</option></select>' +
-        '<input id="fi-unit" value="1 plate" placeholder="Unit" class="rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-white"/>' +
-        '<button type="submit" class="rounded-xl bg-emerald-500 py-2 font-black text-slate-950">+ Add Food</button>' +
+      content = '<form id="f-add-item" class="rounded-3xl border-2 border-amber-400/50 bg-slate-900 p-5 text-xs space-y-3 shadow-xl">' +
+        '<div class="flex items-center justify-between"><h3 class="text-sm font-black text-white">🍽️ Add New Food Item</h3><span class="rounded-full bg-amber-400/20 px-2.5 py-0.5 text-[10px] font-black text-amber-300">LIVE MENU</span></div>' +
+        '<div class="flex flex-wrap items-center gap-3 rounded-2xl border-2 border-dashed border-amber-400/60 bg-slate-950 p-3">' +
+          (foodState.dishPreview ? '<img src="' + foodState.dishPreview + '" alt="Dish" class="h-16 w-16 shrink-0 rounded-xl object-cover ring-2 ring-amber-400"/>' : '<div class="flex h-16 w-16 shrink-0 items-center justify-center rounded-xl bg-amber-400/20 text-2xl">🍛</div>') +
+          '<div class="min-w-0 flex-1"><p class="font-black text-white">Food Dish Photo</p><p class="truncate text-[11px] text-slate-300">' + esc(foodState.dishFile ? "✓ " + foodState.dishFile.name : "Upload clear bright photo for customers") + '</p></div>' +
+          '<label class="cursor-pointer rounded-xl bg-amber-400 px-4 py-2.5 text-xs font-black text-slate-950 shadow-lg hover:bg-amber-300">📷 Browse Photo<input id="fi-img" type="file" accept="image/*" class="hidden"/></label>' +
+        '</div>' +
+        '<div class="grid gap-2.5 sm:grid-cols-3">' +
+          '<input id="fi-name" required="required" placeholder="Food Name (e.g. Litti Chokha)" class="rounded-xl border border-slate-600 bg-slate-950 px-3.5 py-2.5 font-semibold text-white placeholder-slate-400"/>' +
+          '<input id="fi-price" type="number" required="required" placeholder="Rate (₹)" class="rounded-xl border border-slate-600 bg-slate-950 px-3.5 py-2.5 font-semibold text-white placeholder-slate-400"/>' +
+          '<input id="fi-prep" type="number" value="20" placeholder="Prep Time (min)" class="rounded-xl border border-slate-600 bg-slate-950 px-3.5 py-2.5 font-semibold text-white placeholder-slate-400"/>' +
+          '<select id="fi-veg" class="rounded-xl border border-slate-600 bg-slate-950 px-3.5 py-2.5 font-bold text-white"><option value="1">🟢 Pure Veg</option><option value="0">🔴 Non-Veg</option></select>' +
+          '<input id="fi-unit" value="1 plate" placeholder="Unit (e.g. 1 plate)" class="rounded-xl border border-slate-600 bg-slate-950 px-3.5 py-2.5 font-semibold text-white placeholder-slate-400"/>' +
+          '<input id="fi-minqty" type="number" min="1" value="1" placeholder="Min Qty" class="rounded-xl border border-slate-600 bg-slate-950 px-3.5 py-2.5 font-semibold text-white placeholder-slate-400"/>' +
+        '</div>' +
+        '<button type="submit" class="w-full rounded-xl bg-emerald-500 py-3 text-sm font-black text-slate-950 shadow-lg hover:bg-emerald-400">+ Add Food to Live Menu</button>' +
       '</form>' +
-      '<div class="mt-3 grid gap-2 sm:grid-cols-2">' + foodState.menu.map(function (it) {
-        return '<div class="flex items-center justify-between rounded-2xl border border-slate-800 bg-slate-900 p-3 text-xs"><div><p class="font-bold text-white">' + esc(it.name) + ' (' + (it.is_veg ? 'VEG' : 'NON-VEG') + ')</p><p class="text-slate-400">₹' + esc(it.price) + ' • ' + esc(it.prep_time_min) + 'm</p></div></div>';
-      }).join("") + '</div>';
+      '<div class="mt-4 grid gap-2.5 sm:grid-cols-2">' + (foodState.menu.length === 0 ? '<p class="sm:col-span-2 rounded-2xl border border-slate-800 bg-slate-900 p-6 text-center text-xs text-slate-400">No dishes added yet. Add your first food item above!</p>' : foodState.menu.map(function (it) {
+        return '<div class="flex items-center gap-3 rounded-2xl border border-slate-700 bg-slate-900 p-3 text-xs">' +
+          (it.image_url ? '<img src="' + esc(it.image_url) + '" alt="' + esc(it.name) + '" class="h-14 w-14 shrink-0 rounded-xl object-cover"/>' : '<div class="flex h-14 w-14 shrink-0 items-center justify-center rounded-xl bg-slate-800 text-xl">🍽️</div>') +
+          '<div class="min-w-0 flex-1"><p class="truncate font-black text-white">' + esc(it.name) + '</p><p class="text-[11px] font-semibold text-emerald-400">₹' + esc(it.price) + ' · ' + esc(it.unit || "1 plate") + ' · ' + esc(it.prep_time_min) + 'm</p><span class="inline-block mt-0.5 rounded-full px-2 py-0.5 text-[9px] font-black ' + (it.is_veg ? 'bg-emerald-500/20 text-emerald-300' : 'bg-red-500/20 text-red-300') + '">' + (it.is_veg ? 'VEG' : 'NON-VEG') + '</span></div>' +
+          '<button type="button" data-fitog="' + esc(it.id) + '" data-fipub="' + (it.is_published ? '1' : '0') + '" class="shrink-0 rounded-xl px-3 py-1.5 text-[10px] font-black ' + (it.is_published ? 'bg-emerald-500/20 text-emerald-300' : 'bg-slate-800 text-slate-400') + '">' + (it.is_published ? 'LIVE' : 'HIDDEN') + '</button>' +
+        '</div>';
+      }).join("")) + '</div>';
     } else if (foodState.tab === "profile") {
       content = '<div class="rounded-3xl border border-slate-800 bg-slate-900 p-5 text-xs space-y-1.5">' +
         '<p><b class="text-slate-400">Restaurant:</b> ' + esc(m.shop_name) + '</p>' +
@@ -1934,8 +1951,11 @@
       content = foodState.orders.map(function (o) {
         return '<div class="flex justify-between rounded-2xl border border-slate-800 bg-slate-900 p-3 text-xs"><span>#' + esc(String(o.id).slice(0,8)) + ' • ' + esc(String(o.status).toUpperCase()) + '</span><span class="font-mono text-emerald-400">₹' + esc(o.items_total) + '</span></div>';
       }).join("") || '<p class="rounded-2xl border border-slate-800 bg-slate-900 p-6 text-center text-xs text-slate-400">No history yet.</p>';
-    } else {
-      content = '<div class="rounded-2xl border border-slate-800 bg-slate-900 p-5 text-xs text-slate-300">For support email <b class="text-emerald-400">support@crwo.in</b> with your Restaurant ID: <span class="font-mono">' + esc(String(m.id).slice(0,8)) + '</span>.</div>';
+    } else if (foodState.tab === "support" || foodState.tab === "payments") {
+      var prevCapTab = state.capTab;
+      state.capTab = foodState.tab;
+      content = captainBillingWebView("", state.profile || {});
+      state.capTab = prevCapTab;
     }
 
     return (
@@ -2066,20 +2086,49 @@
         await loadFoodPortalData(); render();
       };
     });
+    var fiImg = document.getElementById("fi-img");
+    if (fiImg) fiImg.onchange = function () {
+      var f = fiImg.files && fiImg.files[0];
+      foodState.dishFile = f || null;
+      foodState.dishPreview = f ? URL.createObjectURL(f) : "";
+      render();
+    };
+    document.querySelectorAll("[data-fitog]").forEach(function (b) {
+      b.onclick = async function () {
+        var cur = b.getAttribute("data-fipub") === "1";
+        await sb.from("merchant_items").update({ is_published: !cur }).eq("id", b.getAttribute("data-fitog"));
+        await loadFoodPortalData(); render();
+      };
+    });
     var fai = document.getElementById("f-add-item");
     if (fai && foodState.merchant) fai.onsubmit = async function (e) {
       e.preventDefault();
+      var dName = document.getElementById("fi-name").value.trim();
+      var dPrice = Number(document.getElementById("fi-price").value);
+      var dPrep = Number(document.getElementById("fi-prep").value) || 20;
+      var dVeg = document.getElementById("fi-veg").value === "1";
+      var dUnit = document.getElementById("fi-unit").value.trim() || "1 plate";
+      var dMin = Number(document.getElementById("fi-minqty").value) || 1;
+      var dImgUrl = null;
+      if (foodState.dishFile) {
+        var dp = "dishes/" + foodState.merchant.id + "-" + Date.now() + ".jpg";
+        var dup = await sb.storage.from("food-images").upload(dp, foodState.dishFile, { upsert: true });
+        if (!dup.error) dImgUrl = sb.storage.from("food-images").getPublicUrl(dp).data.publicUrl;
+      }
       await sb.from("merchant_items").insert({
         merchant_id: foodState.merchant.id, service_type: "food",
-        name: document.getElementById("fi-name").value.trim(),
-        price: Number(document.getElementById("fi-price").value),
-        prep_time_min: Number(document.getElementById("fi-prep").value) || 20,
-        is_veg: document.getElementById("fi-veg").value === "1",
-        unit: document.getElementById("fi-unit").value.trim() || "1 plate",
-        is_published: true
+        name: dName, price: dPrice, prep_time_min: dPrep,
+        is_veg: dVeg, unit: dUnit, min_qty: dMin,
+        image_url: dImgUrl, is_published: true
       });
-      toast("Food item added!"); await loadFoodPortalData(); render();
+      foodState.dishFile = null; foodState.dishPreview = "";
+      toast("Food item added to live menu!"); await loadFoodPortalData(); render();
     };
+    if (foodState.tab === "support" || foodState.tab === "payments") {
+      bindBillingWebEvents();
+      var bWrefF = document.getElementById("btn-wpay-ref");
+      if (bWrefF) bWrefF.onclick = function () { loadFoodPortalData().then(render); };
+    }
   }
 
   // ===================== MAIN RENDER & EVENT BINDING =====================
