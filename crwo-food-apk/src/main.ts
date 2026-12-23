@@ -1,0 +1,978 @@
+import "./style.css";
+import { createClient, type RealtimeChannel } from "@supabase/supabase-js";
+import { Capacitor } from "@capacitor/core";
+import { App as CapApp } from "@capacitor/app";
+import { Geolocation } from "@capacitor/geolocation";
+import { LocalNotifications } from "@capacitor/local-notifications";
+import { StatusBar, Style } from "@capacitor/status-bar";
+import { checkAppUpdate as runUpdaterCheck, notifyUpdaterReady } from "./updater";
+import { startNetworkGuard, verifyInternetNow } from "./networkGuard";
+import {
+  hasOverlayPerm,
+  requestOverlayPerm,
+  startOrderSiren,
+  stopOrderSiren,
+  unlockSirenAudio,
+} from "./siren";
+
+const APP_VERSION = "1.0.0";
+const VERSION_MANIFEST_URL = "https://undercoverking360-svg.github.io/CRWO-RIDE/version.json";
+const CONFIG = {
+  SUPABASE_URL: "https://fkwncejhcahnqfmvbban.supabase.co",
+  SUPABASE_KEY: "sb_publishable_ougFJF3b3r8NXwn3b53LxQ_jcjZwPpW",
+};
+
+const sb = createClient(CONFIG.SUPABASE_URL, CONFIG.SUPABASE_KEY, {
+  auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: false },
+});
+
+const isNative = Capacitor.isNativePlatform();
+type TabId = "orders" | "menu" | "wallet" | "history" | "shop";
+
+const state = {
+  authLoaded: false,
+  authMode: "signin" as "signin" | "signup",
+  authBusy: false,
+  profile: null as any | null,
+  merchant: null as any | null,
+  tab: "orders" as TabId,
+  orders: [] as any[],
+  menu: [] as any[],
+  ledger: [] as any[],
+  partyMap: {} as Record<string, any>,
+  sirenOrder: null as any | null,
+  seenOrderIds: new Set<string>(),
+  busy: false,
+  dishFile: null as File | null,
+  shopImgFile: null as File | null,
+  gpsStatus: "",
+  toastMsg: "",
+  toastTimer: 0,
+};
+
+let ordersChannel: RealtimeChannel | null = null;
+let fallbackTimer: number | null = null;
+
+function esc(s: unknown): string {
+  return String(s ?? "").replace(/[&<>"']/g, (c) =>
+    ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c] || c)
+  );
+}
+
+function toast(msg: string) {
+  state.toastMsg = msg;
+  const el = document.getElementById("food-toast");
+  if (el) {
+    el.textContent = msg;
+    el.classList.remove("opacity-0", "pointer-events-none");
+  }
+  if (state.toastTimer) window.clearTimeout(state.toastTimer);
+  state.toastTimer = window.setTimeout(() => {
+    state.toastMsg = "";
+    const cur = document.getElementById("food-toast");
+    if (cur) cur.classList.add("opacity-0", "pointer-events-none");
+  }, 2800);
+}
+
+function formatTime(iso?: string): string {
+  if (!iso) return "";
+  try {
+    return new Date(iso).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  } catch {
+    return "";
+  }
+}
+
+function compressImage(file: File, maxDim = 900, quality = 0.78): Promise<Blob> {
+  return new Promise((resolve) => {
+    const img = new Image();
+    const url = URL.createObjectURL(file);
+    img.onload = () => {
+      URL.revokeObjectURL(url);
+      let w = img.width;
+      let h = img.height;
+      if (w > maxDim || h > maxDim) {
+        if (w > h) {
+          h = Math.round((h * maxDim) / w);
+          w = maxDim;
+        } else {
+          w = Math.round((w * maxDim) / h);
+          h = maxDim;
+        }
+      }
+      const c = document.createElement("canvas");
+      c.width = w;
+      c.height = h;
+      const ctx = c.getContext("2d");
+      ctx?.drawImage(img, 0, 0, w, h);
+      c.toBlob((b) => resolve(b || file), "image/jpeg", quality);
+    };
+    img.onerror = () => {
+      URL.revokeObjectURL(url);
+      resolve(file);
+    };
+    img.src = url;
+  });
+}
+
+async function uploadFoodImage(file: File, folder: string): Promise<string | null> {
+  try {
+    const blob = await compressImage(file, 900, 0.78);
+    const path = `${folder}/${state.profile?.id || "shop"}/${Date.now()}.jpg`;
+    const up = await sb.storage.from("merchant-assets").upload(path, blob, {
+      contentType: "image/jpeg",
+      upsert: true,
+    });
+    if (up.error) {
+      const up2 = await sb.storage.from("avatars").upload(path, blob, {
+        contentType: "image/jpeg",
+        upsert: true,
+      });
+      if (up2.error) throw up2.error;
+      return sb.storage.from("avatars").getPublicUrl(path).data.publicUrl;
+    }
+    return sb.storage.from("merchant-assets").getPublicUrl(path).data.publicUrl;
+  } catch (e: any) {
+    toast(e?.message || "Image upload failed.");
+    return null;
+  }
+}
+
+async function loadAllData(triggerSirenForNew = false) {
+  if (!state.profile) return;
+  const mr = await sb.from("merchants").select("*").eq("id", state.profile.id).maybeSingle();
+  state.merchant = mr.data || null;
+  if (!state.merchant) return;
+
+  const [mRes, oRes, lRes] = await Promise.all([
+    sb.from("merchant_items").select("*").eq("merchant_id", state.merchant.id).order("created_at", { ascending: false }),
+    sb.from("commerce_orders").select("*").eq("order_type", "food").eq("merchant_id", state.merchant.id).order("created_at", { ascending: false }).limit(100),
+    sb.from("food_floating_cash_ledger").select("*").eq("merchant_id", state.merchant.id).order("created_at", { ascending: false }).limit(100),
+  ]);
+
+  state.menu = mRes.data || [];
+  state.orders = oRes.data || [];
+  state.ledger = lRes.data || [];
+
+  const uIds = Array.from(
+    new Set(
+      state.orders.flatMap((o) => [o.customer_id, o.rider_id].filter(Boolean))
+    )
+  );
+  if (uIds.length > 0) {
+    const pr = await sb.from("profiles").select("id, full_name, phone").in("id", uIds);
+    (pr.data || []).forEach((u: any) => {
+      state.partyMap[u.id] = u;
+    });
+  }
+
+  // Detect brand-new incoming order -> TRIGGER LOUD SIREN + OVERLAY POPUP!
+  const pendingNew = state.orders.filter((o) => o.status === "received");
+  if (triggerSirenForNew) {
+    for (const o of pendingNew) {
+      if (!state.seenOrderIds.has(o.id)) {
+        state.seenOrderIds.add(o.id);
+        state.sirenOrder = o;
+        const itemsText = (o.items_json || []).map((i: any) => `${i.name} x${i.qty}`).join(", ");
+        startOrderSiren(
+          `NEW FOOD ORDER • ₹${o.total_amount}`,
+          `${itemsText || "Customer order"} (${o.payment_mode === "online_paid" ? "PAID" : "COD"})`,
+          o.id
+        );
+        break;
+      }
+    }
+  } else {
+    state.orders.forEach((o) => {
+      if (o.status !== "received") state.seenOrderIds.add(o.id);
+    });
+    if (pendingNew.length > 0 && !state.sirenOrder) {
+      const first = pendingNew[0];
+      if (!state.seenOrderIds.has(first.id)) {
+        state.seenOrderIds.add(first.id);
+        state.sirenOrder = first;
+      }
+    }
+  }
+}
+
+function subscribeMerchantOrders() {
+  if (ordersChannel) {
+    try {
+      sb.removeChannel(ordersChannel);
+    } catch {}
+    ordersChannel = null;
+  }
+  if (!state.merchant?.id) return;
+  ordersChannel = sb
+    .channel(`food-merchant-orders-${state.merchant.id}`)
+    .on(
+      "postgres_changes",
+      {
+        event: "*",
+        schema: "public",
+        table: "commerce_orders",
+        filter: `merchant_id=eq.${state.merchant.id}`,
+      },
+      async () => {
+        await loadAllData(true);
+        render();
+      }
+    )
+    .subscribe();
+
+  if (fallbackTimer) window.clearInterval(fallbackTimer);
+  fallbackTimer = window.setInterval(async () => {
+    if (!state.merchant?.id) return;
+    await loadAllData(true);
+    render();
+  }, 15000);
+}
+
+async function lockCurrentGps(): Promise<{ lat: number; lng: number } | null> {
+  state.gpsStatus = "Locking GPS...";
+  render();
+  try {
+    const pos = await Geolocation.getCurrentPosition({ enableHighAccuracy: true, timeout: 12000, maximumAge: 0 });
+    const coords = { lat: Number(pos.coords.latitude.toFixed(6)), lng: Number(pos.coords.longitude.toFixed(6)) };
+    state.gpsStatus = `Locked: ${coords.lat.toFixed(4)}, ${coords.lng.toFixed(4)}`;
+    return coords;
+  } catch {
+    state.gpsStatus = "Enable GPS & retry";
+    return null;
+  }
+}
+
+function renderAuthScreen(): string {
+  return `
+    <div class="min-h-screen flex flex-col justify-center bg-gradient-to-b from-slate-950 via-slate-900 to-slate-950 px-5 py-10">
+      <div class="mx-auto w-full max-w-sm space-y-6">
+        <div class="text-center space-y-3">
+          <div class="mx-auto h-24 w-24 overflow-hidden rounded-3xl border border-amber-400/40 bg-slate-900 shadow-2xl shadow-amber-500/15">
+            <img src="/crwo-food-logo.png" alt="CRWO Food" class="h-full w-full object-cover"/>
+          </div>
+          <div>
+            <span class="inline-block rounded-full border border-amber-400/40 bg-amber-500/15 px-3 py-0.5 text-[10px] font-black uppercase tracking-widest text-amber-300">Restaurant Partner App</span>
+            <h1 class="mt-2 text-2xl font-black text-white">CRWO <span class="text-amber-400">Food</span></h1>
+            <p class="mt-1 text-xs text-slate-400">0% Commission • Instant Siren Alerts • Live Rider Dispatch</p>
+          </div>
+        </div>
+
+        <div class="rounded-3xl border border-slate-800 bg-slate-900/90 p-5 shadow-2xl space-y-4">
+          <div class="grid grid-cols-2 gap-1 rounded-2xl bg-slate-950 p-1 text-xs font-bold">
+            <button type="button" data-amode="signin" class="rounded-xl py-2 ${state.authMode === "signin" ? "bg-amber-400 text-slate-950" : "text-slate-400"}">Sign In</button>
+            <button type="button" data-amode="signup" class="rounded-xl py-2 ${state.authMode === "signup" ? "bg-amber-400 text-slate-950" : "text-slate-400"}">Register</button>
+          </div>
+
+          <form id="auth-form" class="space-y-3 text-xs">
+            ${
+              state.authMode === "signup"
+                ? `<input name="full_name" required placeholder="Owner Full Name" class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-3 text-white placeholder-slate-500"/>
+                   <input name="phone" required placeholder="Mobile Number" class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-3 text-white placeholder-slate-500"/>`
+                : ""
+            }
+            <input name="email" type="email" required placeholder="Restaurant Email" class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-3 text-white placeholder-slate-500"/>
+            <input name="password" type="password" required minlength="6" placeholder="Password" class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-3 text-white placeholder-slate-500"/>
+            <button type="submit" ${state.authBusy ? "disabled" : ""} class="w-full rounded-2xl bg-gradient-to-r from-amber-400 to-emerald-400 py-3.5 text-sm font-black text-slate-950 shadow-lg disabled:opacity-60">
+              ${state.authBusy ? "Please wait..." : state.authMode === "signin" ? "Sign In to Kitchen" : "Create Partner Account"}
+            </button>
+          </form>
+        </div>
+
+        <p class="text-center text-[10px] text-slate-500">CRWO Food Partner v${APP_VERSION}</p>
+      </div>
+    </div>`;
+}
+
+function renderOnboarding(): string {
+  return `
+    <div class="min-h-screen bg-slate-950 px-4 py-8">
+      <div class="mx-auto max-w-md space-y-5">
+        <div class="flex items-center justify-between">
+          <div class="flex items-center gap-3">
+            <img src="/crwo-food-logo.png" class="h-11 w-11 rounded-2xl border border-amber-400/40"/>
+            <div>
+              <h1 class="text-lg font-black text-white">Setup Your Restaurant</h1>
+              <p class="text-[11px] text-slate-400">One-time registration for CRWO Food</p>
+            </div>
+          </div>
+          <button id="btn-logout" class="rounded-xl border border-slate-700 px-3 py-1.5 text-[11px] font-bold text-slate-300">Logout</button>
+        </div>
+
+        <form id="onboard-form" class="space-y-3 rounded-3xl border border-slate-800 bg-slate-900 p-5 text-xs">
+          <input name="shop_name" required placeholder="Restaurant / Cloud Kitchen Name *" class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-3 text-white"/>
+          <input name="phone" required value="${esc(state.profile?.phone || "")}" placeholder="Order Contact Phone *" class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-3 text-white"/>
+          <input name="city_village" required placeholder="City / Area (e.g. Manesar) *" class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-3 text-white"/>
+          <textarea name="full_address" required rows="2" placeholder="Full Kitchen Address *" class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-3 text-white"></textarea>
+          <input name="upi_id" required placeholder="UPI ID for Direct Payments (e.g. shop@upi) *" class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-3 text-white"/>
+          <button type="submit" ${state.busy ? "disabled" : ""} class="w-full rounded-2xl bg-gradient-to-r from-amber-400 to-emerald-400 py-3.5 text-sm font-black text-slate-950">
+            ${state.busy ? "Saving & Locking GPS..." : "Submit Restaurant Profile"}
+          </button>
+          ${state.gpsStatus ? `<p class="text-center text-[11px] text-emerald-400">${esc(state.gpsStatus)}</p>` : ""}
+        </form>
+      </div>
+    </div>`;
+}
+
+function renderSirenOverlay(): string {
+  const o = state.sirenOrder;
+  if (!o) return "";
+  const cust = o.customer_id ? state.partyMap[o.customer_id] : null;
+  const items = (o.items_json || []).map((i: any) => `${esc(i.name)} × ${esc(i.qty)}`).join(" • ");
+  return `
+    <div class="fixed inset-0 z-[9999] flex items-center justify-center bg-slate-950/95 p-4 backdrop-blur-md">
+      <div class="w-full max-w-sm animate-pulse rounded-3xl border-4 border-amber-400 bg-gradient-to-b from-amber-950/60 via-slate-900 to-slate-950 p-6 text-center shadow-2xl shadow-amber-500/30 space-y-4">
+        <div class="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-amber-400 text-3xl text-slate-950 shadow-xl">🔔</div>
+        <div>
+          <span class="rounded-full bg-red-500 px-3 py-1 text-[10px] font-black uppercase tracking-widest text-white">New Food Order</span>
+          <h2 class="mt-2 font-mono text-3xl font-black text-emerald-400">₹${esc(o.total_amount)}</h2>
+          <p class="mt-1 text-xs font-bold text-amber-200">${o.payment_mode === "online_paid" ? "PAID ONLINE ✓" : "CASH ON DELIVERY (COD)"}</p>
+        </div>
+        <div class="rounded-2xl border border-slate-700 bg-slate-950/90 p-3.5 text-left text-xs space-y-1.5">
+          <p class="font-black text-white">${items || "Food Items"}</p>
+          ${cust ? `<p class="text-slate-300">Customer: <b>${esc(cust.full_name || "Guest")}</b></p>` : ""}
+          <p class="text-slate-400">📍 ${esc(o.drop_address || "Delivery Address")}</p>
+        </div>
+        <div class="grid grid-cols-2 gap-2.5 pt-1">
+          <button id="siren-reject" type="button" class="rounded-2xl border border-red-500/50 bg-red-950/50 py-3.5 text-xs font-black text-red-300">REJECT</button>
+          <button id="siren-accept" type="button" class="rounded-2xl bg-gradient-to-r from-emerald-400 to-amber-400 py-3.5 text-xs font-black text-slate-950 shadow-lg">ACCEPT &amp; COOK</button>
+        </div>
+      </div>
+    </div>`;
+}
+
+function renderOrdersTab(): string {
+  const newOrds = state.orders.filter((o) => o.status === "received");
+  const prepOrds = state.orders.filter((o) => o.status === "preparing");
+  const readyOrds = state.orders.filter((o) => ["ready", "assigned", "rider_assigned", "picked_up", "out_for_delivery", "reached_drop"].includes(o.status));
+
+  const card = (o: any, badge: string, badgeCls: string) => {
+    const cust = o.customer_id ? state.partyMap[o.customer_id] : null;
+    const rdr = o.rider_id ? state.partyMap[o.rider_id] : null;
+    const items = (o.items_json || []).map((i: any) => `<span class="rounded-lg bg-slate-950 px-2 py-1 text-[11px] font-bold text-white">${esc(i.name)} × ${esc(i.qty)}</span>`).join("");
+    return `
+      <div class="rounded-3xl border border-slate-800 bg-slate-900 p-4 space-y-3 shadow-lg">
+        <div class="flex items-center justify-between gap-2">
+          <div class="flex items-center gap-2">
+            <span class="rounded-full px-2.5 py-0.5 text-[10px] font-black uppercase ${badgeCls}">${badge}</span>
+            <span class="font-mono text-[11px] text-slate-400">#${esc(String(o.id).slice(0, 6))} · ${formatTime(o.created_at)}</span>
+          </div>
+          <span class="font-mono text-lg font-black text-emerald-400">₹${esc(o.total_amount)}</span>
+        </div>
+        <div class="flex flex-wrap gap-1.5">${items}</div>
+        <div class="flex items-center justify-between text-[11px] text-slate-300">
+          <span>${o.payment_mode === "online_paid" ? "PAID ONLINE ✓" : "CASH ON DELIVERY"}</span>
+          <span>${cust ? esc(cust.full_name) : "Customer"}</span>
+        </div>
+        <p class="text-[11px] text-slate-400">📍 ${esc(o.drop_address || "")}</p>
+        ${
+          rdr
+            ? `<div class="flex items-center justify-between rounded-2xl border border-emerald-500/30 bg-emerald-950/20 px-3 py-2 text-xs">
+                <span class="font-bold text-emerald-300">🛵 Rider: ${esc(rdr.full_name)}</span>
+                ${rdr.phone ? `<a href="tel:${esc(rdr.phone)}" class="rounded-xl bg-emerald-500 px-3 py-1 font-black text-slate-950">Call</a>` : ""}
+              </div>`
+            : o.status === "ready"
+            ? `<p class="rounded-xl bg-amber-500/10 px-3 py-2 text-[11px] font-bold text-amber-300">⏳ Searching nearby CRWO Rider for pickup...</p>`
+            : ""
+        }
+        <div class="flex gap-2">
+          ${
+            o.status === "received"
+              ? `<button data-ocanc="${esc(o.id)}" class="rounded-xl border border-red-500/40 bg-red-950/40 px-3 py-2.5 text-xs font-bold text-red-300">Reject</button>
+                 <button data-oprep="${esc(o.id)}" class="flex-1 rounded-xl bg-amber-400 py-2.5 text-xs font-black text-slate-950">Accept &amp; Start Preparing</button>`
+              : o.status === "preparing"
+              ? `<button data-oready="${esc(o.id)}" class="w-full rounded-xl bg-emerald-500 py-3 text-xs font-black text-slate-950 shadow">Mark Ready &amp; Dispatch to Riders</button>`
+              : ""
+          }
+          ${cust?.phone ? `<a href="tel:${esc(cust.phone)}" class="rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 text-xs font-bold text-sky-300">📞</a>` : ""}
+        </div>
+      </div>`;
+  };
+
+  return `
+    <div class="space-y-4">
+      <div class="grid grid-cols-3 gap-2 text-center">
+        <div class="rounded-2xl border border-amber-500/30 bg-amber-500/10 p-3">
+          <p class="font-mono text-xl font-black text-amber-400">${newOrds.length}</p>
+          <p class="text-[10px] font-bold uppercase text-amber-200">New</p>
+        </div>
+        <div class="rounded-2xl border border-sky-500/30 bg-sky-500/10 p-3">
+          <p class="font-mono text-xl font-black text-sky-400">${prepOrds.length}</p>
+          <p class="text-[10px] font-bold uppercase text-sky-200">Cooking</p>
+        </div>
+        <div class="rounded-2xl border border-emerald-500/30 bg-emerald-500/10 p-3">
+          <p class="font-mono text-xl font-black text-emerald-400">${readyOrds.length}</p>
+          <p class="text-[10px] font-bold uppercase text-emerald-200">Dispatch</p>
+        </div>
+      </div>
+
+      ${!state.merchant.is_approved ? `<div class="rounded-2xl border border-amber-500/40 bg-amber-950/30 p-3.5 text-xs font-bold text-amber-200">Pending admin approval. Once approved, customers can see your restaurant live.</div>` : ""}
+
+      ${
+        newOrds.length + prepOrds.length + readyOrds.length === 0
+          ? `<div class="rounded-3xl border border-slate-800 bg-slate-900 p-10 text-center space-y-2">
+              <div class="text-4xl">🍳</div>
+              <p class="text-sm font-black text-white">No Live Orders Right Now</p>
+              <p class="text-xs text-slate-400">Keep your kitchen ONLINE. New orders ring loudly with full-screen popup.</p>
+            </div>`
+          : `
+            ${newOrds.map((o) => card(o, "NEW ORDER", "bg-amber-400 text-slate-950")).join("")}
+            ${prepOrds.map((o) => card(o, "PREPARING", "bg-sky-500/20 text-sky-300")).join("")}
+            ${readyOrds.map((o) => card(o, o.status.replace(/_/g, " "), "bg-emerald-500/20 text-emerald-300")).join("")}
+          `
+      }
+    </div>`;
+}
+
+function renderMenuTab(): string {
+  return `
+    <div class="space-y-4">
+      <form id="dish-form" class="rounded-3xl border border-slate-800 bg-slate-900 p-4 space-y-3 text-xs">
+        <p class="text-xs font-black uppercase tracking-wider text-amber-300">+ Add New Dish</p>
+        <input name="name" required placeholder="Dish Name (e.g. Paneer Butter Masala) *" class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 text-white"/>
+        <div class="grid grid-cols-3 gap-2">
+          <input name="price" type="number" required min="1" placeholder="Price ₹ *" class="rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 text-white"/>
+          <input name="prep_time_min" type="number" value="20" placeholder="Min" class="rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 text-white"/>
+          <select name="is_veg" class="rounded-xl border border-slate-700 bg-slate-950 px-2 py-2.5 text-white">
+            <option value="true">Veg</option>
+            <option value="false">Non-Veg</option>
+          </select>
+        </div>
+        <div class="grid grid-cols-2 gap-2">
+          <input name="unit" value="1 plate" placeholder="Unit (e.g. 1 plate)" class="rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 text-white"/>
+          <label class="flex cursor-pointer items-center justify-center rounded-xl border border-amber-400/40 bg-amber-500/10 px-2 py-2 text-[11px] font-bold text-amber-300">
+            <span id="dish-file-lbl" class="truncate">${state.dishFile ? `✓ ${esc(state.dishFile.name)}` : "📷 Dish Photo"}</span>
+            <input id="dish-file" type="file" accept="image/*" class="hidden"/>
+          </label>
+        </div>
+        <button type="submit" ${state.busy ? "disabled" : ""} class="w-full rounded-xl bg-emerald-500 py-3 text-xs font-black text-slate-950">
+          ${state.busy ? "Adding..." : "Publish Dish"}
+        </button>
+      </form>
+
+      <div class="space-y-2.5">
+        <p class="px-1 text-[11px] font-black uppercase text-slate-400">Your Menu (${state.menu.length})</p>
+        ${
+          state.menu.length === 0
+            ? `<div class="rounded-3xl border border-slate-800 bg-slate-900 p-8 text-center text-xs text-slate-400">No dishes yet. Add your first dish above.</div>`
+            : state.menu
+                .map(
+                  (it) => `
+                  <div class="flex items-center gap-3 rounded-3xl border border-slate-800 bg-slate-900 p-3">
+                    ${it.image_url ? `<img src="${esc(it.image_url)}" class="h-16 w-16 shrink-0 rounded-2xl object-cover"/>` : `<div class="flex h-16 w-16 shrink-0 items-center justify-center rounded-2xl bg-slate-800 text-2xl">🍛</div>`}
+                    <div class="min-w-0 flex-1 space-y-0.5">
+                      <p class="truncate text-sm font-black text-white">${esc(it.name)}</p>
+                      <p class="text-[11px] font-bold ${it.is_veg ? "text-emerald-400" : "text-red-400"}">● ${it.is_veg ? "VEG" : "NON-VEG"} · ₹${esc(it.price)} · ${esc(it.prep_time_min || 20)}m</p>
+                      <div class="flex gap-2 pt-1">
+                        <button data-dtog="${esc(it.id)}" data-pub="${it.is_published ? "1" : "0"}" class="rounded-lg px-2.5 py-1 text-[10px] font-black ${it.is_published ? "bg-emerald-500/20 text-emerald-300" : "bg-slate-800 text-slate-400"}">${it.is_published ? "LIVE" : "HIDDEN"}</button>
+                        <button data-ddel="${esc(it.id)}" class="rounded-lg bg-red-950/60 px-2.5 py-1 text-[10px] font-black text-red-300">Delete</button>
+                      </div>
+                    </div>
+                  </div>`
+                )
+                .join("")
+        }
+      </div>
+    </div>`;
+}
+
+function renderWalletTab(): string {
+  const delivered = state.orders.filter((o) => o.status === "delivered" || o.status === "completed");
+  const totalSales = delivered.reduce((s, o) => s + Number(o.subtotal_amount || o.total_amount || 0), 0);
+  const codTotal = delivered.filter((o) => o.payment_mode !== "online_paid").reduce((s, o) => s + Number(o.total_amount || 0), 0);
+  const onlineTotal = delivered.filter((o) => o.payment_mode === "online_paid").reduce((s, o) => s + Number(o.total_amount || 0), 0);
+  return `
+    <div class="space-y-4">
+      <div class="rounded-3xl border border-amber-400/30 bg-gradient-to-br from-amber-500/15 via-slate-900 to-emerald-500/10 p-5 text-center space-y-1">
+        <p class="text-[11px] font-bold uppercase tracking-wider text-slate-300">Total Food Revenue</p>
+        <p class="font-mono text-4xl font-black text-emerald-400">₹${totalSales.toFixed(0)}</p>
+        <p class="text-[11px] text-amber-300">${delivered.length} Completed Orders · 0% Commission</p>
+      </div>
+      <div class="grid grid-cols-2 gap-3 text-center">
+        <div class="rounded-2xl border border-slate-800 bg-slate-900 p-4">
+          <p class="text-[10px] font-bold uppercase text-slate-400">Cash (COD)</p>
+          <p class="mt-1 font-mono text-xl font-black text-amber-300">₹${codTotal.toFixed(0)}</p>
+        </div>
+        <div class="rounded-2xl border border-slate-800 bg-slate-900 p-4">
+          <p class="text-[10px] font-bold uppercase text-slate-400">Online UPI</p>
+          <p class="mt-1 font-mono text-xl font-black text-emerald-400">₹${onlineTotal.toFixed(0)}</p>
+        </div>
+      </div>
+      <div class="rounded-3xl border border-slate-800 bg-slate-900 p-4 space-y-2 text-xs">
+        <p class="font-black uppercase text-slate-400 text-[10px]">Floating Cash Ledger (${state.ledger.length})</p>
+        ${
+          state.ledger.length === 0
+            ? `<p class="text-slate-500">No ledger entries yet.</p>`
+            : state.ledger.slice(0, 20).map((l) => `<div class="flex justify-between border-b border-slate-800 pb-2"><span>${esc(l.note || l.entry_type)}</span><span class="font-mono font-bold text-amber-300">₹${esc(l.amount)}</span></div>`).join("")
+        }
+      </div>
+    </div>`;
+}
+
+function renderHistoryTab(): string {
+  const past = state.orders.filter((o) => ["delivered", "completed", "cancelled"].includes(o.status));
+  return `
+    <div class="space-y-3">
+      <p class="px-1 text-[11px] font-black uppercase text-slate-400">Order History (${past.length})</p>
+      ${
+        past.length === 0
+          ? `<div class="rounded-3xl border border-slate-800 bg-slate-900 p-8 text-center text-xs text-slate-400">No past orders yet.</div>`
+          : past
+              .map(
+                (o) => `
+                <div class="rounded-3xl border border-slate-800 bg-slate-900 p-4 text-xs space-y-1.5">
+                  <div class="flex justify-between font-bold">
+                    <span class="${o.status === "cancelled" ? "text-red-400" : "text-emerald-400"}">${esc(o.status.toUpperCase())}</span>
+                    <span class="font-mono text-sm text-white">₹${esc(o.total_amount)}</span>
+                  </div>
+                  <p class="text-slate-300">${(o.items_json || []).map((i: any) => `${esc(i.name)} × ${esc(i.qty)}`).join(", ")}</p>
+                  <p class="text-[10px] text-slate-500">#${esc(String(o.id).slice(0, 8))} · ${formatTime(o.created_at)} ${o.customer_rating ? `· ${o.customer_rating}★` : ""}</p>
+                </div>`
+              )
+              .join("")
+      }
+    </div>`;
+}
+
+function renderShopTab(): string {
+  const m = state.merchant;
+  const ov = hasOverlayPerm();
+  return `
+    <div class="space-y-4">
+      <div class="rounded-3xl border border-slate-800 bg-slate-900 p-4 space-y-3">
+        <div class="flex items-center justify-between">
+          <div>
+            <p class="text-sm font-black text-white">Full-Screen Auto Popup</p>
+            <p class="text-[11px] text-slate-400">Display over other apps for instant orders</p>
+          </div>
+          <span class="rounded-full px-2.5 py-1 text-[10px] font-black ${ov ? "bg-emerald-500/20 text-emerald-300" : "bg-red-500/20 text-red-300"}">${ov ? "ENABLED" : "OFF"}</span>
+        </div>
+        <div class="grid grid-cols-2 gap-2 text-xs">
+          <button id="btn-overlay-perm" type="button" class="rounded-xl border border-amber-400/50 bg-amber-500/15 py-2.5 font-black text-amber-300">Allow Overlay</button>
+          <button id="btn-test-siren" type="button" class="rounded-xl bg-emerald-500 py-2.5 font-black text-slate-950">🔊 Test Siren</button>
+        </div>
+      </div>
+
+      <form id="shop-form" class="rounded-3xl border border-slate-800 bg-slate-900 p-4 space-y-3 text-xs">
+        <p class="text-xs font-black uppercase text-amber-300">Restaurant Profile</p>
+        ${m.shop_image_url ? `<img src="${esc(m.shop_image_url)}" class="h-36 w-full rounded-2xl object-cover"/>` : ""}
+        <label class="flex cursor-pointer items-center justify-between rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5">
+          <span class="truncate text-slate-300">${state.shopImgFile ? `✓ ${esc(state.shopImgFile.name)}` : "Update Shop Banner Photo"}</span>
+          <span class="rounded-lg bg-amber-400 px-2.5 py-1 text-[10px] font-black text-slate-950">Upload</span>
+          <input id="shop-img" type="file" accept="image/*" class="hidden"/>
+        </label>
+        <input name="shop_name" value="${esc(m.shop_name || "")}" placeholder="Shop Name" class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 text-white"/>
+        <input name="city_village" value="${esc(m.city_village || "")}" placeholder="City / Area" class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 text-white"/>
+        <input name="phone" value="${esc(m.phone || "")}" placeholder="Phone" class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 text-white"/>
+        <input name="upi_id" value="${esc(m.upi_id || "")}" placeholder="UPI ID" class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 text-white"/>
+        <textarea name="full_address" rows="2" placeholder="Address" class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 text-white">${esc(m.full_address || "")}</textarea>
+        <button id="btn-gps-lock" type="button" class="w-full rounded-xl border border-sky-500/40 bg-sky-500/15 py-2.5 font-bold text-sky-300">📍 Update Kitchen GPS ${m.shop_lat ? `(${Number(m.shop_lat).toFixed(3)}, ${Number(m.shop_lng).toFixed(3)})` : ""}</button>
+        <button type="submit" class="w-full rounded-xl bg-amber-400 py-3 font-black text-slate-950">Save Restaurant Details</button>
+      </form>
+      <p class="text-center text-[10px] text-slate-500">CRWO Food Partner App v${APP_VERSION}</p>
+    </div>`;
+}
+
+function render() {
+  const app = document.getElementById("app");
+  if (!app) return;
+
+  if (!state.authLoaded) {
+    app.innerHTML = `<div class="min-h-screen flex flex-col items-center justify-center bg-slate-950 gap-3"><img src="/crwo-food-logo.png" class="h-16 w-16 rounded-2xl"/><p class="text-xs font-bold text-amber-300">Loading CRWO Food...</p></div>`;
+    return;
+  }
+
+  if (!state.profile) {
+    app.innerHTML = renderAuthScreen() + toastHtml();
+    bindAuthEvents();
+    return;
+  }
+
+  if (!state.merchant) {
+    app.innerHTML = renderOnboarding() + toastHtml();
+    bindOnboardingEvents();
+    return;
+  }
+
+  const m = state.merchant;
+  const body =
+    state.tab === "orders"
+      ? renderOrdersTab()
+      : state.tab === "menu"
+      ? renderMenuTab()
+      : state.tab === "wallet"
+      ? renderWalletTab()
+      : state.tab === "history"
+      ? renderHistoryTab()
+      : renderShopTab();
+
+  app.innerHTML = `
+    <div class="min-h-screen bg-slate-950 pb-24">
+      <header class="sticky top-0 z-30 border-b border-slate-800/80 bg-slate-950/95 px-3 py-2.5 backdrop-blur-md">
+        <div class="mx-auto flex max-w-xl items-center justify-between gap-2">
+          <div class="flex min-w-0 items-center gap-2.5">
+            <img src="/crwo-food-logo.png" class="h-9 w-9 shrink-0 rounded-xl border border-amber-400/40"/>
+            <div class="min-w-0">
+              <p class="truncate text-sm font-black text-white">${esc(m.shop_name)}</p>
+              <p class="truncate text-[10px] font-bold text-amber-300">${esc(m.city_village || "CRWO Food")}</p>
+            </div>
+          </div>
+          <div class="flex shrink-0 items-center gap-2">
+            <button id="btn-online-tog" type="button" class="rounded-full px-3.5 py-1.5 text-[11px] font-black shadow ${m.is_online ? "bg-emerald-500 text-slate-950" : "border border-slate-700 bg-slate-900 text-slate-300"}">${m.is_online ? "● ONLINE" : "○ OFFLINE"}</button>
+            <button id="btn-logout" type="button" class="rounded-xl border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-[11px] font-bold text-slate-300">↪</button>
+          </div>
+        </div>
+      </header>
+      <main class="mx-auto max-w-xl px-3 py-4">${body}</main>
+      <nav class="fixed bottom-0 inset-x-0 z-30 border-t border-slate-800 bg-slate-950/95 backdrop-blur-md">
+        <div class="mx-auto grid max-w-xl grid-cols-5 text-[10px] font-bold">
+          ${(
+            [
+              ["orders", "🔔", "Orders"],
+              ["menu", "🍽️", "Menu"],
+              ["wallet", "💰", "Wallet"],
+              ["history", "🕒", "History"],
+              ["shop", "🏪", "Shop"],
+            ] as const
+          )
+            .map(
+              ([id, icon, lbl]) =>
+                `<button type="button" data-tab="${id}" class="flex flex-col items-center gap-0.5 py-2.5 ${state.tab === id ? "text-amber-400" : "text-slate-400"}"><span class="text-base">${icon}</span><span>${lbl}</span></button>`
+            )
+            .join("")}
+        </div>
+      </nav>
+    </div>
+    ${renderSirenOverlay()}
+    ${toastHtml()}`;
+
+  bindMainEvents();
+}
+
+function toastHtml(): string {
+  return `<div id="food-toast" class="fixed bottom-20 left-1/2 z-[10000] -translate-x-1/2 rounded-full border border-amber-400/50 bg-slate-900 px-4 py-2 text-xs font-bold text-white shadow-xl transition-opacity ${state.toastMsg ? "" : "opacity-0 pointer-events-none"}">${esc(state.toastMsg)}</div>`;
+}
+
+function bindAuthEvents() {
+  document.querySelectorAll<HTMLElement>("[data-amode]").forEach((b) => {
+    b.onclick = () => {
+      state.authMode = (b.dataset.amode as "signin" | "signup") || "signin";
+      render();
+    };
+  });
+  document.getElementById("auth-form")?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    unlockSirenAudio();
+    const fd = new FormData(e.target as HTMLFormElement);
+    const email = String(fd.get("email") || "").trim();
+    const password = String(fd.get("password") || "");
+    state.authBusy = true;
+    render();
+    try {
+      if (state.authMode === "signin") {
+        const res = await sb.auth.signInWithPassword({ email, password });
+        if (res.error) throw res.error;
+        const pr = await sb.from("profiles").select("*").eq("id", res.data.user.id).maybeSingle();
+        state.profile = pr.data || { id: res.data.user.id, email };
+      } else {
+        const full_name = String(fd.get("full_name") || "").trim();
+        const phone = String(fd.get("phone") || "").trim();
+        const res = await sb.auth.signUp({ email, password, options: { data: { full_name, phone } } });
+        if (res.error) throw res.error;
+        if (res.data.user) {
+          await sb.from("profiles").upsert({ id: res.data.user.id, full_name, phone, email, role: "customer" });
+          state.profile = { id: res.data.user.id, full_name, phone, email, role: "customer" };
+        }
+      }
+      await loadAllData(false);
+      subscribeMerchantOrders();
+    } catch (err: any) {
+      toast(err?.message || "Authentication failed.");
+    } finally {
+      state.authBusy = false;
+      render();
+    }
+  });
+}
+
+function bindOnboardingEvents() {
+  document.getElementById("btn-logout")?.addEventListener("click", async () => {
+    stopOrderSiren();
+    await sb.auth.signOut();
+    state.profile = null;
+    state.merchant = null;
+    render();
+  });
+  document.getElementById("onboard-form")?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const fd = new FormData(e.target as HTMLFormElement);
+    state.busy = true;
+    render();
+    try {
+      const gps = await lockCurrentGps();
+      const payload = {
+        id: state.profile.id,
+        service_type: "food",
+        shop_name: String(fd.get("shop_name") || "").trim(),
+        phone: String(fd.get("phone") || "").trim(),
+        city_village: String(fd.get("city_village") || "").trim(),
+        full_address: String(fd.get("full_address") || "").trim(),
+        upi_id: String(fd.get("upi_id") || "").trim(),
+        shop_lat: gps?.lat || null,
+        shop_lng: gps?.lng || null,
+        is_online: false,
+        is_approved: false,
+      };
+      const ins = await sb.from("merchants").upsert(payload).select("*").single();
+      if (ins.error) throw ins.error;
+      state.merchant = ins.data;
+      subscribeMerchantOrders();
+      toast("Restaurant profile submitted!");
+    } catch (err: any) {
+      toast(err?.message || "Failed to save restaurant.");
+    } finally {
+      state.busy = false;
+      render();
+    }
+  });
+}
+
+function bindMainEvents() {
+  document.querySelectorAll<HTMLElement>("[data-tab]").forEach((b) => {
+    b.onclick = () => {
+      unlockSirenAudio();
+      state.tab = (b.dataset.tab as TabId) || "orders";
+      render();
+    };
+  });
+  document.getElementById("btn-logout")?.addEventListener("click", async () => {
+    stopOrderSiren();
+    await sb.auth.signOut();
+    state.profile = null;
+    state.merchant = null;
+    render();
+  });
+  document.getElementById("btn-online-tog")?.addEventListener("click", async () => {
+    unlockSirenAudio();
+    const next = !state.merchant.is_online;
+    state.merchant.is_online = next;
+    render();
+    const up = await sb.from("merchants").update({ is_online: next }).eq("id", state.merchant.id);
+    if (up.error) {
+      state.merchant.is_online = !next;
+      toast("Status update failed.");
+    } else {
+      toast(next ? "Kitchen is now ONLINE!" : "Kitchen is now OFFLINE.");
+    }
+    render();
+  });
+
+  // Siren overlay buttons
+  document.getElementById("siren-accept")?.addEventListener("click", async () => {
+    const o = state.sirenOrder;
+    stopOrderSiren();
+    state.sirenOrder = null;
+    if (o) {
+      await sb.from("commerce_orders").update({ status: "preparing", accepted_at: new Date().toISOString() }).eq("id", o.id);
+      toast("Order accepted! Start preparing.");
+      await loadAllData(false);
+    }
+    render();
+  });
+  document.getElementById("siren-reject")?.addEventListener("click", async () => {
+    const o = state.sirenOrder;
+    stopOrderSiren();
+    state.sirenOrder = null;
+    if (o) {
+      await sb.from("commerce_orders").update({ status: "cancelled", cancel_reason: "Rejected by restaurant", cancelled_by: "merchant" }).eq("id", o.id);
+      toast("Order rejected.");
+      await loadAllData(false);
+    }
+    render();
+  });
+
+  // Order action buttons
+  document.querySelectorAll<HTMLElement>("[data-oprep]").forEach((b) => {
+    b.onclick = async () => {
+      stopOrderSiren();
+      await sb.from("commerce_orders").update({ status: "preparing", accepted_at: new Date().toISOString() }).eq("id", b.dataset.oprep);
+      toast("Order moved to Preparing.");
+      await loadAllData(false);
+      render();
+    };
+  });
+  document.querySelectorAll<HTMLElement>("[data-oready]").forEach((b) => {
+    b.onclick = async () => {
+      await sb.from("commerce_orders").update({ status: "ready", marked_ready_at: new Date().toISOString() }).eq("id", b.dataset.oready);
+      toast("Order Ready — broadcasted to nearby CRWO Riders!");
+      await loadAllData(false);
+      render();
+    };
+  });
+  document.querySelectorAll<HTMLElement>("[data-ocanc]").forEach((b) => {
+    b.onclick = async () => {
+      if (!window.confirm("Reject this order?")) return;
+      stopOrderSiren();
+      await sb.from("commerce_orders").update({ status: "cancelled", cancel_reason: "Rejected by restaurant", cancelled_by: "merchant" }).eq("id", b.dataset.ocanc);
+      toast("Order cancelled.");
+      await loadAllData(false);
+      render();
+    };
+  });
+
+  // Menu CRUD
+  document.getElementById("dish-file")?.addEventListener("change", (e) => {
+    state.dishFile = (e.target as HTMLInputElement).files?.[0] || null;
+    const lbl = document.getElementById("dish-file-lbl");
+    if (lbl && state.dishFile) lbl.textContent = `✓ ${state.dishFile.name}`;
+  });
+  document.getElementById("dish-form")?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const fd = new FormData(e.target as HTMLFormElement);
+    state.busy = true;
+    render();
+    try {
+      let image_url: string | null = null;
+      if (state.dishFile) image_url = await uploadFoodImage(state.dishFile, "dishes");
+      const ins = await sb.from("merchant_items").insert({
+        merchant_id: state.merchant.id,
+        service_type: "food",
+        name: String(fd.get("name") || "").trim(),
+        price: Number(fd.get("price") || 0),
+        prep_time_min: Number(fd.get("prep_time_min") || 20),
+        is_veg: String(fd.get("is_veg")) === "true",
+        unit: String(fd.get("unit") || "1 plate").trim(),
+        is_published: true,
+        image_url,
+      });
+      if (ins.error) throw ins.error;
+      state.dishFile = null;
+      toast("Dish published live!");
+      await loadAllData(false);
+    } catch (err: any) {
+      toast(err?.message || "Failed to add dish.");
+    } finally {
+      state.busy = false;
+      render();
+    }
+  });
+  document.querySelectorAll<HTMLElement>("[data-dtog]").forEach((b) => {
+    b.onclick = async () => {
+      const pub = b.dataset.pub !== "1";
+      await sb.from("merchant_items").update({ is_published: pub }).eq("id", b.dataset.dtog);
+      await loadAllData(false);
+      render();
+    };
+  });
+  document.querySelectorAll<HTMLElement>("[data-ddel]").forEach((b) => {
+    b.onclick = async () => {
+      if (!window.confirm("Delete this dish?")) return;
+      await sb.from("merchant_items").delete().eq("id", b.dataset.ddel);
+      await loadAllData(false);
+      render();
+    };
+  });
+
+  // Shop Profile + Overlay/Siren controls
+  document.getElementById("btn-overlay-perm")?.addEventListener("click", () => {
+    requestOverlayPerm();
+    toast("Enable 'Display over other apps' for CRWO Food.");
+  });
+  document.getElementById("btn-test-siren")?.addEventListener("click", () => {
+    unlockSirenAudio();
+    startOrderSiren("TEST FOOD ORDER SIREN", "Loud siren & full-screen alert is working!", "test-siren", 4000);
+    toast("Playing loud siren test...");
+  });
+  document.getElementById("shop-img")?.addEventListener("change", (e) => {
+    state.shopImgFile = (e.target as HTMLInputElement).files?.[0] || null;
+    render();
+  });
+  document.getElementById("btn-gps-lock")?.addEventListener("click", async () => {
+    const gps = await lockCurrentGps();
+    if (gps) {
+      await sb.from("merchants").update({ shop_lat: gps.lat, shop_lng: gps.lng }).eq("id", state.merchant.id);
+      state.merchant.shop_lat = gps.lat;
+      state.merchant.shop_lng = gps.lng;
+      toast("Kitchen GPS locked!");
+    } else {
+      toast("Could not detect GPS.");
+    }
+    render();
+  });
+  document.getElementById("shop-form")?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const fd = new FormData(e.target as HTMLFormElement);
+    let shop_image_url = state.merchant.shop_image_url || null;
+    if (state.shopImgFile) {
+      const u = await uploadFoodImage(state.shopImgFile, "shops");
+      if (u) shop_image_url = u;
+    }
+    const patch = {
+      shop_name: String(fd.get("shop_name") || "").trim(),
+      city_village: String(fd.get("city_village") || "").trim(),
+      phone: String(fd.get("phone") || "").trim(),
+      upi_id: String(fd.get("upi_id") || "").trim(),
+      full_address: String(fd.get("full_address") || "").trim(),
+      shop_image_url,
+    };
+    const up = await sb.from("merchants").update(patch).eq("id", state.merchant.id);
+    if (up.error) toast("Save failed.");
+    else {
+      state.shopImgFile = null;
+      Object.assign(state.merchant, patch);
+      toast("Restaurant profile saved!");
+    }
+    render();
+  });
+}
+
+async function checkAppUpdate() {
+  await runUpdaterCheck({
+    sb,
+    appKey: "food" as any,
+    appLabel: "CRWO Food",
+    nativeVersion: APP_VERSION,
+    fallbackManifestUrl: VERSION_MANIFEST_URL,
+    accentClass: "amber",
+  });
+}
+
+async function boot() {
+  notifyUpdaterReady();
+  startNetworkGuard({
+    probeUrl: `${CONFIG.SUPABASE_URL}/auth/v1/health`,
+    accentClass: "amber",
+    appLabel: "CRWO Food",
+    onOnline: () => {
+      if (state.merchant) void loadAllData(true).then(render);
+    },
+  });
+  if (isNative) {
+    try {
+      await StatusBar.setStyle({ style: Style.Dark });
+      await StatusBar.setBackgroundColor({ color: "#020617" });
+      await LocalNotifications.requestPermissions();
+    } catch {}
+    CapApp.addListener("appStateChange", ({ isActive }) => {
+      if (isActive) {
+        void verifyInternetNow();
+        if (state.merchant) void loadAllData(true).then(render);
+      }
+    });
+  }
+  render();
+  try {
+    const s = await sb.auth.getSession();
+    if (s.data?.session?.user) {
+      const pr = await sb.from("profiles").select("*").eq("id", s.data.session.user.id).maybeSingle();
+      state.profile = pr.data || { id: s.data.session.user.id, email: s.data.session.user.email };
+      await loadAllData(false);
+      subscribeMerchantOrders();
+    }
+  } catch {}
+  state.authLoaded = true;
+  render();
+  void checkAppUpdate;
+}
+
+void boot();
