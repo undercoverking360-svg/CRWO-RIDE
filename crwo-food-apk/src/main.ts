@@ -32,7 +32,7 @@ const sb = createClient(CONFIG.SUPABASE_URL, CONFIG.SUPABASE_KEY, {
 });
 
 const isNative = Capacitor.isNativePlatform();
-type TabId = "orders" | "menu" | "wallet" | "history" | "shop" | "support" | "payments";
+type TabId = "orders" | "delivery" | "menu" | "wallet" | "history" | "shop" | "support" | "payments";
 
 const state = {
   theme: (localStorage.getItem("crwo_food_theme") === "light" ? "light" : "dark") as "dark" | "light",
@@ -48,6 +48,14 @@ const state = {
   partyMap: {} as Record<string, any>,
   sirenOrder: null as any | null,
   detailOrderId: "",
+  deliveryFilter: "all" as "all" | "paid" | "pending",
+  deliverySearch: "",
+  deliveryUtrMap: {} as Record<string, string>,
+  deliveryFileMap: {} as Record<string, File>,
+  deliveryPreviewMap: {} as Record<string, string>,
+  deliveryQrModalUri: "",
+  deliveryQrModalLabel: "",
+  deliveryBusyId: "",
   seenOrderIds: new Set<string>(),
   busy: false,
   dishFile: null as File | null,
@@ -191,20 +199,13 @@ function compressImage(file: File, maxDim = 900, quality = 0.78): Promise<Blob> 
 async function uploadFoodImage(file: File, folder: string): Promise<string | null> {
   try {
     const blob = await compressImage(file, 900, 0.78);
-    const path = `${folder}/${state.profile?.id || "shop"}/${Date.now()}.jpg`;
-    const up = await sb.storage.from("merchant-assets").upload(path, blob, {
+    const path = `${state.profile?.id || "shop"}/${folder}/${Date.now()}.jpg`;
+    const up = await sb.storage.from("food-images").upload(path, blob, {
       contentType: "image/jpeg",
       upsert: true,
     });
-    if (up.error) {
-      const up2 = await sb.storage.from("avatars").upload(path, blob, {
-        contentType: "image/jpeg",
-        upsert: true,
-      });
-      if (up2.error) throw up2.error;
-      return sb.storage.from("avatars").getPublicUrl(path).data.publicUrl;
-    }
-    return sb.storage.from("merchant-assets").getPublicUrl(path).data.publicUrl;
+    if (up.error) throw up.error;
+    return sb.storage.from("food-images").getPublicUrl(path).data.publicUrl;
   } catch (e: any) {
     toast(e?.message || "Image upload failed.");
     return null;
@@ -233,7 +234,7 @@ async function loadAllData(triggerSirenForNew = false) {
     )
   );
   if (uIds.length > 0) {
-    const pr = await sb.from("profiles").select("id, full_name, phone").in("id", uIds);
+    const pr = await sb.from("profiles").select("id, full_name, phone, upi_id, avatar_url").in("id", uIds);
     (pr.data || []).forEach((u: any) => {
       state.partyMap[u.id] = u;
     });
@@ -631,6 +632,205 @@ function renderHistoryTab(): string {
     </div>`;
 }
 
+function formatDateTime(iso?: string): string {
+  if (!iso) return "";
+  try {
+    const d = new Date(iso);
+    return d.toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" }) + ", " + d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  } catch {
+    return "";
+  }
+}
+
+function renderDeliveryTab(): string {
+  const deliveredAll = state.orders
+    .filter((o) => o.status === "delivered" || o.status === "completed")
+    .sort((a, b) => new Date(b.delivered_at || b.created_at).getTime() - new Date(a.delivered_at || a.created_at).getTime());
+
+  const isOrderPaid = (o: any) => o.payment_mode === "cod" || o.rider_pay_status === "paid";
+  const totalCount = deliveredAll.length;
+  const paidCount = deliveredAll.filter(isOrderPaid).length;
+  const pendingCount = deliveredAll.filter((o) => !isOrderPaid(o)).length;
+
+  const q = state.deliverySearch.trim().toLowerCase();
+  const rows = deliveredAll.filter((o) => {
+    const paid = isOrderPaid(o);
+    if (state.deliveryFilter === "paid" && !paid) return false;
+    if (state.deliveryFilter === "pending" && paid) return false;
+    if (!q) return true;
+    const rdr = o.rider_id ? state.partyMap[o.rider_id] : null;
+    const oCode = foodOrderCode(o);
+    const dtStr = formatDateTime(o.delivered_at || o.created_at);
+    const utrDisp = o.payment_mode === "cod" ? "COD" : String(o.rider_pay_utr || state.deliveryUtrMap[o.id] || "");
+    return (
+      String(rdr?.full_name || "").toLowerCase().includes(q) ||
+      oCode.toLowerCase().includes(q) ||
+      dtStr.toLowerCase().includes(q) ||
+      utrDisp.toLowerCase().includes(q)
+    );
+  });
+
+  return `
+    <div class="space-y-3">
+      <!-- 3 Header Counters: Total / Paid / Pending Delivery -->
+      <div class="grid grid-cols-3 gap-2 text-center">
+        <button type="button" data-delfilt="all" class="rounded-2xl border p-3 transition ${state.deliveryFilter === "all" ? "border-sky-400 bg-sky-500/20" : "border-slate-800 bg-slate-900"}">
+          <p class="font-mono text-2xl font-black text-sky-400">${totalCount}</p>
+          <p class="text-[10px] font-black uppercase text-sky-200">Total Delivery</p>
+        </button>
+        <button type="button" data-delfilt="paid" class="rounded-2xl border p-3 transition ${state.deliveryFilter === "paid" ? "border-emerald-400 bg-emerald-500/20" : "border-slate-800 bg-slate-900"}">
+          <p class="font-mono text-2xl font-black text-emerald-400">${paidCount}</p>
+          <p class="text-[10px] font-black uppercase text-emerald-200">Paid Delivery</p>
+        </button>
+        <button type="button" data-delfilt="pending" class="rounded-2xl border p-3 transition ${state.deliveryFilter === "pending" ? "border-amber-400 bg-amber-500/20" : "border-slate-800 bg-slate-900"}">
+          <p class="font-mono text-2xl font-black text-amber-400">${pendingCount}</p>
+          <p class="text-[10px] font-black uppercase text-amber-200">Pending Delivery</p>
+        </button>
+      </div>
+
+      <!-- Search Bar (Rider Name / Order ID / Date / UTR No) -->
+      <div class="flex items-center gap-2">
+        <input id="del-search" value="${esc(state.deliverySearch)}" placeholder="Search rider name, order ID, date, UTR..." class="min-w-0 flex-1 rounded-2xl border border-slate-700 bg-slate-900 px-3.5 py-2.5 text-xs text-white placeholder-slate-400"/>
+        ${state.deliverySearch ? `<button id="del-search-clr" type="button" class="shrink-0 rounded-xl border border-slate-700 bg-slate-900 px-3 py-2.5 text-xs font-bold text-slate-300">Clear</button>` : ""}
+      </div>
+
+      <!-- Scrollable Settlement Sheet -->
+      <div class="overflow-x-auto rounded-3xl border border-slate-800 bg-slate-900 shadow-xl">
+        <table class="min-w-[1060px] w-full text-left text-[11px] border-collapse">
+          <thead>
+            <tr class="border-b border-slate-800 bg-slate-950 text-[10px] font-black uppercase tracking-wider text-slate-400">
+              <th class="px-3 py-3">Sl</th>
+              <th class="px-3 py-3">Rider Name</th>
+              <th class="px-3 py-3">Order ID</th>
+              <th class="px-3 py-3">Order Payment</th>
+              <th class="px-3 py-3">Date</th>
+              <th class="px-3 py-3">Delivery Amt</th>
+              <th class="px-3 py-3">Status</th>
+              <th class="px-3 py-3">UPI Screenshot</th>
+              <th class="px-3 py-3">UTR No</th>
+              <th class="px-3 py-3">Pay Button</th>
+              <th class="px-3 py-3">QR Scanner</th>
+              <th class="px-3 py-3">Confirm</th>
+            </tr>
+          </thead>
+          <tbody class="divide-y divide-slate-800/80">
+            ${
+              rows.length === 0
+                ? `<tr><td colspan="12" class="px-4 py-10 text-center text-xs text-slate-400">No delivered orders found for this filter.</td></tr>`
+                : rows
+                    .map((o, idx) => {
+                      const rdr = o.rider_id ? state.partyMap[o.rider_id] : null;
+                      const oCode = foodOrderCode(o);
+                      const isCod = o.payment_mode === "cod";
+                      const isPaid = isOrderPaid(o);
+                      const delAmt = Number(o.delivery_fee || 0) + Number(o.pickup_fee || 0);
+                      const foodBill = Number(o.items_total || 0);
+                      const distKm = (Number(o.distance_km || 0) + Number(o.pickup_distance_km || 0)).toFixed(1);
+                      const rdrUpi = String(rdr?.upi_id || "").trim();
+                      const upiUri = rdrUpi
+                        ? `upi://pay?pa=${encodeURIComponent(rdrUpi)}&pn=${encodeURIComponent(rdr?.full_name || "Rider")}&am=${delAmt.toFixed(2)}&cu=INR&tn=${encodeURIComponent("CRWO " + oCode)}`
+                        : "";
+                      const qrSrc = upiUri
+                        ? `https://api.qrserver.com/v1/create-qr-code/?size=200x200&data=${encodeURIComponent(upiUri)}`
+                        : "";
+                      const utrVal = isCod ? "COD" : isPaid ? String(o.rider_pay_utr || "") : String(state.deliveryUtrMap[o.id] || "");
+                      const previewUrl = state.deliveryPreviewMap[o.id] || "";
+                      const busy = state.deliveryBusyId === o.id;
+                      return `
+                        <tr class="hover:bg-slate-800/40">
+                          <td class="px-3 py-3 font-mono font-bold text-slate-400">${idx + 1}</td>
+                          <td class="px-3 py-3">
+                            <p class="font-bold text-white whitespace-nowrap">${esc(rdr?.full_name || "Rider")}</p>
+                            ${rdr?.phone ? `<a href="tel:${esc(rdr.phone)}" class="text-[10px] text-sky-400 font-semibold">${esc(rdr.phone)}</a>` : ""}
+                          </td>
+                          <td class="px-3 py-3 font-mono font-black text-amber-300 whitespace-nowrap">${esc(oCode)}</td>
+                          <td class="px-3 py-3 whitespace-nowrap">
+                            <span class="font-mono font-bold text-white">₹${foodBill}</span>
+                            <span class="ml-1 rounded px-1.5 py-0.5 text-[9px] font-black ${isCod ? "bg-amber-400/20 text-amber-300" : "bg-sky-500/20 text-sky-300"}">${isCod ? "COD" : "ONLINE"}</span>
+                          </td>
+                          <td class="px-3 py-3 text-slate-300 whitespace-nowrap">${esc(formatDateTime(o.delivered_at || o.created_at))}</td>
+                          <td class="px-3 py-3 whitespace-nowrap">
+                            <span class="font-mono text-xs font-black text-emerald-400">₹${delAmt}</span>
+                            <span class="block text-[9px] text-slate-400">${distKm} km</span>
+                          </td>
+                          <td class="px-3 py-3 whitespace-nowrap">
+                            <span class="rounded-full px-2.5 py-1 text-[9px] font-black ${isPaid ? "bg-emerald-500/20 text-emerald-300" : "bg-red-500/20 text-red-300"}">${isPaid ? "PAID" : "UNPAID"}</span>
+                          </td>
+                          <td class="px-3 py-3 whitespace-nowrap">
+                            ${
+                              isCod
+                                ? `<span class="rounded-lg bg-slate-800 px-2 py-1 text-[10px] font-bold text-amber-300">COD</span>`
+                                : isPaid
+                                ? o.rider_pay_proof_url
+                                  ? `<a href="${esc(o.rider_pay_proof_url)}" target="_blank" class="inline-flex items-center gap-1 rounded-lg border border-sky-500/40 bg-sky-500/15 px-2 py-1 text-[10px] font-bold text-sky-300">View Img ↗</a>`
+                                  : `<span class="text-slate-500">Locked</span>`
+                                : `<label class="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-amber-400/40 bg-amber-500/10 px-2.5 py-1.5 text-[10px] font-bold text-amber-300">
+                                    ${previewUrl ? `<img src="${previewUrl}" class="h-5 w-5 rounded object-cover"/><span>Change</span>` : `<span>📷 Upload</span>`}
+                                    <input type="file" accept="image/*" data-delfile="${esc(o.id)}" class="hidden"/>
+                                  </label>`
+                            }
+                          </td>
+                          <td class="px-3 py-3 whitespace-nowrap">
+                            ${
+                              isPaid
+                                ? `<span class="font-mono font-black ${isCod ? "text-amber-300" : "text-emerald-300"}">${esc(utrVal || "-")}</span>`
+                                : `<input type="text" data-delutr="${esc(o.id)}" value="${esc(utrVal)}" placeholder="Auto / Enter 12d UTR" class="w-36 rounded-lg border border-slate-700 bg-slate-950 px-2 py-1.5 font-mono text-[10px] font-bold text-white"/>`
+                            }
+                          </td>
+                          <td class="px-3 py-3 whitespace-nowrap">
+                            ${
+                              isPaid
+                                ? `<span class="text-[10px] font-bold text-emerald-400">Done ✓</span>`
+                                : upiUri
+                                ? `<a href="${esc(upiUri)}" class="inline-block rounded-lg bg-sky-500 px-3 py-1.5 text-[10px] font-black text-slate-950">Pay ₹${delAmt}</a>`
+                                : `<span class="text-[10px] text-red-400">No Rider UPI</span>`
+                            }
+                          </td>
+                          <td class="px-3 py-3 whitespace-nowrap">
+                            ${
+                              isPaid
+                                ? `<span class="text-slate-600">—</span>`
+                                : qrSrc
+                                ? `<button type="button" data-delqr="${esc(upiUri)}" data-delqrlbl="${esc(oCode + " • ₹" + delAmt + " • " + (rdr?.full_name || "Rider"))}" class="inline-flex items-center gap-1 rounded-lg border border-emerald-500/40 bg-white p-1">
+                                    <img src="${qrSrc}" alt="QR" class="h-9 w-9 rounded"/>
+                                  </button>`
+                                : `<span class="text-slate-600">—</span>`
+                            }
+                          </td>
+                          <td class="px-3 py-3 whitespace-nowrap">
+                            ${
+                              isPaid
+                                ? `<span class="rounded-lg bg-emerald-500/15 px-2.5 py-1 text-[10px] font-black text-emerald-300">LOCKED ✓</span>`
+                                : `<button type="button" data-delconf="${esc(o.id)}" ${busy ? "disabled" : ""} class="rounded-lg bg-emerald-500 px-3 py-1.5 text-[10px] font-black text-slate-950 disabled:opacity-50">${busy ? "Saving..." : "Confirmed"}</button>`
+                            }
+                          </td>
+                        </tr>`;
+                    })
+                    .join("")
+            }
+          </tbody>
+        </table>
+      </div>
+
+      <p class="text-center text-[10px] text-slate-500">Scroll table left/right to view all 12 columns. Once confirmed or COD, entries are locked permanently.</p>
+
+      ${
+        state.deliveryQrModalUri
+          ? `<div class="fixed inset-0 z-[9998] flex items-center justify-center bg-slate-950/90 p-5 backdrop-blur-md">
+              <div class="w-full max-w-xs rounded-3xl border border-emerald-500/40 bg-slate-900 p-5 text-center space-y-3 shadow-2xl">
+                <p class="text-xs font-black text-emerald-300">${esc(state.deliveryQrModalLabel)}</p>
+                <div class="mx-auto inline-block rounded-2xl bg-white p-3">
+                  <img src="https://api.qrserver.com/v1/create-qr-code/?size=240x240&data=${encodeURIComponent(state.deliveryQrModalUri)}" class="h-52 w-52"/>
+                </div>
+                <a href="${esc(state.deliveryQrModalUri)}" class="block w-full rounded-xl bg-sky-500 py-2.5 text-xs font-black text-slate-950">Open UPI App</a>
+                <button id="del-qr-close" type="button" class="w-full rounded-xl border border-slate-700 py-2 text-xs font-bold text-slate-300">Close</button>
+              </div>
+            </div>`
+          : ""
+      }
+    </div>`;
+}
+
 function renderShopTab(): string {
   const m = state.merchant;
   return `
@@ -680,6 +880,8 @@ function render() {
   const body =
     state.tab === "orders"
       ? renderOrdersTab()
+      : state.tab === "delivery"
+      ? renderDeliveryTab()
       : state.tab === "menu"
       ? renderMenuTab()
       : state.tab === "wallet"
@@ -692,19 +894,20 @@ function render() {
 
   app.innerHTML = `
     <div class="min-h-screen ${state.theme === "light" ? "bg-slate-50 text-slate-900" : "bg-slate-950 text-slate-100"} pb-24">
-      <header class="safe-top sticky top-0 z-30 border-b ${state.theme === "light" ? "border-slate-200 bg-white/95" : "border-slate-800/80 bg-slate-950/95"} px-3 py-2.5 backdrop-blur-md">
-        <div class="mx-auto flex max-w-xl items-center justify-between gap-2">
-          <div class="flex min-w-0 items-center gap-2">
-            <img src="/crwo-food-logo.png" class="h-9 w-9 shrink-0 rounded-xl border border-amber-400/40 object-cover"/>
+      <header class="safe-top sticky top-0 z-30 border-b ${state.theme === "light" ? "border-slate-200 bg-white/95" : "border-slate-800/80 bg-slate-950/95"} px-2.5 py-2 backdrop-blur-md">
+        <div class="mx-auto flex max-w-xl items-center justify-between gap-1.5">
+          <div class="flex min-w-0 items-center gap-1.5">
+            <img src="/crwo-food-logo.png" class="h-8 w-8 shrink-0 rounded-xl border border-amber-400/40 object-cover"/>
             <div class="min-w-0">
-              <p class="truncate text-xs font-black ${state.theme === "light" ? "text-slate-900" : "text-white"}">CRWO <span class="text-amber-400">Food</span></p>
-              <p class="truncate text-[10px] font-bold text-emerald-400">${esc(m.shop_name)} · ${esc(m.city_village || "")}</p>
+              <p class="truncate text-[11px] font-black ${state.theme === "light" ? "text-slate-900" : "text-white"}">CRWO <span class="text-amber-400">Food</span></p>
+              <p class="truncate text-[9px] font-bold text-emerald-400">${esc(m.shop_name)}</p>
             </div>
           </div>
-          <div class="flex shrink-0 items-center gap-1.5">
-            <button id="btn-online-tog" type="button" class="rounded-full px-3 py-1.5 text-[10px] font-black shadow ${m.is_online ? "bg-emerald-500 text-slate-950" : "border border-slate-700 bg-slate-900 text-slate-300"}">${m.is_online ? "● ONLINE" : "○ OFFLINE"}</button>
-            <button id="btn-theme-tog" type="button" title="Toggle Theme" class="rounded-xl border ${state.theme === "light" ? "border-slate-300 bg-slate-100 text-slate-800" : "border-slate-700 bg-slate-900 text-amber-300"} px-2 py-1.5 text-xs">${state.theme === "light" ? "🌙" : "☀️"}</button>
-            <button id="btn-logout" type="button" title="Logout" class="rounded-xl border ${state.theme === "light" ? "border-slate-300 bg-slate-100 text-slate-700" : "border-slate-700 bg-slate-900 text-slate-300"} px-2 py-1.5 text-xs font-bold">↪</button>
+          <div class="flex shrink-0 items-center gap-1">
+            <button id="btn-delivery-hdr" type="button" class="rounded-full px-2.5 py-1.5 text-[10px] font-black shadow ${state.tab === "delivery" ? "bg-amber-400 text-slate-950" : "border border-amber-400/50 bg-amber-500/15 text-amber-300"}">Delivery</button>
+            <button id="btn-online-tog" type="button" class="rounded-full px-2.5 py-1.5 text-[10px] font-black shadow ${m.is_online ? "bg-emerald-500 text-slate-950" : "border border-slate-700 bg-slate-900 text-slate-300"}">${m.is_online ? "● ON" : "○ OFF"}</button>
+            <button id="btn-theme-tog" type="button" title="Toggle Theme" class="rounded-xl border ${state.theme === "light" ? "border-slate-300 bg-slate-100 text-slate-800" : "border-slate-700 bg-slate-900 text-amber-300"} px-1.5 py-1.5 text-[11px]">${state.theme === "light" ? "🌙" : "☀️"}</button>
+            <button id="btn-logout" type="button" title="Logout" class="rounded-xl border ${state.theme === "light" ? "border-slate-300 bg-slate-100 text-slate-700" : "border-slate-700 bg-slate-900 text-slate-300"} px-1.5 py-1.5 text-[11px] font-bold">↪</button>
           </div>
         </div>
       </header>
@@ -780,7 +983,7 @@ function render() {
               o.rider_id
                 ? (() => {
                     const rFee = Number(o.delivery_fee || 0) + Number(o.pickup_fee || 0);
-                    const isPaid = o.rider_pay_status === "paid";
+                    const isPaid = o.payment_mode === "cod" || o.rider_pay_status === "paid";
                     return `
                       <div class="rounded-3xl border ${isPaid ? "border-emerald-500/40" : "border-amber-500/40"} bg-slate-900 p-4 space-y-2.5 text-xs">
                         <div class="flex items-center justify-between">
@@ -933,6 +1136,129 @@ function bindMainEvents() {
       render();
     };
   });
+  document.getElementById("btn-delivery-hdr")?.addEventListener("click", () => {
+    unlockSirenAudio();
+    state.tab = state.tab === "delivery" ? "orders" : "delivery";
+    render();
+  });
+  document.querySelectorAll<HTMLElement>("[data-delfilt]").forEach((b) => {
+    b.onclick = () => {
+      state.deliveryFilter = (b.dataset.delfilt as "all" | "paid" | "pending") || "all";
+      render();
+    };
+  });
+  document.getElementById("del-search")?.addEventListener("input", (e) => {
+    const inp = e.target as HTMLInputElement;
+    state.deliverySearch = inp.value;
+    const pos = inp.selectionStart ?? inp.value.length;
+    render();
+    const ns = document.getElementById("del-search") as HTMLInputElement | null;
+    if (ns) {
+      ns.focus();
+      try { ns.setSelectionRange(pos, pos); } catch {}
+    }
+  });
+  document.getElementById("del-search-clr")?.addEventListener("click", () => {
+    state.deliverySearch = "";
+    render();
+  });
+  document.querySelectorAll<HTMLInputElement>("[data-delutr]").forEach((inp) => {
+    inp.oninput = () => {
+      const oid = inp.dataset.delutr || "";
+      if (oid) state.deliveryUtrMap[oid] = inp.value;
+    };
+  });
+  document.querySelectorAll<HTMLInputElement>("[data-delfile]").forEach((inp) => {
+    inp.onchange = async () => {
+      const oid = inp.dataset.delfile || "";
+      const file = inp.files?.[0] || null;
+      if (!oid || !file) return;
+      state.deliveryFileMap[oid] = file;
+      try {
+        if (state.deliveryPreviewMap[oid]) URL.revokeObjectURL(state.deliveryPreviewMap[oid]);
+        state.deliveryPreviewMap[oid] = URL.createObjectURL(file);
+      } catch {}
+      render();
+      toast("Scanning screenshot for 12-digit UTR...");
+      const utr = await autoDetectUtr12(file);
+      if (utr) {
+        state.deliveryUtrMap[oid] = utr;
+        toast(`UTR auto-detected: ${utr} ✓`);
+      } else {
+        toast("Could not detect UTR automatically — enter manually.");
+      }
+      render();
+    };
+  });
+  document.querySelectorAll<HTMLElement>("[data-delqr]").forEach((b) => {
+    b.onclick = () => {
+      state.deliveryQrModalUri = b.dataset.delqr || "";
+      state.deliveryQrModalLabel = b.dataset.delqrlbl || "";
+      render();
+    };
+  });
+  document.getElementById("del-qr-close")?.addEventListener("click", () => {
+    state.deliveryQrModalUri = "";
+    state.deliveryQrModalLabel = "";
+    render();
+  });
+  document.querySelectorAll<HTMLElement>("[data-delconf]").forEach((b) => {
+    b.onclick = async () => {
+      const oid = b.dataset.delconf || "";
+      if (!oid || state.deliveryBusyId) return;
+      const o = state.orders.find((x) => x.id === oid);
+      if (!o || o.payment_mode === "cod" || o.rider_pay_status === "paid") {
+        toast("Already paid & locked.");
+        return;
+      }
+      const utr = (state.deliveryUtrMap[oid] || "").trim();
+      if (!utr) {
+        toast("Upload payment screenshot or enter 12-digit UTR first.");
+        return;
+      }
+      state.deliveryBusyId = oid;
+      render();
+      try {
+        let proofUrl: string | null = null;
+        const file = state.deliveryFileMap[oid];
+        if (file) {
+          proofUrl = await uploadFoodImage(file, "rider-payouts");
+          if (!proofUrl) throw new Error("Screenshot upload failed. Please retry.");
+        }
+        const up = await sb
+          .from("commerce_orders")
+          .update({
+            rider_pay_status: "paid",
+            rider_pay_utr: utr,
+            rider_pay_proof_url: proofUrl,
+            rider_paid_at: new Date().toISOString(),
+            delivery_fee_paid: true,
+          })
+          .eq("id", oid)
+          .or("rider_pay_status.is.null,rider_pay_status.eq.pending")
+          .select("id")
+          .maybeSingle();
+        if (up.error) throw up.error;
+        if (!up.data) {
+          toast("This delivery payout was already locked.");
+        } else {
+          delete state.deliveryFileMap[oid];
+          delete state.deliveryUtrMap[oid];
+          if (state.deliveryPreviewMap[oid]) {
+            try { URL.revokeObjectURL(state.deliveryPreviewMap[oid]); } catch {}
+            delete state.deliveryPreviewMap[oid];
+          }
+          toast("Confirmed! Moved to Paid Delivery & sent to Rider.");
+        }
+        await loadAllData(false);
+      } catch (err: any) {
+        toast(err?.message || "Failed to confirm payment.");
+      } finally {
+        state.deliveryBusyId = "";
+        render();
+      }
+    };
+  });
   document.getElementById("btn-theme-tog")?.addEventListener("click", () => {
     state.theme = state.theme === "dark" ? "light" : "dark";
     applyTheme();
@@ -1019,6 +1345,7 @@ function bindMainEvents() {
     let proofUrl: string | null = null;
     if (state.riderPayProofFile) {
       proofUrl = await uploadFoodImage(state.riderPayProofFile, "rider-payouts");
+      if (!proofUrl) return;
     }
     const up = await sb
       .from("commerce_orders")
@@ -1029,9 +1356,16 @@ function bindMainEvents() {
         rider_paid_at: new Date().toISOString(),
         delivery_fee_paid: true,
       })
-      .eq("id", oid);
+      .eq("id", oid)
+      .or("rider_pay_status.is.null,rider_pay_status.eq.pending")
+      .select("id")
+      .maybeSingle();
     if (up.error) {
       toast(up.error.message);
+      return;
+    }
+    if (!up.data) {
+      toast("Already paid & locked.");
       return;
     }
     state.riderPayProofFile = null;

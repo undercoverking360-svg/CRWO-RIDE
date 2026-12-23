@@ -1998,6 +1998,9 @@ function bindEvents() {
     el.onclick = () => {
       state.tab = (el.dataset.tab as TabId) || "home";
       render();
+      if (state.tab === "wallet" && state.profile) {
+        void refreshRiderFood(sb, state.profile).then(render);
+      }
       if ((state.tab === "support" || state.tab === "payments") && state.profile) {
         void Promise.all([
           loadCaptainPaymentHistory(sb, state.profile.id),
