@@ -982,7 +982,7 @@ function bindMainEvents() {
 async function checkAppUpdate() {
   await runUpdaterCheck({
     sb,
-    appKey: "food" as any,
+    appKey: "food",
     appLabel: "CRWO Food",
     nativeVersion: APP_VERSION,
     fallbackManifestUrl: VERSION_MANIFEST_URL,
@@ -998,9 +998,11 @@ async function boot() {
     accentClass: "amber",
     appLabel: "CRWO Food",
     onOnline: () => {
+      void checkAppUpdate();
       if (state.merchant) void loadAllData(true).then(render);
     },
   });
+  void checkAppUpdate();
   if (isNative) {
     try {
       await StatusBar.setOverlaysWebView({ overlay: false }).catch(() => {});
@@ -1011,6 +1013,7 @@ async function boot() {
     CapApp.addListener("appStateChange", ({ isActive }) => {
       if (isActive) {
         void verifyInternetNow();
+        void checkAppUpdate();
         if (state.merchant) void loadAllData(true).then(render);
       }
     });
@@ -1038,7 +1041,6 @@ async function boot() {
   } catch {}
   state.authLoaded = true;
   render();
-  void checkAppUpdate;
 }
 
 void boot();

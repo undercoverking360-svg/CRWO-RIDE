@@ -3,7 +3,7 @@ import { CapacitorUpdater } from "@capgo/capacitor-updater";
 import type { RealtimeChannel, SupabaseClient } from "@supabase/supabase-js";
 
 export interface AppConfigRow {
-  app_key: "customer" | "rider";
+  app_key: "customer" | "rider" | "food";
   latest_version: string;
   min_supported_version: string;
   force_update: boolean;
@@ -52,7 +52,7 @@ function formatMb(mb?: number | null, bytes?: number | null): string {
 
 interface UpdaterOptions {
   sb: SupabaseClient;
-  appKey: "customer" | "rider";
+  appKey: "customer" | "rider" | "food";
   appLabel: string;
   nativeVersion: string;
   fallbackManifestUrl: string;
@@ -62,7 +62,7 @@ interface UpdaterOptions {
 let updateChannel: RealtimeChannel | null = null;
 let otaBusy = false;
 
-export function getEffectiveVersion(appKey: "customer" | "rider", nativeVersion: string): string {
+export function getEffectiveVersion(appKey: "customer" | "rider" | "food", nativeVersion: string): string {
   try {
     const otaVer = localStorage.getItem(`crwo_ota_version_${appKey}`);
     if (otaVer && compareSemver(otaVer, nativeVersion) > 0) {
