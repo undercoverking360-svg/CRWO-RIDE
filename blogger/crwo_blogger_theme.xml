@@ -1973,13 +1973,22 @@
     var flf = document.getElementById("f-login-form");
     if (flf) flf.onsubmit = async function (e) {
       e.preventDefault();
+      var liEmail = (document.getElementById("f-li-email").value || "").trim();
+      var liPass = document.getElementById("f-li-pass").value || "";
+      if (!liEmail || !liPass) { foodState.err = "Please enter Gmail and Password."; render(); return; }
       foodState.busy = true; foodState.err = ""; render();
-      var r = await sb.auth.signInWithPassword({ email: document.getElementById("f-li-email").value.trim(), password: document.getElementById("f-li-pass").value });
-      foodState.busy = false;
-      if (r.error || !r.data.user) { foodState.err = r.error ? r.error.message : "Login failed"; render(); return; }
-      var pr = await sb.from("profiles").select("*").eq("id", r.data.user.id).maybeSingle();
-      state.profile = pr.data || null; state.userEmail = r.data.user.email || "";
-      await loadFoodPortalData(); render();
+      try {
+        var r = await sb.auth.signInWithPassword({ email: liEmail, password: liPass });
+        if (r.error || !r.data.user) { foodState.err = r.error ? r.error.message : "Login failed"; return; }
+        var pr = await sb.from("profiles").select("*").eq("id", r.data.user.id).maybeSingle();
+        state.profile = pr.data || null; state.userEmail = r.data.user.email || liEmail;
+        await loadFoodPortalData();
+      } catch (err) {
+        foodState.err = (err && err.message) ? err.message : "Login error";
+      } finally {
+        foodState.busy = false;
+        render();
+      }
     };
     var frf = document.getElementById("f-reg-form");
     if (frf) frf.onsubmit = async function (e) {
@@ -1987,14 +1996,25 @@
       var lat = Number(document.getElementById("f-lat").value);
       var lng = Number(document.getElementById("f-lng").value);
       if (!isFinite(lat) || !isFinite(lng)) { foodState.err = "Detect exact GPS location first."; render(); return; }
+      var em = state.userEmail || (document.getElementById("f-email") ? document.getElementById("f-email").value.trim() : "");
+      var pw = document.getElementById("f-pass") ? document.getElementById("f-pass").value : "";
+      var nm = document.getElementById("f-name").value.trim();
+      var ph = document.getElementById("f-phone").value.trim();
+      var vShop = document.getElementById("f-shop").value.trim();
+      var vState = document.getElementById("f-state").value.trim();
+      var vDist = document.getElementById("f-dist").value.trim();
+      var vCity = document.getElementById("f-city").value.trim();
+      var vArea = document.getElementById("f-area").value.trim();
+      var vPin = document.getElementById("f-pin").value.trim();
+      var vUpi = document.getElementById("f-upi").value.trim();
+      var vGst = document.getElementById("f-gst").value.trim() || null;
+      var vFssai = document.getElementById("f-fssai").value.trim() || null;
+      var vPan = document.getElementById("f-pan").value.trim() || null;
+      var vAadhaar = document.getElementById("f-aadhaar").value.trim() || null;
       foodState.busy = true; foodState.err = ""; render();
       try {
         var uid = state.profile ? state.profile.id : "";
-        var em = state.userEmail || (document.getElementById("f-email") ? document.getElementById("f-email").value.trim() : "");
-        var nm = document.getElementById("f-name").value.trim();
-        var ph = document.getElementById("f-phone").value.trim();
         if (!uid) {
-          var pw = document.getElementById("f-pass").value;
           var suRes = await sb.auth.signUp({ email: em, password: pw, options: { data: { full_name: nm, phone: ph, role: "merchant" } } });
           if (suRes.error || !suRes.data.user) { foodState.err = suRes.error ? suRes.error.message : "Signup failed"; return; }
           uid = suRes.data.user.id;
@@ -2010,18 +2030,12 @@
         }
         var row = {
           id: uid, owner_name: nm, phone: ph, email: em,
-          shop_name: document.getElementById("f-shop").value.trim(),
+          shop_name: vShop,
           service_type: "food", shop_lat: lat, shop_lng: lng,
-          state: document.getElementById("f-state").value.trim(),
-          district: document.getElementById("f-dist").value.trim(),
-          city_village: document.getElementById("f-city").value.trim(),
-          area_locality: document.getElementById("f-area").value.trim(),
-          pin_code: document.getElementById("f-pin").value.trim(),
-          upi_id: document.getElementById("f-upi").value.trim(),
-          gstin: document.getElementById("f-gst").value.trim() || null,
-          fssai_fci_cert: document.getElementById("f-fssai").value.trim() || null,
-          pan_number: document.getElementById("f-pan").value.trim() || null,
-          aadhaar_number: document.getElementById("f-aadhaar").value.trim() || null
+          state: vState, district: vDist, city_village: vCity,
+          area_locality: vArea, pin_code: vPin, upi_id: vUpi,
+          gstin: vGst, fssai_fci_cert: vFssai,
+          pan_number: vPan, aadhaar_number: vAadhaar
         };
         if (shopImgUrl) row.shop_image_url = shopImgUrl;
         var mr = await sb.from("merchants").upsert(row);
