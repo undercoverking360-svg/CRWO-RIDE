@@ -676,7 +676,7 @@ function renderMenuTab(): string {
 }
 
 function settledByLabel(v?: string | null): string {
-  if (v === "company") return "Company (Auto)";
+  if (v === "company") return "CRWO (Company)";
   if (v === "customer") return "By Customer";
   if (v === "rider_hand_cash") return "By Rider (In-Hand Cash)";
   return "Pending";
@@ -721,12 +721,17 @@ function renderWalletTab(): string {
 
   let codUnpaidCount = 0;
   let companyPendingDue = 0;
+  let companyPaidTotal = 0;
   codAll.forEach((o) => {
     const cs = state.codSettlementMap[o.id];
-    const isPaid = cs ? cs.payment_status === "paid" : Boolean(o.cod_confirmed_by_merchant);
-    if (!isPaid && (o.status === "delivered" || o.status === "completed")) {
-      codUnpaidCount += 1;
-      companyPendingDue += Number(cs?.remaining_due ?? Math.max(0, Number(o.total_amount || 0) - Number(o.delivery_fee || 0) - Number(o.pickup_fee || 0)));
+    const rStatus = cs?.rest_payment_status || cs?.payment_status;
+    const isPaid = rStatus ? rStatus === "paid" : Boolean(o.cod_confirmed_by_merchant);
+    if (o.status === "delivered" || o.status === "completed") {
+      companyPaidTotal += Number(cs?.rest_paid_amount ?? 0);
+      if (!isPaid) {
+        codUnpaidCount += 1;
+        companyPendingDue += Number(cs?.rest_remaining_due ?? cs?.remaining_due ?? Math.max(0, Number(o.total_amount || 0) - Number(o.delivery_fee || 0) - Number(o.pickup_fee || 0)));
+      }
     }
   });
 
@@ -767,14 +772,14 @@ function renderWalletTab(): string {
                       const rdr = o.rider_id ? state.partyMap[o.rider_id] : null;
                       const oCode = foodOrderCode(o);
                       const isDelivered = o.status === "delivered" || o.status === "completed";
-                      const isPaid = cs ? cs.payment_status === "paid" : Boolean(o.cod_confirmed_by_merchant);
-                      const settledVia = cs?.settled_via || o.cod_collected_by || null;
-                      const utrDisp = cs?.utr_no || o.cod_utr_no || o.doorstep_utr || "—";
-                      const payDate = cs?.payment_date || o.cod_payment_date || null;
-                      const remDue = Number(cs?.remaining_due ?? 0);
+                      const isPaid = cs ? (cs.rest_payment_status || cs.payment_status) === "paid" : Boolean(o.cod_confirmed_by_merchant);
+                      const settledVia = cs?.rest_settled_via || cs?.settled_via || o.cod_collected_by || null;
+                      const utrDisp = cs?.rest_utr_no || cs?.utr_no || o.cod_utr_no || o.doorstep_utr || "—";
+                      const payDate = cs?.rest_payment_date || cs?.payment_date || o.cod_payment_date || null;
+                      const remDue = Number(cs?.rest_remaining_due ?? cs?.remaining_due ?? 0);
                       const foodBill = Number(o.items_total || 0);
                       const gstAmt = Number(o.gst_amount ?? Math.round(foodBill * 0.05));
-                      const proofUrl = resolveProofUrl(o.cod_proof_url || o.doorstep_proof_path);
+                      const proofUrl = resolveProofUrl(cs?.rest_proof_url || o.cod_proof_url || o.doorstep_proof_path);
                       const draft = state.codCollectedByDraft[o.id] || "";
                       const busy = state.codBusyId === o.id;
                       const particulars = (o.items_json || []).map((i: any) => `${esc(i.name)} ×${esc(i.qty)}`).join(", ") || "Food Order";
@@ -940,7 +945,7 @@ function renderWalletTab(): string {
         <div class="rounded-2xl border border-amber-500/35 bg-slate-900 p-3">
           <p class="text-[10px] font-bold uppercase text-amber-300">COD Orders (${codAll.length})</p>
           <p class="mt-0.5 font-mono text-xl font-black text-amber-300">₹${codTotalAmt.toFixed(0)}</p>
-          <p class="text-[9px] text-slate-400">Pending: ₹${companyPendingDue.toFixed(0)} (${codUnpaidCount})</p>
+          <p class="text-[9px] text-slate-400">Pending: ₹${companyPendingDue.toFixed(0)} (${codUnpaidCount}) · Paid: ₹${companyPaidTotal.toFixed(0)}</p>
         </div>
         <div class="rounded-2xl border border-emerald-500/35 bg-slate-900 p-3">
           <p class="text-[10px] font-bold uppercase text-emerald-300">Online Paid (${paidAll.length})</p>
@@ -976,7 +981,7 @@ function renderWalletTab(): string {
                   return `<div class="flex items-center justify-between gap-2 border-b border-slate-800 pb-2">
                     <div class="min-w-0">
                       <p class="truncate font-bold text-white">${esc(l.note || l.entry_type)}</p>
-                      <p class="text-[10px] text-slate-400">${esc(formatDateTime(l.created_at))}${l.utr_no ? ` • ${esc(l.utr_no)}` : ""}</p>
+                      <p class="text-[10px] text-slate-400">${esc(formatDateTime(l.created_at))}${l.utr_no ? ` • UTR: ${esc(l.utr_no)}` : ""}${l.proof_url ? ` • <button type="button" data-zoomproof="${esc(l.proof_url)}" data-zoomtitle="CRWO Company Payout Proof" data-zoomutr="${esc(l.utr_no || "")}" class="font-bold text-sky-400 underline">View UPI Photo</button>` : ""}</p>
                     </div>
                     <span class="shrink-0 font-mono font-black ${isAdd ? "text-amber-300" : "text-emerald-400"}">${isAdd ? "+" : "-"}₹${esc(l.amount)}</span>
                   </div>`;

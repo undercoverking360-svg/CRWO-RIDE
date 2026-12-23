@@ -131,9 +131,11 @@ export interface FloatingCashLedgerRow {
     | "delivery_auto_settle"
     | "overdue_delivery_deduct"
     | "admin_manual_clear"
-    | "merchant_direct_settle";
+    | "merchant_direct_settle"
+    | "company_merchant_payout";
   amount: number;
   utr_no?: string | null;
+  proof_url?: string | null;
   note?: string | null;
   due_at?: string | null;
   created_by?: string | null;
@@ -171,6 +173,13 @@ export interface FoodCodAutoscanRow {
   utr_no: string | null;
   cod_confirmed_by_merchant: boolean;
   cod_proof_url: string | null;
+  rest_paid_amount?: number;
+  rest_remaining_due?: number;
+  rest_payment_status?: "paid" | "unpaid" | "pending_delivery";
+  rest_settled_via?: "company" | "customer" | "rider_hand_cash" | null;
+  rest_utr_no?: string | null;
+  rest_proof_url?: string | null;
+  rest_payment_date?: string | null;
 }
 
 export const DEFAULT_FOOD_SETTINGS: FoodSettings = {

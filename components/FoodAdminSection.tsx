@@ -69,11 +69,13 @@ export default function FoodAdminSection({ adminId, onToast }: Props) {
   const [riderDropdownId, setRiderDropdownId] = useState("all");
   const [riderSearch, setRiderSearch] = useState("");
 
-  // Weekly manual clear form
+  // Weekly Company -> Restaurant Payout form (UTR + UPI Screenshot)
   const [clearMerchantId, setClearMerchantId] = useState("");
   const [clearRiderId, setClearRiderId] = useState("");
+  const [clearCompany, setClearCompany] = useState("CRWO");
   const [clearAmount, setClearAmount] = useState("");
   const [clearUtr, setClearUtr] = useState("");
+  const [clearProofFile, setClearProofFile] = useState<File | null>(null);
   const [clearBusy, setClearBusy] = useState(false);
   const [savingSettings, setSavingSettings] = useState(false);
 
@@ -127,17 +129,16 @@ export default function FoodAdminSection({ adminId, onToast }: Props) {
 
   const netDueByMerchant = useMemo(() => {
     const totals: Record<string, number> = {};
-    ledger.forEach((r) => {
-      const delta = r.entry_type === "cod_collected" ? Number(r.amount) : -Number(r.amount);
-      totals[r.merchant_id] = (totals[r.merchant_id] || 0) + delta;
+    autoscan.forEach((r) => {
+      if (r.merchant_id) totals[r.merchant_id] = (totals[r.merchant_id] || 0) + Number(r.rest_remaining_due ?? r.remaining_due ?? 0);
     });
     return totals;
-  }, [ledger]);
+  }, [autoscan]);
 
   const netDueByRider = useMemo(() => {
     const totals: Record<string, number> = {};
     ledger.forEach((r) => {
-      if (!r.rider_id) return;
+      if (!r.rider_id || r.entry_type === "company_merchant_payout") return;
       const delta = r.entry_type === "cod_collected" ? Number(r.amount) : -Number(r.amount);
       totals[r.rider_id] = (totals[r.rider_id] || 0) + delta;
     });
@@ -192,7 +193,7 @@ export default function FoodAdminSection({ adminId, onToast }: Props) {
     const q = restSearch.trim().toLowerCase();
     return autoscan.filter((r) => {
       if (restDropdownId !== "all" && r.merchant_id !== restDropdownId) return false;
-      if (restPendingOnly && !(r.payment_status === "unpaid" && Number(r.remaining_due || 0) > 0)) return false;
+      if (restPendingOnly && !((r.rest_payment_status || r.payment_status) === "unpaid" && Number(r.rest_remaining_due ?? r.remaining_due ?? 0) > 0)) return false;
       if (!q) return true;
       return (
         r.merchant_name.toLowerCase().includes(q) ||
@@ -329,29 +330,43 @@ export default function FoodAdminSection({ adminId, onToast }: Props) {
   const handleManualClear = async (e: React.FormEvent) => {
     e.preventDefault();
     const amt = Number(clearAmount);
+    const utr = clearUtr.trim();
     if (!clearMerchantId || !Number.isFinite(amt) || amt <= 0) {
       onToast("Select restaurant and enter valid paid amount.");
       return;
     }
+    if (!utr) {
+      onToast("UTR number is mandatory.");
+      return;
+    }
     setClearBusy(true);
     try {
-      const { error } = await supabase.from("food_floating_cash_ledger").insert({
-        merchant_id: clearMerchantId,
-        rider_id: clearRiderId || null,
-        entry_type: "admin_manual_clear",
-        amount: amt,
-        utr_no: clearUtr.trim() || null,
-        note: "Weekly manual clear by Admin",
-        created_by: adminId,
-      });
-      if (error) {
-        onToast(error.message);
-        return;
+      let proofUrl: string | null = null;
+      if (clearProofFile) {
+        const path = `admin-payouts/${clearMerchantId}-${Date.now()}.jpg`;
+        const up = await supabase.storage
+          .from("food-images")
+          .upload(path, clearProofFile, { contentType: clearProofFile.type || "image/jpeg", upsert: true });
+        if (up.error) throw up.error;
+        proofUrl = supabase.storage.from("food-images").getPublicUrl(path).data.publicUrl;
       }
+      const { data, error } = await supabase.rpc("admin_record_company_merchant_payment", {
+        p_merchant_id: clearMerchantId,
+        p_amount: amt,
+        p_utr_no: utr,
+        p_proof_url: proofUrl,
+        p_rider_id: clearRiderId || null,
+        p_company_name: clearCompany.trim() || "CRWO",
+      });
+      if (error) throw error;
+      const rem = Number((data as { remaining_restaurant_due?: number } | null)?.remaining_restaurant_due ?? 0);
       setClearAmount("");
       setClearUtr("");
-      onToast(`Cleared ₹${amt} COD due for ${merchantMap[clearMerchantId]?.shop_name || "Restaurant"}!`);
+      setClearProofFile(null);
+      onToast(`Paid ₹${amt} (UTR: ${utr}) to ${merchantMap[clearMerchantId]?.shop_name || "Restaurant"}! Remaining due: ₹${rem.toFixed(0)}`);
       await loadAll();
+    } catch (err: unknown) {
+      onToast(err instanceof Error ? err.message : "Failed to record company payout.");
     } finally {
       setClearBusy(false);
     }
@@ -868,13 +883,15 @@ export default function FoodAdminSection({ adminId, onToast }: Props) {
                   const badgeTxt =
                     row.entry_type === "cod_collected"
                       ? "COD Collected"
+                      : row.entry_type === "company_merchant_payout"
+                      ? "Company → Restaurant"
                       : row.entry_type === "merchant_direct_settle"
                       ? "Direct to Restaurant"
                       : row.entry_type === "delivery_auto_settle"
                       ? "Auto Delivery Settle"
                       : row.entry_type === "overdue_delivery_deduct"
                       ? "Overdue Deduct"
-                      : "Company Clear / Razorpay";
+                      : "Rider Clear / Razorpay";
                   return (
                     <tr key={row.id}>
                       <td className="px-3 py-2 font-mono text-slate-400">{idx + 1}</td>
@@ -906,6 +923,11 @@ export default function FoodAdminSection({ adminId, onToast }: Props) {
                       </td>
                       <td className="px-3 py-2 font-mono text-[11px] text-slate-300">
                         {row.utr_no || "—"}
+                        {row.proof_url && (
+                          <a href={row.proof_url} target="_blank" rel="noreferrer" className="ml-1.5 font-sans text-[10px] font-bold text-sky-400 underline">
+                            Proof ↗
+                          </a>
+                        )}
                       </td>
                       <td className="px-3 py-2 text-[11px] text-slate-400 max-w-[240px] truncate">
                         {row.note || "—"}
@@ -919,62 +941,95 @@ export default function FoodAdminSection({ adminId, onToast }: Props) {
         </div>
       </div>
 
-      {/* Admin Weekly Manual Clear Form */}
+      {/* Admin Weekly Company -> Restaurant Payout (UTR + UPI Screenshot) */}
       <form
         onSubmit={handleManualClear}
-        className="grid gap-2 rounded-2xl border border-emerald-500/30 bg-slate-950/70 p-4 sm:grid-cols-5"
+        className="space-y-3 rounded-2xl border-2 border-emerald-500/45 bg-slate-950/80 p-4"
       >
-        <div className="sm:col-span-5 text-xs font-black text-emerald-300">
-          Weekly Manual Clear — Company COD Settlement (Admin Terminal)
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <p className="text-sm font-black text-emerald-300">
+              Weekly Company → Restaurant Payout (UTR + UPI Screenshot)
+            </p>
+            <p className="text-[11px] text-slate-400">
+              Automatically subtracts from Restaurant COD Floating Cash (FIFO). When remaining hits ₹0, all COD orders auto-mark PAID with your UTR, UPI Photo &amp; Company Name.
+            </p>
+          </div>
+          {clearMerchantId && (
+            <span className="rounded-full bg-amber-500/20 px-3 py-1 font-mono text-[11px] font-black text-amber-300">
+              Due: ₹{Math.max(0, netDueByMerchant[clearMerchantId] || 0).toFixed(0)}
+              {Number(clearAmount) > 0 && ` → Rem: ₹${Math.max(0, (netDueByMerchant[clearMerchantId] || 0) - Number(clearAmount)).toFixed(0)}`}
+            </span>
+          )}
         </div>
-        <select
-          required
-          value={clearMerchantId}
-          onChange={(e) => setClearMerchantId(e.target.value)}
-          className="rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-white"
-        >
-          <option value="">Select Restaurant (A–Z)</option>
-          {merchants.map((m) => (
-            <option key={m.id} value={m.id}>
-              {m.shop_name} (Due ₹{Math.max(0, netDueByMerchant[m.id] || 0).toFixed(0)})
-            </option>
-          ))}
-        </select>
-        <select
-          value={clearRiderId}
-          onChange={(e) => setClearRiderId(e.target.value)}
-          className="rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-white"
-        >
-          <option value="">Select Rider</option>
-          {ridersList.map((r) => (
-            <option key={r.id} value={r.id}>
-              {r.full_name} ({r.phone})
-            </option>
-          ))}
-        </select>
-        <input
-          type="number"
-          min="1"
-          step="0.01"
-          required
-          value={clearAmount}
-          onChange={(e) => setClearAmount(e.target.value)}
-          placeholder="Paid Amount (₹)"
-          className="rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-white"
-        />
-        <input
-          value={clearUtr}
-          onChange={(e) => setClearUtr(e.target.value)}
-          placeholder="UTR / Ref No"
-          className="rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-white"
-        />
-        <button
-          type="submit"
-          disabled={clearBusy}
-          className="rounded-xl bg-emerald-500 py-2 text-xs font-black text-slate-950 disabled:opacity-60"
-        >
-          {clearBusy ? "Clearing..." : "Record Clear"}
-        </button>
+        <div className="grid gap-2.5 sm:grid-cols-3">
+          <select
+            required
+            value={clearMerchantId}
+            onChange={(e) => setClearMerchantId(e.target.value)}
+            className="rounded-xl border border-emerald-500/40 bg-slate-900 px-3 py-2.5 text-xs font-bold text-white"
+          >
+            <option value="">Select Restaurant (A–Z) *</option>
+            {merchants.map((m) => (
+              <option key={m.id} value={m.id}>
+                {m.shop_name} • {m.phone} (Due ₹{Math.max(0, netDueByMerchant[m.id] || 0).toFixed(0)})
+              </option>
+            ))}
+          </select>
+          <select
+            value={clearRiderId}
+            onChange={(e) => setClearRiderId(e.target.value)}
+            className="rounded-xl border border-slate-700 bg-slate-900 px-3 py-2.5 text-xs text-white"
+          >
+            <option value="">All Riders (Company → Restaurant Only)</option>
+            {ridersList.map((r) => (
+              <option key={r.id} value={r.id}>
+                {r.full_name} ({r.phone})
+              </option>
+            ))}
+          </select>
+          <input
+            value={clearCompany}
+            onChange={(e) => setClearCompany(e.target.value)}
+            placeholder="Company Name (e.g. CRWO)"
+            className="rounded-xl border border-slate-700 bg-slate-900 px-3 py-2.5 text-xs font-bold text-white"
+          />
+        </div>
+        <div className="grid gap-2.5 sm:grid-cols-4">
+          <input
+            type="number"
+            min="1"
+            step="0.01"
+            required
+            value={clearAmount}
+            onChange={(e) => setClearAmount(e.target.value)}
+            placeholder="Paid Amount (₹) *"
+            className="rounded-xl border border-emerald-500/40 bg-slate-900 px-3 py-2.5 font-mono text-xs font-bold text-white"
+          />
+          <input
+            required
+            value={clearUtr}
+            onChange={(e) => setClearUtr(e.target.value)}
+            placeholder="UTR No (Mandatory) *"
+            className="rounded-xl border border-emerald-500/40 bg-slate-900 px-3 py-2.5 font-mono text-xs font-bold text-white"
+          />
+          <label className="flex cursor-pointer items-center justify-center rounded-xl border border-sky-500/40 bg-sky-500/10 px-3 py-2 text-[11px] font-bold text-sky-300">
+            <span className="truncate">{clearProofFile ? `✓ ${clearProofFile.name}` : "Upload UPI Photo"}</span>
+            <input
+              type="file"
+              accept="image/*"
+              onChange={(e) => setClearProofFile(e.target.files?.[0] || null)}
+              className="hidden"
+            />
+          </label>
+          <button
+            type="submit"
+            disabled={clearBusy}
+            className="rounded-xl bg-emerald-500 py-2.5 text-xs font-black text-slate-950 disabled:opacity-60"
+          >
+            {clearBusy ? "Uploading & Saving..." : "Record Company Payment"}
+          </button>
+        </div>
       </form>
 
       {/* Registered Restaurants Approvals */}
