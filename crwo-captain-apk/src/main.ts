@@ -28,6 +28,12 @@ import {
 } from "./billingTabs";
 import { generateIdCardPdfBlob } from "./idCardPdf";
 import { clearFcmToken, registerFcmPush } from "./fcmPush";
+import {
+  bindRiderParcelEvents,
+  refreshRiderParcels,
+  renderRiderParcelSectionHtml,
+  riderParcelState,
+} from "./parcel";
 
 type VehicleType = "bike" | "auto" | "cab";
 type TabId = "home" | "wallet" | "history" | "profile" | "idcard" | "support" | "payments";
@@ -820,9 +826,12 @@ function homeHtml(): string {
       </div>
 
       ${
-        state.activeRide
+        riderParcelState.active
+          ? renderRiderParcelSectionHtml(p, state.gps)
+          : state.activeRide
           ? activeRideHtml()
           : `
+            ${renderRiderParcelSectionHtml(p, state.gps)}
             <div class="space-y-2.5">
               <div class="flex items-center justify-between px-1">
                 <h2 class="text-xs font-extrabold uppercase tracking-wider text-slate-400">Incoming Rides (${visibleIncoming.length})</h2>
@@ -1081,8 +1090,10 @@ function historyHtml(): string {
                   <div class="surface-card rounded-2xl border border-slate-800 bg-slate-900 p-3.5 space-y-2">
                     <div class="flex items-center justify-between">
                       <span class="rounded-full px-2 py-0.5 text-[10px] font-bold uppercase ${
-                        r.status === "completed" ? "bg-emerald-500/15 text-emerald-300" : "bg-red-500/15 text-red-300"
-                      }">${esc(r.status)}</span>
+                        r.vehicle_type === "PARCEL"
+                          ? r.status === "completed" ? "bg-amber-500/20 text-amber-300" : "bg-red-500/15 text-red-300"
+                          : r.status === "completed" ? "bg-emerald-500/15 text-emerald-300" : "bg-red-500/15 text-red-300"
+                      }">${esc(r.status)} · ${esc(r.vehicle_type || "RIDE")}</span>
                       <span class="text-sm font-black text-white">₹${esc(r.fare_amount)}</span>
                     </div>
                     <p class="text-xs text-slate-300 truncate">${esc(r.pickup_address)}</p>
@@ -1443,6 +1454,7 @@ function openQueryModal(rideId?: string) {
 }
 
 async function loadIncomingRides() {
+  if (state.profile) await refreshRiderParcels(sb, state.profile);
   if (!state.profile?.vehicle_type || !state.profile?.is_online || state.activeRide) {
     state.incomingRides = [];
     return;
@@ -1500,14 +1512,30 @@ async function loadIncomingRides() {
 
 async function loadHistory() {
   if (!state.profile) return;
-  const r = await sb
-    .from("rides")
-    .select("*")
-    .eq("rider_id", state.profile.id)
-    .in("status", ["completed", "cancelled"])
-    .order("created_at", { ascending: false })
-    .limit(100);
-  state.history = r.data || [];
+  const [r, pr] = await Promise.all([
+    sb
+      .from("rides")
+      .select("*")
+      .eq("rider_id", state.profile.id)
+      .in("status", ["completed", "cancelled"])
+      .order("created_at", { ascending: false })
+      .limit(100),
+    sb
+      .from("parcel_orders")
+      .select("*")
+      .eq("rider_id", state.profile.id)
+      .in("status", ["delivered", "cancelled"])
+      .order("created_at", { ascending: false })
+      .limit(100),
+  ]);
+  const pHist = (pr.data || []).map((x: any) => ({
+    ...x,
+    vehicle_type: "PARCEL",
+    status: x.status === "delivered" ? "completed" : x.status,
+  }));
+  state.history = [...(r.data || []), ...pHist].sort(
+    (a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
+  );
   const compIds = state.history.filter((x) => x.status === "completed").map((x) => x.id);
   let avg = 0;
   let cnt = 0;
@@ -1884,6 +1912,9 @@ function bindEvents() {
     render();
   });
 
+  if (state.profile && state.tab === "home") {
+    bindRiderParcelEvents(sb, state.profile, toast, render, stopIncomingBellRingtone);
+  }
   if (state.profile && (state.tab === "support" || state.tab === "payments")) {
     bindBillingTabEvents(
       sb,

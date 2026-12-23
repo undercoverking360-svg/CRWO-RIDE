@@ -315,7 +315,16 @@
     serviceMode: "ride",
     receiverName: "",
     receiverPhone: "",
-    parcelWeightKg: 5,
+    parcelWeightKg: 1,
+    goodsDescription: "",
+    goodsQty: 1,
+    activeParcel: null,
+    parcelOwner: null,
+    parcelIncoming: [],
+    parcelPickupOtpInput: "",
+    parcelDropOtpInput: "",
+    parcelDropVerified: false,
+    parcelChannel: null,
     parcelRateCards: {
       bike: { vehicle_type: "bike", base_fare: 20, per_km_rate: 8, per_kg_rate: 2, min_fare: 30 },
       auto: { vehicle_type: "auto", base_fare: 35, per_km_rate: 12, per_kg_rate: 3, min_fare: 50 },
@@ -330,14 +339,7 @@
     authLoaded: false,
     authMode: "signin",
     authBusy: false,
-    bookingBusy: false,
-    cancelling: false,
-    rideSessionSeq: 0,
-    ownerLiveSubId: null,
-    chatSubRideId: null,
-    lastCompletedTimerRideId: null,
-    rungRideIds: {},
-    rejectedIds: (function () { try { var r = JSON.parse(localStorage.getItem("crwo_rejected_ids") || "[]"); return Array.isArray(r) ? r.slice(-200) : []; } catch (e) { return []; } })(),
+    rejectedIds: [],
     adminSupport: [],
     pickup: null,
     editPickup: false,
@@ -377,7 +379,6 @@
     adminKyc: [],
     adminRides: [],
     adminPayments: [],
-    adminAppConfigs: [],
     tickerSetting: null,
     tickerEditLang: "all",
     gpsTimer: null,
@@ -409,29 +410,9 @@
     localStorage.setItem("crwo_theme", state.theme);
   }
   function clearChannels() {
-    state.rideSessionSeq += 1;
-    state.ownerLiveSubId = null;
-    state.chatSubRideId = null;
-    if (state.ridePollTimer) { clearInterval(state.ridePollTimer); state.ridePollTimer = null; }
-    if (state.capPollTimer) { clearInterval(state.capPollTimer); state.capPollTimer = null; }
     while (state.activeChannels.length) {
       try { sb.removeChannel(state.activeChannels.pop()); } catch (e) {}
     }
-  }
-  function persistRejectedId(rid) {
-    if (!rid) return;
-    if (state.rejectedIds.indexOf(rid) === -1) state.rejectedIds.push(rid);
-    if (state.rejectedIds.length > 200) state.rejectedIds = state.rejectedIds.slice(-200);
-    try { localStorage.setItem("crwo_rejected_ids", JSON.stringify(state.rejectedIds)); } catch (e) {}
-  }
-  function matchesServiceMode(ir, prof) {
-    if (!prof) return true;
-    var st = String(ir.service_type || "ride").toLowerCase();
-    if (st === "parcel" && prof.mode_parcel === false) return false;
-    if (st === "food" && prof.mode_food === false) return false;
-    if (st === "grocery" && prof.mode_grocery === false) return false;
-    if ((st === "ride" || !ir.service_type) && prof.mode_ride === false) return false;
-    return true;
   }
   function go(path) {
     if (location.hash !== "#" + path) location.hash = "#" + path;
@@ -1013,6 +994,9 @@
     if (!state.authLoaded) return '<div class="py-24 text-center txt-sub text-sm text-slate-400">Loading...</div>';
     if (!state.profile) return '<div class="mx-auto max-w-xl px-4 py-10">' + authFormHtml("customer", false, "CRWO Ride Login", "0% Commission • Direct Cash or UPI • Fair Fares") + '</div>';
 
+    if (state.activeParcel) {
+      return parcelCustomerActiveView();
+    }
     if (state.activeRide) {
       var r = state.activeRide, own = state.assignedOwner;
       var steps = ["searching", "accepted", "arrived", "started", "completed"];
@@ -1030,16 +1014,14 @@
               return '<div class="text-center"><div class="h-2 rounded-full ' + (i <= idx ? 'bg-emerald-400' : 'bg-slate-800') + '"></div><p class="mt-1 text-[9px] uppercase ' + (i <= idx ? 'txt-em text-emerald-400 font-bold' : 'text-slate-500') + '">' + s + '</p></div>';
             }).join("") + '</div>' +
             (function () {
-              var oLat = own && (own.current_lat != null ? own.current_lat : own.last_lat);
-              var oLng = own && (own.current_lng != null ? own.current_lng : own.last_lng);
-              if (!own || oLat == null || oLng == null) return '';
+              if (!own || !own.last_lat || !own.last_lng) return '';
               if (r.status === "accepted" || r.status === "arrived") {
-                var eP = crwoEta(oLat, oLng, r.pickup_lat, r.pickup_lng, r.vehicle_type);
+                var eP = crwoEta(own.last_lat, own.last_lng, r.pickup_lat, r.pickup_lng, r.vehicle_type);
                 return eP ? '<div class="mt-3 flex items-center justify-between rounded-2xl border border-sky-500/35 bg-sky-500/10 px-3.5 py-2.5 text-xs"><span class="font-bold text-sky-300">🕒 Rider ~' + eP.min + ' min mein pahuchega</span><span class="font-mono font-black text-white">' + eP.km + ' km away</span></div>' : '';
               }
               if (r.status === "started") {
-                var eDr = crwoEta(r.pickup_lat, r.pickup_lng, oLat, oLng, r.vehicle_type);
-                var eDp = crwoEta(oLat, oLng, r.drop_lat, r.drop_lng, r.vehicle_type);
+                var eDr = crwoEta(r.pickup_lat, r.pickup_lng, own.last_lat, own.last_lng, r.vehicle_type);
+                var eDp = crwoEta(own.last_lat, own.last_lng, r.drop_lat, r.drop_lng, r.vehicle_type);
                 return '<div class="mt-3 flex items-center justify-between rounded-2xl border border-emerald-500/35 bg-emerald-500/10 px-3.5 py-2.5 text-xs"><span class="font-bold text-emerald-300">📍 Driven: ' + (eDr ? eDr.km : 0) + ' km</span><span class="font-mono font-black text-white">Drop ~' + (eDp ? eDp.min : 1) + ' min (' + (eDp ? eDp.km : 0) + ' km)</span></div>';
               }
               return '';
@@ -1050,8 +1032,8 @@
           '<div id="free-map" class="h-60 w-full cursor-crosshair overflow-hidden rounded-2xl border border-emerald-500/20 bg-slate-900"></div>' +
         '</div>' +
           (own ? '<div class="surface-card rounded-3xl border border-slate-800 bg-slate-900 p-4 space-y-3">' +
-            '<div class="flex items-center justify-between gap-3"><div class="flex min-w-0 items-center gap-3">' + (own.avatar_url ? '<img src="' + esc(own.avatar_url) + '" alt="' + esc(own.full_name || "Captain") + '" class="h-14 w-14 shrink-0 rounded-2xl border-2 border-emerald-500/40 object-cover shadow-md"/>' : '<div class="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl border-2 border-emerald-500/30 bg-emerald-500/15 text-lg font-black text-emerald-300">' + esc((own.full_name || "C").trim().charAt(0).toUpperCase()) + '</div>') + '<div class="min-w-0"><p class="txt-em text-[10px] font-bold uppercase tracking-wider text-emerald-400">Vehicle Owner</p><h3 class="txt-main truncate text-lg font-bold leading-tight text-white">' + esc(own.full_name) + '</h3><p class="txt-sub truncate text-xs text-slate-400">' + esc(own.vehicle_number || "") + '</p></div></div>' +
-            '<div class="flex shrink-0 flex-col items-end gap-1.5"><button id="btn-fav" type="button" class="whitespace-nowrap rounded-xl border border-pink-500/40 bg-pink-500/10 px-3 py-1.5 text-xs font-bold text-pink-300">' + (state.isFavorite ? "♥ Favorite" : "Save Owner") + '</button>' + (state.ownerStats ? '<p class="inline-flex items-center gap-1 whitespace-nowrap rounded-full border border-amber-500/30 bg-amber-500/10 px-2.5 py-0.5 text-[10px] font-bold text-amber-300">★ ' + (state.ownerStats.count > 0 ? state.ownerStats.avg.toFixed(1) + ' (' + state.ownerStats.count + ')' : 'New') + ' · ' + state.ownerStats.completed + ' Rides</p>' : '') + '</div></div>' +
+            '<div class="flex items-start justify-between"><div><p class="txt-em text-[10px] font-bold uppercase text-emerald-400">Vehicle Owner</p><h3 class="txt-main text-lg font-bold text-white">' + esc(own.full_name) + '</h3><p class="txt-sub text-xs text-slate-400">' + esc(own.vehicle_number || "") + '</p>' + (state.ownerStats ? '<p class="mt-1 inline-flex items-center gap-1 rounded-full border border-amber-500/30 bg-amber-500/10 px-2.5 py-0.5 text-[10px] font-bold text-amber-300">★ ' + (state.ownerStats.count > 0 ? state.ownerStats.avg.toFixed(1) + ' (' + state.ownerStats.count + ')' : 'New') + ' · ' + state.ownerStats.completed + ' Completed Rides</p>' : '') + '</div>' +
+            '<button id="btn-fav" type="button" class="rounded-xl border border-pink-500/40 px-3 py-1.5 text-xs font-bold text-pink-400">' + (state.isFavorite ? "♥ Favorite" : "♡ Save Owner") + '</button></div>' +
             '<div class="grid gap-2 sm:grid-cols-2">' +
               (own.phone ? '<a href="tel:' + esc(own.phone) + '" class="rounded-xl border border-emerald-500/30 bg-emerald-500/10 py-2.5 text-center text-xs font-bold text-emerald-400">📞 Call ' + esc(own.phone) + '</a>' : '') +
               (own.upi_id ? '<button id="btn-copy-upi" data-upi="' + esc(own.upi_id) + '" type="button" class="surface-base rounded-xl border border-slate-700 bg-slate-950 py-2.5 text-xs font-semibold text-white">Copy ' + esc(own.upi_id) + '</button>' : '') +
@@ -1152,11 +1134,17 @@
         '</div>' +
         (state.serviceMode === "parcel"
           ? '<div class="surface-card rounded-3xl border border-amber-500/35 bg-slate-900 p-4 space-y-2.5">' +
-              '<p class="text-[11px] font-black uppercase tracking-wider text-amber-300">📦 Drop Customer / Receiver Details</p>' +
+              '<p class="text-[11px] font-black uppercase tracking-wider text-amber-300">📦 Drop Customer &amp; Goods Details (Mandatory)</p>' +
+              '<div class="grid gap-2 sm:grid-cols-2">' +
+                '<input id="inp-rcv-name" value="' + esc(state.receiverName || "") + '" placeholder="Drop Customer / Receiver Name *" class="rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white"/>' +
+                '<input id="inp-rcv-phone" type="tel" value="' + esc(state.receiverPhone || "") + '" placeholder="Receiver Phone No *" class="rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white"/>' +
+              '</div>' +
               '<div class="grid gap-2 sm:grid-cols-3">' +
-                '<input id="inp-rcv-name" value="' + esc(state.receiverName || "") + '" placeholder="Receiver Name" class="rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white"/>' +
-                '<input id="inp-rcv-phone" type="tel" value="' + esc(state.receiverPhone || "") + '" placeholder="Receiver Phone No" class="rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white"/>' +
-                '<input id="inp-rcv-wt" type="number" min="0" value="' + esc(state.parcelWeightKg || 0) + '" placeholder="Weight (kg)" class="rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs font-mono text-white"/>' +
+                '<input id="inp-gdesc" value="' + esc(state.goodsDescription || "") + '" placeholder="Goods Description (e.g. 20kg rice bag) *" class="sm:col-span-2 rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white"/>' +
+                '<div class="grid grid-cols-2 gap-1.5">' +
+                  '<input id="inp-gqty" type="number" min="1" value="' + esc(state.goodsQty || 1) + '" placeholder="Qty" class="rounded-xl border border-slate-700 bg-slate-950 px-2 py-2 text-xs font-mono text-white"/>' +
+                  '<input id="inp-rcv-wt" type="number" min="0.5" step="0.5" value="' + esc(state.parcelWeightKg || 1) + '" placeholder="kg" class="rounded-xl border border-slate-700 bg-slate-950 px-2 py-2 text-xs font-mono text-white"/>' +
+                '</div>' +
               '</div>' +
             '</div>'
           : '') +
@@ -1175,8 +1163,8 @@
               '<p class="txt-em text-lg font-black text-emerald-400">' + (price !== null ? '₹' + price : 'Min ₹' + c.min_fare) + '</p></button>';
           }).join("") +
         '</div>' +
-        '<button id="btn-book" type="button" ' + (!state.pickup || !state.drop || !state.routeInfo || state.bookingBusy ? 'disabled="disabled"' : '') + ' class="w-full rounded-2xl bg-emerald-500 py-4 text-sm font-black text-slate-950 disabled:opacity-50">' +
-          (state.bookingBusy ? 'Booking...' : (state.routeInfo ? (state.serviceMode === "parcel" ? 'Book Parcel (' + esc(state.selectedVehicle.toUpperCase()) + ')' : 'Book ' + esc(t[state.selectedVehicle] || state.selectedVehicle)) + ' (₹0 Comm.)' : 'Select Pickup & Drop Locations')) +
+        '<button id="btn-book" type="button" ' + (!state.pickup || !state.drop || !state.routeInfo || (state.serviceMode === "parcel" && (!String(state.receiverName || "").trim() || !String(state.receiverPhone || "").trim() || !String(state.goodsDescription || "").trim() || Number(state.goodsQty || 0) < 1 || Number(state.parcelWeightKg || 0) <= 0)) ? 'disabled="disabled"' : '') + ' class="w-full rounded-2xl bg-emerald-500 py-4 text-sm font-black text-slate-950 disabled:opacity-50">' +
+          (state.routeInfo ? (state.serviceMode === "parcel" ? 'Book Parcel (' + esc(state.selectedVehicle.toUpperCase()) + ')' : 'Book ' + esc(t[state.selectedVehicle] || state.selectedVehicle)) + ' (₹0 Comm.)' : 'Select Pickup & Drop Locations') +
         '</button>' +
       '</div>'
     );
@@ -1288,7 +1276,9 @@
     }
 
     var rideBlock = "";
-    if (state.activeRide) {
+    if (state.activeParcel) {
+      rideBlock = parcelRiderActiveView(p);
+    } else if (state.activeRide) {
       var ar = state.activeRide;
       rideBlock =
         '<div class="surface-card rounded-3xl border border-emerald-500/35 bg-slate-900 p-5 space-y-3">' +
@@ -1317,7 +1307,7 @@
       var maxWaveKm = function (ts) { var s = (nowW - new Date(ts).getTime()) / 1000; return (!isFinite(s) || s < 15) ? 1.5 : (s < 30 ? 3.0 : 5.0); };
       var visRides = (cLat != null && cLng != null)
         ? state.incomingRides
-            .filter(function (ir) { return state.rejectedIds.indexOf(ir.id) === -1 && matchesServiceMode(ir, p); })
+            .filter(function (ir) { return state.rejectedIds.indexOf(ir.id) === -1; })
             .map(function (ir) { return { ir: ir, pAway: haversineKm(cLat, cLng, ir.pickup_lat, ir.pickup_lng) }; })
             .filter(function (x) { return x.pAway <= maxWaveKm(x.ir.created_at); })
             .sort(function (a, b) { return a.pAway - b.pAway; })
@@ -1329,17 +1319,15 @@
           (visRides.length === 0 ? '<div class="surface-card rounded-2xl border border-emerald-500/20 p-6 text-center text-xs txt-sub text-slate-400">No rides within 5 km right now. Waiting for nearby requests...</div>' :
             visRides.map(function (item) {
               var ir = item.ir, pAway = item.pAway;
-              var isPar = String(ir.service_type || "").toLowerCase() === "parcel";
-              return '<div class="surface-card rounded-2xl border ' + (isPar ? 'border-amber-500/45' : 'border-emerald-500/35') + ' bg-slate-900 p-4 space-y-2">' +
+              return '<div class="surface-card rounded-2xl border border-emerald-500/35 bg-slate-900 p-4 space-y-2">' +
                 '<div class="flex flex-wrap items-center gap-1.5">' +
-                  (isPar ? '<span class="rounded-full border border-amber-500/40 bg-amber-500/15 px-2.5 py-0.5 text-[10px] font-black uppercase text-amber-300">📦 PARCEL</span>' : '') +
                   '<span class="rounded-full border border-sky-500/30 bg-sky-500/15 px-2.5 py-0.5 text-[10px] font-bold text-sky-300">📍 Pickup: ' + pAway + ' km away</span>' +
                   '<span class="rounded-full bg-emerald-500/15 px-2.5 py-0.5 text-[10px] font-bold text-emerald-300">🏁 Drop Trip: ' + esc(ir.distance_km) + ' km · ₹0 Comm.</span>' +
                 '</div>' +
                 '<p class="txt-em text-xl font-black text-emerald-400">₹' + esc(ir.fare_amount) + '</p>' +
                 '<p class="txt-sub text-xs text-slate-300">● ' + esc(ir.pickup_address) + '</p><p class="txt-main text-xs font-semibold text-white">● ' + esc(ir.drop_address) + '</p>' +
                 '<div class="grid grid-cols-3 gap-2"><button data-reject="' + esc(ir.id) + '" type="button" class="rounded-xl border border-red-500/35 bg-red-500/10 py-3 text-xs font-bold text-red-300">Reject</button><button data-accept="' + esc(ir.id) + '" type="button" class="col-span-2 rounded-xl bg-emerald-500 py-3 text-xs font-black text-slate-950">Accept Ride</button></div></div>';
-            }).join("")))) + '</div>';
+            }).join("")))) + parcelRiderSectionHtml() + '</div>';
     }
 
     var capTabs = '<div class="grid grid-cols-4 gap-1 rounded-2xl border border-slate-800 bg-slate-900/90 p-1 sm:grid-cols-7">' +
@@ -1391,23 +1379,13 @@
             (state.capHistory.length === 0 ? '<p class="py-8 text-center text-xs txt-sub text-slate-500">No rides yet.</p>' :
               state.capHistory.map(function (hr) {
                 var isD = hr.status === "completed";
+                var isP = Boolean(hr._isParcel) || String(hr.vehicle_type || "").toUpperCase() === "PARCEL";
+                var vTag = isP ? "PARCEL" : String(hr.vehicle_type || "RIDE").toUpperCase();
                 return '<div class="surface-base rounded-2xl border border-slate-800 bg-slate-950 p-3.5 space-y-1.5">' +
-                  '<div class="flex items-center justify-between"><span class="rounded-full px-2 py-0.5 text-[10px] font-bold uppercase ' + (isD ? 'bg-emerald-500/15 text-emerald-300' : 'bg-red-500/15 text-red-300') + '">' + esc(hr.status) + '</span><span class="txt-em font-mono text-sm font-black text-emerald-400">+₹' + esc(hr.fare_amount) + ' <span class="text-[10px] text-slate-500">(₹0 Comm.)</span></span></div>' +
+                  '<div class="flex items-center justify-between"><span class="rounded-full px-2 py-0.5 text-[10px] font-bold uppercase ' + (isP ? (isD ? 'bg-amber-500/20 text-amber-300' : 'bg-red-500/15 text-red-300') : (isD ? 'bg-emerald-500/15 text-emerald-300' : 'bg-red-500/15 text-red-300')) + '">' + esc(hr.status) + ' · ' + esc(vTag) + '</span><span class="txt-em font-mono text-sm font-black text-emerald-400">+₹' + esc(hr.fare_amount) + ' <span class="text-[10px] text-slate-500">(₹0 Comm.)</span></span></div>' +
                   '<p class="txt-sub text-xs text-slate-400 truncate">● ' + esc(hr.pickup_address) + '</p>' +
                   '<p class="txt-main text-xs text-white truncate">● ' + esc(hr.drop_address) + '</p>' +
-                  ((hr.actual_distance_km > 0 && hr.distance_km > 0 && Number(hr.actual_distance_km) < Number(hr.distance_km) - 0.2) || (hr.original_fare_amount > 0 && Number(hr.original_fare_amount) > Number(hr.fare_amount || 0) + 0.5)
-                    ? (function () {
-                        var bK = Number(hr.distance_km || 0), aK = Number(hr.actual_distance_km || 0), sK = aK > 0 ? aK : bK;
-                        var fF = Number(hr.fare_amount || 0), oF = Number(hr.original_fare_amount || 0), sv = oF > fF ? Math.round((oF - fF) * 100) / 100 : 0;
-                        var pct = bK > 0 ? Math.min(100, Math.max(5, Math.round((sK / bK) * 100))) : 100;
-                        return '<div class="mt-2 rounded-2xl border border-amber-400/40 bg-gradient-to-r from-amber-500/15 via-emerald-500/15 to-sky-500/15 p-3 space-y-2">' +
-                          '<div class="flex flex-wrap items-center justify-between gap-2"><span class="rounded-full bg-amber-400/20 px-2.5 py-0.5 text-[10px] font-black uppercase text-amber-300">⚡ Early End · Fare Recalculated</span>' + (sv > 0 ? '<span class="rounded-full bg-emerald-500/25 px-2.5 py-0.5 text-[10px] font-black text-emerald-200">Saved ₹' + sv + '</span>' : '') + '</div>' +
-                          '<div class="flex items-end justify-between gap-3"><div><p class="text-[10px] font-bold uppercase text-slate-300">Final Fare</p><p class="font-mono text-xl font-black leading-tight text-emerald-300">₹' + fF.toFixed(0) + (oF > fF ? ' <span class="ml-1 text-xs font-semibold text-slate-400 line-through">₹' + oF.toFixed(0) + '</span>' : '') + '</p></div><div class="text-right"><p class="text-[10px] font-bold uppercase text-sky-300">Distance Driven</p><p class="font-mono text-sm font-black text-white">' + sK.toFixed(1) + ' <span class="text-[11px] font-semibold text-slate-400">/ ' + bK.toFixed(1) + ' km</span></p></div></div>' +
-                          '<div class="space-y-1"><div class="h-2 w-full overflow-hidden rounded-full bg-slate-900/90"><div class="h-full rounded-full bg-gradient-to-r from-amber-400 via-emerald-400 to-sky-400" style="width:' + pct + '%"></div></div><p class="text-[10px] font-semibold text-slate-300">' + pct + '% of booked route completed</p></div>' +
-                        '</div>';
-                      })()
-                    : '') +
-                  '<div class="flex items-center justify-between pt-2 border-t border-slate-800/80 text-[11px] txt-sub text-slate-400"><span>' + fmtDate(hr.created_at) + ' · Total: ' + Number(hr.actual_distance_km > 0 ? hr.actual_distance_km : hr.distance_km || 0).toFixed(1) + ' km' + (hr.actual_distance_km > 0 && Math.abs(Number(hr.actual_distance_km) - Number(hr.distance_km || 0)) > 0.2 ? ' (booked ' + Number(hr.distance_km || 0).toFixed(1) + ' km)' : '') + '</span><button type="button" data-qride="' + esc(hr.id) + '" class="rounded-lg border border-amber-500/30 bg-amber-500/10 px-2.5 py-1 font-bold text-amber-300">Help / Query</button></div>' +
+                  '<div class="flex items-center justify-between pt-2 border-t border-slate-800/80 text-[11px] txt-sub text-slate-400"><span>' + fmtDate(hr.created_at) + ' · ' + Number(hr.distance_km).toFixed(1) + ' km</span><button type="button" data-qride="' + esc(hr.id) + '" class="rounded-lg border border-amber-500/30 bg-amber-500/10 px-2.5 py-1 font-bold text-amber-300">Help / Query</button></div>' +
                 '</div>';
               }).join("")) +
           '</div>' +
@@ -1533,40 +1511,25 @@
           '</div>' +
         '</section>' +
 
-        '<section class="surface-card rounded-3xl border border-emerald-500/30 bg-slate-900/85 p-5 space-y-3">' +
-          '<div class="flex flex-wrap items-center justify-between gap-2">' +
-            '<div>' +
-              '<h2 class="txt-main text-lg font-bold text-white">⚡ Live App Releases (GitHub → Supabase Realtime)</h2>' +
-              '<p class="txt-sub text-xs text-slate-400">Fully automated — manual push removed. Har GitHub push pe APK + In-App OTA bundle auto-build hokar Supabase me live sync hota hai.</p>' +
-            '</div>' +
-            '<button id="btn-adm-refresh-ver" type="button" class="rounded-xl border border-emerald-500/40 bg-emerald-500/15 px-3.5 py-2 text-xs font-bold text-emerald-300 hover:bg-emerald-500/25">Refresh Live Status</button>' +
-          '</div>' +
-          '<div class="grid gap-3 md:grid-cols-2">' +
-            ((state.adminAppConfigs && state.adminAppConfigs.length > 0)
-              ? state.adminAppConfigs.map(function (ac) {
-                  var label = ac.app_key === "rider" ? "🛵 CRWO Rider App" : (ac.app_key === "customer" ? "🙋 CRWO Customer App" : esc(String(ac.app_key || "").toUpperCase()));
-                  var upd = ac.updated_at ? new Date(ac.updated_at).toLocaleString("en-IN", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" }) : "—";
-                  var apkMb = ac.apk_size_mb != null ? Number(ac.apk_size_mb).toFixed(2) + " MB" : "—";
-                  var otaMb = ac.bundle_size_mb != null ? Number(ac.bundle_size_mb).toFixed(2) + " MB" : "—";
-                  var modeBadge = ac.update_type === "apk"
-                    ? '<span class="rounded-full border border-amber-500/40 bg-amber-500/15 px-2 py-0.5 text-[10px] font-black text-amber-300">FULL APK</span>'
-                    : '<span class="rounded-full border border-emerald-500/40 bg-emerald-500/15 px-2 py-0.5 text-[10px] font-black text-emerald-300">IN-APP OTA</span>';
-                  return '<div class="surface-base rounded-2xl border border-slate-800 bg-slate-950 p-4 space-y-2 text-xs">' +
-                    '<div class="flex items-center justify-between gap-2"><p class="font-black text-white">' + label + '</p>' + modeBadge + '</div>' +
-                    '<div class="grid grid-cols-2 gap-2 text-[11px]">' +
-                      '<div class="rounded-xl border border-slate-800 bg-slate-900/70 p-2"><p class="text-[10px] text-slate-400">Live Version</p><p class="font-mono font-black text-emerald-400">v' + esc(ac.latest_version || "—") + '</p></div>' +
-                      '<div class="rounded-xl border border-slate-800 bg-slate-900/70 p-2"><p class="text-[10px] text-slate-400">Min Supported</p><p class="font-mono font-black text-sky-300">v' + esc(ac.min_supported_version || "—") + '</p></div>' +
-                      '<div class="rounded-xl border border-slate-800 bg-slate-900/70 p-2"><p class="text-[10px] text-slate-400">In-App OTA Size</p><p class="font-mono font-bold text-white">' + esc(otaMb) + '</p></div>' +
-                      '<div class="rounded-xl border border-slate-800 bg-slate-900/70 p-2"><p class="text-[10px] text-slate-400">Full APK Size</p><p class="font-mono font-bold text-white">' + esc(apkMb) + '</p></div>' +
-                    '</div>' +
-                    (ac.notes ? '<p class="text-[11px] text-slate-300">' + esc(ac.notes) + '</p>' : '') +
-                    '<div class="flex flex-wrap items-center justify-between gap-2 border-t border-slate-800 pt-2 text-[10px] text-slate-400">' +
-                      '<span>Synced: ' + esc(upd) + (ac.commit_sha ? ' · ' + esc(String(ac.commit_sha).slice(0, 7)) : '') + '</span>' +
-                      (ac.apk_url ? '<a href="' + esc(ac.apk_url) + '" target="_blank" rel="noopener" class="font-bold text-emerald-400 hover:underline">Download APK</a>' : '') +
-                    '</div>' +
-                  '</div>';
-                }).join("")
-              : '<div class="md:col-span-2 rounded-2xl border border-dashed border-slate-800 bg-slate-950 p-5 text-center text-xs text-slate-400">Loading live app_config from Supabase...</div>') +
+        '<section class="surface-card rounded-3xl border border-sky-500/30 bg-slate-900/85 p-5 space-y-3">' +
+          '<div class="flex flex-wrap items-center justify-between gap-2"><div><h2 class="txt-main text-lg font-bold text-white">🚀 App Version &amp; Force Update Control</h2><p class="txt-sub text-xs text-slate-400">1-click sync from GitHub <code class="text-sky-300">version.json</code> or manual push to Supabase <code class="text-sky-300">app_config</code>.</p></div><button id="btn-sync-gh-ver" type="button" class="rounded-xl bg-emerald-500 px-3.5 py-2 text-xs font-black text-slate-950 hover:bg-emerald-400">🔄 Sync All from GitHub</button></div>' +
+          '<div class="grid gap-3 md:grid-cols-3">' +
+            [
+              { k: "rider", lbl: "🛵 Rider APK", ver: "1.0.6", url: "https://github.com/undercoverking360-svg/CRWO-RIDE/releases/download/v1.0-rider/CRWO-Rider.apk" },
+              { k: "customer", lbl: "🙋 Customer APK", ver: "1.0.2", url: "https://github.com/undercoverking360-svg/CRWO-RIDE/releases/download/v1.0-customer/CRWO-Customer.apk" },
+              { k: "merchant", lbl: "🏪 Merchant APK", ver: "1.0.0", url: "https://github.com/undercoverking360-svg/CRWO-RIDE/releases/download/v1.0-merchant/CRWO-Merchant.apk" }
+            ].map(function (ap) {
+              return '<div class="surface-base rounded-2xl border border-slate-800 bg-slate-950 p-3.5 space-y-2 text-xs">' +
+                '<p class="font-black text-white">' + ap.lbl + '</p>' +
+                '<div class="grid grid-cols-2 gap-1.5">' +
+                  '<input id="av-lat-' + ap.k + '" value="' + ap.ver + '" placeholder="Latest" class="rounded-lg border border-slate-700 bg-slate-900 px-2 py-1.5 font-mono text-white"/>' +
+                  '<input id="av-min-' + ap.k + '" value="' + ap.ver + '" placeholder="Min Sup." class="rounded-lg border border-slate-700 bg-slate-900 px-2 py-1.5 font-mono text-white"/>' +
+                '</div>' +
+                '<input id="av-url-' + ap.k + '" value="' + ap.url + '" placeholder="APK URL" class="w-full rounded-lg border border-slate-700 bg-slate-900 px-2 py-1.5 font-mono text-[10px] text-slate-300"/>' +
+                '<label class="flex items-center gap-1.5 text-[11px] text-slate-300"><input id="av-frc-' + ap.k + '" type="checkbox" checked="checked" class="accent-emerald-500"/><span>Force Update</span></label>' +
+                '<button data-pushver="' + ap.k + '" type="button" class="w-full rounded-xl bg-sky-400 py-2 text-xs font-black text-slate-950 hover:bg-sky-300">Push ' + ap.k.toUpperCase() + ' Version</button>' +
+              '</div>';
+            }).join("") +
           '</div>' +
         '</section>' +
 
@@ -1716,8 +1679,10 @@
     var el = document.getElementById("free-map");
     if (!el || !window.L) return;
     if (state.map) { try { state.map.remove(); } catch (e) {} state.map = null; state.riderMarker = null; state.riderVeh = null; }
-    var p = state.activeRide ? { lat: state.activeRide.pickup_lat, lng: state.activeRide.pickup_lng } : state.pickup;
-    var d = state.activeRide ? { lat: state.activeRide.drop_lat, lng: state.activeRide.drop_lng } : state.drop;
+    var activeObj = state.activeParcel || state.activeRide;
+    var activeOwn = state.activeParcel ? state.parcelOwner : state.assignedOwner;
+    var p = activeObj ? { lat: activeObj.pickup_lat, lng: activeObj.pickup_lng } : state.pickup;
+    var d = activeObj ? { lat: activeObj.drop_lat, lng: activeObj.drop_lng } : state.drop;
     var center = p ? [p.lat, p.lng] : [28.6139, 77.209];
     var map = window.L.map(el).setView(center, 13);
     window.L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", { attribution: "&copy; OpenStreetMap contributors", maxZoom: 19 }).addTo(map);
@@ -1737,7 +1702,7 @@
     }
     if (pts.length > 1) map.fitBounds(window.L.latLngBounds(pts), { padding: [32, 32] });
 
-    if (!state.activeRide) {
+    if (!activeObj) {
       map.on("click", async function (ev) {
         var lat = ev.latlng.lat, lng = ev.latlng.lng;
         var lbl = lat.toFixed(5) + ", " + lng.toFixed(5);
@@ -1753,17 +1718,19 @@
       });
     }
 
-    if (state.activeRide && state.assignedOwner && state.assignedOwner.current_lat != null && state.assignedOwner.current_lng != null && ["accepted", "arrived", "started"].indexOf(state.activeRide.status) > -1) {
-      state.riderVeh = state.activeRide.vehicle_type;
-      state.riderMarker = window.L.marker([state.assignedOwner.current_lat, state.assignedOwner.current_lng], { icon: riderIcon(state.riderVeh) }).addTo(map);
+    if (activeObj && activeOwn && activeOwn.current_lat != null && activeOwn.current_lng != null && ["accepted", "arrived", "arrived_pickup", "started", "picked_up"].indexOf(activeObj.status) > -1) {
+      state.riderVeh = activeObj.vehicle_type;
+      state.riderMarker = window.L.marker([activeOwn.current_lat, activeOwn.current_lng], { icon: riderIcon(state.riderVeh) }).addTo(map);
     }
     state.map = map;
   }
 
   function updateRiderMarkerOnly() {
-    if (!state.map || !state.activeRide || !state.assignedOwner || state.assignedOwner.current_lat == null || state.assignedOwner.current_lng == null) return;
+    var activeObj = state.activeParcel || state.activeRide;
+    var activeOwn = state.activeParcel ? state.parcelOwner : state.assignedOwner;
+    if (!state.map || !activeObj || !activeOwn || activeOwn.current_lat == null || activeOwn.current_lng == null) return;
     if (state.riderMarker) {
-      state.riderMarker.setLatLng([state.assignedOwner.current_lat, state.assignedOwner.current_lng]);
+      state.riderMarker.setLatLng([activeOwn.current_lat, activeOwn.current_lng]);
     } else {
       mountMap();
     }
@@ -1787,7 +1754,7 @@
 
     root.innerHTML = headerHtml() + '<main class="flex-1">' + body + '</main>' + footerHtml();
     bindEvents();
-    if (state.route === "/ride" && state.profile) setTimeout(mountMap, 50);
+    if ((state.route === "/ride" || (state.route === "/captain" && state.activeParcel)) && state.profile) setTimeout(mountMap, 50);
   }
 
   function bindEvents() {
@@ -1818,11 +1785,11 @@
         '<div class="surface-card w-full max-w-md rounded-3xl border border-emerald-500/30 bg-slate-900 p-5 shadow-2xl space-y-4">' +
           '<div class="flex items-center justify-between"><div><h3 class="txt-main text-sm font-black text-white">Download CRWO Android Apps</h3><p class="text-[11px] text-emerald-400">Direct GitHub APK · 0% Commission</p></div><button id="dl-x" type="button" class="text-xs font-bold text-slate-400">Close</button></div>' +
           '<div class="surface-base rounded-2xl border border-slate-800 bg-slate-950 p-4 space-y-2.5">' +
-            '<div><p class="txt-main text-sm font-black text-white">CRWO User (Customer App)</p><p class="txt-sub text-[11px] text-slate-400">0% Commission Ride App · Latest APK</p></div>' +
+            '<div><p class="txt-main text-sm font-black text-white">CRWO User (Customer App)</p><p class="txt-sub text-[11px] text-slate-400">0% Commission Ride App · 5.09 MB</p></div>' +
             '<a href="https://github.com/undercoverking360-svg/CRWO-RIDE/releases/download/v1.0-customer/CRWO-Customer.apk" target="_blank" rel="noopener" class="block w-full rounded-xl bg-emerald-500 py-2.5 text-center text-xs font-black text-slate-950">⬇ Download CRWO-Customer.apk</a>' +
           '</div>' +
           '<div class="surface-base rounded-2xl border border-slate-800 bg-slate-950 p-4 space-y-2.5">' +
-            '<div><p class="txt-main text-sm font-black text-white">CRWO Rider (Captain App)</p><p class="txt-sub text-[11px] text-slate-400">0% Commission Rider App · Latest APK</p></div>' +
+            '<div><p class="txt-main text-sm font-black text-white">CRWO Rider (Captain App)</p><p class="txt-sub text-[11px] text-slate-400">0% Commission Rider App · 4.74 MB</p></div>' +
             '<a href="https://github.com/undercoverking360-svg/CRWO-RIDE/releases/download/v1.0-rider/CRWO-Rider.apk" target="_blank" rel="noopener" class="block w-full rounded-xl bg-amber-400 py-2.5 text-center text-xs font-black text-slate-950">⬇ Download CRWO-Rider.apk</a>' +
           '</div>' +
         '</div>';
@@ -1940,58 +1907,25 @@
     if (bBook) bBook.onclick = handleBookRide;
     var bCancel = document.getElementById("btn-cancel-ride");
     if (bCancel) bCancel.onclick = function () {
-      if (!state.activeRide || bCancel.disabled || state.cancelling) return;
-      var targetId = state.activeRide.id;
+      if (!state.activeRide || bCancel.disabled) return;
       openCancelModal("customer", async function (reason) {
-        if (state.cancelling) return;
-        state.cancelling = true;
-        bCancel.disabled = true;
-        bCancel.textContent = "Cancelling...";
-        try {
-          state.rideSessionSeq += 1;
-          if (state.ridePollTimer) { clearInterval(state.ridePollTimer); state.ridePollTimer = null; }
-          clearChannels();
-          var res = await sb.from("rides")
-            .update({ status: "cancelled", cancel_reason: reason, cancelled_by: "customer" })
-            .eq("id", targetId)
-            .in("status", ["searching", "accepted", "arrived"])
-            .select("*")
-            .maybeSingle();
-          if (res.error) {
-            var em = String(res.error.message || "");
-            if (em.indexOf("cancel_reason") !== -1 || em.indexOf("cancelled_by") !== -1 || res.error.code === "42703") {
-              res = await sb.from("rides")
-                .update({ status: "cancelled" })
-                .eq("id", targetId)
-                .in("status", ["searching", "accepted", "arrived"])
-                .select("*")
-                .maybeSingle();
-            }
-          }
-          if (res.error) {
-            toast(res.error.message || "Cancel failed");
-            subscribeCustomerRide(targetId);
-            return;
-          }
-          if (!res.data) {
-            var cur = await sb.from("rides").select("*").eq("id", targetId).maybeSingle();
-            if (cur.data && cur.data.status !== "cancelled") {
-              state.activeRide = cur.data;
-              subscribeCustomerRide(targetId);
-              toast(cur.data.status === "started" ? "Ride already started — cannot cancel after OTP!" : "Ride status updated.");
-              render();
-              return;
-            }
-          }
-          state.activeRide = null;
-          state.assignedOwner = null;
-          state.ownerStats = null;
-          state.chatMsgs = [];
-          toast("Ride cancelled.");
-          render();
-        } finally {
-          state.cancelling = false;
+        var cancelId = state.activeRide ? state.activeRide.id : null;
+        if (!cancelId) return;
+        clearInterval(state.ridePollTimer);
+        state.ridePollTimer = null;
+        if (state.rideChannel) { try { sb.removeChannel(state.rideChannel); } catch (e) {} state.rideChannel = null; }
+        // Check actual status first so OTP-started rides cannot be cancelled
+        var cur = await sb.from("rides").select("status").eq("id", cancelId).maybeSingle();
+        if (cur.data && (cur.data.status === "started" || cur.data.status === "completed")) {
+          toast("Ride already started — cannot cancel after OTP!");
+          return;
         }
+        // Instant optimistic UI clear
+        state.activeRide = null; state.assignedOwner = null; state.ownerStats = null;
+        toast("Ride cancelled.");
+        render();
+        var res = await sb.from("rides").update({ status: "cancelled", cancel_reason: reason, cancelled_by: "customer" }).eq("id", cancelId);
+        if (res.error) await sb.from("rides").update({ status: "cancelled" }).eq("id", cancelId);
       });
     };
     var bNew = document.getElementById("btn-new-ride");
@@ -2039,7 +1973,7 @@
       b.onclick = function () {
         stopRingtone();
         var rid = b.getAttribute("data-reject");
-        persistRejectedId(rid);
+        if (state.rejectedIds.indexOf(rid) === -1) state.rejectedIds.push(rid);
         toast("Ride skipped.");
         render();
       };
@@ -2118,40 +2052,24 @@
     };
     var bCapCancel = document.getElementById("btn-cap-cancel-ride");
     if (bCapCancel) bCapCancel.onclick = function () {
-      if (!state.activeRide || state.cancelling) return;
-      var targetId = state.activeRide.id;
+      if (!state.activeRide) return;
       openCancelModal("rider", async function (reason) {
-        if (state.cancelling) return;
-        state.cancelling = true;
-        try {
-          var res = await sb.from("rides")
-            .update({ status: "cancelled", cancel_reason: reason, cancelled_by: "rider" })
-            .eq("id", targetId)
-            .in("status", ["accepted", "arrived"])
-            .select("*")
-            .maybeSingle();
-          if (res.error) { toast(res.error.message); return; }
-          state.activeRide = null; state.captainCustomer = null; state.showCapQr = false; state.chatSubRideId = null;
-          toast("Ride cancelled: " + reason);
-          await loadCaptainData(); render();
-        } finally {
-          state.cancelling = false;
-        }
+        var res = await sb.from("rides").update({ status: "cancelled", cancel_reason: reason, cancelled_by: "rider" }).eq("id", state.activeRide.id).in("status", ["accepted", "arrived"]);
+        if (res.error) { toast(res.error.message); return; }
+        state.activeRide = null; state.captainCustomer = null; state.showCapQr = false;
+        toast("Ride cancelled: " + reason);
+        await loadCaptainData(); render();
       });
     };
     var bCompCash = document.getElementById("btn-complete-cash");
     if (bCompCash) bCompCash.onclick = async function () {
-      if (!state.activeRide || bCompCash.disabled) return;
-      bCompCash.disabled = true;
       var doneId = state.activeRide.id;
       var bookedKm = Number(state.activeRide.distance_km || 0);
       var origFare = Number(state.activeRide.fare_amount || 0);
       var amt = origFare;
       var actualKm = bookedKm;
-      var rLat = state.capGps ? state.capGps.lat : (state.profile ? state.profile.current_lat : null);
-      var rLng = state.capGps ? state.capGps.lng : (state.profile ? state.profile.current_lng : null);
-      if (rLat != null && rLng != null && state.activeRide.pickup_lat && state.activeRide.pickup_lng) {
-        var drv = crwoEta(state.activeRide.pickup_lat, state.activeRide.pickup_lng, rLat, rLng, state.activeRide.vehicle_type);
+      if (state.profile && state.profile.last_lat && state.profile.last_lng && state.activeRide.pickup_lat && state.activeRide.pickup_lng) {
+        var drv = crwoEta(state.activeRide.pickup_lat, state.activeRide.pickup_lng, state.profile.last_lat, state.profile.last_lng, state.activeRide.vehicle_type);
         if (drv && drv.km > 0 && bookedKm > 0 && drv.km < bookedKm * 0.85) {
           var rc = (state.rateCards && state.rateCards[state.activeRide.vehicle_type]) || { base_fare: 20, per_km_rate: 10, min_fare: 25 };
           var newFare = Math.max(Number(rc.min_fare || 25), Math.round(Number(rc.base_fare || 20) + drv.km * Number(rc.per_km_rate || 10)));
@@ -2160,8 +2078,8 @@
         }
       }
       var res = await sb.from("rides").update({ status: "completed", completed_at: new Date().toISOString(), actual_distance_km: actualKm, original_fare_amount: origFare, fare_amount: amt }).eq("id", doneId);
-      if (res.error) { bCompCash.disabled = false; toast(res.error.message); return; }
-      state.activeRide = null; state.captainCustomer = null; state.showCapQr = false; state.chatSubRideId = null; state.lastCollected = { amount: amt, method: "Cash / UPI" };
+      if (res.error) { toast(res.error.message); return; }
+      state.activeRide = null; state.captainCustomer = null; state.showCapQr = false; state.lastCollected = { amount: amt, method: "Cash / UPI" };
       var prNew = await sb.from("profiles").select("*").eq("id", state.profile.id).maybeSingle();
       if (prNew.data) state.profile = prNew.data;
       await loadCaptainData(); render();
@@ -2534,88 +2452,64 @@
   }
 
   async function handleBookRide() {
-    if (!state.profile || !state.pickup || !state.drop || !state.routeInfo || state.bookingBusy) return;
-    var isP = state.serviceMode === "parcel";
-    if (isP && (!String(state.receiverName || "").trim() || !String(state.receiverPhone || "").trim())) {
-      toast("Enter Receiver Name & Phone Number for Parcel!");
-      return;
-    }
-    state.bookingBusy = true;
-    var bBtn = document.getElementById("btn-book");
-    if (bBtn) { bBtn.disabled = true; bBtn.textContent = "Booking..."; }
-    try {
-      var ex = await sb.from("rides").select("*")
-        .eq("customer_id", state.profile.id)
-        .in("status", ["searching", "accepted", "arrived", "started"])
-        .order("created_at", { ascending: false })
-        .limit(1)
-        .maybeSingle();
-      if (ex.data) {
-        state.activeRide = ex.data;
-        toast("You already have an active ride.");
-        subscribeCustomerRide(ex.data.id);
-        render();
+    if (!state.profile || !state.pickup || !state.drop || !state.routeInfo) return;
+    if (state.serviceMode === "parcel") {
+      var dn = String(state.receiverName || "").trim();
+      var dp = String(state.receiverPhone || "").trim();
+      var gd = String(state.goodsDescription || "").trim();
+      var gq = Math.max(1, Number(state.goodsQty || 1));
+      var wt = Number(state.parcelWeightKg || 0);
+      if (!dn || !dp || !gd || wt <= 0) {
+        toast("Fill ALL mandatory fields: Receiver Name, Phone, Goods Description & Weight!");
         return;
       }
-      var wt = isP ? Number(state.parcelWeightKg || 0) : 0;
-      var fareAmt = isP
-        ? (function () {
-            var c = state.parcelRateCards[state.selectedVehicle] || state.parcelRateCards.bike;
-            return Math.max(Number(c.min_fare || 0), Math.round(Number(c.base_fare || 0) + state.routeInfo.km * Number(c.per_km_rate || 0) + wt * Number(c.per_kg_rate || 0)));
-          })()
-        : calcFare(state.routeInfo.km, state.selectedVehicle);
-      var otp = String(Math.floor(1000 + Math.random() * 9000));
-      var dropOtp = isP ? String(Math.floor(1000 + Math.random() * 9000)) : null;
-      var r = await sb.from("rides").insert({
-        customer_id: state.profile.id, vehicle_type: state.selectedVehicle,
-        service_type: isP ? "parcel" : "ride",
-        receiver_name: isP ? String(state.receiverName || "").trim() : null,
-        receiver_phone: isP ? String(state.receiverPhone || "").trim() : null,
-        parcel_weight_kg: isP ? wt : 0,
+      var c = state.parcelRateCards[state.selectedVehicle] || state.parcelRateCards.bike;
+      var pFare = Math.max(Number(c.min_fare || 0), Math.round(Number(c.base_fare || 0) + state.routeInfo.km * Number(c.per_km_rate || 0) + wt * Number(c.per_kg_rate || 0)));
+      var pOtp = String(Math.floor(1000 + Math.random() * 9000));
+      var dOtp = String(Math.floor(1000 + Math.random() * 9000));
+      var pr = await sb.from("parcel_orders").insert({
+        customer_id: state.profile.id,
+        vehicle_type: state.selectedVehicle,
         pickup_address: state.pickup.address, pickup_lat: state.pickup.lat, pickup_lng: state.pickup.lng,
         drop_address: state.drop.address, drop_lat: state.drop.lat, drop_lng: state.drop.lng,
-        distance_km: state.routeInfo.km, fare_amount: fareAmt,
-        company_commission: 0, otp_code: otp, drop_otp_code: dropOtp, status: "searching"
+        pickup_name: state.profile.full_name || "Sender",
+        pickup_phone: state.profile.phone || "",
+        drop_name: dn, drop_phone: dp,
+        goods_description: gd, goods_qty: gq, weight_kg: wt,
+        distance_km: state.routeInfo.km, fare_amount: pFare,
+        company_commission: 0, pickup_otp: pOtp, drop_otp: dOtp, status: "searching"
       }).select("*").single();
-      if (r.error) {
-        if (r.error.code === "23505") {
-          var dup = await sb.from("rides").select("*")
-            .eq("customer_id", state.profile.id)
-            .in("status", ["searching", "accepted", "arrived", "started"])
-            .order("created_at", { ascending: false })
-            .limit(1)
-            .maybeSingle();
-          if (dup.data) {
-            state.activeRide = dup.data;
-            subscribeCustomerRide(dup.data.id);
-            render();
-            return;
-          }
-        }
-        var em = String(r.error.message || "");
-        if (r.error.code === "42703" || em.indexOf("service_type") !== -1 || em.indexOf("drop_otp_code") !== -1) {
-          r = await sb.from("rides").insert({
-            customer_id: state.profile.id, vehicle_type: state.selectedVehicle,
-            pickup_address: state.pickup.address, pickup_lat: state.pickup.lat, pickup_lng: state.pickup.lng,
-            drop_address: state.drop.address, drop_lat: state.drop.lat, drop_lng: state.drop.lng,
-            distance_km: state.routeInfo.km, fare_amount: fareAmt,
-            company_commission: 0, otp_code: otp, status: "searching"
-          }).select("*").single();
-        }
-      }
-      if (r.error) { toast(r.error.message); render(); return; }
-      state.activeRide = r.data;
-      subscribeCustomerRide(r.data.id);
+      if (pr.error) { toast("Run parcel_orders_standalone.sql in Supabase first: " + pr.error.message); return; }
+      state.activeParcel = pr.data; state.parcelOwner = null; state.chatMsgs = [];
+      subscribeCustomerParcel(pr.data.id);
+      toast("Parcel booked! Searching nearby riders...");
       render();
-    } finally {
-      state.bookingBusy = false;
+      return;
     }
+    var otp = String(Math.floor(1000 + Math.random() * 9000));
+    var r = await sb.from("rides").insert({
+      customer_id: state.profile.id, vehicle_type: state.selectedVehicle,
+      pickup_address: state.pickup.address, pickup_lat: state.pickup.lat, pickup_lng: state.pickup.lng,
+      drop_address: state.drop.address, drop_lat: state.drop.lat, drop_lng: state.drop.lng,
+      distance_km: state.routeInfo.km, fare_amount: calcFare(state.routeInfo.km, state.selectedVehicle),
+      company_commission: 0, otp_code: otp, status: "searching"
+    }).select("*").single();
+    if (r.error) { toast(r.error.message); return; }
+    state.activeRide = r.data; subscribeCustomerRide(r.data.id); render();
   }
 
   async function handleSendChat(e) {
     e.preventDefault();
     var inp = document.getElementById("chat-inp"), txt = inp.value.trim();
-    if (!txt || !state.activeRide || !state.profile) return;
+    if (!txt || !state.profile) return;
+    if (state.activeParcel) {
+      inp.value = "";
+      var pm = await sb.from("parcel_messages").insert({ parcel_id: state.activeParcel.id, sender_id: state.profile.id, message: txt }).select("*").single();
+      if (pm.error) { toast(pm.error.message); return; }
+      if (pm.data) { state.chatMsgs.push(pm.data); render(); }
+      return;
+    }
+    if (!state.activeRide) return;
     inp.value = "";
     var r = await sb.from("ride_messages").insert({ ride_id: state.activeRide.id, sender_id: state.profile.id, message: txt }).select("*").single();
     if (r.data) { state.chatMsgs.push(r.data); render(); }
@@ -2741,22 +2635,14 @@
 
   function startGpsLoop() {
     clearInterval(state.gpsTimer);
-    var lastWrite = { lat: NaN, lng: NaN, at: 0 };
     var push = function () {
       if (!navigator.geolocation || !state.profile || (!state.profile.is_online && !state.activeRide)) return;
       var savePos = function (pos) {
         var firstFix = !state.capGps;
-        var lat = pos.coords.latitude;
-        var lng = pos.coords.longitude;
-        state.capGps = { lat: lat, lng: lng };
-        state.profile.current_lat = lat;
-        state.profile.current_lng = lng;
-        var now = Date.now();
-        var movedKm = isFinite(lastWrite.lat) ? haversineKm(lastWrite.lat, lastWrite.lng, lat, lng) : Infinity;
-        if (movedKm >= 0.1 || (now - lastWrite.at) >= 60000) {
-          lastWrite = { lat: lat, lng: lng, at: now };
-          sb.from("profiles").update({ current_lat: lat, current_lng: lng, last_location_at: new Date(now).toISOString() }).eq("id", state.profile.id);
-        }
+        state.capGps = { lat: pos.coords.latitude, lng: pos.coords.longitude };
+        state.profile.current_lat = pos.coords.latitude;
+        state.profile.current_lng = pos.coords.longitude;
+        sb.from("profiles").update({ current_lat: pos.coords.latitude, current_lng: pos.coords.longitude, last_location_at: new Date().toISOString() }).eq("id", state.profile.id);
         if (firstFix && state.route === "/captain") render();
       };
       navigator.geolocation.getCurrentPosition(savePos, function () {
@@ -2764,7 +2650,7 @@
       }, { enableHighAccuracy: true, timeout: 4000, maximumAge: 15000 });
     };
     push();
-    state.gpsTimer = setInterval(push, 15000);
+    state.gpsTimer = setInterval(push, state.activeRide ? 4000 : 10000);
   }
 
   async function acceptRide(id) {
@@ -2779,21 +2665,73 @@
     render();
   }
 
+  async function loadParcelChat(parcelId) {
+    var m = await sb.from("parcel_messages").select("*").eq("parcel_id", parcelId).order("created_at", { ascending: true });
+    state.chatMsgs = m.data || [];
+    var ch = sb.channel("pchat-" + parcelId).on("postgres_changes", { event: "INSERT", schema: "public", table: "parcel_messages", filter: "parcel_id=eq." + parcelId }, function (pl) {
+      if (!state.chatMsgs.some(function (x) { return x.id === pl.new.id; })) { state.chatMsgs.push(pl.new); render(); }
+    }).subscribe();
+    state.activeChannels.push(ch);
+  }
+
+  function subscribeCustomerParcel(parcelId) {
+    clearInterval(state.ridePollTimer);
+    var ch = sb.channel("cust-parcel-" + parcelId).on("postgres_changes", { event: "UPDATE", schema: "public", table: "parcel_orders", filter: "id=eq." + parcelId }, async function (pl) {
+      state.activeParcel = pl.new;
+      if (pl.new.rider_id) {
+        var o = await sb.from("profiles").select("*").eq("id", pl.new.rider_id).maybeSingle();
+        state.parcelOwner = o.data;
+        subscribeOwnerLive(pl.new.rider_id);
+        await loadParcelChat(parcelId);
+      }
+      render();
+    }).subscribe();
+    state.activeChannels.push(ch);
+
+    state.ridePollTimer = setInterval(async function () {
+      if (!state.activeParcel || state.activeParcel.id !== parcelId || state.route !== "/ride") {
+        clearInterval(state.ridePollTimer);
+        return;
+      }
+      var prev = state.activeParcel;
+      var rr = await sb.from("parcel_orders").select("*").eq("id", parcelId).maybeSingle();
+      var changed = false;
+      if (rr.data) {
+        if (rr.data.status !== prev.status || rr.data.rider_id !== prev.rider_id || rr.data.reached_drop_at !== prev.reached_drop_at || Boolean(rr.data.drop_otp_verified) !== Boolean(prev.drop_otp_verified)) changed = true;
+        state.activeParcel = rr.data;
+        if (rr.data.rider_id) {
+          var ow = await sb.from("profiles").select("*").eq("id", rr.data.rider_id).maybeSingle();
+          if (ow.data) {
+            if (!state.parcelOwner || state.parcelOwner.id !== ow.data.id) changed = true;
+            state.parcelOwner = ow.data;
+            updateRiderMarkerOnly();
+          }
+          var ms = await sb.from("parcel_messages").select("*").eq("parcel_id", parcelId).order("created_at", { ascending: true });
+          if (ms.data && ms.data.length !== state.chatMsgs.length) {
+            state.chatMsgs = ms.data;
+            changed = true;
+          }
+        }
+        if (rr.data.status === "delivered" || rr.data.status === "cancelled") {
+          clearInterval(state.ridePollTimer);
+          changed = true;
+        }
+        if (changed) render();
+      }
+    }, 2500);
+  }
+
   async function loadChat(rideId) {
     var m = await sb.from("ride_messages").select("*").eq("ride_id", rideId).order("created_at", { ascending: true });
     state.chatMsgs = m.data || [];
-    if (state.chatSubRideId === rideId) return;
-    state.chatSubRideId = rideId;
-    var ch = sb.channel("chat-" + rideId + "-" + state.rideSessionSeq).on("postgres_changes", { event: "INSERT", schema: "public", table: "ride_messages", filter: "ride_id=eq." + rideId }, function (pl) {
+    var ch = sb.channel("chat-" + rideId).on("postgres_changes", { event: "INSERT", schema: "public", table: "ride_messages", filter: "ride_id=eq." + rideId }, function (pl) {
       if (!state.chatMsgs.some(function (x) { return x.id === pl.new.id; })) { state.chatMsgs.push(pl.new); render(); }
     }).subscribe();
     state.activeChannels.push(ch);
   }
 
   function subscribeOwnerLive(riderId) {
-    if (!riderId || state.ownerLiveSubId === riderId) return;
-    state.ownerLiveSubId = riderId;
-    var ch = sb.channel("owner-gps-" + riderId + "-" + state.rideSessionSeq).on("postgres_changes", { event: "UPDATE", schema: "public", table: "profiles", filter: "id=eq." + riderId }, function (pl) {
+    var ch = sb.channel("owner-gps-" + riderId).on("postgres_changes", { event: "UPDATE", schema: "public", table: "profiles", filter: "id=eq." + riderId }, function (pl) {
       state.assignedOwner = pl.new;
       updateRiderMarkerOnly();
     }).subscribe();
@@ -2801,84 +2739,51 @@
   }
 
   function subscribeCustomerRide(rideId) {
-    var mySeq = ++state.rideSessionSeq;
-    if (state.ridePollTimer) { clearInterval(state.ridePollTimer); state.ridePollTimer = null; }
-    var ch = sb.channel("cust-ride-" + rideId + "-" + mySeq).on("postgres_changes", { event: "UPDATE", schema: "public", table: "rides", filter: "id=eq." + rideId }, async function (pl) {
-      if (mySeq !== state.rideSessionSeq || !pl.new) return;
-      if (pl.new.status === "cancelled") {
-        clearChannels();
-        state.activeRide = null; state.assignedOwner = null; state.ownerStats = null; state.chatMsgs = [];
-        toast("Ride was cancelled.");
-        render();
-        return;
-      }
+    clearInterval(state.ridePollTimer);
+    var ch = sb.channel("cust-ride-" + rideId).on("postgres_changes", { event: "UPDATE", schema: "public", table: "rides", filter: "id=eq." + rideId }, async function (pl) {
       state.activeRide = pl.new;
       if (pl.new.rider_id) {
         var o = await sb.from("profiles").select("*").eq("id", pl.new.rider_id).maybeSingle();
-        if (mySeq !== state.rideSessionSeq) return;
         state.assignedOwner = o.data;
-        if (!state.ownerStats) { sb.from('rides').select('id').eq('rider_id', pl.new.rider_id).eq('status', 'completed').limit(200).then(function (cr) { if (mySeq !== state.rideSessionSeq) return; var ids = (cr.data || []).map(function (x) { return x.id; }); if (!ids.length) { state.ownerStats = { avg: 0, count: 0, completed: 0 }; render(); return; } sb.from('ride_messages').select('message').in('ride_id', ids.slice(0, 100)).neq('sender_id', pl.new.rider_id).like('message', '__CRWO_RATING__:%').then(function (rm) { if (mySeq !== state.rideSessionSeq) return; var vals = (rm.data || []).map(function (x) { return Number(String(x.message).split(':')[1]); }).filter(function (n) { return n >= 1 && n <= 5; }); var c = vals.length; state.ownerStats = { avg: c ? vals.reduce(function(a,b){return a+b;},0)/c : 0, count: c, completed: ids.length }; render(); }); }); }
+        if (!state.ownerStats) { sb.from('rides').select('id').eq('rider_id', pl.new.rider_id).eq('status', 'completed').limit(200).then(function (cr) { var ids = (cr.data || []).map(function (x) { return x.id; }); if (!ids.length) { state.ownerStats = { avg: 0, count: 0, completed: 0 }; render(); return; } sb.from('ride_messages').select('message').in('ride_id', ids.slice(0, 100)).neq('sender_id', pl.new.rider_id).like('message', '__CRWO_RATING__:%').then(function (rm) { var vals = (rm.data || []).map(function (x) { return Number(String(x.message).split(':')[1]); }).filter(function (n) { return n >= 1 && n <= 5; }); var c = vals.length; state.ownerStats = { avg: c ? vals.reduce(function(a,b){return a+b;},0)/c : 0, count: c, completed: ids.length }; render(); }); }); }
         subscribeOwnerLive(pl.new.rider_id);
         await loadChat(rideId);
-      }
-      if (pl.new.status === "completed" && state.lastCompletedTimerRideId !== rideId) {
-        state.lastCompletedTimerRideId = rideId;
-        if (state.ridePollTimer) { clearInterval(state.ridePollTimer); state.ridePollTimer = null; }
-        setTimeout(function () {
-          if (state.activeRide && state.activeRide.id === rideId && state.activeRide.status === "completed") {
-            clearChannels();
-            state.activeRide = null; state.assignedOwner = null; state.ownerStats = null; state.drop = null; state.routeInfo = null;
-            render();
-          }
-        }, 6000);
       }
       render();
     }).subscribe();
     state.activeChannels.push(ch);
 
     state.ridePollTimer = setInterval(async function () {
-      if (mySeq !== state.rideSessionSeq || !state.activeRide || state.activeRide.id !== rideId || state.route !== "/ride") {
-        if (state.ridePollTimer) { clearInterval(state.ridePollTimer); state.ridePollTimer = null; }
+      if (!state.activeRide || state.activeRide.id !== rideId || state.route !== "/ride") {
+        clearInterval(state.ridePollTimer);
         return;
       }
       var prevStatus = state.activeRide.status;
       var prevRider = state.activeRide.rider_id;
       var rr = await sb.from("rides").select("*").eq("id", rideId).maybeSingle();
-      if (mySeq !== state.rideSessionSeq) return;
       var changed = false;
       if (rr.data) {
-        if (rr.data.status === "cancelled") {
-          clearChannels();
-          state.activeRide = null; state.assignedOwner = null; state.ownerStats = null; state.chatMsgs = [];
-          toast("Ride was cancelled.");
-          render();
-          return;
-        }
         if (rr.data.status !== prevStatus || rr.data.rider_id !== prevRider) changed = true;
         state.activeRide = rr.data;
         if (rr.data.rider_id) {
           var ow = await sb.from("profiles").select("*").eq("id", rr.data.rider_id).maybeSingle();
-          if (mySeq !== state.rideSessionSeq) return;
           if (ow.data) {
             state.assignedOwner = ow.data;
             updateRiderMarkerOnly();
           }
           var ms = await sb.from("ride_messages").select("*").eq("ride_id", rideId).order("created_at", { ascending: true });
-          if (mySeq !== state.rideSessionSeq) return;
           if (ms.data && ms.data.length !== state.chatMsgs.length) {
             state.chatMsgs = ms.data;
             changed = true;
           }
         }
-        if (rr.data.status === "completed") {
-          if (state.ridePollTimer) { clearInterval(state.ridePollTimer); state.ridePollTimer = null; }
+        if (rr.data.status === "completed" || rr.data.status === "cancelled") {
+          clearInterval(state.ridePollTimer);
           changed = true;
-          if (state.lastCompletedTimerRideId !== rideId) {
-            state.lastCompletedTimerRideId = rideId;
+          if (rr.data.status === "completed") {
             setTimeout(function () {
               if (state.activeRide && state.activeRide.id === rideId && state.activeRide.status === "completed") {
-                clearChannels();
-                state.activeRide = null; state.assignedOwner = null; state.ownerStats = null; state.drop = null; state.routeInfo = null;
+                state.activeRide = null; state.assignedOwner = null; state.drop = null; state.routeInfo = null;
                 render();
               }
             }, 6000);
@@ -2886,13 +2791,15 @@
         }
         if (changed) render();
       }
-    }, 25000);
+    }, 2500);
   }
 
   async function loadCustomerExtras() {
     if (!state.profile) return;
     var rRes = await sb.from("rides").select("*").eq("customer_id", state.profile.id).in("status", ["completed", "cancelled"]).order("created_at", { ascending: false }).limit(40);
-    state.custHistory = rRes.data || [];
+    var pResH = await sb.from("parcel_orders").select("*").eq("customer_id", state.profile.id).in("status", ["delivered", "cancelled"]).order("created_at", { ascending: false }).limit(40);
+    var pMappedC = (pResH.data || []).map(function (x) { return Object.assign({}, x, { vehicle_type: "PARCEL", status: x.status === "delivered" ? "completed" : x.status, _isParcel: true }); });
+    state.custHistory = (rRes.data || []).concat(pMappedC).sort(function (a, b) { return new Date(b.created_at) - new Date(a.created_at); });
     var fRes = await sb.from("favorite_riders").select("id, rider_id, profiles:rider_id(id, full_name, vehicle_type, vehicle_number, phone, is_online)").eq("customer_id", state.profile.id);
     state.custFavs = fRes.data || [];
   }
@@ -2902,7 +2809,9 @@
     var k = await sb.from("rider_kyc").select("*").eq("rider_id", state.profile.id).maybeSingle();
     state.riderKyc = k.data || null;
     var st = await sb.from("rides").select("*").eq("rider_id", state.profile.id).in("status", ["completed", "cancelled"]).order("created_at", { ascending: false }).limit(500);
-    state.capHistory = st.data || [];
+    var pSt = await sb.from("parcel_orders").select("*").eq("rider_id", state.profile.id).in("status", ["delivered", "cancelled"]).order("created_at", { ascending: false }).limit(100);
+    var pMappedR = (pSt.data || []).map(function (x) { return Object.assign({}, x, { vehicle_type: "PARCEL", status: x.status === "delivered" ? "completed" : x.status, _isParcel: true }); });
+    state.capHistory = (st.data || []).concat(pMappedR).sort(function (a, b) { return new Date(b.created_at) - new Date(a.created_at); });
     var doneList = state.capHistory.filter(function (x) { return x.status === "completed"; });
     state.captainStats = { rides: doneList.length, earned: doneList.reduce(function (a, b) { return a + Number(b.fare_amount || 0); }, 0) };
     var act = await sb.from("rides").select("*").eq("rider_id", state.profile.id).in("status", ["accepted", "arrived", "started"]).limit(1).maybeSingle();
@@ -2913,6 +2822,14 @@
       await loadChat(act.data.id);
     }
     if (state.profile.vehicle_type) {
+      var pAct = await sb.from("parcel_orders").select("*").eq("rider_id", state.profile.id).in("status", ["accepted", "arrived_pickup", "picked_up", "started", "reached_drop"]).limit(1).maybeSingle();
+      state.activeParcel = pAct.data || null;
+      if (pAct.data) {
+        if (pAct.data.drop_otp_verified) state.parcelDropVerified = true;
+        await loadParcelChat(pAct.data.id);
+      }
+      var pInc = await sb.from("parcel_orders").select("*").eq("status", "searching").order("created_at", { ascending: false }).limit(20);
+      state.parcelIncoming = pInc.data || [];
       var inc = await sb.from("rides").select("*").eq("status", "searching").eq("vehicle_type", state.profile.vehicle_type).order("created_at", { ascending: false });
       state.incomingRides = inc.data || [];
       var cLat = state.capGps ? state.capGps.lat : state.profile.current_lat;
@@ -2922,13 +2839,24 @@
         ? state.incomingRides.filter(function (ir) {
             var s = (nowW2 - new Date(ir.created_at).getTime()) / 1000;
             var maxK = (!isFinite(s) || s < 15) ? 1.5 : (s < 30 ? 3.0 : 5.0);
-            return state.rejectedIds.indexOf(ir.id) === -1 && matchesServiceMode(ir, state.profile) && haversineKm(cLat, cLng, ir.pickup_lat, ir.pickup_lng) <= maxK;
+            return state.rejectedIds.indexOf(ir.id) === -1 && haversineKm(cLat, cLng, ir.pickup_lat, ir.pickup_lng) <= maxK;
           })
         : [];
-      if (state.profile.is_online && !state.activeRide && vis.length > 0 && !state.rungRideIds[vis[0].id]) {
-        state.rungRideIds[vis[0].id] = true;
-        state.lastRungRideId = vis[0].id;
-        playBeep();
+      var visP = (cLat != null && cLng != null)
+        ? state.parcelIncoming.filter(function (pc) {
+            if (state.rejectedIds.indexOf("p:" + pc.id) !== -1) return false;
+            var dP = haversineKm(cLat, cLng, pc.pickup_lat, pc.pickup_lng);
+            return dP <= maxParcelWaveKm(pc.created_at);
+          })
+        : [];
+      if (state.profile.is_online && !state.activeRide && !state.activeParcel) {
+        if (vis.length > 0 && vis[0].id !== state.lastRungRideId) {
+          state.lastRungRideId = vis[0].id;
+          playBeep();
+        } else if (visP.length > 0 && ("p:" + visP[0].id) !== state.lastRungRideId) {
+          state.lastRungRideId = "p:" + visP[0].id;
+          playBeep();
+        }
       }
     }
     var ph = await sb.from("payment_history").select("*").eq("user_id", state.profile.id).order("paid_at", { ascending: false }).limit(100);
@@ -2969,6 +2897,164 @@
       m.classList.add("hidden");
       onConfirm(reason);
     };
+  }
+
+  function maxParcelWaveKm(createdAt) {
+    var s = (Date.now() - new Date(createdAt).getTime()) / 1000;
+    if (!isFinite(s) || s < 15) return 3.0;
+    if (s < 30) return 5.0;
+    if (s < 45) return 10.0;
+    if (s < 60) return 15.0;
+    return 20.0;
+  }
+
+  function parcelCustomerActiveView() {
+    var p = state.activeParcel;
+    var own = state.parcelOwner;
+    var isPickedUp = p.status === "picked_up" || p.status === "started" || p.status === "reached_drop" || p.status === "delivered";
+    var isReachedDrop = Boolean(p.reached_drop_at) || p.status === "reached_drop" || p.status === "delivered";
+    var isDelivered = p.status === "delivered";
+    var stepIdx = isDelivered ? 4 : (isReachedDrop ? 3 : (isPickedUp ? 2 : (p.status === "accepted" || p.status === "arrived_pickup" ? 1 : 0)));
+    var steps = ["Searching", "Accepted", "Picked Up", "Reached Drop", "Delivered"];
+    var canCancel = !isPickedUp && !isDelivered && p.status !== "cancelled";
+    var etaBox = '';
+    if (own && own.current_lat != null && own.current_lng != null) {
+      if (!isPickedUp) {
+        var eP = crwoEta(own.current_lat, own.current_lng, p.pickup_lat, p.pickup_lng, p.vehicle_type);
+        if (eP) etaBox = '<div class="flex items-center justify-between rounded-2xl border border-sky-500/35 bg-sky-500/10 px-3.5 py-2 text-xs"><span class="font-bold text-sky-300">🕒 Rider ~' + eP.min + ' min mein pickup par pahuchega</span><span class="font-mono font-black text-white">' + eP.km + ' km away</span></div>';
+      } else if (!isDelivered) {
+        var eD = crwoEta(own.current_lat, own.current_lng, p.drop_lat, p.drop_lng, p.vehicle_type);
+        if (eD) etaBox = '<div class="flex items-center justify-between rounded-2xl border border-emerald-500/35 bg-emerald-500/10 px-3.5 py-2 text-xs"><span class="font-bold text-emerald-300">🚚 On the way to Drop</span><span class="font-mono font-black text-white">~' + eD.min + ' min (' + eD.km + ' km)</span></div>';
+      }
+    }
+    return (
+      '<div class="mx-auto w-full max-w-2xl px-4 py-6 space-y-4">' +
+        '<div class="surface-card rounded-3xl border border-amber-500/35 bg-slate-900 p-5 space-y-3.5">' +
+          '<div class="flex items-start justify-between gap-2">' +
+            '<div><span class="rounded-full bg-amber-500/15 px-3 py-1 text-[10px] font-black uppercase text-amber-300">📦 PARCEL • ' + esc(isReachedDrop && !isDelivered ? "reached drop" : p.status.replace("_", " ")) + '</span>' +
+            '<h2 class="txt-main mt-2 text-lg font-black text-white">' + (isDelivered ? 'Parcel Delivered Receipt' : 'Parcel Live Tracking') + '</h2></div>' +
+            '<div class="flex flex-col items-end gap-1.5"><span class="font-mono text-2xl font-black text-emerald-400">₹' + esc(p.fare_amount) + '</span><a href="tel:112" class="rounded-xl border border-red-500/40 bg-red-500/15 px-2.5 py-1 text-[10px] font-bold text-red-400">🚨 SOS 112</a></div>' +
+          '</div>' +
+          (!isPickedUp && !isDelivered
+            ? '<div class="flex items-center justify-between rounded-2xl border border-emerald-500/35 bg-emerald-950/30 px-4 py-3"><div><p class="text-[11px] font-bold uppercase text-emerald-300">Start Ride / Pickup OTP</p><p class="text-[10px] text-slate-400">Share only with assigned rider at pickup</p></div><p class="font-mono text-2xl font-black tracking-[0.25em] text-emerald-400">' + esc(p.pickup_otp) + '</p></div>'
+            : '') +
+          (isReachedDrop && !isDelivered
+            ? '<div class="flex items-center justify-between rounded-2xl border border-sky-400/50 bg-sky-950/40 px-4 py-3 shadow-lg shadow-sky-950/40"><div><p class="text-[11px] font-bold uppercase text-sky-300">Drop OTP (Receiver) — UNLOCKED</p><p class="text-[10px] text-sky-100/80">Rider reached drop! Share this OTP after verifying parcel.</p></div><p class="font-mono text-2xl font-black tracking-[0.25em] text-sky-300">' + esc(p.drop_otp) + '</p></div>'
+            : (!isDelivered ? '<div class="flex items-center justify-between rounded-2xl border border-slate-700 bg-slate-950/90 px-4 py-3"><div><p class="text-[11px] font-bold uppercase text-slate-300">🔒 Drop OTP (Hidden for Safety)</p><p class="text-[10px] text-slate-400">Show only when rider reaches the drop location</p></div><span class="rounded-lg bg-slate-800 px-3 py-1 font-mono text-xs font-bold text-slate-400">• • • •</span></div>' : '')) +
+          etaBox +
+          '<div class="grid grid-cols-5 gap-1.5">' + steps.map(function (s, i) {
+            return '<div class="text-center"><div class="h-2 rounded-full ' + (i <= stepIdx ? 'bg-amber-400' : 'bg-slate-800') + '"></div><p class="mt-1 text-[9px] uppercase leading-tight ' + (i <= stepIdx ? 'text-amber-300 font-bold' : 'text-slate-500') + '">' + s + '</p></div>';
+          }).join("") + '</div>' +
+        '</div>' +
+        '<div id="free-map" class="h-60 w-full overflow-hidden rounded-2xl border border-emerald-500/20 bg-slate-900"></div>' +
+        '<div class="surface-card rounded-3xl border border-slate-800 bg-slate-900 p-4 space-y-2.5 text-xs">' +
+          '<p class="text-[11px] font-black uppercase text-amber-300">📦 Parcel / Goods Details</p>' +
+          '<div class="grid grid-cols-3 gap-2 text-center"><div class="rounded-xl bg-slate-950 p-2.5 text-left"><p class="text-[10px] text-slate-400">Description</p><p class="font-bold text-white">' + esc(p.goods_description) + '</p></div><div class="rounded-xl bg-slate-950 p-2.5"><p class="text-[10px] text-slate-400">Qty</p><p class="font-bold text-white">' + esc(p.goods_qty || 1) + '</p></div><div class="rounded-xl bg-slate-950 p-2.5"><p class="text-[10px] text-slate-400">Weight</p><p class="font-bold text-white">' + esc(p.weight_kg) + ' kg</p></div></div>' +
+          '<div class="grid grid-cols-2 gap-2"><div class="rounded-xl bg-slate-950 p-2.5"><p class="text-[10px] font-bold text-emerald-400">Pickup</p><p class="text-slate-200">' + esc(p.pickup_address) + '</p></div><div class="rounded-xl bg-slate-950 p-2.5"><p class="text-[10px] font-bold text-red-400">Drop (' + esc(p.drop_name || "Receiver") + ')</p><p class="text-slate-200">' + esc(p.drop_address) + '</p><p class="font-mono text-[10px] text-sky-300 mt-0.5">' + esc(p.drop_phone || "") + '</p></div></div>' +
+        '</div>' +
+        (own ? '<div class="surface-card rounded-3xl border border-emerald-500/30 bg-slate-900 p-4 space-y-3">' +
+          '<div class="flex items-start justify-between gap-2"><div class="flex items-center gap-3"><div class="flex h-11 w-11 items-center justify-center rounded-2xl bg-emerald-500/15 border border-emerald-500/30 text-lg">🏍️</div><div><p class="text-[10px] font-bold uppercase text-emerald-400">Vehicle Owner</p><h3 class="text-base font-black text-white">' + esc(own.full_name) + '</h3><p class="text-xs text-slate-400">' + esc((p.vehicle_type || "").toUpperCase()) + ' · ' + esc(own.vehicle_number || "") + '</p></div></div>' +
+          '<button id="btn-p-fav" type="button" class="rounded-xl border border-pink-500/40 px-3 py-1.5 text-xs font-bold text-pink-400">' + (state.isFavorite ? "♥ Saved" : "♡ Save") + '</button></div>' +
+          '<div class="grid grid-cols-2 gap-2">' +
+            (own.phone ? '<a href="tel:' + esc(own.phone) + '" class="rounded-xl border border-emerald-500/30 bg-emerald-500/10 py-2.5 text-center text-xs font-bold text-emerald-400">📞 Call Rider</a>' : '') +
+            (own.upi_id ? '<button id="btn-p-copy-upi" data-upi="' + esc(own.upi_id) + '" type="button" class="rounded-xl border border-slate-700 bg-slate-950 py-2.5 text-xs font-semibold text-white">Copy ' + esc(own.upi_id) + '</button>' : '') +
+          '</div>' +
+          (isPickedUp && !isDelivered ? '<a target="_blank" href="' + gmapUrl(p.drop_lat, p.drop_lng) + '" class="block w-full rounded-xl border border-sky-500/40 bg-sky-500/15 py-2.5 text-center text-xs font-bold text-sky-400">🧭 Track Drop (Google Maps)</a>' : '') +
+          (own.upi_id ? '<a href="upi://pay?pa=' + encodeURIComponent(own.upi_id) + '&pn=' + encodeURIComponent(own.full_name || "Owner") + '&am=' + Number(p.fare_amount).toFixed(2) + '&cu=INR" class="block w-full rounded-xl bg-emerald-500 py-2.5 text-center text-xs font-black text-slate-950">Direct UPI Pay ₹' + esc(p.fare_amount) + ' (₹0 Fee)</a>' : '') +
+        '</div>' : '') +
+        (own && !isDelivered ? chatBoxHtml() : '') +
+        (isDelivered
+          ? '<button id="btn-parcel-new" type="button" class="w-full rounded-2xl bg-emerald-500 py-3.5 text-sm font-black text-slate-950">Book Another Parcel</button>'
+          : (canCancel ? '<button id="btn-parcel-cancel" type="button" class="w-full rounded-2xl border border-red-500/35 bg-red-500/10 py-3 text-xs font-bold text-red-400">Cancel Parcel</button>' : '')) +
+      '</div>'
+    );
+  }
+
+  function parcelRiderActiveView(riderProfile) {
+    var ap = state.activeParcel;
+    var cLat = state.capGps ? state.capGps.lat : riderProfile.current_lat;
+    var cLng = state.capGps ? state.capGps.lng : riderProfile.current_lng;
+    var pAway = (cLat != null && cLng != null) ? haversineKm(cLat, cLng, ap.pickup_lat, ap.pickup_lng) : null;
+    var isPickedUp = ap.status === "picked_up" || ap.status === "started" || ap.status === "reached_drop";
+    var isReachedDrop = Boolean(ap.reached_drop_at) || ap.status === "reached_drop";
+    var isDropVerified = Boolean(ap.drop_otp_verified) || Boolean(state.parcelDropVerified);
+    return (
+      '<div class="surface-card rounded-3xl border border-amber-500/45 bg-slate-900 p-5 space-y-3.5">' +
+        '<div class="flex items-start justify-between gap-2">' +
+          '<div><span class="rounded-full bg-amber-500/20 px-3 py-1 text-[10px] font-black uppercase text-amber-300">📦 ' + (isReachedDrop ? 'REACHED DROP' : (isPickedUp ? 'ON PARCEL' : 'ACCEPTED')) + ' · ' + esc((ap.vehicle_type || "").toUpperCase()) + '</span>' +
+          '<h3 class="mt-1.5 text-lg font-black text-white">Parcel Delivery</h3>' +
+          '<div class="mt-1 flex flex-wrap gap-1.5"><span class="rounded-full border border-sky-500/35 bg-sky-500/15 px-2 py-0.5 text-[10px] font-bold text-sky-300">📍 Pickup: ' + (pAway !== null ? pAway + ' km away' : 'Live GPS') + '</span><span class="rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10px] font-bold text-emerald-300">🏁 Total Trip: ' + esc(ap.distance_km) + ' km</span></div></div>' +
+          '<div class="text-right"><p class="font-mono text-2xl font-black text-emerald-400">₹' + esc(ap.fare_amount) + '</p><p class="text-[10px] text-emerald-300">₹0 Commission</p></div>' +
+        '</div>' +
+        '<div class="rounded-2xl bg-slate-950 p-3 text-xs space-y-2 border border-slate-800">' +
+          '<p class="text-emerald-300">● <b>Pickup' + (pAway !== null ? ' (' + pAway + ' km away)' : '') + ':</b> ' + esc(ap.pickup_address) + '</p>' +
+          '<p class="text-white font-semibold">● <b>Drop (' + esc(ap.distance_km) + ' km trip):</b> ' + esc(ap.drop_address) + '</p>' +
+        '</div>' +
+        '<div id="free-map" class="h-52 w-full overflow-hidden rounded-2xl border border-emerald-500/20 bg-slate-950"></div>' +
+        '<div class="rounded-2xl border border-amber-500/30 bg-amber-950/20 p-3 text-xs">' +
+          '<p class="text-[10px] font-black uppercase text-amber-300 mb-1.5">📦 Parcel / Goods Details</p>' +
+          '<div class="grid grid-cols-3 gap-2 text-center">' +
+            '<div class="rounded-xl bg-slate-950 p-2 text-left"><p class="text-[9px] text-slate-400">Description</p><p class="font-bold text-white">' + esc(ap.goods_description) + '</p></div>' +
+            '<div class="rounded-xl bg-slate-950 p-2"><p class="text-[9px] text-slate-400">Qty</p><p class="font-bold text-white">' + esc(ap.goods_qty || 1) + '</p></div>' +
+            '<div class="rounded-xl bg-slate-950 p-2"><p class="text-[9px] text-slate-400">Weight</p><p class="font-bold text-white">' + esc(ap.weight_kg) + ' kg</p></div>' +
+          '</div>' +
+        '</div>' +
+        '<div class="grid grid-cols-2 gap-2 text-xs">' +
+          '<div class="rounded-2xl border border-emerald-500/25 bg-slate-950 p-3 space-y-1"><p class="text-[10px] font-bold uppercase text-emerald-400">Pickup Details</p><p class="font-bold text-white truncate">' + esc(ap.pickup_name || "Sender") + '</p><p class="font-mono text-[10px] text-slate-400">' + esc(ap.pickup_phone || "Chat Only") + '</p>' + (ap.pickup_phone ? '<a href="tel:' + esc(ap.pickup_phone) + '" class="mt-1.5 block rounded-lg bg-emerald-500/15 py-1.5 text-center text-[10px] font-bold text-emerald-300">📞 Call Sender</a>' : '') + '</div>' +
+          '<div class="rounded-2xl border border-sky-500/25 bg-slate-950 p-3 space-y-1"><p class="text-[10px] font-bold uppercase text-sky-400">Drop Details</p><p class="font-bold text-white truncate">' + esc(ap.drop_name || "Receiver") + '</p><p class="font-mono text-[10px] text-sky-300">' + esc(ap.drop_phone || "—") + '</p>' + (ap.drop_phone ? '<a href="tel:' + esc(ap.drop_phone) + '" class="mt-1.5 block rounded-lg bg-sky-500/15 py-1.5 text-center text-[10px] font-bold text-sky-300">📞 Call Receiver</a>' : '') + '</div>' +
+        '</div>' +
+        '<div class="grid grid-cols-2 gap-2"><a id="btn-cap-sos" href="tel:112" class="rounded-xl border border-red-500/40 bg-red-500/15 py-2 text-center text-xs font-bold text-red-300">🚨 SOS 112</a><a target="_blank" href="' + gmapUrl(isPickedUp ? ap.drop_lat : ap.pickup_lat, isPickedUp ? ap.drop_lng : ap.pickup_lng) + '" class="rounded-xl border border-sky-500/40 bg-sky-500/15 py-2 text-center text-xs font-bold text-sky-300">🧭 ' + (isPickedUp ? 'Nav to Drop' : 'Nav to Pickup') + '</a></div>' +
+        (!isPickedUp
+          ? '<div class="space-y-2">' +
+              (ap.status === "accepted" ? '<button id="btn-p-arrived" type="button" class="w-full rounded-xl bg-amber-500 py-2.5 text-xs font-black text-slate-950">📍 Reached Pickup Location</button>' : '') +
+              '<div class="flex gap-2"><input id="inp-p-potp" value="' + esc(state.parcelPickupOtpInput || "") + '" maxlength="4" placeholder="Enter 4-digit Pickup OTP" class="flex-1 rounded-xl border border-emerald-500/40 bg-slate-950 px-3 py-2.5 text-center font-mono text-base font-black text-white"/><button id="btn-p-start" type="button" class="rounded-xl bg-emerald-500 px-5 py-2.5 text-xs font-black text-slate-950">Start Parcel</button></div>' +
+              '<button id="btn-p-cap-cancel" type="button" class="w-full rounded-xl border border-red-500/35 bg-red-500/10 py-2 text-xs font-bold text-red-300">Cancel Parcel</button>' +
+            '</div>'
+          : (!isReachedDrop
+            ? '<button id="btn-p-reachdrop" type="button" class="w-full rounded-xl bg-sky-400 py-3.5 text-sm font-black text-slate-950">📍 Reached Drop Location (Unlock Drop OTP)</button>'
+            : (!isDropVerified
+              ? '<div class="rounded-2xl border border-sky-500/40 bg-sky-950/30 p-3 space-y-2"><p class="text-[11px] font-bold text-sky-300">Receiver (' + esc(ap.drop_name || "Drop") + ') se 4-digit Drop OTP lekar dalein:</p><div class="flex gap-2"><input id="inp-p-dotp" value="' + esc(state.parcelDropOtpInput || "") + '" maxlength="4" placeholder="Drop OTP" class="flex-1 rounded-xl border border-sky-400/50 bg-slate-950 px-3 py-2.5 text-center font-mono text-base font-black text-white"/><button id="btn-p-verifydrop" type="button" class="rounded-xl bg-sky-400 px-5 py-2.5 text-xs font-black text-slate-950">Verify</button></div></div>'
+              : '<div class="rounded-2xl border border-emerald-500/40 bg-slate-950 p-4 space-y-3">' +
+                  '<div class="text-center"><p class="text-xs font-black uppercase text-emerald-400">Drop OTP Verified ✓ · Collect ₹' + esc(ap.fare_amount) + '</p><p class="text-[10px] text-slate-400">UPI QR scan karein ya Cash collect karke Mark Delivered dabayein</p></div>' +
+                  (riderProfile.upi_id ? '<div class="flex flex-col items-center rounded-2xl bg-white p-3 text-slate-900"><img src="https://api.qrserver.com/v1/create-qr-code/?size=200x200&amp;data=' + encodeURIComponent("upi://pay?pa=" + riderProfile.upi_id + "&pn=" + riderProfile.full_name + "&am=" + ap.fare_amount + "&cu=INR&tn=CRWO+Parcel") + '" alt="UPI QR" class="h-44 w-44 rounded-lg"/><p class="mt-2 text-xs font-black">Scan &amp; Pay ₹' + esc(ap.fare_amount) + '</p><p class="font-mono text-[11px] text-slate-600">' + esc(riderProfile.upi_id) + '</p></div>' : '') +
+                  '<button id="btn-p-deliver" type="button" class="w-full rounded-xl bg-emerald-500 py-3.5 text-sm font-black text-slate-950">✅ Payment Received / Mark Delivered</button>' +
+                '</div>'))) +
+        chatBoxHtml() +
+      '</div>'
+    );
+  }
+
+  function parcelRiderSectionHtml() {
+    if (state.activeParcel) return '';
+    if (!state.profile || !state.profile.is_online) return '';
+    var cLat = state.capGps ? state.capGps.lat : state.profile.current_lat;
+    var cLng = state.capGps ? state.capGps.lng : state.profile.current_lng;
+    if (cLat == null || cLng == null) return '';
+    var list = (state.parcelIncoming || [])
+      .filter(function (x) { return state.rejectedIds.indexOf("p:" + x.id) === -1; })
+      .map(function (pc) { return { pc: pc, pAway: haversineKm(cLat, cLng, pc.pickup_lat, pc.pickup_lng), wKm: maxParcelWaveKm(pc.created_at) }; })
+      .filter(function (it) { return it.pAway <= it.wKm; })
+      .sort(function (a, b) { return a.pAway - b.pAway; });
+    if (list.length === 0) return '';
+    return '<div class="mt-4 space-y-2.5"><p class="text-xs font-black uppercase tracking-wider text-amber-300">📦 Incoming Parcel Orders (≤ 20 km Wave · ' + list.length + ')</p>' +
+      list.map(function (it) {
+        var pc = it.pc, pAway = it.pAway, wKm = it.wKm;
+        return '<div class="surface-card rounded-2xl border border-amber-500/45 bg-slate-900 p-4 space-y-2.5">' +
+          '<div class="flex flex-wrap items-center justify-between gap-2">' +
+            '<div class="flex flex-wrap gap-1.5">' +
+              '<span class="rounded-full bg-amber-500/15 px-2.5 py-0.5 text-[10px] font-black uppercase text-amber-300">📦 PARCEL • ' + esc(pc.vehicle_type) + '</span>' +
+              '<span class="rounded-full border border-sky-500/30 bg-sky-500/15 px-2 py-0.5 text-[10px] font-bold text-sky-300">📍 Pickup: ' + pAway + ' km away</span>' +
+              '<span class="rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10px] font-bold text-emerald-300">🏁 Total Trip: ' + esc(pc.distance_km) + ' km</span>' +
+              '<span class="rounded-full border border-purple-500/30 bg-purple-500/15 px-2 py-0.5 text-[10px] font-bold text-purple-300">Wave ≤' + wKm + ' km</span>' +
+            '</div>' +
+            '<span class="font-mono text-xl font-black text-emerald-400">₹' + esc(pc.fare_amount) + '</span>' +
+          '</div>' +
+          '<p class="text-xs text-slate-300">● <b>Pickup:</b> ' + esc(pc.pickup_address) + '</p>' +
+          '<p class="text-xs font-semibold text-white">● <b>Drop:</b> ' + esc(pc.drop_address) + '</p>' +
+          '<p class="rounded-xl bg-slate-950 px-3 py-1.5 text-[11px] text-amber-200 border border-slate-800">Goods: <b>' + esc(pc.goods_description) + '</b> · Qty: ' + esc(pc.goods_qty || 1) + ' · ' + esc(pc.weight_kg) + ' kg</p>' +
+          '<div class="grid grid-cols-3 gap-2"><button data-preject="' + esc(pc.id) + '" type="button" class="rounded-xl border border-red-500/35 bg-red-500/10 py-2.5 text-xs font-bold text-red-300">Reject</button><button data-paccept="' + esc(pc.id) + '" type="button" class="col-span-2 rounded-xl bg-amber-400 py-2.5 text-xs font-black text-slate-950">Accept Parcel</button></div>' +
+        '</div>';
+      }).join("") + '</div>';
   }
 
   function captainIdCardWebView(capTabs, p, kyc) {
@@ -3077,19 +3163,17 @@
     );
   }
 
-  async function refreshWebBillingProfile() {
-    if (!state.profile || !state.profile.id) return;
-    try {
-      var pr = await sb.from("profiles").select("*").eq("id", state.profile.id).maybeSingle();
-      if (pr.data) state.profile = pr.data;
-      var ph = await sb.from("payment_history").select("*").eq("user_id", state.profile.id).order("paid_at", { ascending: false }).limit(100);
-      state.capPayments = ph.data || [];
-      render();
-    } catch (e) {}
+  function loadRzpScript() {
+    if (window.Razorpay) return Promise.resolve(true);
+    return new Promise(function (res) {
+      var s = document.createElement("script");
+      s.src = "https://checkout.razorpay.com/v1/checkout.js";
+      s.async = true;
+      s.onload = function () { res(Boolean(window.Razorpay)); };
+      s.onerror = function () { res(false); };
+      document.body.appendChild(s);
+    });
   }
-
-  window.addEventListener("focus", function () { if (state.profile && state.profile.role === "rider") refreshWebBillingProfile(); });
-  document.addEventListener("visibilitychange", function () { if (document.visibilityState === "visible" && state.profile && state.profile.role === "rider") refreshWebBillingProfile(); });
 
   async function launchWebRazorpay(purpose, amountInr) {
     try {
@@ -3150,17 +3234,161 @@
     document.querySelectorAll("[data-smode]").forEach(function (sbBtn) {
       sbBtn.onclick = function () { state.serviceMode = sbBtn.getAttribute("data-smode") || "ride"; render(); };
     });
-    var iRn = document.getElementById("inp-rcv-name"); if (iRn) iRn.oninput = function () { state.receiverName = iRn.value; };
-    var iRp = document.getElementById("inp-rcv-phone"); if (iRp) iRp.oninput = function () { state.receiverPhone = iRp.value; };
-    var iRw = document.getElementById("inp-rcv-wt"); if (iRw) iRw.oninput = function () { state.parcelWeightKg = Number(iRw.value || 0); };
-    var bAdmRefVer = document.getElementById("btn-adm-refresh-ver");
-    if (bAdmRefVer) bAdmRefVer.onclick = async function () {
-      bAdmRefVer.disabled = true;
-      var ac = await sb.from("app_config").select("*").order("app_key", { ascending: true });
-      state.adminAppConfigs = ac.data || [];
-      toast("Live release status refreshed from Supabase!");
+    function syncParcelBookBtn() {
+      if (state.serviceMode !== "parcel") return;
+      var bb = document.getElementById("btn-book");
+      if (!bb) return;
+      var ok = Boolean(state.pickup && state.drop && state.routeInfo && String(state.receiverName || "").trim() && String(state.receiverPhone || "").trim() && String(state.goodsDescription || "").trim() && Number(state.goodsQty || 0) >= 1 && Number(state.parcelWeightKg || 0) > 0);
+      bb.disabled = !ok;
+    }
+    var iRn = document.getElementById("inp-rcv-name"); if (iRn) iRn.oninput = function () { state.receiverName = iRn.value; syncParcelBookBtn(); };
+    var iRp = document.getElementById("inp-rcv-phone"); if (iRp) iRp.oninput = function () { state.receiverPhone = iRp.value; syncParcelBookBtn(); };
+    var iGd = document.getElementById("inp-gdesc"); if (iGd) iGd.oninput = function () { state.goodsDescription = iGd.value; syncParcelBookBtn(); };
+    var iGq = document.getElementById("inp-gqty"); if (iGq) iGq.oninput = function () { state.goodsQty = Math.max(1, Number(iGq.value || 1)); syncParcelBookBtn(); };
+    var iRw = document.getElementById("inp-rcv-wt"); if (iRw) iRw.oninput = function () { state.parcelWeightKg = Number(iRw.value || 0); syncParcelBookBtn(); };
+    document.querySelectorAll("[data-preject]").forEach(function (b) {
+      b.onclick = function () { state.rejectedIds.push("p:" + b.getAttribute("data-preject")); render(); };
+    });
+    document.querySelectorAll("[data-paccept]").forEach(function (b) {
+      b.onclick = async function () {
+        var pid = b.getAttribute("data-paccept");
+        var res = await sb.from("parcel_orders").update({ rider_id: state.profile.id, status: "accepted", accepted_at: new Date().toISOString() }).eq("id", pid).select("*").single();
+        if (res.error) { toast(res.error.message); return; }
+        state.activeParcel = res.data; state.parcelDropVerified = false; state.chatMsgs = [];
+        await loadParcelChat(res.data.id);
+        toast("Parcel Accepted!"); render();
+      };
+    });
+    var bPArr = document.getElementById("btn-p-arrived");
+    if (bPArr) bPArr.onclick = async function () {
+      if (!state.activeParcel) return;
+      var res = await sb.from("parcel_orders").update({ status: "arrived_pickup" }).eq("id", state.activeParcel.id).select("*").single();
+      if (res.error) { toast(res.error.message); return; }
+      if (res.data) { state.activeParcel = res.data; toast("Marked Reached Pickup!"); render(); }
+    };
+    var iPo = document.getElementById("inp-p-potp"); if (iPo) iPo.oninput = function () { state.parcelPickupOtpInput = iPo.value; };
+    var bPStart = document.getElementById("btn-p-start");
+    if (bPStart) bPStart.onclick = async function () {
+      if (!state.activeParcel) return;
+      if (String(state.parcelPickupOtpInput || "").trim() !== String(state.activeParcel.pickup_otp)) { toast("Invalid Pickup OTP!"); return; }
+      var res = await sb.from("parcel_orders").update({ status: "picked_up", started_at: new Date().toISOString() }).eq("id", state.activeParcel.id).select("*").single();
+      if (res.error) { toast(res.error.message); return; }
+      if (res.data) { state.activeParcel = res.data; state.parcelPickupOtpInput = ""; toast("Pickup OTP Verified! Parcel Started."); render(); }
+    };
+    var bPRd = document.getElementById("btn-p-reachdrop");
+    if (bPRd) bPRd.onclick = async function () {
+      if (!state.activeParcel) return;
+      var res = await sb.from("parcel_orders").update({ reached_drop_at: new Date().toISOString() }).eq("id", state.activeParcel.id).select("*").single();
+      if (res.error) { toast(res.error.message); return; }
+      if (res.data) { state.activeParcel = res.data; toast("Reached Drop! Drop OTP unlocked on Customer screen."); render(); }
+    };
+    var iDo = document.getElementById("inp-p-dotp"); if (iDo) iDo.oninput = function () { state.parcelDropOtpInput = iDo.value; };
+    var bPVd = document.getElementById("btn-p-verifydrop");
+    if (bPVd) bPVd.onclick = async function () {
+      if (!state.activeParcel) return;
+      if (String(state.parcelDropOtpInput || "").trim() !== String(state.activeParcel.drop_otp)) { toast("Invalid Drop OTP!"); return; }
+      state.parcelDropVerified = true; state.parcelDropOtpInput = "";
+      var res = await sb.from("parcel_orders").update({ drop_otp_verified: true }).eq("id", state.activeParcel.id).select("*").single();
+      if (res.data) state.activeParcel = res.data;
+      toast("Drop OTP Verified! UPI QR & Payment unlocked."); render();
+    };
+    var bPDel = document.getElementById("btn-p-deliver");
+    if (bPDel) bPDel.onclick = async function () {
+      if (!state.activeParcel) return;
+      var res = await sb.from("parcel_orders").update({ status: "delivered", delivered_at: new Date().toISOString() }).eq("id", state.activeParcel.id);
+      if (res.error) { toast(res.error.message); return; }
+      var amtP = Number(state.activeParcel.fare_amount || 0);
+      state.activeParcel = null; state.parcelDropVerified = false; state.lastCollected = { amount: amtP, method: "Parcel Cash / UPI" };
+      await loadCaptainData();
+      toast("Parcel Delivered! ₹" + amtP + " earned 🎉"); render();
+    };
+    var bPCapCan = document.getElementById("btn-p-cap-cancel");
+    if (bPCapCan) bPCapCan.onclick = function () {
+      if (!state.activeParcel) return;
+      openCancelModal("rider", async function (reason) {
+        var pid = state.activeParcel.id;
+        state.activeParcel = null; state.parcelDropVerified = false;
+        toast("Parcel cancelled."); render();
+        await sb.from("parcel_orders").update({ status: "cancelled", cancel_reason: reason, cancelled_by: "rider" }).eq("id", pid);
+        await loadCaptainData(); render();
+      });
+    };
+    var bPFav = document.getElementById("btn-p-fav");
+    if (bPFav) bPFav.onclick = async function () {
+      if (!state.profile || !state.parcelOwner) return;
+      if (state.isFavorite) { await sb.from("favorite_riders").delete().eq("customer_id", state.profile.id).eq("rider_id", state.parcelOwner.id); state.isFavorite = false; }
+      else { await sb.from("favorite_riders").insert({ customer_id: state.profile.id, rider_id: state.parcelOwner.id }); state.isFavorite = true; }
       render();
     };
+    var bPCancel = document.getElementById("btn-parcel-cancel");
+    if (bPCancel) bPCancel.onclick = function () {
+      if (!state.activeParcel) return;
+      var pSt = state.activeParcel.status;
+      if (pSt === "picked_up" || pSt === "started" || pSt === "reached_drop" || pSt === "delivered") {
+        toast("Parcel already picked up — cannot cancel after OTP!");
+        return;
+      }
+      openCancelModal("customer", async function (reason) {
+        var pid = state.activeParcel ? state.activeParcel.id : null;
+        if (!pid) return;
+        clearInterval(state.ridePollTimer);
+        state.activeParcel = null; state.parcelOwner = null;
+        toast("Parcel cancelled.");
+        render();
+        await sb.from("parcel_orders").update({ status: "cancelled", cancel_reason: reason, cancelled_by: "customer" }).eq("id", pid);
+      });
+    };
+    var bPNew = document.getElementById("btn-parcel-new");
+    if (bPNew) bPNew.onclick = function () { state.activeParcel = null; state.parcelOwner = null; render(); };
+    var bPCopy = document.getElementById("btn-p-copy-upi");
+    if (bPCopy) bPCopy.onclick = function () { if (navigator.clipboard) navigator.clipboard.writeText(bPCopy.getAttribute("data-upi") || ""); toast("UPI ID copied!"); };
+    var bSyncGh = document.getElementById("btn-sync-gh-ver");
+    if (bSyncGh) bSyncGh.onclick = async function () {
+      bSyncGh.disabled = true; bSyncGh.textContent = "Syncing...";
+      try {
+        var r = await fetch("https://undercoverking360-svg.github.io/CRWO-RIDE/version.json?t=" + Date.now(), { cache: "no-store" });
+        if (!r.ok) throw new Error("Failed to fetch version.json");
+        var data = await r.json();
+        var keys = Object.keys(data || {});
+        for (var i = 0; i < keys.length; i++) {
+          var ak = keys[i], info = data[ak];
+          if (!info || !info.latestVersion) continue;
+          await sb.from("app_config").upsert({
+            app_key: ak,
+            latest_version: String(info.latestVersion),
+            min_supported_version: String(info.minSupportedVersion || info.latestVersion),
+            force_update: Boolean(info.forceUpdate),
+            apk_url: String(info.apkUrl || ""),
+            notes: String(info.notes || ("CRWO " + ak.toUpperCase() + " v" + info.latestVersion))
+          });
+          var elL = document.getElementById("av-lat-" + ak); if (elL) elL.value = info.latestVersion;
+          var elM = document.getElementById("av-min-" + ak); if (elM) elM.value = info.minSupportedVersion || info.latestVersion;
+          var elU = document.getElementById("av-url-" + ak); if (elU) elU.value = info.apkUrl || "";
+        }
+        toast("Synced ALL apps (" + keys.join(", ") + ") from GitHub to Supabase!");
+      } catch (e) { toast(e && e.message ? e.message : "Sync failed"); }
+      bSyncGh.disabled = false; bSyncGh.textContent = "🔄 Sync All from GitHub";
+    };
+    document.querySelectorAll("[data-pushver]").forEach(function (vb) {
+      vb.onclick = async function () {
+        var k = vb.getAttribute("data-pushver");
+        var lat = String((document.getElementById("av-lat-" + k) || {}).value || "").trim();
+        var minV = String((document.getElementById("av-min-" + k) || {}).value || "").trim() || lat;
+        var url = String((document.getElementById("av-url-" + k) || {}).value || "").trim();
+        var frc = Boolean((document.getElementById("av-frc-" + k) || {}).checked);
+        if (!lat || !url) { toast("Enter version and APK URL."); return; }
+        var res = await sb.from("app_config").upsert({
+          app_key: k,
+          latest_version: lat,
+          min_supported_version: minV,
+          force_update: frc,
+          apk_url: url,
+          notes: "CRWO " + k.toUpperCase() + " v" + lat + " update available."
+        });
+        if (res.error) { toast(res.error.message); return; }
+        toast("Pushed " + k.toUpperCase() + " v" + lat + " to app_config!");
+      };
+    });
     document.querySelectorAll("[data-saveprate]").forEach(function (pb) {
       pb.onclick = async function () {
         var v = pb.getAttribute("data-saveprate");
@@ -3255,8 +3483,7 @@
     var k = await sb.from("rider_kyc").select("*").order("submitted_at", { ascending: false });
     var r = await sb.from("rides").select("*").order("created_at", { ascending: false }).limit(30);
     var s = await sb.from("support_messages").select("*").order("created_at", { ascending: false }).limit(40);
-    var ac = await sb.from("app_config").select("*").order("app_key", { ascending: true });
-    state.adminOwners = o.data || []; state.adminKyc = k.data || []; state.adminRides = r.data || []; state.adminSupport = s.data || []; state.adminAppConfigs = ac.data || [];
+    state.adminOwners = o.data || []; state.adminKyc = k.data || []; state.adminRides = r.data || []; state.adminSupport = s.data || [];
     state.adminRideMap = {};
     var rids = state.adminSupport.map(function (x) { return x.ride_id; }).filter(Boolean);
     if (rids.length > 0) {
@@ -3322,6 +3549,19 @@
     await loadRates();
     if (!state.profile) return;
     if (state.route === "/ride") {
+      var pActC = await sb.from("parcel_orders").select("*").eq("customer_id", state.profile.id).in("status", ["searching", "accepted", "arrived_pickup", "picked_up", "started", "reached_drop"]).order("created_at", { ascending: false }).limit(1).maybeSingle();
+      if (pActC.data) {
+        state.activeParcel = pActC.data;
+        state.serviceMode = "parcel";
+        if (pActC.data.rider_id) {
+          var po = await sb.from("profiles").select("*").eq("id", pActC.data.rider_id).maybeSingle();
+          state.parcelOwner = po.data;
+          subscribeOwnerLive(pActC.data.rider_id);
+          await loadParcelChat(pActC.data.id);
+        }
+        subscribeCustomerParcel(pActC.data.id);
+        return;
+      }
       var act = await sb.from("rides").select("*").eq("customer_id", state.profile.id).in("status", ["searching", "accepted", "arrived", "started"]).order("created_at", { ascending: false }).limit(1).maybeSingle();
       if (act.data) {
         state.activeRide = act.data;
@@ -3337,22 +3577,24 @@
       }
     } else if (state.route === "/captain") {
       await loadCaptainData();
-      if (state.profile.role === "rider" && (state.profile.is_online || state.activeRide)) startGpsLoop();
-      if (state.profile.role === "rider" && state.profile.vehicle_type && (state.profile.is_online || state.activeRide)) {
-        var rc = sb.channel("cap-live-" + state.profile.vehicle_type).on("postgres_changes", { event: "*", schema: "public", table: "rides", filter: "vehicle_type=eq." + state.profile.vehicle_type }, function () {
-          if (!state.profile || (!state.profile.is_online && !state.activeRide)) return;
-          loadCaptainData().then(render);
-        }).subscribe();
+      if (state.profile.role === "rider" && (state.profile.is_online || state.activeRide || state.activeParcel)) startGpsLoop();
+      if (state.profile.role === "rider" && state.profile.vehicle_type) {
+        var rc = sb.channel("cap-live-" + state.profile.vehicle_type)
+          .on("postgres_changes", { event: "*", schema: "public", table: "rides" }, function () { loadCaptainData().then(render); })
+          .on("postgres_changes", { event: "*", schema: "public", table: "parcel_orders" }, function () { loadCaptainData().then(render); })
+          .subscribe();
         state.activeChannels.push(rc);
         clearInterval(state.capPollTimer);
         state.capPollTimer = setInterval(function () {
-          if (state.route !== "/captain" || !state.profile || (!state.profile.is_online && !state.activeRide)) return;
-          var prevKey = (state.incomingRides || []).map(function (x) { return x.id; }).join(",") + "|" + (state.activeRide ? state.activeRide.id + ":" + state.activeRide.status : "");
+          if (state.route !== "/captain" || !state.profile || !state.profile.is_online) return;
+          var pWaveKey = (state.parcelIncoming || []).map(function (x) { return x.id + ":" + maxParcelWaveKm(x.created_at); }).join(",");
+          var prevKey = (state.incomingRides || []).map(function (x) { return x.id; }).join(",") + "|" + pWaveKey + "|" + (state.activeRide ? state.activeRide.id + ":" + state.activeRide.status : "") + "|" + (state.activeParcel ? state.activeParcel.id + ":" + state.activeParcel.status + ":" + (state.activeParcel.reached_drop_at || "") + ":" + Boolean(state.activeParcel.drop_otp_verified) : "");
           loadCaptainData().then(function () {
-            var nextKey = (state.incomingRides || []).map(function (x) { return x.id; }).join(",") + "|" + (state.activeRide ? state.activeRide.id + ":" + state.activeRide.status : "");
+            var pWaveNext = (state.parcelIncoming || []).map(function (x) { return x.id + ":" + maxParcelWaveKm(x.created_at); }).join(",");
+            var nextKey = (state.incomingRides || []).map(function (x) { return x.id; }).join(",") + "|" + pWaveNext + "|" + (state.activeRide ? state.activeRide.id + ":" + state.activeRide.status : "") + "|" + (state.activeParcel ? state.activeParcel.id + ":" + state.activeParcel.status + ":" + (state.activeParcel.reached_drop_at || "") + ":" + Boolean(state.activeParcel.drop_otp_verified) : "");
             if (prevKey !== nextKey) render();
           });
-        }, 25000);
+        }, 3000);
       }
     } else if (state.route === "/admin") {
       if (state.profile.role === "admin" || state.userEmail.toLowerCase() === CONFIG.ADMIN_EMAIL.toLowerCase()) {

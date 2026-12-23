@@ -8,6 +8,16 @@ import { createClient, type RealtimeChannel } from "@supabase/supabase-js";
 import maplibregl from "maplibre-gl";
 import { ICONS } from "./icons";
 import {
+  bindCustomerParcelEvents,
+  loadActiveParcelCustomer,
+  loadParcelRates,
+  parcelState,
+  renderActiveParcelCustomerHtml,
+  renderParcelFormSectionHtml,
+  renderServiceSwitchHtml,
+  startCustomerParcelPoll,
+} from "./parcel";
+import {
   checkAppUpdate as runUpdaterCheck,
   notifyUpdaterReady,
 } from "./updater";
@@ -1211,7 +1221,8 @@ function mainTabsHtml(): string {
 
   return `
     <div class="mx-auto w-full max-w-xl px-3 py-4 space-y-3">
-      <div><h1 class="text-xl font-black text-white">${esc(t.whereTo)}</h1><p class="text-xs text-slate-400">${esc(t.sub)}</p></div>
+      ${renderServiceSwitchHtml()}
+      <div><h1 class="text-xl font-black text-white">${parcelState.mode === "parcel" ? "Send a Parcel" : esc(t.whereTo)}</h1><p class="text-xs text-slate-400">${esc(t.sub)}</p></div>
       <div class="surface-card rounded-3xl border border-emerald-500/20 bg-slate-900 p-4 space-y-3">
         <div>
           <div class="mb-1 flex items-center justify-between">
@@ -1242,7 +1253,10 @@ function mainTabsHtml(): string {
           ? `<div class="flex justify-between rounded-2xl border border-emerald-500/25 bg-emerald-950/25 px-4 py-2 text-xs"><strong class="text-white">${state.routeInfo.km} km · ~${state.routeInfo.min} min</strong><span class="font-semibold text-emerald-400">${state.routeInfo.src}</span></div>`
           : ""
       }
-      <div class="space-y-2">
+      ${
+        parcelState.mode === "parcel"
+          ? renderParcelFormSectionHtml(state.routeInfo ? km : null)
+          : `<div class="space-y-2">
         ${(["bike", "auto", "cab"] as VehicleType[])
           .map((v) => {
             const c = state.rateCards[v];
@@ -1257,7 +1271,8 @@ function mainTabsHtml(): string {
       </div>
       <button id="btn-book" type="button" ${!state.pickup || !state.drop || !state.routeInfo || state.bookingBusy ? "disabled" : ""} class="w-full rounded-2xl bg-emerald-500 py-4 text-base font-black text-slate-950 shadow-xl disabled:opacity-50">
         ${state.bookingBusy ? "Booking..." : state.routeInfo ? `${esc(t.bookBtn)} ${esc(t[state.vehicle])} · ₹${calcFare(km, state.vehicle)}` : esc(t.pickLoc)}
-      </button>
+      </button>`
+      }
     </div>
   `;
 }
@@ -1269,13 +1284,18 @@ function render() {
     ? '<div class="py-24 text-center text-sm text-slate-400">Loading CRWO...</div>'
     : !state.profile
       ? authHtml()
-      : state.activeRide
-        ? activeRideHtml()
-        : mainTabsHtml();
+      : parcelState.activeParcel
+        ? renderActiveParcelCustomerHtml(state.profile.id)
+        : state.activeRide
+          ? activeRideHtml()
+          : mainTabsHtml();
 
   app.innerHTML = `${headerHtml()}<main class="crwo-main">${body}</main>${bottomNavHtml()}`;
   bindEvents();
-  if (state.profile && (state.activeRide || state.tab === "book")) {
+  if (state.profile) {
+    bindCustomerParcelEvents(sb, state.profile, state.pickup, state.drop, state.routeInfo, toast, render);
+  }
+  if (state.profile && !parcelState.activeParcel && (state.activeRide || state.tab === "book")) {
     setTimeout(mountMap, 30);
   }
 }
@@ -2015,7 +2035,7 @@ async function handleRideUpdate(latest: any, seq?: number) {
 
 async function loadExtras() {
   if (!state.profile) return;
-  const [r, f] = await Promise.all([
+  const [r, pr, f] = await Promise.all([
     sb
       .from("rides")
       .select("*")
@@ -2024,15 +2044,34 @@ async function loadExtras() {
       .order("created_at", { ascending: false })
       .limit(40),
     sb
+      .from("parcel_orders")
+      .select("*")
+      .eq("customer_id", state.profile.id)
+      .in("status", ["delivered", "cancelled"])
+      .order("created_at", { ascending: false })
+      .limit(40),
+    sb
       .from("favorite_riders")
       .select("id, rider_id, profiles:rider_id(id, full_name, vehicle_type, vehicle_number)")
       .eq("customer_id", state.profile.id),
   ]);
-  state.history = r.data || [];
+  const pHist = (pr.data || []).map((x: any) => ({
+    ...x,
+    vehicle_type: "PARCEL",
+    status: x.status === "delivered" ? "completed" : x.status,
+  }));
+  state.history = [...(r.data || []), ...pHist].sort(
+    (a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
+  );
   state.favs = f.data || [];
 }
 
 async function onLoggedIn() {
+  await loadParcelRates(sb);
+  if (state.profile?.id) {
+    await loadActiveParcelCustomer(sb, state.profile.id);
+    if (parcelState.activeParcel) startCustomerParcelPoll(sb, state.profile.id, render);
+  }
   const rc = await sb.from("rate_cards").select("*");
   (rc.data || []).forEach((x: any) => {
     state.rateCards[x.vehicle_type as VehicleType] = x;
