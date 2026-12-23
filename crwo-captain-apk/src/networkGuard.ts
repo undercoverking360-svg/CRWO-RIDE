@@ -8,6 +8,8 @@ interface NetworkGuardOptions {
 const OVERLAY_ID = "crwo-no-internet";
 let checkInFlight = false;
 let currentlyOffline = false;
+let failStreak = 0;
+const FAIL_THRESHOLD = 3;
 let pollTimer: number | null = null;
 let initialized = false;
 let savedOpts: NetworkGuardOptions | null = null;
@@ -50,7 +52,7 @@ function ensureOverlay(opts: NetworkGuardOptions): HTMLElement {
         </p>
       </div>
       <p id="crwo-net-status" class="text-[11px] font-semibold text-amber-300">
-        Checking internet every 3 seconds...
+        Checking internet connection...
       </p>
       <button id="btn-net-retry" type="button" class="w-full rounded-2xl ${btnCls} py-3.5 text-sm font-black shadow-lg active:scale-[0.98] transition">
         Turned ON? Retry Now
@@ -81,6 +83,7 @@ function showOfflinePopup(opts: NetworkGuardOptions) {
 function hideOfflinePopup(triggerCallback: boolean) {
   const wasOffline = currentlyOffline;
   currentlyOffline = false;
+  failStreak = 0;
   const el = document.getElementById(OVERLAY_ID);
   if (el) el.classList.add("hidden");
   document.documentElement.style.overflow = "";
@@ -92,10 +95,9 @@ function hideOfflinePopup(triggerCallback: boolean) {
   }
 }
 
-async function probeReachable(url: string): Promise<boolean> {
-  if (!navigator.onLine) return false;
+async function singleProbe(url: string, timeoutMs: number): Promise<boolean> {
   const controller = new AbortController();
-  const timer = window.setTimeout(() => controller.abort(), 4500);
+  const timer = window.setTimeout(() => controller.abort(), timeoutMs);
   try {
     await fetch(`${url}${url.includes("?") ? "&" : "?"}t=${Date.now()}`, {
       method: "GET",
@@ -111,15 +113,31 @@ async function probeReachable(url: string): Promise<boolean> {
   }
 }
 
-export async function verifyInternetNow(): Promise<boolean> {
+async function probeReachable(url: string): Promise<boolean> {
+  if (!navigator.onLine) return false;
+  if (await singleProbe(url, 8000)) return true;
+  // Secondary check so a single slow Supabase response never triggers a false offline popup
+  return await singleProbe("https://www.google.com/generate_204", 6000);
+}
+
+export async function verifyInternetNow(forceImmediate = false): Promise<boolean> {
   if (!savedOpts || checkInFlight) return !currentlyOffline;
   checkInFlight = true;
   try {
+    if (!navigator.onLine) {
+      failStreak = FAIL_THRESHOLD;
+      showOfflinePopup(savedOpts);
+      return false;
+    }
     const ok = await probeReachable(savedOpts.probeUrl);
     if (ok) {
+      failStreak = 0;
       hideOfflinePopup(true);
     } else {
-      showOfflinePopup(savedOpts);
+      failStreak += 1;
+      if (forceImmediate || failStreak >= FAIL_THRESHOLD) {
+        showOfflinePopup(savedOpts);
+      }
     }
     return ok;
   } finally {
@@ -136,21 +154,27 @@ export function startNetworkGuard(opts: NetworkGuardOptions): void {
   initialized = true;
 
   if (!navigator.onLine) {
+    failStreak = FAIL_THRESHOLD;
     showOfflinePopup(opts);
   } else {
     void verifyInternetNow();
   }
 
   window.addEventListener("offline", () => {
-    if (savedOpts) showOfflinePopup(savedOpts);
+    if (!navigator.onLine && savedOpts) {
+      failStreak = FAIL_THRESHOLD;
+      showOfflinePopup(savedOpts);
+    }
   });
 
   window.addEventListener("online", () => {
+    failStreak = 0;
     void verifyInternetNow();
   });
 
   if (pollTimer) window.clearInterval(pollTimer);
   pollTimer = window.setInterval(() => {
+    if (document.visibilityState === "hidden" && !currentlyOffline) return;
     void verifyInternetNow();
-  }, 3000);
+  }, 6000);
 }

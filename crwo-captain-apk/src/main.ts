@@ -1475,9 +1475,9 @@ async function loadIncomingRides() {
         return haversineKm(cLat, cLng, Number(pc.pickup_lat), Number(pc.pickup_lng)) <= maxParcelWaveKm(pc.created_at);
       });
       const newP = pWave.filter((pc) => !riderParcelState.rungIds.has(pc.id));
-      if (newP.length > 0 && state.soundEnabled) {
+      if (newP.length > 0) {
         newP.forEach((pc) => riderParcelState.rungIds.add(pc.id));
-        startParcelRingtone(15000);
+        if (state.soundEnabled) startParcelRingtone(15000);
         const fp = newP[0];
         const pAway = Math.round(haversineKm(cLat, cLng, Number(fp.pickup_lat), Number(fp.pickup_lng)) * 10) / 10;
         showParcelOverlay(fp, pAway, sb, p, toast, render, stopIncomingBellRingtone);
