@@ -128,3 +128,43 @@ export function startParcelRingtone(durationMs = 15000): void {
     playParcelCourierChime();
   }, 1350);
 }
+
+// Urgent Police / Ambulance two-tone siren for HOT FOOD orders
+function playFoodEmergencySiren(): void {
+  const ctx = getCtx();
+  if (!ctx) return;
+  try {
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const g = ctx.createGain();
+    osc.type = "sawtooth";
+    osc.frequency.setValueAtTime(660, now);
+    osc.frequency.linearRampToValueAtTime(980, now + 0.32);
+    osc.frequency.linearRampToValueAtTime(660, now + 0.64);
+    osc.frequency.linearRampToValueAtTime(980, now + 0.96);
+    g.gain.setValueAtTime(0.001, now);
+    g.gain.exponentialRampToValueAtTime(0.22, now + 0.03);
+    g.gain.setValueAtTime(0.22, now + 0.92);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 1.0);
+    osc.connect(g);
+    g.connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + 1.04);
+    if (typeof navigator !== "undefined" && typeof navigator.vibrate === "function") {
+      navigator.vibrate([260, 90, 260, 90, 320]);
+    }
+  } catch {}
+}
+
+export function startFoodSirenRingtone(durationMs = 18000): void {
+  stopIncomingBellRingtone();
+  ringStopAt = Date.now() + durationMs;
+  playFoodEmergencySiren();
+  ringTimer = window.setInterval(() => {
+    if (Date.now() >= ringStopAt) {
+      stopIncomingBellRingtone();
+      return;
+    }
+    playFoodEmergencySiren();
+  }, 1050);
+}

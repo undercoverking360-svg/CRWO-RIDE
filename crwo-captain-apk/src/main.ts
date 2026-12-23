@@ -14,11 +14,19 @@ import {
 import { startNetworkGuard, verifyInternetNow } from "./networkGuard";
 import {
   playOnlineTapTone,
+  startFoodSirenRingtone,
   startIncomingBellRingtone,
   startParcelRingtone,
   stopIncomingBellRingtone,
   unlockRingtoneAudio,
 } from "./ringtone";
+import {
+  bindRiderFoodEvents,
+  refreshRiderFood,
+  renderRiderFoodFloatingWalletHtml,
+  renderRiderFoodSectionHtml,
+  riderFoodState,
+} from "./food";
 
 import {
   bindBillingTabEvents,
@@ -860,13 +868,17 @@ function homeHtml(): string {
       </div>
 
       ${
-        riderParcelState.active
+        riderFoodState.active
+          ? renderRiderFoodSectionHtml(p, state.gps)
+          : riderParcelState.active
           ? renderRiderParcelSectionHtml(p, state.gps)
           : state.activeRide
           ? activeRideHtml()
           : (() => {
               const parcelCardsHtml = renderRiderParcelSectionHtml(p, state.gps);
+              const foodCardsHtml = renderRiderFoodSectionHtml(p, state.gps);
               const hasParcelCards = parcelCardsHtml.trim().length > 0;
+              const hasFoodCards = foodCardsHtml.trim().length > 0;
               return `
             <div class="space-y-2.5">
               <div class="flex items-center justify-between px-1">
@@ -875,8 +887,8 @@ function homeHtml(): string {
               </div>
               ${
                 !p.is_online
-                  ? `<div class="surface-card rounded-3xl border border-slate-800 bg-slate-900 p-6 text-center text-xs text-slate-400">Go <b>ONLINE</b> to receive instant ride &amp; parcel alerts.</div>`
-                  : visibleIncoming.length === 0 && !hasParcelCards
+                  ? `<div class="surface-card rounded-3xl border border-slate-800 bg-slate-900 p-6 text-center text-xs text-slate-400">Go <b>ONLINE</b> to receive instant ride, parcel &amp; food alerts.</div>`
+                  : visibleIncoming.length === 0 && !hasParcelCards && !hasFoodCards
                     ? `<div class="surface-card rounded-3xl border border-slate-800 bg-slate-900 p-6 text-center text-xs text-slate-400">${esc(t.waiting)}</div>`
                     : visibleIncoming
                         .map((r) => {
@@ -913,6 +925,7 @@ function homeHtml(): string {
                         })
                         .join("")
               }
+              ${foodCardsHtml}
               ${parcelCardsHtml}
             </div>
           `;
@@ -1011,6 +1024,7 @@ function walletHtml(): string {
 
   return `
     <div class="mx-auto max-w-xl px-3 py-4 space-y-3">
+      ${renderRiderFoodFloatingWalletHtml()}
       <div class="surface-card rounded-3xl border border-emerald-500/30 bg-slate-900 p-5 text-center space-y-1">
         <p class="text-[11px] font-bold uppercase tracking-wider text-emerald-400">Today's Earnings (Resets Daily)</p>
         <p class="text-3xl font-black text-white">₹${today.amt}</p>
@@ -1493,7 +1507,33 @@ function openQueryModal(rideId?: string) {
 
 async function loadIncomingRides() {
   if (state.profile) {
-    await refreshRiderParcels(sb, state.profile);
+    await Promise.all([
+      refreshRiderParcels(sb, state.profile),
+      refreshRiderFood(sb, state.profile),
+    ]);
+    if (
+      state.profile.is_online &&
+      state.profile.mode_food !== false &&
+      !state.activeRide &&
+      !riderParcelState.active &&
+      !riderFoodState.active
+    ) {
+      const fList = riderFoodState.incoming.filter((o) => !riderFoodState.rejectedIds.includes(o.id));
+      const newF = fList.filter((o) => !riderFoodState.rungIds.has(o.id));
+      if (newF.length > 0) {
+        const ff = newF[0];
+        newF.forEach((o) => riderFoodState.rungIds.add(o.id));
+        state.tab = "home";
+        if (state.soundEnabled) startFoodSirenRingtone(18000);
+        tryBringAppToFront();
+        void notifyNative(
+          "🚨 URGENT HOT FOOD ORDER!",
+          `Earn ₹${Number(ff.delivery_fee || 0) + Number(ff.pickup_fee || 0)} • ${ff.pickup_address}`,
+          "crwo_ride_ring",
+          { type: "incoming_ride", ride_id: String(ff.id), service_type: "food" }
+        );
+      }
+    }
     const p = state.profile;
     const cLat = state.gps ? state.gps.lat : p.current_lat;
     const cLng = state.gps ? state.gps.lng : p.current_lng;
@@ -1819,6 +1859,19 @@ function syncRidesRealtime() {
         render();
       }
     )
+    .on(
+      "postgres_changes",
+      {
+        event: "*",
+        schema: "public",
+        table: "commerce_orders",
+      },
+      async () => {
+        if (!state.profile?.is_online && !riderFoodState.active) return;
+        await loadIncomingRides();
+        render();
+      }
+    )
     .subscribe();
 }
 
@@ -2023,6 +2076,7 @@ function bindEvents() {
 
   if (state.profile && state.tab === "home") {
     bindRiderParcelEvents(sb, state.profile, toast, render, stopIncomingBellRingtone);
+  bindRiderFoodEvents(sb, state.profile, state.gps, toast, render, stopIncomingBellRingtone);
   }
   if (state.profile && (state.tab === "support" || state.tab === "payments")) {
     bindBillingTabEvents(

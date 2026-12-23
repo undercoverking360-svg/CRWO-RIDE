@@ -138,7 +138,12 @@ Deno.serve(async (req) => {
 
     const accessToken = await getGoogleAccessToken(sa);
     const endpoint = `https://fcm.googleapis.com/v1/projects/${sa.project_id}/messages:send`;
-    const title = serviceType === "parcel" ? "New CRWO Parcel Request!" : "New CRWO Ride Request!";
+    const title =
+      serviceType === "food"
+        ? "🚨 URGENT HOT FOOD ORDER!"
+        : serviceType === "parcel"
+        ? "New CRWO Parcel Request!"
+        : "New CRWO Ride Request!";
     const notifBody = `Fare: ₹${fare} • ${pickupAddr}`;
 
     let sent = 0;
