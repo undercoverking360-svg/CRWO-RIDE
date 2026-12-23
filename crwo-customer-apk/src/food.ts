@@ -153,18 +153,18 @@ export function renderCustomerFoodTabHtml(pickup: { lat: number; lng: number; ad
 
   return `
     <div class="mx-auto w-full max-w-xl px-3 py-4 space-y-4">
-      <div class="flex flex-wrap items-center gap-1.5">
-        <input id="apf-search" value="${esc(custFoodApkState.search)}" placeholder="Search dish or restaurant..." class="min-w-[130px] flex-1 rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-white"/>
-        <select id="apf-city" class="rounded-xl border border-emerald-500/40 bg-slate-900 px-2 py-2 text-[11px] font-bold text-emerald-300">
+      <div class="flex items-center gap-1 flex-nowrap">
+        <button id="apf-nearby" type="button" title="Nearby 30 km" class="shrink-0 rounded-xl border border-sky-500/40 bg-sky-500/15 px-2 py-2 text-[11px] font-bold text-sky-300">📍</button>
+        <input id="apf-search" value="${esc(custFoodApkState.search)}" placeholder="Search..." class="min-w-0 flex-1 rounded-xl border border-slate-700 bg-slate-900 px-2.5 py-2 text-[11px] text-white placeholder-slate-400"/>
+        <select id="apf-city" class="shrink-0 max-w-[92px] rounded-xl border border-emerald-500/40 bg-slate-900 px-1.5 py-2 text-[10px] font-bold text-emerald-300">
           <option value="all"${custFoodApkState.cityFilter === "all" ? " selected" : ""}>All Cities</option>
           ${cities.map((c) => `<option value="${esc(c)}"${custFoodApkState.cityFilter.toLowerCase() === c.toLowerCase() ? " selected" : ""}>${esc(c)}</option>`).join("")}
         </select>
-        <button id="apf-nearby" type="button" class="shrink-0 rounded-xl border border-sky-500/40 bg-sky-500/15 px-2.5 py-2 text-[11px] font-bold text-sky-300">Nearby</button>
-        <div class="flex shrink-0 rounded-xl border border-slate-800 bg-slate-900 p-0.5 text-[10px] font-bold">
+        <div class="flex shrink-0 rounded-xl border border-slate-800 bg-slate-900 p-0.5 text-[9px] font-bold">
           ${(["all", "veg", "nonveg"] as const)
             .map(
               (v) =>
-                `<button type="button" data-apfveg="${v}" class="rounded-lg px-2 py-1 ${
+                `<button type="button" data-apfveg="${v}" class="rounded-lg px-1.5 py-1.5 ${
                   custFoodApkState.vegFilter === v
                     ? v === "veg"
                       ? "bg-emerald-500 text-slate-950"
@@ -172,7 +172,7 @@ export function renderCustomerFoodTabHtml(pickup: { lat: number; lng: number; ad
                       ? "bg-red-500 text-white"
                       : "bg-amber-400 text-slate-950"
                     : "text-slate-400"
-                }">${v === "nonveg" ? "Non-Veg" : v === "veg" ? "Veg" : "All"}</button>`
+                }">${v === "nonveg" ? "Non" : v === "veg" ? "Veg" : "All"}</button>`
             )
             .join("")}
         </div>

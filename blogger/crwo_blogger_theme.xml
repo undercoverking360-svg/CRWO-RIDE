@@ -1989,18 +1989,18 @@
 
     return (
       '<div class="space-y-4">' +
-        /* Single Compact Row: Search + City Dropdown + GPS + Veg Mode */
-        '<div class="flex flex-wrap items-center gap-1.5">' +
-          '<input id="cf-search" value="' + esc(custFood.search) + '" placeholder="Search dish or restaurant..." class="min-w-[140px] flex-1 rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-white placeholder-slate-400"/>' +
-          '<select id="cf-city" class="rounded-xl border border-emerald-500/40 bg-slate-900 px-2 py-2 text-[11px] font-bold text-emerald-300">' +
+        /* Single Compact Row (NO WRAP): GPS + Search + City Dropdown + Veg Mode */
+        '<div class="flex items-center gap-1 flex-nowrap">' +
+          '<button id="cf-autogps" type="button" title="Fetch nearby restaurants (30 km)" class="shrink-0 rounded-xl border border-sky-500/40 bg-sky-500/15 px-2 py-2 text-[11px] font-bold text-sky-300">📍</button>' +
+          '<input id="cf-search" value="' + esc(custFood.search) + '" placeholder="Search..." class="min-w-0 flex-1 rounded-xl border border-slate-700 bg-slate-900 px-2.5 py-2 text-[11px] text-white placeholder-slate-400"/>' +
+          '<select id="cf-city" class="shrink-0 max-w-[96px] rounded-xl border border-emerald-500/40 bg-slate-900 px-1.5 py-2 text-[10px] font-bold text-emerald-300">' +
             '<option value="all"' + (custFood.cityFilter === "all" ? ' selected="selected"' : '') + '>All Cities</option>' +
             cities.map(function (c) { return '<option value="' + esc(c) + '"' + (custFood.cityFilter.toLowerCase() === c.toLowerCase() ? ' selected="selected"' : '') + '>' + esc(c) + '</option>'; }).join("") +
           '</select>' +
-          '<button id="cf-autogps" type="button" title="Fetch nearby restaurants (30 km)" class="shrink-0 rounded-xl border border-sky-500/40 bg-sky-500/15 px-2.5 py-2 text-[11px] font-bold text-sky-300">Nearby</button>' +
-          '<div class="flex shrink-0 rounded-xl border border-slate-800 bg-slate-900 p-0.5 text-[10px] font-bold">' +
+          '<div class="flex shrink-0 rounded-xl border border-slate-800 bg-slate-900 p-0.5 text-[9px] font-bold">' +
             ["all","veg","nonveg"].map(function (v) {
               var cls = custFood.vegFilter === v ? (v === "veg" ? "bg-emerald-500 text-slate-950" : v === "nonveg" ? "bg-red-500 text-white" : "bg-amber-400 text-slate-950") : "text-slate-400";
-              return '<button type="button" data-cfveg="' + v + '" class="rounded-lg px-2 py-1.5 ' + cls + '">' + (v === "nonveg" ? "Non-Veg" : v === "veg" ? "Veg" : "All") + '</button>';
+              return '<button type="button" data-cfveg="' + v + '" class="rounded-lg px-1.5 py-1.5 ' + cls + '">' + (v === "nonveg" ? "Non" : v === "veg" ? "Veg" : "All") + '</button>';
             }).join("") +
           '</div>' +
         '</div>' +
