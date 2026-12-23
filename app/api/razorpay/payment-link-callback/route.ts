@@ -86,17 +86,42 @@ export async function GET(req: Request) {
         .maybeSingle();
 
       if (claimedOrder) {
-        await recordVerifiedPaymentAndApplyPlan(
-          admin,
-          {
-            id: claimedOrder.id,
-            user_id: claimedOrder.user_id,
-            purpose: claimedOrder.purpose as PaymentPurpose,
-            amount_inr: Number(claimedOrder.amount_inr),
-          },
-          paymentId,
-          signature
-        );
+        if (claimedOrder.purpose === "food_floating_cash") {
+          let targetMerchantId = claimedOrder.merchant_id as string | null;
+          if (!targetMerchantId) {
+            const { data: firstMerc } = await admin
+              .from("food_floating_cash_ledger")
+              .select("merchant_id")
+              .eq("rider_id", claimedOrder.user_id)
+              .order("created_at", { ascending: false })
+              .limit(1)
+              .maybeSingle();
+            targetMerchantId = (firstMerc?.merchant_id as string | null) ?? null;
+          }
+          if (targetMerchantId) {
+            await admin.from("food_floating_cash_ledger").insert({
+              merchant_id: targetMerchantId,
+              rider_id: claimedOrder.user_id,
+              entry_type: "admin_manual_clear",
+              amount: Number(claimedOrder.amount_inr),
+              utr_no: paymentId,
+              note: "Deposited via Razorpay by Rider",
+              created_by: claimedOrder.user_id,
+            });
+          }
+        } else {
+          await recordVerifiedPaymentAndApplyPlan(
+            admin,
+            {
+              id: claimedOrder.id,
+              user_id: claimedOrder.user_id,
+              purpose: claimedOrder.purpose as PaymentPurpose,
+              amount_inr: Number(claimedOrder.amount_inr),
+            },
+            paymentId,
+            signature
+          );
+        }
       }
     }
 

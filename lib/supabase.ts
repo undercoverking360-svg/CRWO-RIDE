@@ -3,7 +3,7 @@ import { createClient } from "@supabase/supabase-js";
 export type UserRole = "customer" | "rider" | "admin";
 export type VehicleType = "bike" | "auto" | "cab";
 export type PlanType = "subscription_99" | "commission_2pct";
-export type PaymentPurpose = "donation" | "subscription_99" | "commission_clearance";
+export type PaymentPurpose = "donation" | "subscription_99" | "commission_clearance" | "food_floating_cash";
 export type RideStatus =
   | "searching"
   | "accepted"

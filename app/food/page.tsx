@@ -777,7 +777,7 @@ export default function FoodPage() {
               <p className="py-10 text-center text-xs text-slate-400">Loading...</p>
             ) : !profile ? (
               <AuthPanel
-                defaultRole="merchant"
+                defaultRole="customer"
                 onSuccess={async () => {
                   const { data } = await supabase.auth.getSession();
                   if (data.session?.user) {

@@ -210,7 +210,7 @@ export default function CaptainPage() {
       .eq("vehicle_type", vehicleType)
       .order("created_at", { ascending: false });
 
-    if (data) setIncomingRides(data as Ride[]);
+    if (data) setIncomingRides(data as unknown as Ride[]);
   }, []);
 
   // Init auth + profile + KYC + active ride + earnings

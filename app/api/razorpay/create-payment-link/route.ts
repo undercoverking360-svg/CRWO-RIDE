@@ -37,13 +37,15 @@ export async function POST(req: Request) {
       purpose?: PaymentPurpose;
       amountInr?: number;
       returnTo?: string;
+      merchantId?: string;
     };
 
     const purpose = body.purpose;
     if (
       purpose !== "donation" &&
       purpose !== "subscription_99" &&
-      purpose !== "commission_clearance"
+      purpose !== "commission_clearance" &&
+      purpose !== "food_floating_cash"
     ) {
       return json({ error: "Invalid payment purpose." }, 400);
     }
@@ -74,6 +76,11 @@ export async function POST(req: Request) {
           400
         );
       }
+    } else if (purpose === "food_floating_cash") {
+      finalAmountInr = Math.round(finalAmountInr * 100) / 100;
+      if (!Number.isFinite(finalAmountInr) || finalAmountInr < 1) {
+        return json({ error: "Deposit amount must be at least ₹1." }, 400);
+      }
     }
 
     const amountPaise = Math.round(finalAmountInr * 100);
@@ -98,7 +105,9 @@ export async function POST(req: Request) {
             ? "CRWO Support Donation (0% Commission)"
             : purpose === "subscription_99"
               ? "CRWO Monthly Subscription (Rs 99)"
-              : "CRWO 2% Maintenance Cash Clearance",
+              : purpose === "food_floating_cash"
+                ? "CRWO Food Floating COD Deposit"
+                : "CRWO 2% Maintenance Cash Clearance",
         customer: {
           name: prof?.full_name || "CRWO Captain",
           ...(prof?.phone ? { contact: String(prof.phone) } : {}),
@@ -130,6 +139,7 @@ export async function POST(req: Request) {
       user_id: user.id,
       purpose,
       amount_inr: finalAmountInr,
+      merchant_id: purpose === "food_floating_cash" ? body.merchantId || null : null,
       status: "created",
     });
 
