@@ -15,6 +15,7 @@ export const riderParcelState = {
   active: null as any | null,
   msgs: [] as any[],
   rejectedIds: [] as string[],
+  rungIds: new Set<string>(),
   pickupOtp: "",
   dropOtp: "",
   dropVerified: false,

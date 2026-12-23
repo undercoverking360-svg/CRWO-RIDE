@@ -30,6 +30,7 @@ import { generateIdCardPdfBlob } from "./idCardPdf";
 import { clearFcmToken, registerFcmPush } from "./fcmPush";
 import {
   bindRiderParcelEvents,
+  maxParcelWaveKm,
   refreshRiderParcels,
   renderRiderParcelSectionHtml,
   riderParcelState,
@@ -1454,8 +1455,36 @@ function openQueryModal(rideId?: string) {
 }
 
 async function loadIncomingRides() {
-  if (state.profile) await refreshRiderParcels(sb, state.profile);
-  if (!state.profile?.vehicle_type || !state.profile?.is_online || state.activeRide) {
+  if (state.profile) {
+    await refreshRiderParcels(sb, state.profile);
+    const p = state.profile;
+    const cLat = state.gps ? state.gps.lat : p.current_lat;
+    const cLng = state.gps ? state.gps.lng : p.current_lng;
+    if (
+      p.is_online &&
+      p.mode_parcel !== false &&
+      !state.activeRide &&
+      !riderParcelState.active &&
+      cLat != null &&
+      cLng != null
+    ) {
+      const pWave = riderParcelState.incoming.filter((pc) => {
+        if (riderParcelState.rejectedIds.includes(pc.id)) return false;
+        return haversineKm(cLat, cLng, Number(pc.pickup_lat), Number(pc.pickup_lng)) <= maxParcelWaveKm(pc.created_at);
+      });
+      const newP = pWave.filter((pc) => !riderParcelState.rungIds.has(pc.id));
+      if (newP.length > 0 && state.soundEnabled) {
+        newP.forEach((pc) => riderParcelState.rungIds.add(pc.id));
+        startIncomingBellRingtone(15000);
+        const fp = newP[0];
+        void notifyNative(
+          "📦 New CRWO Parcel Request!",
+          `Fare: ₹${fp.fare_amount} • ${fp.goods_description} (${fp.weight_kg} kg) • ${fp.pickup_address}`
+        );
+      }
+    }
+  }
+  if (!state.profile?.vehicle_type || !state.profile?.is_online || state.activeRide || riderParcelState.active) {
     state.incomingRides = [];
     return;
   }
@@ -1706,6 +1735,19 @@ function syncRidesRealtime() {
           return;
         }
         if (!state.profile?.is_online || state.activeRide) return;
+        await loadIncomingRides();
+        render();
+      }
+    )
+    .on(
+      "postgres_changes",
+      {
+        event: "*",
+        schema: "public",
+        table: "parcel_orders",
+      },
+      async () => {
+        if (!state.profile?.is_online) return;
         await loadIncomingRides();
         render();
       }

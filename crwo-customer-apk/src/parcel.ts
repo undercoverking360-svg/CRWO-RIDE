@@ -218,7 +218,10 @@ export function renderActiveParcelCustomerHtml(profileId: string): string {
 
       ${own ? `
         <div class="surface-card rounded-2xl border border-emerald-500/30 bg-slate-900 p-3.5 space-y-2">
-          <div><p class="text-[10px] font-bold uppercase text-emerald-400">Vehicle Owner</p><h3 class="text-sm font-black text-white">${esc(own.full_name)} · ${esc((p.vehicle_type || "").toUpperCase())}</h3><p class="text-[11px] text-slate-400">${esc(own.vehicle_number || "")}</p></div>
+          <div class="flex items-center gap-3">
+            ${own.avatar_url ? `<img src="${esc(own.avatar_url)}" alt="${esc(own.full_name)}" class="h-12 w-12 rounded-2xl border border-emerald-500/40 object-cover bg-slate-950"/>` : `<div class="flex h-12 w-12 items-center justify-center rounded-2xl border border-emerald-500/30 bg-emerald-500/15 text-xl">🛵</div>`}
+            <div><p class="text-[10px] font-bold uppercase text-emerald-400">Vehicle Owner</p><h3 class="text-sm font-black text-white">${esc(own.full_name)} · ${esc((p.vehicle_type || "").toUpperCase())}</h3><p class="text-[11px] text-slate-400">${esc(own.vehicle_number || "")}</p></div>
+          </div>
           <div class="grid grid-cols-2 gap-2">
             ${own.phone ? `<a href="tel:${esc(own.phone)}" class="rounded-xl border border-emerald-500/30 bg-emerald-500/10 py-2 text-center text-xs font-bold text-emerald-400">📞 Call Rider</a>` : ""}
             ${own.upi_id ? `<button id="btn-ap-copyupi" data-upi="${esc(own.upi_id)}" type="button" class="rounded-xl border border-slate-700 bg-slate-950 py-2 text-xs font-semibold text-white">Copy UPI</button>` : ""}
