@@ -2092,7 +2092,9 @@ function bindEvents() {
 
   if (state.profile && state.tab === "home") {
     bindRiderParcelEvents(sb, state.profile, toast, render, stopIncomingBellRingtone);
-  bindRiderFoodEvents(sb, state.profile, state.gps, toast, render, stopIncomingBellRingtone);
+  }
+  if (state.profile && (state.tab === "home" || state.tab === "wallet")) {
+    bindRiderFoodEvents(sb, state.profile, state.gps, toast, render, stopIncomingBellRingtone);
   }
   if (state.profile && (state.tab === "support" || state.tab === "payments")) {
     bindBillingTabEvents(
