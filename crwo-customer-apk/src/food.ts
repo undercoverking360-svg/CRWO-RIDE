@@ -25,6 +25,13 @@ export const custFoodApkState = {
   overlayDismissedOrderId: "",
 };
 
+function foodOrderCode(order: any, merchantPhone?: string | null): string {
+  const digits = String(merchantPhone || "").replace(/\D/g, "");
+  const last4 = digits.length >= 4 ? digits.slice(-4) : "0000";
+  const seq = Number(order?.food_order_num || 1);
+  return `CF${last4}${String(seq).padStart(3, "0")}`;
+}
+
 function esc(s: unknown): string {
   return String(s ?? "").replace(/[&<>"']/g, (c) =>
     ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c] || c)
@@ -334,9 +341,11 @@ export function renderCustomerFoodTabHtml(pickup: { lat: number; lng: number; ad
           ? `<div class="space-y-2.5"><p class="text-[11px] font-black uppercase text-slate-400">Live Food Orders (${custFoodApkState.orders.length})</p>${custFoodApkState.orders
               .map((o) => {
                 const rdr = o.rider_id ? custFoodApkState.riderMap[o.rider_id] : null;
+                const restO = mMap[o.merchant_id];
+                const oCode = foodOrderCode(o, restO?.phone);
                 const isAct = !["delivered", "completed", "cancelled"].includes(o.status);
                 return `<div class="surface-card rounded-2xl border ${isAct ? "border-amber-400/50" : "border-slate-800"} bg-slate-900 p-3.5 text-xs space-y-2">
-                  <div class="flex justify-between font-bold"><span class="font-mono text-amber-300">#${esc(String(o.id).slice(0, 8))} • ${esc(o.status.toUpperCase())}</span><span class="font-mono text-emerald-400">₹${esc(o.total_amount)}</span></div>
+                  <div class="flex justify-between font-bold"><span class="font-mono text-amber-300">${esc(oCode)} • ${esc(o.status.toUpperCase())}</span><span class="font-mono text-emerald-400">₹${esc(o.total_amount)}</span></div>
                   <p class="text-slate-200">${(o.items_json || []).map((i: any) => `${esc(i.name)} ×${esc(i.qty)}`).join(", ")}</p>
                   <p class="text-[11px] text-slate-400">${o.payment_mode === "online_paid" ? "PAID ALREADY ✓" : "COD"} • Drop OTP: <b class="text-white">${esc(o.drop_otp)}</b></p>
                   ${isAct ? `<button type="button" data-apf-track="${esc(o.id)}" class="w-full rounded-xl bg-gradient-to-r from-amber-400 to-emerald-400 py-2 font-black text-slate-950">Track Live Order</button>` : ""}
@@ -376,14 +385,14 @@ export function renderCustomerFoodTabHtml(pickup: { lat: number; lng: number; ad
           ? `upi://pay?pa=${encodeURIComponent(rest.upi_id)}&pn=${encodeURIComponent(rest.shop_name || "Restaurant")}&am=${Number(ao.total_amount || 0).toFixed(2)}&cu=INR&tn=${encodeURIComponent("CRWO Food Order")}`
           : "";
         return `
-          <div class="fixed inset-0 z-[9995] overflow-y-auto bg-slate-950/98 p-3 pb-10 backdrop-blur-md">
+          <div class="fixed inset-0 z-[9995] overflow-y-auto bg-slate-950/98 px-3 pb-10 backdrop-blur-md" style="padding-top:max(env(safe-area-inset-top,0px),36px)">
             <div class="mx-auto max-w-md space-y-3">
               <!-- Top ETA Banner -->
               <div class="rounded-3xl bg-gradient-to-r from-amber-500 via-orange-500 to-emerald-500 p-[2px] shadow-2xl">
                 <div class="rounded-[22px] bg-slate-950 p-4 space-y-3">
                   <div class="flex items-center justify-between">
                     <div>
-                      <p class="text-[10px] font-black uppercase tracking-widest text-amber-300">Live Food Tracking</p>
+                      <p class="text-[10px] font-black uppercase tracking-widest text-amber-300">Live Order • ${esc(foodOrderCode(ao, rest?.phone))}</p>
                       <h2 class="text-2xl font-black text-white">~${remMin} min <span class="text-xs font-bold text-slate-400">(${elMin}m elapsed)</span></h2>
                     </div>
                     <button id="apf-ov-close" type="button" class="rounded-full border border-slate-700 bg-slate-900 px-3 py-1.5 text-xs font-black text-slate-200">Minimize ✕</button>

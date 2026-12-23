@@ -46,6 +46,7 @@ const state = {
   ledger: [] as any[],
   partyMap: {} as Record<string, any>,
   sirenOrder: null as any | null,
+  detailOrderId: "",
   seenOrderIds: new Set<string>(),
   busy: false,
   dishFile: null as File | null,
@@ -97,6 +98,13 @@ function toast(msg: string) {
     const cur = document.getElementById("food-toast");
     if (cur) cur.classList.add("opacity-0", "pointer-events-none");
   }, 2800);
+}
+
+function foodOrderCode(order: any): string {
+  const digits = String(state.merchant?.phone || "").replace(/\D/g, "");
+  const last4 = digits.length >= 4 ? digits.slice(-4) : "0000";
+  const seq = Number(order?.food_order_num || 1);
+  return `CF${last4}${String(seq).padStart(3, "0")}`;
 }
 
 function formatTime(iso?: string): string {
@@ -374,22 +382,31 @@ function renderOrdersTab(): string {
   const card = (o: any, badge: string, badgeCls: string) => {
     const cust = o.customer_id ? state.partyMap[o.customer_id] : null;
     const rdr = o.rider_id ? state.partyMap[o.rider_id] : null;
+    const oCode = foodOrderCode(o);
+    const showPickupOtp = ["ready", "assigned", "rider_assigned"].includes(o.status) && o.pickup_otp;
     const items = (o.items_json || []).map((i: any) => `<span class="rounded-lg bg-slate-950 px-2 py-1 text-[11px] font-bold text-white">${esc(i.name)} × ${esc(i.qty)}</span>`).join("");
     return `
       <div class="rounded-3xl border border-slate-800 bg-slate-900 p-4 space-y-3 shadow-lg">
         <div class="flex items-center justify-between gap-2">
-          <div class="flex items-center gap-2">
+          <div class="flex flex-wrap items-center gap-1.5">
             <span class="rounded-full px-2.5 py-0.5 text-[10px] font-black uppercase ${badgeCls}">${badge}</span>
-            <span class="font-mono text-[11px] text-slate-400">#${esc(String(o.id).slice(0, 6))} · ${formatTime(o.created_at)}</span>
+            <span class="font-mono text-xs font-black text-amber-300">${esc(oCode)}</span>
+            <span class="text-[10px] text-slate-400">· ${formatTime(o.created_at)}</span>
           </div>
-          <span class="font-mono text-lg font-black text-emerald-400">₹${esc(o.total_amount)}</span>
+          ${
+            showPickupOtp
+              ? `<span class="shrink-0 rounded-xl border border-emerald-400/50 bg-emerald-500/20 px-2.5 py-1 font-mono text-xs font-black text-emerald-300">OTP: ${esc(o.pickup_otp)}</span>`
+              : `<span class="font-mono text-lg font-black text-emerald-400">₹${esc(o.total_amount)}</span>`
+          }
         </div>
-        <div class="flex flex-wrap gap-1.5">${items}</div>
-        <div class="flex items-center justify-between text-[11px] text-slate-300">
-          <span>${o.payment_mode === "online_paid" ? "PAID ONLINE ✓" : "CASH ON DELIVERY"}</span>
-          <span>${cust ? esc(cust.full_name) : "Customer"}</span>
-        </div>
-        <p class="text-[11px] text-slate-400">📍 ${esc(o.drop_address || "")}</p>
+        <button type="button" data-odetail="${esc(o.id)}" class="w-full text-left space-y-2">
+          <div class="flex flex-wrap gap-1.5">${items}</div>
+          <div class="flex items-center justify-between text-[11px] text-slate-300">
+            <span>${o.payment_mode === "online_paid" ? "PAID ONLINE ✓" : "COD"} • ₹${esc(o.total_amount)}</span>
+            <span class="font-bold text-sky-300">${cust ? esc(cust.full_name) : "Customer"} · View Details →</span>
+          </div>
+          <p class="truncate text-[11px] text-slate-400">📍 ${esc(o.drop_address || "")}</p>
+        </button>
         ${
           rdr
             ? `<div class="flex items-center justify-between rounded-2xl border border-emerald-500/30 bg-emerald-950/20 px-3 py-2 text-xs">
@@ -659,6 +676,73 @@ function render() {
       </nav>
     </div>
     ${renderSirenOverlay()}
+    ${(() => {
+      if (!state.detailOrderId) return "";
+      const o = state.orders.find((x) => x.id === state.detailOrderId);
+      if (!o) return "";
+      const cust = o.customer_id ? state.partyMap[o.customer_id] : null;
+      const rdr = o.rider_id ? state.partyMap[o.rider_id] : null;
+      const oCode = foodOrderCode(o);
+      const steps = ["received", "preparing", "ready", "assigned", "picked_up", "reached_drop", "delivered"];
+      const normSt = o.status === "rider_assigned" ? "assigned" : o.status === "out_for_delivery" ? "picked_up" : o.status === "completed" ? "delivered" : o.status;
+      const sIdx = Math.max(0, steps.indexOf(normSt));
+      return `
+        <div class="fixed inset-0 z-[9995] overflow-y-auto bg-slate-950/98 p-4 pb-10 safe-top backdrop-blur-md">
+          <div class="mx-auto max-w-md space-y-3">
+            <div class="flex items-center justify-between rounded-3xl border border-amber-400/40 bg-slate-900 p-4">
+              <div>
+                <p class="font-mono text-sm font-black text-amber-300">${esc(oCode)}</p>
+                <p class="text-xs font-bold text-white">${esc(o.status.replace(/_/g, " ").toUpperCase())}</p>
+              </div>
+              <button id="btn-odetail-x" type="button" class="rounded-xl border border-slate-700 bg-slate-950 px-3 py-1.5 text-xs font-black text-white">Close ✕</button>
+            </div>
+            <div class="grid grid-cols-2 gap-2 text-center">
+              <div class="rounded-2xl border border-emerald-500/40 bg-emerald-950/30 p-3">
+                <p class="text-[10px] font-bold uppercase text-emerald-300">Pickup OTP (Rider)</p>
+                <p class="font-mono text-2xl font-black tracking-widest text-white">${esc(o.pickup_otp || "----")}</p>
+              </div>
+              <div class="rounded-2xl border border-sky-500/40 bg-sky-950/30 p-3">
+                <p class="text-[10px] font-bold uppercase text-sky-300">Drop OTP (Customer)</p>
+                <p class="font-mono text-2xl font-black tracking-widest text-white">${esc(o.drop_otp || "----")}</p>
+              </div>
+            </div>
+            <div class="rounded-3xl border border-slate-800 bg-slate-900 p-4 space-y-2 text-xs">
+              <p class="font-black uppercase text-amber-300 text-[10px]">Deep Status Timeline</p>
+              <div class="grid grid-cols-7 gap-1 text-center text-[8px] font-black">
+                ${["New", "Prep", "Ready", "Rider", "Pick", "Drop", "Done"]
+                  .map((lbl, i) => `<div class="rounded-lg py-1.5 ${i <= sIdx ? "bg-emerald-500 text-slate-950" : "bg-slate-800 text-slate-400"}">${lbl}</div>`)
+                  .join("")}
+              </div>
+            </div>
+            <div class="rounded-3xl border border-slate-800 bg-slate-900 p-4 space-y-2 text-xs">
+              <p class="font-black uppercase text-emerald-300 text-[10px]">Billing Details</p>
+              <p class="font-bold text-white">${(o.items_json || []).map((i: any) => `${esc(i.name)} × ${esc(i.qty)}`).join(" • ")}</p>
+              <div class="flex justify-between text-slate-300"><span>Food Bill</span><span>₹${esc(o.items_total || 0)}</span></div>
+              <div class="flex justify-between text-slate-300"><span>Delivery</span><span>₹${esc(o.delivery_fee || 0)}</span></div>
+              <div class="flex justify-between text-base font-black text-emerald-400 border-t border-slate-800 pt-2"><span>Total (${o.payment_mode === "online_paid" ? "PAID" : "COD"})</span><span>₹${esc(o.total_amount)}</span></div>
+            </div>
+            <div class="rounded-3xl border border-slate-800 bg-slate-900 p-4 flex items-center justify-between gap-2 text-xs">
+              <div class="min-w-0">
+                <p class="text-[10px] font-bold uppercase text-sky-300">Customer</p>
+                <p class="font-black text-white">${esc(cust?.full_name || "Customer")}</p>
+                <p class="text-slate-400">${esc(o.drop_address || "")}</p>
+              </div>
+              ${cust?.phone ? `<a href="tel:${esc(cust.phone)}" class="shrink-0 rounded-xl bg-sky-500 px-3 py-2 font-black text-slate-950">📞 Call</a>` : ""}
+            </div>
+            ${
+              rdr
+                ? `<div class="rounded-3xl border border-emerald-500/40 bg-slate-900 p-4 flex items-center justify-between gap-2 text-xs">
+                    <div class="min-w-0">
+                      <p class="text-[10px] font-bold uppercase text-emerald-300">Delivery Rider</p>
+                      <p class="font-black text-white">${esc(rdr.full_name || "Rider")}</p>
+                    </div>
+                    ${rdr.phone ? `<a href="tel:${esc(rdr.phone)}" class="shrink-0 rounded-xl bg-emerald-500 px-3 py-2 font-black text-slate-950">📞 Call</a>` : ""}
+                  </div>`
+                : ""
+            }
+          </div>
+        </div>`;
+    })()}
     ${toastHtml()}`;
 
   bindMainEvents();
@@ -828,6 +912,16 @@ function bindMainEvents() {
   });
 
   // Order action buttons
+  document.querySelectorAll<HTMLElement>("[data-odetail]").forEach((b) => {
+    b.onclick = () => {
+      state.detailOrderId = b.dataset.odetail || "";
+      render();
+    };
+  });
+  document.getElementById("btn-odetail-x")?.addEventListener("click", () => {
+    state.detailOrderId = "";
+    render();
+  });
   document.querySelectorAll<HTMLElement>("[data-oprep]").forEach((b) => {
     b.onclick = async () => {
       stopOrderSiren();

@@ -13,13 +13,23 @@ export function maxFoodWaveKm(createdAt: string): number {
   return 30.0;
 }
 
+export function foodOrderCode(order: any, merchantPhone?: string | null): string {
+  const digits = String(merchantPhone || "").replace(/\D/g, "");
+  const last4 = digits.length >= 4 ? digits.slice(-4) : "0000";
+  const seq = Number(order?.food_order_num || 1);
+  return `CF${last4}${String(seq).padStart(3, "0")}`;
+}
+
 export const riderFoodState = {
   incoming: [] as any[],
   active: null as any | null,
   activeMerchant: null as any | null,
+  activeCustomer: null as any | null,
+  reachedRestIds: new Set<string>(),
   history: [] as any[],
   ledgerRows: [] as any[],
   merchantNames: {} as Record<string, string>,
+  merchantPhones: {} as Record<string, string>,
   rejectedIds: [] as string[],
   rungIds: new Set<string>(),
   floatingSummary: {
@@ -115,20 +125,29 @@ export async function refreshRiderFood(sb: SupabaseClient, profile: any) {
       [
         ...(legRes.data || []).map((x: any) => x.merchant_id),
         ...(histRes.data || []).map((x: any) => x.merchant_id),
+        ...(incRes.data || []).map((x: any) => x.merchant_id),
         ...(actRes.data ? [actRes.data.merchant_id] : []),
       ].filter(Boolean)
     )
   );
   if (mIds.length > 0) {
-    const mRes = await sb.from("merchants").select("id, shop_name, phone, upi_id").in("id", mIds);
+    const mRes = await sb.from("merchants").select("id, shop_name, phone, upi_id, shop_image_url, full_address, city_village").in("id", mIds);
     (mRes.data || []).forEach((m: any) => {
       riderFoodState.merchantNames[m.id] = m.shop_name || "Restaurant";
+      riderFoodState.merchantPhones[m.id] = m.phone || "";
     });
     if (actRes.data) {
       riderFoodState.activeMerchant = (mRes.data || []).find((m: any) => m.id === actRes.data.merchant_id) || null;
     }
   } else {
     riderFoodState.activeMerchant = null;
+  }
+
+  if (actRes.data?.customer_id) {
+    const cp = await sb.from("profiles").select("id, full_name, phone").eq("id", actRes.data.customer_id).maybeSingle();
+    riderFoodState.activeCustomer = cp.data || null;
+  } else {
+    riderFoodState.activeCustomer = null;
   }
 
   if (
@@ -256,40 +275,117 @@ export function renderRiderFoodSectionHtml(
     const isPicked = ["picked_up", "out_for_delivery", "reached_drop"].includes(af.status);
     const isDrop = af.status === "reached_drop";
     const isOnlinePaid = af.payment_mode === "online_paid";
+    const reachedRest = riderFoodState.reachedRestIds.has(af.id);
+    const merc = riderFoodState.activeMerchant;
+    const cust = riderFoodState.activeCustomer;
+    const oCode = foodOrderCode(af, merc?.phone || riderFoodState.merchantPhones[af.merchant_id]);
     const gUrl = (la: number, ln: number) => `https://www.google.com/maps/dir/?api=1&destination=${la},${ln}`;
+    const mapLat = isPicked ? Number(af.drop_lat || af.pickup_lat || 28.36) : Number(af.pickup_lat || 28.36);
+    const mapLng = isPicked ? Number(af.drop_lng || af.pickup_lng || 76.91) : Number(af.pickup_lng || 76.91);
+    const pad = 0.008;
+    const bbox = `${mapLng - pad},${mapLat - pad},${mapLng + pad},${mapLat + pad}`;
+    const mapSrc = `https://www.openstreetmap.org/export/embed.html?bbox=${encodeURIComponent(bbox)}&layer=mapnik&marker=${mapLat},${mapLng}`;
+    const itemsHtml = (af.items_json || []).map((i: any) => `<span class="rounded-lg bg-slate-900 border border-slate-700 px-2.5 py-1 text-[11px] font-bold text-white">${esc(i.name)} × ${esc(i.qty)}</span>`).join("");
+
     return `
-      <div class="surface-card rounded-3xl border border-rose-500/45 bg-slate-900 p-4 space-y-3">
-        <div class="flex items-center justify-between gap-2">
-          <span class="rounded-full bg-rose-500/20 px-2.5 py-0.5 text-[10px] font-black uppercase text-rose-300">🍔 FOOD • ${esc(af.status.toUpperCase())}</span>
-          <span class="font-mono text-lg font-black text-emerald-400">Earn ₹${Number(af.delivery_fee || 0) + Number(af.pickup_fee || 0)}</span>
+      <div class="fixed inset-0 z-[9990] overflow-y-auto bg-slate-950 p-3 pb-10" style="padding-top:max(env(safe-area-inset-top,0px),36px)">
+        <div class="mx-auto max-w-md space-y-3">
+          <!-- Top Full-Screen Header -->
+          <div class="flex items-center justify-between rounded-3xl border border-amber-400/40 bg-slate-900 p-3.5 shadow-xl">
+            <div class="space-y-0.5">
+              <div class="flex items-center gap-2">
+                <span class="rounded-full bg-amber-400 px-2.5 py-0.5 text-[10px] font-black uppercase text-slate-950">🍔 FOOD</span>
+                <span class="font-mono text-xs font-black text-amber-300">${esc(oCode)}</span>
+              </div>
+              <p class="text-[11px] font-bold text-emerald-400">${!isPicked ? (!reachedRest ? "Step 1: Go to Restaurant" : "Step 2: Verify Pickup OTP") : !isDrop ? "Step 3: Deliver to Customer" : "Step 4: Complete Payment & Drop"}</p>
+            </div>
+            <div class="text-right">
+              <p class="text-[10px] font-bold text-slate-400">YOU EARN</p>
+              <p class="font-mono text-xl font-black text-emerald-400">₹${Number(af.delivery_fee || 0) + Number(af.pickup_fee || 0)}</p>
+            </div>
+          </div>
+
+          <!-- Embedded Live Map -->
+          <div class="overflow-hidden rounded-3xl border border-slate-800 bg-slate-900 shadow-lg">
+            <iframe src="${mapSrc}" class="h-44 w-full border-0" loading="lazy"></iframe>
+            <div class="flex items-center justify-between px-3 py-2 text-[11px]">
+              <span class="truncate font-bold text-white">${!isPicked ? `📍 Pickup: ${esc(merc?.shop_name || af.pickup_address)}` : `📍 Drop: ${esc(af.drop_address)}`}</span>
+              ${
+                !isPicked
+                  ? `<a href="${gUrl(af.pickup_lat, af.pickup_lng)}" class="shrink-0 rounded-xl bg-emerald-500 px-3 py-1.5 text-[11px] font-black text-slate-950">🧭 NAV Pickup</a>`
+                  : `<a href="${gUrl(af.drop_lat, af.drop_lng)}" class="shrink-0 rounded-xl bg-sky-400 px-3 py-1.5 text-[11px] font-black text-slate-950">🧭 NAV Drop</a>`
+              }
+            </div>
+          </div>
+
+          <!-- Step 1: Restaurant Details -> Reached Restaurant -->
+          ${
+            !isPicked && !reachedRest
+              ? `<div class="rounded-3xl border border-amber-500/40 bg-slate-900 p-4 space-y-3 shadow-lg">
+                  <div class="flex items-center justify-between gap-3">
+                    <div class="flex min-w-0 items-center gap-3">
+                      ${merc?.shop_image_url ? `<img src="${esc(merc.shop_image_url)}" class="h-14 w-14 shrink-0 rounded-2xl object-cover border border-amber-400/40"/>` : `<div class="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl bg-slate-800 text-2xl">🏪</div>`}
+                      <div class="min-w-0">
+                        <p class="text-[10px] font-bold uppercase text-amber-300">Pickup Restaurant</p>
+                        <p class="truncate text-base font-black text-white">${esc(merc?.shop_name || "Restaurant")}</p>
+                        <p class="text-xs text-slate-400">${esc(merc?.full_address || af.pickup_address)}</p>
+                      </div>
+                    </div>
+                    ${merc?.phone ? `<a href="tel:${esc(merc.phone)}" class="shrink-0 rounded-xl bg-amber-400 px-3.5 py-2 text-xs font-black text-slate-950">📞 Call</a>` : ""}
+                  </div>
+                  <button id="btn-rf-reachrest" type="button" class="w-full rounded-2xl bg-gradient-to-r from-amber-400 to-emerald-400 py-3.5 text-sm font-black text-slate-950 shadow-lg">✓ Reached Restaurant</button>
+                </div>`
+              : !isPicked && reachedRest
+              ? `<!-- Step 2: Reached Restaurant -> Show Order + Customer + Pickup OTP -->
+                <div class="rounded-3xl border border-emerald-500/40 bg-slate-900 p-4 space-y-3 shadow-lg">
+                  <div class="flex items-center justify-between">
+                    <p class="text-xs font-black uppercase text-emerald-300">📦 Order &amp; Customer Details</p>
+                    <span class="rounded-full px-2.5 py-0.5 text-[10px] font-black ${isOnlinePaid ? "bg-emerald-500/20 text-emerald-300" : "bg-amber-400/20 text-amber-300"}">${isOnlinePaid ? "PAID ONLINE" : `COD ₹${esc(af.total_amount)}`}</span>
+                  </div>
+                  <div class="flex flex-wrap gap-1.5">${itemsHtml}</div>
+                  <div class="flex items-center justify-between rounded-2xl bg-slate-950 p-3 text-xs">
+                    <div class="min-w-0">
+                      <p class="font-black text-white">${esc(cust?.full_name || "Customer")}</p>
+                      <p class="truncate text-[11px] text-slate-400">${esc(af.drop_address)}</p>
+                    </div>
+                    ${cust?.phone ? `<a href="tel:${esc(cust.phone)}" class="shrink-0 rounded-xl bg-sky-500 px-3 py-1.5 font-black text-slate-950">📞 Call</a>` : ""}
+                  </div>
+                  <div class="space-y-2">
+                    <input id="inp-rf-potp" maxlength="4" value="${esc(riderFoodState.pickupOtp)}" placeholder="Enter 4-Digit Pickup OTP from Restaurant" class="w-full rounded-2xl border-2 border-emerald-500/50 bg-slate-950 py-3 text-center font-mono text-lg font-black tracking-widest text-white"/>
+                    <button id="btn-rf-pickup" type="button" class="w-full rounded-2xl bg-emerald-500 py-3.5 text-sm font-black text-slate-950 shadow-lg">Pick Up Order &amp; Start Delivery</button>
+                  </div>
+                </div>`
+              : !isDrop
+              ? `<!-- Step 3: Heading to Customer Drop -->
+                <div class="rounded-3xl border border-sky-500/40 bg-slate-900 p-4 space-y-3 shadow-lg">
+                  <div class="flex items-center justify-between">
+                    <p class="text-xs font-black uppercase text-sky-300">🛵 Deliver to Customer</p>
+                    <span class="rounded-full px-2.5 py-0.5 text-[10px] font-black ${isOnlinePaid ? "bg-emerald-500/20 text-emerald-300" : "bg-amber-400/20 text-amber-300"}">${isOnlinePaid ? "PAID ✓" : `Collect ₹${esc(af.total_amount)}`}</span>
+                  </div>
+                  <div class="flex items-center justify-between rounded-2xl bg-slate-950 p-3 text-xs">
+                    <div class="min-w-0">
+                      <p class="font-black text-white">${esc(cust?.full_name || "Customer")}</p>
+                      <p class="text-[11px] text-slate-300">${esc(af.drop_address)}</p>
+                    </div>
+                    ${cust?.phone ? `<a href="tel:${esc(cust.phone)}" class="shrink-0 rounded-xl bg-emerald-500 px-3.5 py-2 font-black text-slate-950">📞 Call</a>` : ""}
+                  </div>
+                  <div class="flex flex-wrap gap-1.5">${itemsHtml}</div>
+                  <button id="btn-rf-reachdrop" type="button" class="w-full rounded-2xl bg-sky-400 py-3.5 text-sm font-black text-slate-950 shadow-lg">📍 Reached Drop Location</button>
+                </div>`
+              : isOnlinePaid
+              ? `<div class="rounded-3xl border border-emerald-500/40 bg-emerald-950/30 p-4 text-center space-y-3"><p class="text-sm font-black text-emerald-300">✓ Already Online Paid — No Cash Collection</p><button id="btn-rf-complete-online" type="button" class="w-full rounded-2xl bg-emerald-500 py-3.5 text-sm font-black text-slate-950">Complete Delivery</button></div>`
+              : `<div class="rounded-3xl border border-amber-500/40 bg-slate-900 p-4 text-center space-y-2.5">
+                  <p class="text-xs font-black text-amber-300">Collect ₹${esc(af.total_amount)} — Merchant QR (${esc(merc?.shop_name || "Restaurant")})</p>
+                  ${riderFoodState.qrDataUrl ? `<div class="mx-auto inline-block rounded-2xl bg-white p-2"><img src="${riderFoodState.qrDataUrl}" class="h-44 w-44 rounded-lg"/></div>` : ""}
+                  <input id="inp-rf-utr" value="${esc(riderFoodState.doorstepUtr)}" placeholder="If paid via QR: enter UTR No" class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white"/>
+                  <label class="flex cursor-pointer items-center justify-between rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-[11px]"><span class="truncate text-slate-300">${riderFoodState.doorstepProofFile ? `✓ ${esc(riderFoodState.doorstepProofFile.name)}` : "Payment Proof Photo (optional for QR)"}</span><span class="rounded-lg bg-slate-800 px-2 py-0.5 text-[10px] font-bold text-amber-300">Browse</span><input id="inp-rf-proof" type="file" accept="image/*" class="hidden"/></label>
+                  <div class="grid grid-cols-2 gap-2">
+                    <button id="btn-rf-complete-qr" type="button" class="rounded-xl bg-sky-400 py-3 text-xs font-black text-slate-950">QR Paid (UTR)</button>
+                    <button id="btn-rf-complete-cash" type="button" class="rounded-xl bg-amber-400 py-3 text-xs font-black text-slate-950">Collected Cash</button>
+                  </div>
+                </div>`
+          }
         </div>
-        <p class="text-xs font-bold text-white">#${esc(String(af.id).slice(0, 8))} • ${(af.items_json || []).map((i: any) => `${esc(i.name)} ×${esc(i.qty)}`).join(", ")}</p>
-        <div class="rounded-2xl bg-slate-950 p-3 text-xs space-y-1">
-          <p class="text-emerald-300">● <b>Pickup:</b> ${esc(af.pickup_address)}</p>
-          <p class="text-white">● <b>Drop:</b> ${esc(af.drop_address)}</p>
-        </div>
-        <div class="grid grid-cols-2 gap-2 text-xs font-bold">
-          <a href="${gUrl(af.pickup_lat, af.pickup_lng)}" class="rounded-xl border border-emerald-500/40 bg-emerald-500/15 py-2 text-center text-emerald-300">🧭 NAV Pickup</a>
-          <a href="${gUrl(af.drop_lat, af.drop_lng)}" class="rounded-xl border border-sky-500/40 bg-sky-500/15 py-2 text-center text-sky-300">🧭 NAV Drop</a>
-        </div>
-        ${
-          !isPicked
-            ? `<div class="flex gap-2"><input id="inp-rf-potp" maxlength="4" value="${esc(riderFoodState.pickupOtp)}" placeholder="Pickup OTP" class="flex-1 rounded-xl border border-emerald-500/40 bg-slate-950 py-2 text-center font-mono text-sm font-black text-white"/><button id="btn-rf-pickup" type="button" class="rounded-xl bg-emerald-500 px-4 text-xs font-black text-slate-950">Food Collected</button></div>`
-            : !isDrop
-            ? `<button id="btn-rf-reachdrop" type="button" class="w-full rounded-xl bg-sky-400 py-3 text-sm font-black text-slate-950">📍 Reached Drop Location</button>`
-            : isOnlinePaid
-            ? `<div class="rounded-2xl border border-emerald-500/40 bg-emerald-950/30 p-3 text-center space-y-2"><p class="text-xs font-black text-emerald-300">✓ Already Online Paid — No Cash Collection</p><button id="btn-rf-complete-online" type="button" class="w-full rounded-xl bg-emerald-500 py-3 text-sm font-black text-slate-950">Complete Delivery</button></div>`
-            : `<div class="rounded-2xl border border-amber-500/40 bg-slate-950 p-3 text-center space-y-2.5">
-                <p class="text-xs font-black text-amber-300">Collect ₹${esc(af.total_amount)} — Merchant QR (${esc(riderFoodState.activeMerchant?.shop_name || "Restaurant")})</p>
-                ${riderFoodState.qrDataUrl ? `<div class="mx-auto inline-block rounded-2xl bg-white p-2"><img src="${riderFoodState.qrDataUrl}" class="h-44 w-44 rounded-lg"/></div>` : ""}
-                <input id="inp-rf-utr" value="${esc(riderFoodState.doorstepUtr)}" placeholder="If paid via QR: enter UTR No" class="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-white"/>
-                <label class="flex cursor-pointer items-center justify-between rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-[11px]"><span class="truncate text-slate-300">${riderFoodState.doorstepProofFile ? `✓ ${esc(riderFoodState.doorstepProofFile.name)}` : "Payment Proof Photo (optional for QR)"}</span><span class="rounded-lg bg-slate-800 px-2 py-0.5 text-[10px] font-bold text-amber-300">Browse</span><input id="inp-rf-proof" type="file" accept="image/*" class="hidden"/></label>
-                <div class="grid grid-cols-2 gap-2">
-                  <button id="btn-rf-complete-qr" type="button" class="rounded-xl bg-sky-400 py-2.5 text-xs font-black text-slate-950">QR Paid (UTR)</button>
-                  <button id="btn-rf-complete-cash" type="button" class="rounded-xl bg-amber-400 py-2.5 text-xs font-black text-slate-950">Collected Cash</button>
-                </div>
-              </div>`
-        }
       </div>`;
   }
 
@@ -428,6 +524,13 @@ export function bindRiderFoodEvents(
       toast("Hot Food Order Accepted!");
       render();
     };
+  });
+  document.getElementById("btn-rf-reachrest")?.addEventListener("click", () => {
+    const af = riderFoodState.active;
+    if (!af) return;
+    riderFoodState.reachedRestIds.add(af.id);
+    toast("Reached restaurant! Ask for Pickup OTP.");
+    render();
   });
   document.getElementById("inp-rf-potp")?.addEventListener("input", (e) => {
     riderFoodState.pickupOtp = (e.target as HTMLInputElement).value;
