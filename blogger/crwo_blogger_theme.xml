@@ -594,16 +594,16 @@
       { p: "/admin", l: t.admin }
     ];
     return (
-      '<header class="surface-base sticky top-0 z-50 border-b border-emerald-500/15 bg-slate-950/90 backdrop-blur-lg">' +
-        '<div class="flex h-14 w-full items-center justify-between gap-1.5 px-2 sm:gap-2 sm:px-6">' +
+      '<header class="surface-base sticky top-0 z-50 overflow-x-hidden border-b border-emerald-500/15 bg-slate-950/90 backdrop-blur-lg">' +
+        '<div class="flex w-full flex-wrap items-center justify-between gap-1.5 px-2 py-1.5 sm:h-14 sm:flex-nowrap sm:gap-2 sm:px-6 sm:py-0">' +
           '<a href="#/" class="flex items-center gap-1.5 sm:gap-2 shrink-0">' +
             '<span class="flex h-7 w-7 sm:h-8 sm:w-8 items-center justify-center rounded-xl bg-emerald-500 text-slate-950 font-black shadow-lg shadow-emerald-500/25"><svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor"><path d="M13 2L3 14h7l-1 8 10-12h-7l1-8z"/></svg></span>' +
-            '<span class="hidden leading-tight sm:block"><span class="txt-main block text-sm font-black tracking-tight text-white">CRWO</span><span class="block text-[10px] font-medium text-emerald-400">0% Commission</span></span>' +
+            '<span class="leading-tight"><span class="txt-main block text-xs sm:text-sm font-black tracking-tight text-white">CRWO</span><span class="hidden sm:block text-[10px] font-medium text-emerald-400">0% Commission</span></span>' +
           '</a>' +
-          '<nav class="surface-card flex items-center gap-0.5 rounded-xl border border-slate-800 bg-slate-900 p-0.5 sm:p-1">' +
+          '<nav class="surface-card order-3 flex w-full items-center justify-around gap-0.5 rounded-xl border border-slate-800 bg-slate-900 p-0.5 sm:order-none sm:w-auto sm:justify-center sm:p-1">' +
             nav.map(function (i) {
               var act = r === i.p;
-              return '<a href="#' + i.p + '" class="whitespace-nowrap rounded-lg px-2 py-1 text-[11px] font-semibold transition sm:px-3 sm:text-xs ' + (act ? 'bg-emerald-500 text-slate-950' : 'txt-sub text-slate-300 hover:text-white') + '">' + esc(i.l) + '</a>';
+              return '<a href="#' + i.p + '" class="flex-1 text-center whitespace-nowrap rounded-lg px-2 py-1 text-[11px] font-semibold transition sm:flex-none sm:px-3 sm:text-xs ' + (act ? 'bg-emerald-500 text-slate-950' : 'txt-sub text-slate-300 hover:text-white') + '">' + esc(i.l) + '</a>';
             }).join("") +
           '</nav>' +
           '<div class="flex items-center gap-1 sm:gap-1.5 shrink-0">' +
