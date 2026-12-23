@@ -1747,9 +1747,12 @@
   var custFood = {
     loaded: false,
     vegFilter: "all",
+    cityFilter: "auto",
     search: "",
     restaurants: [],
     items: [],
+    savedAddresses: [],
+    selectedAddrId: "",
     cartMerchantId: "",
     cart: [],
     dropAddr: "",
@@ -1757,7 +1760,12 @@
     utr: "",
     proofFile: null,
     busy: false,
-    orders: []
+    orders: [],
+    newAddrLabel: "Home",
+    newAddrText: "",
+    newAddrCity: "",
+    newAddrLat: "",
+    newAddrLng: ""
   };
 
   async function loadCustomerFoodData() {
@@ -1768,11 +1776,13 @@
       ];
       if (state.profile && state.profile.id) {
         tasks.push(sb.from("commerce_orders").select("*").eq("order_type", "food").eq("customer_id", state.profile.id).order("created_at", { ascending: false }).limit(20));
+        tasks.push(sb.from("customer_addresses").select("*").eq("customer_id", state.profile.id).order("created_at", { ascending: false }));
       }
       var res = await Promise.all(tasks);
       custFood.restaurants = res[0].data || [];
       custFood.items = res[1].data || [];
       if (res[2]) custFood.orders = res[2].data || [];
+      if (res[3]) custFood.savedAddresses = res[3].data || [];
       custFood.loaded = true;
     } catch (e) {}
   }
@@ -1780,19 +1790,36 @@
   function customerFoodWebView() {
     var mMap = {};
     custFood.restaurants.forEach(function (m) { mMap[m.id] = m; });
+    var citySet = {};
+    custFood.restaurants.forEach(function (m) {
+      if (m.is_online && m.city_village) citySet[String(m.city_village).trim()] = true;
+    });
+    var cities = Object.keys(citySet).sort(function (a, b) { return a.localeCompare(b); });
+    var selAddr = custFood.savedAddresses.find(function (a) { return a.id === custFood.selectedAddrId; }) || null;
+    var refLat = selAddr ? Number(selAddr.lat) : (state.pickup ? Number(state.pickup.lat) : null);
+    var refLng = selAddr ? Number(selAddr.lng) : (state.pickup ? Number(state.pickup.lng) : null);
+
     var q = (custFood.search || "").trim().toLowerCase();
     var list = custFood.items.filter(function (it) {
       if (custFood.vegFilter === "veg" && !it.is_veg) return false;
       if (custFood.vegFilter === "nonveg" && it.is_veg) return false;
       var mr = mMap[it.merchant_id];
       if (!mr || !mr.is_online) return false;
+      if (custFood.cityFilter === "auto") {
+        if (refLat !== null && refLng !== null && mr.shop_lat && mr.shop_lng) {
+          if (haversineKm(refLat, refLng, mr.shop_lat, mr.shop_lng) > 30) return false;
+        }
+      } else if (custFood.cityFilter !== "all") {
+        if (String(mr.city_village || "").trim().toLowerCase() !== String(custFood.cityFilter).trim().toLowerCase()) return false;
+      }
       if (!q) return true;
-      return String(it.name || "").toLowerCase().indexOf(q) !== -1 || String(mr.shop_name || "").toLowerCase().indexOf(q) !== -1;
+      return String(it.name || "").toLowerCase().indexOf(q) !== -1 || String(mr.shop_name || "").toLowerCase().indexOf(q) !== -1 || String(mr.city_village || "").toLowerCase().indexOf(q) !== -1;
     });
 
     var cartMerc = custFood.cartMerchantId ? mMap[custFood.cartMerchantId] : null;
     var sub = custFood.cart.reduce(function (s, x) { return s + Number(x.price) * Number(x.qty); }, 0);
-    var dKm = (state.pickup && cartMerc) ? Math.max(0.5, Math.round(haversineKm(state.pickup.lat, state.pickup.lng, cartMerc.shop_lat, cartMerc.shop_lng) * 10) / 10) : 2;
+    var dKm = (refLat !== null && refLng !== null && cartMerc) ? Math.max(0.5, Math.round(haversineKm(refLat, refLng, cartMerc.shop_lat, cartMerc.shop_lng) * 10) / 10) : 2;
+    var overLimit = (refLat !== null && refLng !== null && cartMerc && haversineKm(refLat, refLng, cartMerc.shop_lat, cartMerc.shop_lng) > 30);
     var dFee = Math.max(15, Math.round(dKm * 10));
     var grand = sub + dFee;
 
@@ -1802,7 +1829,13 @@
     return (
       '<div class="space-y-4">' +
         '<div class="flex flex-wrap items-center gap-2">' +
-          '<input id="cf-search" value="' + esc(custFood.search) + '" placeholder="Search restaurant or dish (e.g. Litti Chokha)..." class="min-w-[200px] flex-1 rounded-2xl border border-slate-700 bg-slate-900 px-4 py-2.5 text-xs text-white"/>' +
+          '<input id="cf-search" value="' + esc(custFood.search) + '" placeholder="Search restaurant or dish (e.g. Litti Chokha)..." class="min-w-[180px] flex-1 rounded-2xl border border-slate-700 bg-slate-900 px-4 py-2.5 text-xs text-white"/>' +
+          '<select id="cf-city" class="rounded-xl border border-emerald-500/40 bg-slate-900 px-2.5 py-2 text-[11px] font-bold text-emerald-300">' +
+            '<option value="auto"' + (custFood.cityFilter === "auto" ? ' selected="selected"' : '') + '>📍 Auto GPS (30 km)</option>' +
+            '<option value="all"' + (custFood.cityFilter === "all" ? ' selected="selected"' : '') + '>All Cities</option>' +
+            cities.map(function (c) { return '<option value="' + esc(c) + '"' + (custFood.cityFilter === c ? ' selected="selected"' : '') + '>' + esc(c) + '</option>'; }).join("") +
+          '</select>' +
+          '<button id="cf-autogps" type="button" class="rounded-xl border border-sky-500/40 bg-sky-500/15 px-2.5 py-2 text-[11px] font-bold text-sky-300">GPS</button>' +
           '<div class="flex rounded-xl border border-slate-800 bg-slate-900 p-1 text-[11px] font-bold">' +
             ["all","veg","nonveg"].map(function (v) {
               var cls = custFood.vegFilter === v ? (v === "veg" ? "bg-emerald-500 text-slate-950" : v === "nonveg" ? "bg-red-500 text-white" : "bg-amber-400 text-slate-950") : "text-slate-400";
@@ -1817,7 +1850,7 @@
               '<div class="space-y-1.5">' +
                 (it.image_url ? '<img src="' + esc(it.image_url) + '" alt="' + esc(it.name) + '" class="h-28 w-full rounded-2xl object-cover"/>' : '') +
                 '<div class="flex items-start justify-between gap-2"><div><p class="font-black text-white text-sm">' + esc(it.name) + '</p><p class="text-[11px] text-amber-300">' + esc(mr ? mr.shop_name : "") + '</p></div><span class="rounded-full px-2 py-0.5 text-[9px] font-black ' + (it.is_veg ? 'bg-emerald-500/20 text-emerald-300' : 'bg-red-500/20 text-red-300') + '">' + (it.is_veg ? 'VEG' : 'NON-VEG') + '</span></div>' +
-                '<p class="text-[11px] text-slate-400">' + esc(it.unit || "1 plate") + ' · Prep ~' + esc(it.prep_time_min || 20) + 'm</p>' +
+                '<p class="text-[11px] text-slate-400">' + esc(it.unit || "1 plate") + ' · Prep ~' + esc(it.prep_time_min || 20) + 'm' + (mr ? ' · ' + esc(mr.city_village) : '') + (refLat !== null && refLng !== null && mr ? ' · ' + (Math.round(haversineKm(refLat, refLng, mr.shop_lat, mr.shop_lng) * 10) / 10) + ' km' : '') + '</p>' +
               '</div>' +
               '<div class="flex items-center justify-between"><span class="font-mono text-lg font-black text-emerald-400">₹' + esc(it.price) + '</span><button type="button" data-cfadd="' + esc(it.id) + '" class="rounded-xl bg-emerald-500 px-3.5 py-2 text-xs font-black text-slate-950">Add +</button></div>' +
             '</div>';
@@ -1833,7 +1866,9 @@
               '<div class="flex justify-between text-slate-300"><span>Delivery (' + dKm + ' km × ₹10)</span><span>₹' + dFee + '</span></div>' +
               '<div class="flex justify-between text-sm font-black text-emerald-400"><span>Total</span><span>₹' + grand + '</span></div>' +
             '</div>' +
-            '<input id="cf-drop" value="' + esc(custFood.dropAddr || (state.pickup ? state.pickup.address || "" : "")) + '" placeholder="Delivery Address *" class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 text-white"/>' +
+            (custFood.savedAddresses.length > 0 ? '<select id="cf-saddr" class="w-full rounded-xl border border-emerald-500/40 bg-slate-950 px-3 py-2 text-xs font-bold text-emerald-300"><option value="">Use Current GPS / Custom Address</option>' + custFood.savedAddresses.map(function (a) { return '<option value="' + esc(a.id) + '"' + (custFood.selectedAddrId === a.id ? ' selected="selected"' : '') + '>' + esc(a.label) + ' — ' + esc(a.full_address) + '</option>'; }).join("") + '</select>' : '') +
+            '<input id="cf-drop" value="' + esc(selAddr ? selAddr.full_address : (custFood.dropAddr || (state.pickup ? state.pickup.address || "" : ""))) + '" placeholder="Delivery Address *" class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 text-white"/>' +
+            (overLimit ? '<p class="rounded-xl border border-red-500/45 bg-red-950/40 px-3 py-2 text-[11px] font-bold text-red-300">⚠️ Distance (' + dKm + ' km) exceeds 30 km max delivery range. Choose a nearer restaurant or saved address.</p>' : '') +
             '<div class="grid grid-cols-2 gap-2 font-bold">' +
               '<button id="cf-pm-cod" type="button" class="rounded-xl py-2.5 ' + (custFood.payMode === "cod" ? 'bg-amber-400 text-slate-950' : 'border border-slate-700 bg-slate-950 text-slate-300') + '">COD (Cash)</button>' +
               '<button id="cf-pm-on" type="button" class="rounded-xl py-2.5 ' + (custFood.payMode === "online" ? 'bg-emerald-500 text-slate-950' : 'border border-slate-700 bg-slate-950 text-slate-300') + '">Online UPI Pay</button>' +
@@ -1870,6 +1905,23 @@
   function bindCustomerFoodWebEvents() {
     var srch = document.getElementById("cf-search");
     if (srch) srch.oninput = function () { custFood.search = srch.value; render(); };
+    var cSel = document.getElementById("cf-city");
+    if (cSel) cSel.onchange = function () { custFood.cityFilter = cSel.value; render(); };
+    var agps = document.getElementById("cf-autogps");
+    if (agps) agps.onclick = function () {
+      custFood.cityFilter = "auto";
+      custFood.selectedAddrId = "";
+      detectGps();
+      toast("Detecting GPS for nearby 30 km restaurants...");
+      setTimeout(function () { loadCustomerFoodData().then(render); }, 1200);
+    };
+    var saSel = document.getElementById("cf-saddr");
+    if (saSel) saSel.onchange = function () {
+      custFood.selectedAddrId = saSel.value;
+      var found = custFood.savedAddresses.find(function (a) { return a.id === saSel.value; });
+      if (found) custFood.dropAddr = found.full_address;
+      render();
+    };
     document.querySelectorAll("[data-cfveg]").forEach(function (b) {
       b.onclick = function () { custFood.vegFilter = b.getAttribute("data-cfveg") || "all"; render(); };
     });
@@ -1906,7 +1958,13 @@
       if (!state.profile) { toast("Please sign in first."); return; }
       var mr = custFood.restaurants.find(function (x) { return x.id === custFood.cartMerchantId; });
       if (!mr || custFood.cart.length === 0) return;
-      var da = (custFood.dropAddr || (state.pickup ? state.pickup.address || "" : "")).trim();
+      var selAddr2 = custFood.savedAddresses.find(function (a) { return a.id === custFood.selectedAddrId; }) || null;
+      var dLat2 = selAddr2 ? Number(selAddr2.lat) : (state.pickup ? Number(state.pickup.lat) : mr.shop_lat);
+      var dLng2 = selAddr2 ? Number(selAddr2.lng) : (state.pickup ? Number(state.pickup.lng) : mr.shop_lng);
+      if (haversineKm(dLat2, dLng2, mr.shop_lat, mr.shop_lng) > 30) {
+        toast("Delivery distance exceeds 30 km max range!"); return;
+      }
+      var da = (selAddr2 ? selAddr2.full_address : (custFood.dropAddr || (state.pickup ? state.pickup.address || "" : ""))).trim();
       if (!da) { toast("Enter delivery address."); return; }
       if (custFood.payMode === "online" && (!custFood.utr.trim() || !custFood.proofFile)) {
         toast("Online pay requires BOTH UTR and Screenshot!"); return;
