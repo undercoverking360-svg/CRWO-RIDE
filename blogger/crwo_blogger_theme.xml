@@ -1913,14 +1913,37 @@
   function customerFoodWebView() {
     var mMap = {};
     custFood.restaurants.forEach(function (m) { mMap[m.id] = m; });
-    var citySet = {};
+    var cityMap = {};
     custFood.restaurants.forEach(function (m) {
-      if (m.is_online && m.city_village) citySet[String(m.city_village).trim()] = true;
+      if (m.is_online && m.city_village) {
+        var raw = String(m.city_village).trim();
+        var key = raw.toLowerCase();
+        if (!cityMap[key]) cityMap[key] = raw;
+      }
     });
-    var cities = Object.keys(citySet).sort(function (a, b) { return a.localeCompare(b); });
+    var cities = Object.keys(cityMap).map(function (k) { return cityMap[k]; }).sort(function (a, b) { return a.localeCompare(b); });
     var selAddr = custFood.savedAddresses.find(function (a) { return a.id === custFood.selectedAddrId; }) || null;
     var refLat = selAddr ? Number(selAddr.lat) : (state.pickup ? Number(state.pickup.lat) : null);
     var refLng = selAddr ? Number(selAddr.lng) : (state.pickup ? Number(state.pickup.lng) : null);
+
+    // Pin nearest / current GPS city at the very top
+    var currentCityName = "";
+    if (selAddr && selAddr.city) {
+      currentCityName = String(selAddr.city).trim();
+    } else if (refLat !== null && refLng !== null) {
+      var bestDist = Infinity;
+      custFood.restaurants.forEach(function (m) {
+        if (m.is_online && m.city_village && m.shop_lat && m.shop_lng) {
+          var dd = haversineKm(refLat, refLng, m.shop_lat, m.shop_lng);
+          if (dd <= 30 && dd < bestDist) { bestDist = dd; currentCityName = String(m.city_village).trim(); }
+        }
+      });
+    }
+    if (!currentCityName && state.pickup && state.pickup.address) {
+      var pParts = String(state.pickup.address).split(",").map(function (x) { return x.trim(); }).filter(Boolean);
+      if (pParts.length >= 3) currentCityName = pParts[pParts.length - 3];
+    }
+    var otherCities = cities.filter(function (c) { return !currentCityName || c.toLowerCase() !== currentCityName.toLowerCase(); });
 
     var onlineRests = custFood.restaurants.filter(function (mr) {
       if (!mr.is_online) return false;
@@ -1970,17 +1993,27 @@
         '<div class="flex flex-wrap items-center gap-2">' +
           '<input id="cf-search" value="' + esc(custFood.search) + '" placeholder="Search dish or restaurant (e.g. Litti Chokha)..." class="min-w-[180px] flex-1 rounded-2xl border border-slate-700 bg-slate-900 px-4 py-2.5 text-xs text-white placeholder-slate-400"/>' +
           '<select id="cf-city" class="rounded-xl border border-emerald-500/40 bg-slate-900 px-2.5 py-2 text-[11px] font-bold text-emerald-300">' +
-            '<option value="auto"' + (custFood.cityFilter === "auto" ? ' selected="selected"' : '') + '>📍 Auto GPS (30 km)</option>' +
+            '<option value="auto"' + (custFood.cityFilter === "auto" ? ' selected="selected"' : '') + '>📍 ' + esc(currentCityName ? currentCityName + " (Current GPS)" : "Current City (GPS)") + '</option>' +
             '<option value="all"' + (custFood.cityFilter === "all" ? ' selected="selected"' : '') + '>All Cities</option>' +
-            cities.map(function (c) { return '<option value="' + esc(c) + '"' + (custFood.cityFilter === c ? ' selected="selected"' : '') + '>' + esc(c) + '</option>'; }).join("") +
+            otherCities.map(function (c) { return '<option value="' + esc(c) + '"' + (custFood.cityFilter === c ? ' selected="selected"' : '') + '>' + esc(c) + '</option>'; }).join("") +
           '</select>' +
           '<button id="cf-autogps" type="button" class="rounded-xl border border-sky-500/40 bg-sky-500/15 px-2.5 py-2 text-[11px] font-bold text-sky-300">GPS</button>' +
           '<div class="flex rounded-xl border border-slate-800 bg-slate-900 p-1 text-[11px] font-bold">' +
             ["all","veg","nonveg"].map(function (v) {
               var cls = custFood.vegFilter === v ? (v === "veg" ? "bg-emerald-500 text-slate-950" : v === "nonveg" ? "bg-red-500 text-white" : "bg-amber-400 text-slate-950") : "text-slate-400";
-              return '<button type="button" data-cfveg="' + v + '" class="rounded-lg px-2.5 py-1.5 uppercase ' + cls + '">' + (v === "nonveg" ? "Non-Veg" : v) + '</button>';
+              return '<button type="button" data-cfveg="' + v + '" class="rounded-lg px-2.5 py-1.5 ' + cls + '">' + (v === "nonveg" ? "Non-Veg" : v === "veg" ? "Veg" : "All") + '</button>';
             }).join("") +
           '</div>' +
+        '</div>' +
+
+        /* Auto-Populated Tap-to-Select City Chips (Current GPS City on top) */
+        '<div class="flex items-center gap-1.5 overflow-x-auto pb-1">' +
+          '<button type="button" data-cfcity="auto" class="shrink-0 rounded-full border px-3 py-1 text-[11px] font-bold transition ' + (custFood.cityFilter === "auto" ? 'border-emerald-400 bg-emerald-500 text-slate-950' : 'border-emerald-500/35 bg-emerald-500/10 text-emerald-300') + '">📍 ' + esc(currentCityName ? currentCityName + " (GPS)" : "Current City (GPS)") + '</button>' +
+          '<button type="button" data-cfcity="all" class="shrink-0 rounded-full border px-3 py-1 text-[11px] font-bold transition ' + (custFood.cityFilter === "all" ? 'border-amber-400 bg-amber-400 text-slate-950' : 'border-slate-700 bg-slate-900 text-slate-300') + '">All Cities</button>' +
+          otherCities.map(function (c) {
+            var active = custFood.cityFilter.toLowerCase() === c.toLowerCase();
+            return '<button type="button" data-cfcity="' + esc(c) + '" class="shrink-0 rounded-full border px-3 py-1 text-[11px] font-bold transition ' + (active ? 'border-sky-400 bg-sky-400 text-slate-950' : 'border-slate-700 bg-slate-900 text-slate-300 hover:border-sky-500/40') + '">' + esc(c) + '</button>';
+          }).join("") +
         '</div>' +
 
         /* Swiggy/Zomato Style Nearby Restaurants Strip */
@@ -2115,9 +2148,18 @@
   }
   function bindCustomerFoodWebEvents() {
     var srch = document.getElementById("cf-search");
-    if (srch) srch.oninput = function () { custFood.search = srch.value; render(); };
+    if (srch) srch.oninput = function () {
+      var pos = srch.selectionStart || srch.value.length;
+      custFood.search = srch.value;
+      render();
+      var ns = document.getElementById("cf-search");
+      if (ns) { ns.focus(); try { ns.setSelectionRange(pos, pos); } catch (e) {} }
+    };
     var cSel = document.getElementById("cf-city");
-    if (cSel) cSel.onchange = function () { custFood.cityFilter = cSel.value; render(); };
+    if (cSel) cSel.onchange = function () { custFood.cityFilter = cSel.value; custFood.selectedRestId = ""; render(); };
+    document.querySelectorAll("[data-cfcity]").forEach(function (b) {
+      b.onclick = function () { custFood.cityFilter = b.getAttribute("data-cfcity") || "auto"; custFood.selectedRestId = ""; render(); };
+    });
     var agps = document.getElementById("cf-autogps");
     if (agps) agps.onclick = function () {
       custFood.cityFilter = "auto";

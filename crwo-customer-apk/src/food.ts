@@ -71,13 +71,40 @@ export function renderCustomerFoodTabHtml(pickup: { lat: number; lng: number; ad
   custFoodApkState.restaurants.forEach((m) => {
     mMap[m.id] = m;
   });
-  const cities = Array.from(
-    new Set(custFoodApkState.restaurants.filter((m) => m.is_online && m.city_village).map((m) => String(m.city_village).trim()))
-  ).sort((a, b) => a.localeCompare(b));
+  const cityMap: Record<string, string> = {};
+  custFoodApkState.restaurants.forEach((m) => {
+    if (m.is_online && m.city_village) {
+      const raw = String(m.city_village).trim();
+      const key = raw.toLowerCase();
+      if (!cityMap[key]) cityMap[key] = raw;
+    }
+  });
+  const cities = Object.values(cityMap).sort((a, b) => a.localeCompare(b));
 
   const selAddr = custFoodApkState.savedAddresses.find((a) => a.id === custFoodApkState.selectedAddrId) || null;
   const refLat = selAddr ? Number(selAddr.lat) : pickup ? pickup.lat : null;
   const refLng = selAddr ? Number(selAddr.lng) : pickup ? pickup.lng : null;
+
+  let currentCityName = "";
+  if (selAddr?.city) {
+    currentCityName = String(selAddr.city).trim();
+  } else if (refLat != null && refLng != null) {
+    let bestDist = Infinity;
+    custFoodApkState.restaurants.forEach((m) => {
+      if (m.is_online && m.city_village && m.shop_lat && m.shop_lng) {
+        const dd = hKm(refLat, refLng, m.shop_lat, m.shop_lng);
+        if (dd <= 30 && dd < bestDist) {
+          bestDist = dd;
+          currentCityName = String(m.city_village).trim();
+        }
+      }
+    });
+  }
+  if (!currentCityName && pickup?.address) {
+    const pParts = String(pickup.address).split(",").map((x) => x.trim()).filter(Boolean);
+    if (pParts.length >= 3) currentCityName = pParts[pParts.length - 3];
+  }
+  const otherCities = cities.filter((c) => !currentCityName || c.toLowerCase() !== currentCityName.toLowerCase());
 
   const onlineRests = custFoodApkState.restaurants.filter((mr) => {
     if (!mr.is_online) return false;
@@ -129,15 +156,15 @@ export function renderCustomerFoodTabHtml(pickup: { lat: number; lng: number; ad
       <div class="flex flex-wrap items-center gap-2">
         <input id="apf-search" value="${esc(custFoodApkState.search)}" placeholder="Search dish or restaurant..." class="min-w-[150px] flex-1 rounded-2xl border border-slate-700 bg-slate-900 px-3.5 py-2.5 text-xs text-white"/>
         <select id="apf-city" class="rounded-xl border border-emerald-500/40 bg-slate-900 px-2.5 py-2 text-[11px] font-bold text-emerald-300">
-          <option value="auto"${custFoodApkState.cityFilter === "auto" ? " selected" : ""}>📍 Auto (30km)</option>
+          <option value="auto"${custFoodApkState.cityFilter === "auto" ? " selected" : ""}>📍 ${esc(currentCityName ? `${currentCityName} (GPS)` : "Current City (GPS)")}</option>
           <option value="all"${custFoodApkState.cityFilter === "all" ? " selected" : ""}>All Cities</option>
-          ${cities.map((c) => `<option value="${esc(c)}"${custFoodApkState.cityFilter === c ? " selected" : ""}>${esc(c)}</option>`).join("")}
+          ${otherCities.map((c) => `<option value="${esc(c)}"${custFoodApkState.cityFilter === c ? " selected" : ""}>${esc(c)}</option>`).join("")}
         </select>
         <div class="flex rounded-xl border border-slate-800 bg-slate-900 p-1 text-[10px] font-bold">
           ${(["all", "veg", "nonveg"] as const)
             .map(
               (v) =>
-                `<button type="button" data-apfveg="${v}" class="rounded-lg px-2 py-1 uppercase ${
+                `<button type="button" data-apfveg="${v}" class="rounded-lg px-2 py-1 ${
                   custFoodApkState.vegFilter === v
                     ? v === "veg"
                       ? "bg-emerald-500 text-slate-950"
@@ -145,10 +172,33 @@ export function renderCustomerFoodTabHtml(pickup: { lat: number; lng: number; ad
                       ? "bg-red-500 text-white"
                       : "bg-amber-400 text-slate-950"
                     : "text-slate-400"
-                }">${v === "nonveg" ? "Non-Veg" : v}</button>`
+                }">${v === "nonveg" ? "Non-Veg" : v === "veg" ? "Veg" : "All"}</button>`
             )
             .join("")}
         </div>
+      </div>
+
+      <div class="flex items-center gap-1.5 overflow-x-auto pb-1">
+        <button type="button" data-apfcity="auto" class="shrink-0 rounded-full border px-3 py-1 text-[11px] font-bold ${
+          custFoodApkState.cityFilter === "auto"
+            ? "border-emerald-400 bg-emerald-500 text-slate-950"
+            : "border-emerald-500/35 bg-emerald-500/10 text-emerald-300"
+        }">📍 ${esc(currentCityName ? `${currentCityName} (GPS)` : "Current City (GPS)")}</button>
+        <button type="button" data-apfcity="all" class="shrink-0 rounded-full border px-3 py-1 text-[11px] font-bold ${
+          custFoodApkState.cityFilter === "all"
+            ? "border-amber-400 bg-amber-400 text-slate-950"
+            : "border-slate-700 bg-slate-900 text-slate-300"
+        }">All Cities</button>
+        ${otherCities
+          .map((c) => {
+            const active = custFoodApkState.cityFilter.toLowerCase() === c.toLowerCase();
+            return `<button type="button" data-apfcity="${esc(c)}" class="shrink-0 rounded-full border px-3 py-1 text-[11px] font-bold ${
+              active
+                ? "border-sky-400 bg-sky-400 text-slate-950"
+                : "border-slate-700 bg-slate-900 text-slate-300"
+            }">${esc(c)}</button>`;
+          })
+          .join("")}
       </div>
 
       ${
@@ -267,7 +317,15 @@ export function bindCustomerFoodApkEvents(
   });
   document.getElementById("apf-city")?.addEventListener("change", (e) => {
     custFoodApkState.cityFilter = (e.target as HTMLSelectElement).value;
+    custFoodApkState.selectedRestId = "";
     render();
+  });
+  document.querySelectorAll<HTMLElement>("[data-apfcity]").forEach((b) => {
+    b.onclick = () => {
+      custFoodApkState.cityFilter = b.dataset.apfcity || "auto";
+      custFoodApkState.selectedRestId = "";
+      render();
+    };
   });
   document.getElementById("apf-allr")?.addEventListener("click", () => {
     custFoodApkState.selectedRestId = "";
