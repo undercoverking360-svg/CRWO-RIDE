@@ -382,15 +382,69 @@ export function bindRiderParcelEvents(
     toast(`Parcel Delivered! ₹${ap.fare_amount} earned 🎉`);
     render();
   });
-  document.getElementById("btn-rp-cancel")?.addEventListener("click", async () => {
+  document.getElementById("btn-rp-cancel")?.addEventListener("click", () => {
     const ap = riderParcelState.active;
     if (!ap) return;
-    const reason = window.prompt("Cancel Parcel Reason:", "Customer not reachable");
-    if (!reason) return;
-    riderParcelState.active = null;
-    toast("Parcel cancelled.");
-    render();
-    await sb.from("parcel_orders").update({ status: "cancelled", cancel_reason: reason, cancelled_by: "rider" }).eq("id", ap.id);
+    const modal = document.getElementById("modal");
+    const presets = [
+      "Customer not reachable",
+      "Vehicle / Tyre issue",
+      "Pickup too far",
+      "Wrong pickup / drop pin",
+      "Personal emergency",
+    ];
+    const runCancel = async (reason: string) => {
+      riderParcelState.active = null;
+      dismissParcelOverlay();
+      toast("Parcel cancelled: " + reason);
+      render();
+      await sb.from("parcel_orders").update({ status: "cancelled", cancel_reason: reason, cancelled_by: "rider" }).eq("id", ap.id);
+    };
+    if (!modal) {
+      toast("Cancel modal unavailable");
+      return;
+    }
+    modal.classList.remove("hidden");
+    modal.innerHTML = `
+      <div class="w-full max-w-sm rounded-3xl border border-red-500/35 bg-slate-900 p-5 shadow-2xl space-y-3">
+        <div class="flex items-center justify-between">
+          <div>
+            <h3 class="text-sm font-black text-white">Cancel Parcel Reason</h3>
+            <p class="text-[11px] text-slate-400">Select a reason to cancel instantly</p>
+          </div>
+          <button id="pcm-close" type="button" class="text-xs font-bold text-slate-400">Close</button>
+        </div>
+        <div class="space-y-1.5">
+          ${presets
+            .map(
+              (rs, i) => `
+            <label class="flex cursor-pointer items-center gap-2 rounded-xl border border-slate-800 bg-slate-950 px-3 py-2.5 text-xs text-slate-200">
+              <input type="radio" name="crwo_rp_rs" value="${esc(rs)}" ${i === 0 ? "checked" : ""} class="accent-red-500" />
+              <span>${esc(rs)}</span>
+            </label>`
+            )
+            .join("")}
+        </div>
+        <input id="pcm-other" placeholder="Other reason (optional)..." class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white" />
+        <div class="flex gap-2 pt-1">
+          <button id="pcm-back" type="button" class="flex-1 rounded-xl border border-slate-700 bg-slate-950 py-2.5 text-xs font-bold text-slate-300">Keep Parcel</button>
+          <button id="pcm-ok" type="button" class="flex-1 rounded-xl bg-red-500 py-2.5 text-xs font-black text-white">Confirm Cancel</button>
+        </div>
+      </div>
+    `;
+    const closeModal = () => {
+      modal.classList.add("hidden");
+      modal.innerHTML = "";
+    };
+    document.getElementById("pcm-close")?.addEventListener("click", closeModal);
+    document.getElementById("pcm-back")?.addEventListener("click", closeModal);
+    document.getElementById("pcm-ok")?.addEventListener("click", () => {
+      const sel = modal.querySelector<HTMLInputElement>('input[name="crwo_rp_rs"]:checked');
+      const oth = ((document.getElementById("pcm-other") as HTMLInputElement | null)?.value || "").trim();
+      const reason = oth || sel?.value || "Cancelled by rider";
+      closeModal();
+      void runCancel(reason);
+    });
   });
   document.getElementById("rp-chat-form")?.addEventListener("submit", async (e) => {
     e.preventDefault();

@@ -103,13 +103,15 @@ Deno.serve(async (req) => {
     const record = body.record ?? body;
     const rideId = String(record.id || "");
     const status = String(record.status || "");
+    const isParcelTable = body.table === "parcel_orders" || Boolean(record.goods_description);
     const vehicleType = String(record.vehicle_type || "bike");
-    const serviceType = String(record.service_type || "ride").toLowerCase();
+    const serviceType = isParcelTable ? "parcel" : String(record.service_type || "ride").toLowerCase();
     const lat = Number(record.pickup_lat);
     const lng = Number(record.pickup_lng);
     const fare = record.fare_amount ?? "";
     const pickupAddr = String(record.pickup_address || "Nearby Pickup");
-    const radiusKm = Math.min(5.0, Math.max(1.5, Number(body.radius_km ?? 5.0)));
+    const maxRadius = serviceType === "parcel" ? 20.0 : 5.0;
+    const radiusKm = Math.min(maxRadius, Math.max(1.5, Number(body.radius_km ?? maxRadius)));
 
     if (!rideId || status !== "searching" || !Number.isFinite(lat) || !Number.isFinite(lng)) {
       return new Response(
