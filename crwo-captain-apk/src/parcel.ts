@@ -203,14 +203,12 @@ export function renderRiderParcelSectionHtml(
         .map(
           ({ pc, pAway }) => `
         <div class="surface-card rounded-3xl border border-amber-500/35 bg-slate-900 p-4 space-y-3 shadow-xl">
-          <div class="flex items-center justify-between gap-2">
-            <div class="flex items-center gap-2">
-              <span class="text-xl font-black text-emerald-400">₹${esc(pc.fare_amount)}</span>
-              <span class="rounded-full border border-amber-500/40 bg-amber-500/15 px-2.5 py-0.5 text-[10px] font-black uppercase text-amber-300">📦 PARCEL • ${esc(pc.vehicle_type)}</span>
-            </div>
-            <div class="flex flex-wrap justify-end gap-1.5 text-[10px] font-bold">
-              <span class="rounded-full bg-sky-500/15 px-2.5 py-0.5 text-sky-300">Pickup: ${pAway} km</span>
-              <span class="rounded-full bg-emerald-500/15 px-2.5 py-0.5 text-emerald-300">Trip: ${esc(pc.distance_km)} km</span>
+          <div class="flex items-center justify-between gap-1.5">
+            <span class="shrink-0 text-lg font-black text-emerald-400">₹${esc(pc.fare_amount)}</span>
+            <div class="flex min-w-0 items-center gap-1 whitespace-nowrap text-[9.5px] font-bold">
+              <span class="shrink-0 rounded-full border border-amber-500/40 bg-amber-500/15 px-2 py-0.5 font-black uppercase text-amber-300">📦 PARCEL • ${esc(pc.vehicle_type)}</span>
+              <span class="shrink-0 rounded-full bg-sky-500/15 px-2 py-0.5 text-sky-300">Pickup: ${pAway} km</span>
+              <span class="shrink-0 rounded-full bg-emerald-500/15 px-2 py-0.5 text-emerald-300">Trip: ${Number(pc.distance_km || 0).toFixed(1)} km</span>
             </div>
           </div>
           <div class="space-y-1 text-xs">
