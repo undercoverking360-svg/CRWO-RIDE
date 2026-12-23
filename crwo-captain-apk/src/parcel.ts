@@ -38,6 +38,10 @@ function hKm(lat1: number, lng1: number, lat2: number, lng2: number): number {
   return Math.round(R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a)) * 10) / 10;
 }
 
+export function getActiveParcelOverlayId(): string | null {
+  return document.getElementById("crwo-parcel-overlay")?.getAttribute("data-parcel-id") || null;
+}
+
 export function dismissParcelOverlay(): void {
   document.getElementById("crwo-parcel-overlay")?.remove();
 }
@@ -49,11 +53,14 @@ export function showParcelOverlay(
   profile: any,
   toast: (m: string) => void,
   render: () => void,
-  stopRing: () => void
+  stopRing: () => void,
+  source: "parcel_orders" | "rides" = "parcel_orders"
 ): void {
   dismissParcelOverlay();
   const wrap = document.createElement("div");
   wrap.id = "crwo-parcel-overlay";
+  wrap.setAttribute("data-parcel-id", String(pc.id || ""));
+  wrap.setAttribute("data-parcel-source", source);
   wrap.className = "fixed inset-0 z-[9990] flex items-end justify-center bg-slate-950/85 p-3 backdrop-blur-sm sm:items-center";
   wrap.innerHTML = `
     <div class="w-full max-w-md rounded-3xl border-2 border-amber-400 bg-slate-900 p-5 shadow-2xl shadow-amber-950/60 space-y-3">
@@ -73,7 +80,11 @@ export function showParcelOverlay(
         <p class="text-white font-semibold">● <b>Drop:</b> ${esc(pc.drop_address)}</p>
       </div>
       <div class="rounded-2xl border border-amber-500/35 bg-amber-950/30 px-3.5 py-2 text-xs text-amber-200">
-        <b>Goods:</b> ${esc(pc.goods_description)} · Qty: ${esc(pc.goods_qty || 1)} · <b>${esc(pc.weight_kg)} kg</b>
+        ${
+          pc.goods_description
+            ? `<b>Goods:</b> ${esc(pc.goods_description)} · Qty: ${esc(pc.goods_qty || 1)} · <b>${esc(pc.weight_kg ?? "—")} kg</b>`
+            : `<b>Parcel Delivery</b> · Direct 0% Commission`
+        }
       </div>
       <div class="grid grid-cols-3 gap-2 pt-1">
         <button id="ov-rp-rej" type="button" class="rounded-2xl border border-red-500/40 bg-red-500/15 py-3.5 text-xs font-black text-red-300">Reject</button>
@@ -90,13 +101,30 @@ export function showParcelOverlay(
   document.getElementById("ov-rp-acc")?.addEventListener("click", async () => {
     stopRing();
     dismissParcelOverlay();
+    if (source === "rides") {
+      const res = await sb
+        .from("rides")
+        .update({ rider_id: profile.id, status: "accepted", accepted_at: new Date().toISOString() })
+        .eq("id", pc.id)
+        .eq("status", "searching")
+        .select("*")
+        .maybeSingle();
+      if (res.error) { toast(res.error.message); return; }
+      if (!res.data) { toast("Parcel already accepted by another owner."); render(); return; }
+      toast("Parcel Ride Accepted!");
+      window.dispatchEvent(new CustomEvent("crwo:parcel-ride-accepted", { detail: res.data }));
+      render();
+      return;
+    }
     const res = await sb
       .from("parcel_orders")
       .update({ rider_id: profile.id, status: "accepted", accepted_at: new Date().toISOString() })
       .eq("id", pc.id)
+      .eq("status", "searching")
       .select("*")
-      .single();
+      .maybeSingle();
     if (res.error) { toast(res.error.message); return; }
+    if (!res.data) { toast("Parcel already accepted by another owner."); render(); return; }
     riderParcelState.active = res.data;
     riderParcelState.dropVerified = false;
     riderParcelState.qrDataUrl = null;
@@ -293,9 +321,12 @@ export function bindRiderParcelEvents(
         .from("parcel_orders")
         .update({ rider_id: profile.id, status: "accepted", accepted_at: new Date().toISOString() })
         .eq("id", pid)
+        .eq("status", "searching")
         .select("*")
-        .single();
+        .maybeSingle();
       if (res.error) { toast(res.error.message); return; }
+      if (!res.data) { toast("Parcel already accepted by another owner."); render(); return; }
+      dismissParcelOverlay();
       riderParcelState.active = res.data;
       riderParcelState.dropVerified = false;
       riderParcelState.qrDataUrl = null;

@@ -54,14 +54,14 @@ export async function registerFcmPush(
 
       await PushNotifications.addListener("pushNotificationReceived", (notification) => {
         const data = notification?.data as Record<string, string> | undefined;
-        if (data?.type === "incoming_ride" && onIncomingRide) {
+        if ((data?.type === "incoming_ride" || data?.type === "incoming_parcel") && onIncomingRide) {
           onIncomingRide(data.ride_id);
         }
       });
 
       await PushNotifications.addListener("pushNotificationActionPerformed", (action) => {
         const data = action?.notification?.data as Record<string, string> | undefined;
-        if (data?.type === "incoming_ride" && onIncomingRide) {
+        if ((data?.type === "incoming_ride" || data?.type === "incoming_parcel") && onIncomingRide) {
           onIncomingRide(data.ride_id);
         }
       });

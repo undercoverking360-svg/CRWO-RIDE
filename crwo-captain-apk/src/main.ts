@@ -31,6 +31,8 @@ import { generateIdCardPdfBlob } from "./idCardPdf";
 import { clearFcmToken, registerFcmPush } from "./fcmPush";
 import {
   bindRiderParcelEvents,
+  dismissParcelOverlay,
+  getActiveParcelOverlayId,
   maxParcelWaveKm,
   refreshRiderParcels,
   renderRiderParcelSectionHtml,
@@ -225,6 +227,22 @@ async function initNative(): Promise<void> {
       sound: "default",
       vibration: true,
     }).catch(() => {});
+    await LocalNotifications.createChannel({
+      id: "crwo_ride_ring",
+      name: "CRWO Incoming Rides",
+      description: "High-priority alerts for nearby ride and parcel requests",
+      importance: 5,
+      visibility: 1,
+      sound: "default",
+      vibration: true,
+    }).catch(() => {});
+    await LocalNotifications.addListener("localNotificationActionPerformed", (action) => {
+      const extra = (action?.notification?.extra || {}) as Record<string, string>;
+      if (extra.type === "incoming_parcel" || extra.type === "incoming_ride") {
+        state.tab = "home";
+        void loadIncomingRides().then(render);
+      }
+    }).catch(() => {});
     await Geolocation.requestPermissions().catch(() => {});
     CapApp.addListener("backButton", () => {
       const m = document.getElementById("modal");
@@ -242,7 +260,19 @@ async function initNative(): Promise<void> {
   } catch {}
 }
 
-async function notifyNative(title: string, body: string): Promise<void> {
+function tryBringAppToFront(): void {
+  try {
+    const w = window as unknown as { CrwoNative?: { bringToFront?: () => void } };
+    w.CrwoNative?.bringToFront?.();
+  } catch {}
+}
+
+async function notifyNative(
+  title: string,
+  body: string,
+  channelId = "crwo_rider_alerts",
+  extra?: Record<string, string>
+): Promise<void> {
   if (!isNative) return;
   try {
     await LocalNotifications.schedule({
@@ -251,8 +281,9 @@ async function notifyNative(title: string, body: string): Promise<void> {
           id: ++notifIdSeq,
           title,
           body,
-          channelId: "crwo_rider_alerts",
+          channelId,
           smallIcon: "ic_launcher_foreground",
+          extra,
           schedule: { at: new Date(Date.now() + 80) },
         },
       ],
@@ -1474,18 +1505,36 @@ async function loadIncomingRides() {
         if (riderParcelState.rejectedIds.includes(pc.id)) return false;
         return haversineKm(cLat, cLng, Number(pc.pickup_lat), Number(pc.pickup_lng)) <= maxParcelWaveKm(pc.created_at);
       });
-      const newP = pWave.filter((pc) => !riderParcelState.rungIds.has(pc.id));
-      if (newP.length > 0) {
-        newP.forEach((pc) => riderParcelState.rungIds.add(pc.id));
-        if (state.soundEnabled) startParcelRingtone(15000);
-        const fp = newP[0];
-        const pAway = Math.round(haversineKm(cLat, cLng, Number(fp.pickup_lat), Number(fp.pickup_lng)) * 10) / 10;
-        showParcelOverlay(fp, pAway, sb, p, toast, render, stopIncomingBellRingtone);
-        void notifyNative(
-          "📦 New CRWO Parcel Request!",
-          `Fare: ₹${fp.fare_amount} • ${fp.goods_description} (${fp.weight_kg} kg) • ${fp.pickup_address}`
-        );
+      const curOvId = getActiveParcelOverlayId();
+      const curOvSrc = document.getElementById("crwo-parcel-overlay")?.getAttribute("data-parcel-source");
+      if (curOvId && curOvSrc === "parcel_orders" && !pWave.some((pc) => String(pc.id) === curOvId)) {
+        dismissParcelOverlay();
       }
+      const newP = pWave.filter((pc) => !riderParcelState.rungIds.has(pc.id));
+      if (pWave.length > 0) {
+        const fp = newP.length > 0 ? newP[0] : pWave[0];
+        const pAway = Math.round(haversineKm(cLat, cLng, Number(fp.pickup_lat), Number(fp.pickup_lng)) * 10) / 10;
+        // Always ensure popup overlay is visible on radar for active incoming parcel (even if already rung in background)
+        if (getActiveParcelOverlayId() !== String(fp.id)) {
+          state.tab = "home";
+          showParcelOverlay(fp, pAway, sb, p, toast, render, stopIncomingBellRingtone, "parcel_orders");
+        }
+        if (newP.length > 0) {
+          newP.forEach((pc) => riderParcelState.rungIds.add(pc.id));
+          if (state.soundEnabled) startParcelRingtone(15000);
+          tryBringAppToFront();
+          void notifyNative(
+            "📦 New CRWO Parcel Request!",
+            `Fare: ₹${fp.fare_amount} • ${fp.goods_description} (${fp.weight_kg} kg) • ${fp.pickup_address}`,
+            "crwo_ride_ring",
+            { type: "incoming_parcel", ride_id: String(fp.id) }
+          );
+        }
+      }
+    } else if (
+      document.getElementById("crwo-parcel-overlay")?.getAttribute("data-parcel-source") === "parcel_orders"
+    ) {
+      dismissParcelOverlay();
     }
   }
   if (!state.profile?.vehicle_type || !state.profile?.is_online || state.activeRide || riderParcelState.active) {
@@ -1528,16 +1577,41 @@ async function loadIncomingRides() {
       return haversineKm(state.gps.lat, state.gps.lng, Number(r.pickup_lat), Number(r.pickup_lng)) <= maxK;
     });
     state.incomingRides = waveVis;
+    const rideParcels = waveVis.filter((x) => String(x.service_type || "").toLowerCase() === "parcel");
+    const curOvIdR = getActiveParcelOverlayId();
+    const curOvSrcR = document.getElementById("crwo-parcel-overlay")?.getAttribute("data-parcel-source");
+    if (curOvIdR && curOvSrcR === "rides" && !rideParcels.some((x) => String(x.id) === curOvIdR)) {
+      dismissParcelOverlay();
+    }
+    if (rideParcels.length > 0 && !state.activeRide && !riderParcelState.active && p.mode_parcel !== false) {
+      const rp = rideParcels[0];
+      const pAwayR =
+        state.gps && rp.pickup_lat && rp.pickup_lng
+          ? Math.round(haversineKm(state.gps.lat, state.gps.lng, Number(rp.pickup_lat), Number(rp.pickup_lng)) * 10) / 10
+          : null;
+      if (getActiveParcelOverlayId() !== String(rp.id)) {
+        state.tab = "home";
+        showParcelOverlay(rp, pAwayR, sb, p, toast, render, stopIncomingBellRingtone, "rides");
+      }
+    }
     const newUnrung = waveVis.filter((x) => !state.rungIds.has(x.id));
-    if (newUnrung.length > 0 && state.soundEnabled && !state.activeRide) {
+    if (newUnrung.length > 0 && !state.activeRide) {
       newUnrung.forEach((x) => state.rungIds.add(x.id));
-      startIncomingBellRingtone(15000);
       const first = newUnrung[0];
+      const isParcelRide = String(first.service_type || "").toLowerCase() === "parcel";
+      if (state.soundEnabled) {
+        if (isParcelRide) startParcelRingtone(15000);
+        else startIncomingBellRingtone(15000);
+      }
+      if (isParcelRide) {
+        state.tab = "home";
+        tryBringAppToFront();
+      }
       void notifyNative(
-        String(first.service_type || "").toLowerCase() === "parcel"
-          ? "New CRWO Parcel Request!"
-          : "New CRWO Ride Request!",
-        `Fare: ₹${first.fare_amount} • ${first.pickup_address}`
+        isParcelRide ? "📦 New CRWO Parcel Request!" : "New CRWO Ride Request!",
+        `Fare: ₹${first.fare_amount} • ${first.pickup_address}`,
+        "crwo_ride_ring",
+        { type: isParcelRide ? "incoming_parcel" : "incoming_ride", ride_id: String(first.id) }
       );
     }
   }
@@ -2677,6 +2751,12 @@ async function boot() {
       void checkAppUpdate();
     },
   });
+  window.addEventListener("crwo:parcel-ride-accepted", (ev) => {
+    const ride = (ev as CustomEvent).detail;
+    if (ride) {
+      void syncActiveRide(ride).then(render);
+    }
+  });
   void initNative();
   void checkAppUpdate();
   if (isNative) {
@@ -2688,7 +2768,10 @@ async function boot() {
           void (async () => {
             const p2 = await sb.from("profiles").select("*").eq("id", state.user!.id).maybeSingle();
             if (p2.data) state.profile = p2.data;
-            await loadCaptainPaymentHistory(sb, state.user!.id);
+            await Promise.all([
+              loadCaptainPaymentHistory(sb, state.user!.id),
+              loadIncomingRides(),
+            ]);
             render();
           })();
         }
