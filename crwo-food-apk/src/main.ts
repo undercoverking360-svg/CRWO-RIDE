@@ -12,6 +12,7 @@ import {
   stopOrderSiren,
   unlockSirenAudio,
 } from "./siren";
+import { registerFoodFcmPush } from "./fcmPush";
 import {
   bindBillingTabEvents,
   loadCaptainPaymentHistory,
@@ -19,7 +20,7 @@ import {
   startBillingRealtimeSync,
 } from "./billingTabs";
 
-const APP_VERSION = "1.0.2";
+const APP_VERSION = "1.0.11";
 const VERSION_MANIFEST_URL = "https://undercoverking360-svg.github.io/CRWO-RIDE/version.json";
 const CONFIG = {
   SUPABASE_URL: "https://fkwncejhcahnqfmvbban.supabase.co",
@@ -276,6 +277,9 @@ function subscribeMerchantOrders() {
     ordersChannel = null;
   }
   if (!state.merchant?.id) return;
+  void registerFoodFcmPush(sb, state.merchant.id, () => {
+    void loadAllData(true).then(render);
+  });
   ordersChannel = sb
     .channel(`food-merchant-orders-${state.merchant.id}`)
     .on(
