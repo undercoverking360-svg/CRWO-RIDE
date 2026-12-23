@@ -1,0 +1,406 @@
+import type { SupabaseClient } from "@supabase/supabase-js";
+
+export const custFoodApkState = {
+  loaded: false,
+  vegFilter: "all" as "all" | "veg" | "nonveg",
+  cityFilter: "auto",
+  selectedRestId: "",
+  search: "",
+  restaurants: [] as any[],
+  items: [] as any[],
+  savedAddresses: [] as any[],
+  selectedAddrId: "",
+  cartMerchantId: "",
+  cart: [] as Array<{ item_id: string; name: string; price: number; qty: number; is_veg: boolean; prep_time_min: number }>,
+  dropAddr: "",
+  payMode: "cod" as "cod" | "online",
+  qrDataUrl: null as string | null,
+  lastQrUri: "",
+  utr: "",
+  proofFile: null as File | null,
+  busy: false,
+  orders: [] as any[],
+  riderMap: {} as Record<string, any>,
+};
+
+function esc(s: unknown): string {
+  return String(s ?? "").replace(/[&<>"']/g, (c) =>
+    ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c] || c)
+  );
+}
+
+function hKm(lat1: number, lng1: number, lat2: number, lng2: number): number {
+  const R = 6371;
+  const dLat = ((lat2 - lat1) * Math.PI) / 180;
+  const dLng = ((lng2 - lng1) * Math.PI) / 180;
+  const a =
+    Math.sin(dLat / 2) ** 2 +
+    Math.cos((lat1 * Math.PI) / 180) *
+      Math.cos((lat2 * Math.PI) / 180) *
+      Math.sin(dLng / 2) ** 2;
+  return Math.round(R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a)) * 10) / 10;
+}
+
+export async function refreshCustomerFoodApk(sb: SupabaseClient, customerId?: string) {
+  const tasks: Promise<any>[] = [
+    sb.from("merchants").select("*").eq("service_type", "food").eq("is_approved", true).order("shop_name", { ascending: true }),
+    sb.from("merchant_items").select("*").eq("service_type", "food").eq("is_published", true).order("created_at", { ascending: false }),
+  ];
+  if (customerId) {
+    tasks.push(sb.from("commerce_orders").select("*").eq("order_type", "food").eq("customer_id", customerId).order("created_at", { ascending: false }).limit(15));
+    tasks.push(sb.from("customer_addresses").select("*").eq("customer_id", customerId).order("created_at", { ascending: false }));
+  }
+  const res = await Promise.all(tasks);
+  custFoodApkState.restaurants = res[0]?.data || [];
+  custFoodApkState.items = res[1]?.data || [];
+  if (res[2]?.data) custFoodApkState.orders = res[2].data;
+  if (res[3]?.data) custFoodApkState.savedAddresses = res[3].data;
+
+  const rIds = Array.from(new Set(custFoodApkState.orders.map((o) => o.rider_id).filter(Boolean)));
+  if (rIds.length > 0) {
+    const rp = await sb.from("profiles").select("id, full_name, phone, avatar_url, vehicle_type, vehicle_number").in("id", rIds);
+    (rp.data || []).forEach((u: any) => {
+      custFoodApkState.riderMap[u.id] = u;
+    });
+  }
+  custFoodApkState.loaded = true;
+}
+
+export function renderCustomerFoodTabHtml(pickup: { lat: number; lng: number; address?: string } | null): string {
+  const mMap: Record<string, any> = {};
+  custFoodApkState.restaurants.forEach((m) => {
+    mMap[m.id] = m;
+  });
+  const cities = Array.from(
+    new Set(custFoodApkState.restaurants.filter((m) => m.is_online && m.city_village).map((m) => String(m.city_village).trim()))
+  ).sort((a, b) => a.localeCompare(b));
+
+  const selAddr = custFoodApkState.savedAddresses.find((a) => a.id === custFoodApkState.selectedAddrId) || null;
+  const refLat = selAddr ? Number(selAddr.lat) : pickup ? pickup.lat : null;
+  const refLng = selAddr ? Number(selAddr.lng) : pickup ? pickup.lng : null;
+
+  const onlineRests = custFoodApkState.restaurants.filter((mr) => {
+    if (!mr.is_online) return false;
+    if (custFoodApkState.cityFilter === "auto") {
+      if (refLat != null && refLng != null && mr.shop_lat && mr.shop_lng) {
+        return hKm(refLat, refLng, mr.shop_lat, mr.shop_lng) <= 30;
+      }
+    } else if (custFoodApkState.cityFilter !== "all") {
+      return String(mr.city_village || "").trim().toLowerCase() === custFoodApkState.cityFilter.trim().toLowerCase();
+    }
+    return true;
+  });
+
+  const q = custFoodApkState.search.trim().toLowerCase();
+  const list = custFoodApkState.items.filter((it) => {
+    if (custFoodApkState.vegFilter === "veg" && !it.is_veg) return false;
+    if (custFoodApkState.vegFilter === "nonveg" && it.is_veg) return false;
+    if (custFoodApkState.selectedRestId && it.merchant_id !== custFoodApkState.selectedRestId) return false;
+    const mr = mMap[it.merchant_id];
+    if (!mr || !mr.is_online) return false;
+    if (custFoodApkState.cityFilter === "auto" && refLat != null && refLng != null && mr.shop_lat && mr.shop_lng) {
+      if (hKm(refLat, refLng, mr.shop_lat, mr.shop_lng) > 30) return false;
+    } else if (custFoodApkState.cityFilter !== "all" && custFoodApkState.cityFilter !== "auto") {
+      if (String(mr.city_village || "").trim().toLowerCase() !== custFoodApkState.cityFilter.trim().toLowerCase()) return false;
+    }
+    if (!q) return true;
+    return String(it.name || "").toLowerCase().includes(q) || String(mr.shop_name || "").toLowerCase().includes(q);
+  });
+
+  const qtyMap: Record<string, number> = {};
+  custFoodApkState.cart.forEach((c) => {
+    qtyMap[c.item_id] = c.qty;
+  });
+  const cartMerc = custFoodApkState.cartMerchantId ? mMap[custFoodApkState.cartMerchantId] : null;
+  const sub = custFoodApkState.cart.reduce((s, x) => s + x.price * x.qty, 0);
+  const dKm = refLat != null && refLng != null && cartMerc ? Math.max(0.5, hKm(refLat, refLng, cartMerc.shop_lat, cartMerc.shop_lng)) : 2;
+  const over30 = refLat != null && refLng != null && cartMerc ? hKm(refLat, refLng, cartMerc.shop_lat, cartMerc.shop_lng) > 30 : false;
+  const dFee = Math.max(15, Math.round(dKm * 10));
+  const grand = sub + dFee;
+
+  if (custFoodApkState.payMode === "online" && cartMerc && cartMerc.upi_id) {
+    const uri = `upi://pay?pa=${encodeURIComponent(cartMerc.upi_id)}&pn=${encodeURIComponent(cartMerc.shop_name || "Restaurant")}&am=${grand.toFixed(2)}&cu=INR&tn=CRWO+Food`;
+    custFoodApkState.lastQrUri = uri;
+    custFoodApkState.qrDataUrl = `https://api.qrserver.com/v1/create-qr-code/?size=200x200&data=${encodeURIComponent(uri)}`;
+  }
+
+  return `
+    <div class="mx-auto w-full max-w-xl px-3 py-4 space-y-4">
+      <div class="flex flex-wrap items-center gap-2">
+        <input id="apf-search" value="${esc(custFoodApkState.search)}" placeholder="Search dish or restaurant..." class="min-w-[150px] flex-1 rounded-2xl border border-slate-700 bg-slate-900 px-3.5 py-2.5 text-xs text-white"/>
+        <select id="apf-city" class="rounded-xl border border-emerald-500/40 bg-slate-900 px-2.5 py-2 text-[11px] font-bold text-emerald-300">
+          <option value="auto"${custFoodApkState.cityFilter === "auto" ? " selected" : ""}>📍 Auto (30km)</option>
+          <option value="all"${custFoodApkState.cityFilter === "all" ? " selected" : ""}>All Cities</option>
+          ${cities.map((c) => `<option value="${esc(c)}"${custFoodApkState.cityFilter === c ? " selected" : ""}>${esc(c)}</option>`).join("")}
+        </select>
+        <div class="flex rounded-xl border border-slate-800 bg-slate-900 p-1 text-[10px] font-bold">
+          ${(["all", "veg", "nonveg"] as const)
+            .map(
+              (v) =>
+                `<button type="button" data-apfveg="${v}" class="rounded-lg px-2 py-1 uppercase ${
+                  custFoodApkState.vegFilter === v
+                    ? v === "veg"
+                      ? "bg-emerald-500 text-slate-950"
+                      : v === "nonveg"
+                      ? "bg-red-500 text-white"
+                      : "bg-amber-400 text-slate-950"
+                    : "text-slate-400"
+                }">${v === "nonveg" ? "Non-Veg" : v}</button>`
+            )
+            .join("")}
+        </div>
+      </div>
+
+      ${
+        onlineRests.length > 0
+          ? `<div class="space-y-1.5">
+              <div class="flex items-center justify-between px-1"><span class="text-[10px] font-black uppercase text-amber-300">🍽️ Nearby Restaurants (${onlineRests.length})</span>${custFoodApkState.selectedRestId ? `<button id="apf-allr" type="button" class="text-[11px] font-bold text-emerald-400">Show All</button>` : ""}</div>
+              <div class="flex gap-2 overflow-x-auto pb-1">
+                ${onlineRests
+                  .map(
+                    (r) => `<button type="button" data-apfrest="${esc(r.id)}" class="w-40 shrink-0 text-left rounded-2xl border p-2 ${custFoodApkState.selectedRestId === r.id ? "border-amber-400 bg-amber-500/15" : "border-slate-800 bg-slate-900"}">
+                      ${r.shop_image_url ? `<img src="${esc(r.shop_image_url)}" class="h-16 w-full rounded-xl object-cover mb-1.5"/>` : `<div class="mb-1.5 flex h-16 items-center justify-center rounded-xl bg-slate-800 text-xl">🏪</div>`}
+                      <p class="truncate text-xs font-black text-white">${esc(r.shop_name)}</p>
+                      <p class="truncate text-[10px] text-emerald-400">● ${esc(r.city_village)}${refLat != null && refLng != null ? ` · ${hKm(refLat, refLng, r.shop_lat, r.shop_lng)}km` : ""}</p>
+                    </button>`
+                  )
+                  .join("")}
+              </div>
+            </div>`
+          : ""
+      }
+
+      <div class="space-y-2.5">
+        ${
+          list.length === 0
+            ? `<div class="rounded-3xl border border-slate-800 bg-slate-900 p-8 text-center text-xs text-slate-400">${custFoodApkState.loaded ? "No online dishes nearby (30 km)." : "Loading CRWO Food..."}</div>`
+            : list
+                .map((it) => {
+                  const mr = mMap[it.merchant_id];
+                  const qn = qtyMap[it.id] || 0;
+                  return `
+                    <div class="surface-card rounded-3xl border border-slate-800 bg-slate-900 p-3.5 space-y-2">
+                      <div class="flex gap-3">
+                        <div class="min-w-0 flex-1 space-y-1">
+                          <span class="text-[10px] font-bold ${it.is_veg ? "text-emerald-400" : "text-red-400"}">● ${it.is_veg ? "VEG" : "NON-VEG"} · ⏱ ${esc(it.prep_time_min || 20)}m</span>
+                          <p class="text-sm font-black text-white">${esc(it.name)}</p>
+                          <p class="truncate text-[11px] text-amber-300">${esc(mr?.shop_name || "")} · ${esc(mr?.city_village || "")}</p>
+                        </div>
+                        ${it.image_url ? `<img src="${esc(it.image_url)}" class="h-16 w-16 shrink-0 rounded-2xl object-cover"/>` : ""}
+                      </div>
+                      <div class="flex items-center justify-between pt-1">
+                        <span class="font-mono text-base font-black text-emerald-400">₹${esc(it.price)}</span>
+                        ${
+                          qn > 0
+                            ? `<div class="flex items-center gap-2 rounded-xl border border-emerald-500 bg-emerald-500/15 px-2.5 py-1 text-xs font-black text-emerald-300"><button type="button" data-apfdec="${esc(it.id)}">−</button><span>${qn}</span><button type="button" data-apfadd="${esc(it.id)}">+</button></div>`
+                            : `<button type="button" data-apfadd="${esc(it.id)}" class="rounded-xl bg-emerald-500 px-4 py-1.5 text-xs font-black text-slate-950">ADD +</button>`
+                        }
+                      </div>
+                    </div>`;
+                })
+                .join("")
+        }
+      </div>
+
+      ${
+        custFoodApkState.cart.length > 0 && cartMerc
+          ? `<div class="surface-card space-y-3 rounded-3xl border-2 border-amber-400/55 bg-slate-900 p-4 text-xs">
+              <div class="flex items-center justify-between"><h3 class="text-sm font-black text-white">🛒 Cart — ${esc(cartMerc.shop_name)}</h3><button id="apf-clear" type="button" class="font-bold text-red-300">Clear</button></div>
+              ${custFoodApkState.cart.map((c) => `<div class="flex justify-between"><span>${esc(c.name)} × ${c.qty}</span><span class="font-mono font-bold text-emerald-300">₹${c.price * c.qty}</span></div>`).join("")}
+              <div class="border-t border-slate-800 pt-2 space-y-1">
+                <div class="flex justify-between text-slate-300"><span>Food Bill</span><span>₹${sub}</span></div>
+                <div class="flex justify-between text-slate-300"><span>Delivery (${dKm} km × ₹10)</span><span>₹${dFee}</span></div>
+                <div class="flex justify-between text-sm font-black text-emerald-400"><span>Total</span><span>₹${grand}</span></div>
+              </div>
+              ${custFoodApkState.savedAddresses.length > 0 ? `<select id="apf-saddr" class="w-full rounded-xl border border-emerald-500/40 bg-slate-950 px-3 py-2 text-xs font-bold text-emerald-300"><option value="">Use Current GPS / Custom Address</option>${custFoodApkState.savedAddresses.map((a) => `<option value="${esc(a.id)}"${custFoodApkState.selectedAddrId === a.id ? " selected" : ""}>${esc(a.label)} — ${esc(a.full_address)}</option>`).join("")}</select>` : ""}
+              <input id="apf-drop" value="${esc(selAddr ? selAddr.full_address : custFoodApkState.dropAddr || pickup?.address || "")}" placeholder="Delivery Address *" class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 text-white"/>
+              ${over30 ? `<p class="rounded-xl bg-red-950/40 px-3 py-2 text-red-300 font-bold">⚠️ Exceeds 30 km max range!</p>` : ""}
+              <div class="grid grid-cols-2 gap-2 font-bold">
+                <button id="apf-pm-cod" type="button" class="rounded-xl py-2.5 ${custFoodApkState.payMode === "cod" ? "bg-amber-400 text-slate-950" : "border border-slate-700 bg-slate-950 text-slate-300"}">COD</button>
+                <button id="apf-pm-on" type="button" class="rounded-xl py-2.5 ${custFoodApkState.payMode === "online" ? "bg-emerald-500 text-slate-950" : "border border-slate-700 bg-slate-950 text-slate-300"}">Online UPI</button>
+              </div>
+              ${
+                custFoodApkState.payMode === "online"
+                  ? `<div class="space-y-2.5 rounded-2xl border border-emerald-500/35 bg-slate-950 p-3 text-center">
+                      <p class="font-bold text-emerald-300">Scan Merchant QR to Pay ₹${grand}</p>
+                      <div class="mx-auto inline-block rounded-2xl bg-white p-2"><img id="apf-qr-img" src="${custFoodApkState.qrDataUrl || ""}" class="h-40 w-40 rounded-lg"/></div>
+                      <p class="font-mono text-xs text-white">UPI: ${esc(cartMerc.upi_id)}</p>
+                      <a href="${esc(custFoodApkState.lastQrUri)}" class="block w-full rounded-xl bg-sky-500 py-2 font-black text-slate-950">Open UPI App</a>
+                      <input id="apf-utr" value="${esc(custFoodApkState.utr)}" placeholder="UTR Number (Mandatory)" class="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-white"/>
+                      <label class="flex cursor-pointer items-center justify-between rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-[11px]"><span class="truncate text-slate-300">${custFoodApkState.proofFile ? `✓ ${esc(custFoodApkState.proofFile.name)}` : "Payment Screenshot (Mandatory)"}</span><span class="rounded-lg bg-emerald-500 px-2 py-0.5 text-[10px] font-black text-slate-950">Browse</span><input id="apf-proof" type="file" accept="image/*" class="hidden"/></label>
+                    </div>`
+                  : ""
+              }
+              <button id="apf-place" type="button" ${custFoodApkState.busy || over30 ? "disabled" : ""} class="w-full rounded-xl bg-emerald-500 py-3 text-sm font-black text-slate-950 disabled:opacity-50">${custFoodApkState.busy ? "Placing..." : `Place Order (₹${grand})`}</button>
+            </div>`
+          : ""
+      }
+
+      ${
+        custFoodApkState.orders.length > 0
+          ? `<div class="space-y-2.5"><p class="text-[11px] font-black uppercase text-slate-400">Live Food Orders (${custFoodApkState.orders.length})</p>${custFoodApkState.orders
+              .map((o) => {
+                const rdr = o.rider_id ? custFoodApkState.riderMap[o.rider_id] : null;
+                return `<div class="surface-card rounded-2xl border border-slate-800 bg-slate-900 p-3.5 text-xs space-y-2">
+                  <div class="flex justify-between font-bold"><span class="font-mono text-amber-300">#${esc(String(o.id).slice(0, 8))} • ${esc(o.status.toUpperCase())}</span><span class="font-mono text-emerald-400">₹${esc(o.total_amount)}</span></div>
+                  <p class="text-slate-200">${(o.items_json || []).map((i: any) => `${esc(i.name)} ×${esc(i.qty)}`).join(", ")}</p>
+                  <p class="text-[11px] text-slate-400">${o.payment_mode === "online_paid" ? "PAID ALREADY ✓" : "COD"} • Drop OTP: <b class="text-white">${esc(o.drop_otp)}</b></p>
+                  ${rdr ? `<div class="flex items-center justify-between rounded-xl bg-slate-950 p-2.5"><span class="font-bold text-white">${esc(rdr.full_name)} (${esc(rdr.vehicle_number || "")})</span>${rdr.phone ? `<a href="tel:${esc(rdr.phone)}" class="rounded-lg bg-emerald-500 px-3 py-1 font-black text-slate-950">Call</a>` : ""}</div>` : ""}
+                </div>`;
+              })
+              .join("")}</div>`
+          : ""
+      }
+    </div>`;
+}
+
+export function bindCustomerFoodApkEvents(
+  sb: SupabaseClient,
+  profile: any,
+  pickup: { lat: number; lng: number; address?: string } | null,
+  toast: (m: string) => void,
+  render: () => void
+) {
+  document.getElementById("apf-search")?.addEventListener("input", (e) => {
+    custFoodApkState.search = (e.target as HTMLInputElement).value;
+    render();
+  });
+  document.getElementById("apf-city")?.addEventListener("change", (e) => {
+    custFoodApkState.cityFilter = (e.target as HTMLSelectElement).value;
+    render();
+  });
+  document.getElementById("apf-allr")?.addEventListener("click", () => {
+    custFoodApkState.selectedRestId = "";
+    render();
+  });
+  document.querySelectorAll<HTMLElement>("[data-apfveg]").forEach((b) => {
+    b.onclick = () => {
+      custFoodApkState.vegFilter = (b.dataset.apfveg as any) || "all";
+      render();
+    };
+  });
+  document.querySelectorAll<HTMLElement>("[data-apfrest]").forEach((b) => {
+    b.onclick = () => {
+      const rid = b.dataset.apfrest || "";
+      custFoodApkState.selectedRestId = custFoodApkState.selectedRestId === rid ? "" : rid;
+      render();
+    };
+  });
+  document.querySelectorAll<HTMLElement>("[data-apfadd]").forEach((b) => {
+    b.onclick = () => {
+      const it = custFoodApkState.items.find((x) => x.id === b.dataset.apfadd);
+      if (!it) return;
+      if (custFoodApkState.cartMerchantId && custFoodApkState.cartMerchantId !== it.merchant_id) {
+        if (!window.confirm("Cart has items from another restaurant. Clear and switch?")) return;
+        custFoodApkState.cart = [];
+      }
+      custFoodApkState.cartMerchantId = it.merchant_id;
+      const ex = custFoodApkState.cart.find((c) => c.item_id === it.id);
+      if (ex) ex.qty += 1;
+      else custFoodApkState.cart.push({ item_id: it.id, name: it.name, price: Number(it.price), qty: Number(it.min_qty || 1), is_veg: Boolean(it.is_veg), prep_time_min: Number(it.prep_time_min || 20) });
+      toast(`Added ${it.name}`);
+      render();
+    };
+  });
+  document.querySelectorAll<HTMLElement>("[data-apfdec]").forEach((b) => {
+    b.onclick = () => {
+      const iid = b.dataset.apfdec;
+      custFoodApkState.cart = custFoodApkState.cart
+        .map((c) => (c.item_id === iid ? { ...c, qty: c.qty - 1 } : c))
+        .filter((c) => c.qty > 0);
+      if (custFoodApkState.cart.length === 0) custFoodApkState.cartMerchantId = "";
+      render();
+    };
+  });
+  document.getElementById("apf-clear")?.addEventListener("click", () => {
+    custFoodApkState.cart = [];
+    custFoodApkState.cartMerchantId = "";
+    render();
+  });
+  document.getElementById("apf-saddr")?.addEventListener("change", (e) => {
+    custFoodApkState.selectedAddrId = (e.target as HTMLSelectElement).value;
+    const f = custFoodApkState.savedAddresses.find((a) => a.id === custFoodApkState.selectedAddrId);
+    if (f) custFoodApkState.dropAddr = f.full_address;
+    render();
+  });
+  document.getElementById("apf-drop")?.addEventListener("input", (e) => {
+    custFoodApkState.dropAddr = (e.target as HTMLInputElement).value;
+  });
+  document.getElementById("apf-pm-cod")?.addEventListener("click", () => {
+    custFoodApkState.payMode = "cod";
+    render();
+  });
+  document.getElementById("apf-pm-on")?.addEventListener("click", () => {
+    custFoodApkState.payMode = "online";
+    render();
+  });
+  document.getElementById("apf-utr")?.addEventListener("input", (e) => {
+    custFoodApkState.utr = (e.target as HTMLInputElement).value;
+  });
+  document.getElementById("apf-proof")?.addEventListener("change", (e) => {
+    custFoodApkState.proofFile = (e.target as HTMLInputElement).files?.[0] || null;
+    render();
+  });
+  document.getElementById("apf-place")?.addEventListener("click", async () => {
+    if (!profile) return;
+    const mr = custFoodApkState.restaurants.find((x) => x.id === custFoodApkState.cartMerchantId);
+    if (!mr || custFoodApkState.cart.length === 0) return;
+    const selA = custFoodApkState.savedAddresses.find((a) => a.id === custFoodApkState.selectedAddrId) || null;
+    const da = (selA ? selA.full_address : custFoodApkState.dropAddr || pickup?.address || "").trim();
+    if (!da) { toast("Enter delivery address."); return; }
+    if (custFoodApkState.payMode === "online" && (!custFoodApkState.utr.trim() || !custFoodApkState.proofFile)) {
+      toast("Online pay requires BOTH UTR & Screenshot!");
+      return;
+    }
+    custFoodApkState.busy = true;
+    render();
+    try {
+      let proofPath: string | null = null;
+      if (custFoodApkState.payMode === "online" && custFoodApkState.proofFile) {
+        proofPath = `${profile.id}/order-${Date.now()}.jpg`;
+        const up = await sb.storage.from("payment-proofs").upload(proofPath, custFoodApkState.proofFile, { upsert: true });
+        if (up.error) { toast(up.error.message); return; }
+      }
+      const dLat = selA ? Number(selA.lat) : pickup ? pickup.lat : mr.shop_lat;
+      const dLng = selA ? Number(selA.lng) : pickup ? pickup.lng : mr.shop_lng;
+      const dKm = Math.max(0.5, hKm(dLat, dLng, mr.shop_lat, mr.shop_lng));
+      const dFee = Math.max(15, Math.round(dKm * 10));
+      const sub = custFoodApkState.cart.reduce((s, x) => s + x.price * x.qty, 0);
+      const ins = await sb.from("commerce_orders").insert({
+        order_type: "food",
+        customer_id: profile.id,
+        merchant_id: mr.id,
+        items_json: custFoodApkState.cart,
+        items_total: sub,
+        delivery_fee: dFee,
+        drop_fee: dFee,
+        pickup_fee: 0,
+        distance_km: dKm,
+        total_amount: sub + dFee,
+        pickup_address: `${mr.shop_name}, ${mr.city_village}`,
+        pickup_lat: mr.shop_lat,
+        pickup_lng: mr.shop_lng,
+        drop_address: da,
+        drop_lat: dLat,
+        drop_lng: dLng,
+        pickup_otp: String(Math.floor(1000 + Math.random() * 9000)),
+        drop_otp: String(Math.floor(1000 + Math.random() * 9000)),
+        status: "received",
+        payment_mode: custFoodApkState.payMode === "online" ? "online_paid" : "cod",
+        payment_utr: custFoodApkState.payMode === "online" ? custFoodApkState.utr.trim() : null,
+        payment_proof_path: proofPath,
+        expected_prep_min: 30,
+      });
+      if (ins.error) { toast(ins.error.message); return; }
+      custFoodApkState.cart = [];
+      custFoodApkState.cartMerchantId = "";
+      custFoodApkState.utr = "";
+      custFoodApkState.proofFile = null;
+      toast("Order placed! Restaurant has received it.");
+      await refreshCustomerFoodApk(sb, profile.id);
+    } finally {
+      custFoodApkState.busy = false;
+      render();
+    }
+  });
+}

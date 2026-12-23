@@ -1142,10 +1142,12 @@ function historyHtml(): string {
                   <div class="surface-card rounded-2xl border border-slate-800 bg-slate-900 p-3.5 space-y-2">
                     <div class="flex items-center justify-between">
                       <span class="rounded-full px-2 py-0.5 text-[10px] font-bold uppercase ${
-                        r.vehicle_type === "PARCEL"
+                        r.vehicle_type === "FOOD"
+                          ? r.status === "completed" ? "bg-rose-500/25 text-rose-300 border border-rose-500/40" : "bg-red-500/15 text-red-300"
+                          : r.vehicle_type === "PARCEL"
                           ? r.status === "completed" ? "bg-amber-500/20 text-amber-300" : "bg-red-500/15 text-red-300"
                           : r.status === "completed" ? "bg-emerald-500/15 text-emerald-300" : "bg-red-500/15 text-red-300"
-                      }">${esc(r.status)} · ${esc(r.vehicle_type || "RIDE")}</span>
+                      }">${r.vehicle_type === "FOOD" ? "🍔 FOOD · " : ""}${esc(r.status)} · ${esc(r.vehicle_type || "RIDE")}</span>
                       <span class="text-sm font-black text-white">₹${esc(r.fare_amount)}</span>
                     </div>
                     <p class="text-xs text-slate-300 truncate">${esc(r.pickup_address)}</p>
@@ -1648,7 +1650,7 @@ async function loadIncomingRides() {
 
 async function loadHistory() {
   if (!state.profile) return;
-  const [r, pr] = await Promise.all([
+  const [r, pr, fr] = await Promise.all([
     sb
       .from("rides")
       .select("*")
@@ -1663,13 +1665,27 @@ async function loadHistory() {
       .in("status", ["delivered", "cancelled"])
       .order("created_at", { ascending: false })
       .limit(100),
+    sb
+      .from("commerce_orders")
+      .select("*")
+      .eq("order_type", "food")
+      .eq("rider_id", state.profile.id)
+      .in("status", ["delivered", "completed", "cancelled"])
+      .order("created_at", { ascending: false })
+      .limit(100),
   ]);
   const pHist = (pr.data || []).map((x: any) => ({
     ...x,
     vehicle_type: "PARCEL",
     status: x.status === "delivered" ? "completed" : x.status,
   }));
-  state.history = [...(r.data || []), ...pHist].sort(
+  const fHist = (fr.data || []).map((x: any) => ({
+    ...x,
+    vehicle_type: "FOOD",
+    fare_amount: Number(x.delivery_fee || 0) + Number(x.pickup_fee || 0),
+    status: x.status === "delivered" || x.status === "completed" ? "completed" : x.status,
+  }));
+  state.history = [...(r.data || []), ...pHist, ...fHist].sort(
     (a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
   );
   const compIds = state.history.filter((x) => x.status === "completed").map((x) => x.id);
