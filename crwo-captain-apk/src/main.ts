@@ -864,8 +864,10 @@ function homeHtml(): string {
           ? renderRiderParcelSectionHtml(p, state.gps)
           : state.activeRide
           ? activeRideHtml()
-          : `
-            ${renderRiderParcelSectionHtml(p, state.gps)}
+          : (() => {
+              const parcelCardsHtml = renderRiderParcelSectionHtml(p, state.gps);
+              const hasParcelCards = parcelCardsHtml.trim().length > 0;
+              return `
             <div class="space-y-2.5">
               <div class="flex items-center justify-between px-1">
                 <h2 class="text-xs font-extrabold uppercase tracking-wider text-slate-400">Incoming Rides (${visibleIncoming.length})</h2>
@@ -873,8 +875,8 @@ function homeHtml(): string {
               </div>
               ${
                 !p.is_online
-                  ? `<div class="surface-card rounded-3xl border border-slate-800 bg-slate-900 p-6 text-center text-xs text-slate-400">Go <b>ONLINE</b> to receive instant ride alerts with ringtone &amp; pop-up.</div>`
-                  : visibleIncoming.length === 0
+                  ? `<div class="surface-card rounded-3xl border border-slate-800 bg-slate-900 p-6 text-center text-xs text-slate-400">Go <b>ONLINE</b> to receive instant ride &amp; parcel alerts.</div>`
+                  : visibleIncoming.length === 0 && !hasParcelCards
                     ? `<div class="surface-card rounded-3xl border border-slate-800 bg-slate-900 p-6 text-center text-xs text-slate-400">${esc(t.waiting)}</div>`
                     : visibleIncoming
                         .map((r) => {
@@ -911,8 +913,10 @@ function homeHtml(): string {
                         })
                         .join("")
               }
+              ${parcelCardsHtml}
             </div>
-          `
+          `;
+            })()
       }
     </div>
   `;
@@ -1510,26 +1514,20 @@ async function loadIncomingRides() {
       if (curOvId && curOvSrc === "parcel_orders" && !pWave.some((pc) => String(pc.id) === curOvId)) {
         dismissParcelOverlay();
       }
+      dismissParcelOverlay();
       const newP = pWave.filter((pc) => !riderParcelState.rungIds.has(pc.id));
-      if (pWave.length > 0) {
-        const fp = newP.length > 0 ? newP[0] : pWave[0];
-        const pAway = Math.round(haversineKm(cLat, cLng, Number(fp.pickup_lat), Number(fp.pickup_lng)) * 10) / 10;
-        // Always ensure popup overlay is visible on radar for active incoming parcel (even if already rung in background)
-        if (getActiveParcelOverlayId() !== String(fp.id)) {
-          state.tab = "home";
-          showParcelOverlay(fp, pAway, sb, p, toast, render, stopIncomingBellRingtone, "parcel_orders");
-        }
-        if (newP.length > 0) {
-          newP.forEach((pc) => riderParcelState.rungIds.add(pc.id));
-          if (state.soundEnabled) startParcelRingtone(15000);
-          tryBringAppToFront();
-          void notifyNative(
-            "📦 New CRWO Parcel Request!",
-            `Fare: ₹${fp.fare_amount} • ${fp.goods_description} (${fp.weight_kg} kg) • ${fp.pickup_address}`,
-            "crwo_ride_ring",
-            { type: "incoming_parcel", ride_id: String(fp.id) }
-          );
-        }
+      if (newP.length > 0) {
+        const fp = newP[0];
+        newP.forEach((pc) => riderParcelState.rungIds.add(pc.id));
+        state.tab = "home";
+        if (state.soundEnabled) startParcelRingtone(15000);
+        tryBringAppToFront();
+        void notifyNative(
+          "📦 New CRWO Parcel Request!",
+          `Fare: ₹${fp.fare_amount} • ${fp.goods_description} (${fp.weight_kg} kg) • ${fp.pickup_address}`,
+          "crwo_ride_ring",
+          { type: "incoming_parcel", ride_id: String(fp.id) }
+        );
       }
     } else if (
       document.getElementById("crwo-parcel-overlay")?.getAttribute("data-parcel-source") === "parcel_orders"
@@ -1583,17 +1581,8 @@ async function loadIncomingRides() {
     if (curOvIdR && curOvSrcR === "rides" && !rideParcels.some((x) => String(x.id) === curOvIdR)) {
       dismissParcelOverlay();
     }
-    if (rideParcels.length > 0 && !state.activeRide && !riderParcelState.active && p.mode_parcel !== false) {
-      const rp = rideParcels[0];
-      const pAwayR =
-        state.gps && rp.pickup_lat && rp.pickup_lng
-          ? Math.round(haversineKm(state.gps.lat, state.gps.lng, Number(rp.pickup_lat), Number(rp.pickup_lng)) * 10) / 10
-          : null;
-      if (getActiveParcelOverlayId() !== String(rp.id)) {
-        state.tab = "home";
-        showParcelOverlay(rp, pAwayR, sb, p, toast, render, stopIncomingBellRingtone, "rides");
-      }
-    }
+    dismissParcelOverlay();
+    void rideParcels;
     const newUnrung = waveVis.filter((x) => !state.rungIds.has(x.id));
     if (newUnrung.length > 0 && !state.activeRide) {
       newUnrung.forEach((x) => state.rungIds.add(x.id));
