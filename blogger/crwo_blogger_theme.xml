@@ -590,6 +590,7 @@
     var nav = [
       { p: "/ride", l: t.ride },
       { p: "/captain", l: t.captain },
+      { p: "https://crwo-ride.vercel.app/food", l: "Food", ext: true },
       { p: "/admin", l: t.admin }
     ];
     return (
@@ -602,7 +603,8 @@
           '<nav class="surface-card flex items-center gap-0.5 rounded-xl border border-slate-800 bg-slate-900 p-0.5 sm:p-1">' +
             nav.map(function (i) {
               var act = r === i.p;
-              return '<a href="#' + i.p + '" class="whitespace-nowrap rounded-lg px-2 py-1 text-[11px] font-semibold transition sm:px-3 sm:text-xs ' + (act ? 'bg-emerald-500 text-slate-950' : 'txt-sub text-slate-300 hover:text-white') + '">' + esc(i.l) + '</a>';
+              var href = i.ext ? i.p : ('#' + i.p);
+              return '<a href="' + href + '" class="whitespace-nowrap rounded-lg px-2 py-1 text-[11px] font-semibold transition sm:px-3 sm:text-xs ' + (act ? 'bg-emerald-500 text-slate-950' : 'txt-sub text-slate-300 hover:text-white') + '">' + esc(i.l) + '</a>';
             }).join("") +
           '</nav>' +
           '<div class="flex items-center gap-1 sm:gap-1.5 shrink-0">' +
@@ -689,6 +691,7 @@
             '<div class="flex flex-wrap items-center gap-x-5 gap-y-2 text-xs font-medium txt-sub text-slate-400">' +
               '<a href="#/ride" class="transition hover:text-emerald-400">' + esc(t.ride) + '</a>' +
               '<a href="#/captain" class="transition hover:text-emerald-400">' + esc(t.captain) + '</a>' +
+              '<a href="https://crwo-ride.vercel.app/food" class="transition hover:text-amber-300">Food</a>' +
               '<a href="#/admin" class="transition hover:text-emerald-400">' + esc(t.admin) + '</a>' +
               '<span class="hidden h-3 w-px bg-slate-700 sm:inline-block"></span>' +
               '<a href="#/about" class="transition hover:text-emerald-400">' + esc(t.about) + '</a>' +
@@ -863,9 +866,10 @@
       '<section class="surface-base py-16">' +
         '<div class="mx-auto max-w-6xl px-4">' +
           '<h2 class="txt-main text-3xl font-black text-white">' + esc(t.portals) + '</h2>' +
-          '<div class="mt-7 grid gap-4 md:grid-cols-3">' +
+          '<div class="mt-7 grid gap-4 md:grid-cols-2 lg:grid-cols-4">' +
             '<a href="#/ride" class="surface-card rounded-2xl border border-slate-800 bg-slate-900 p-6 hover:border-emerald-500/50"><p class="txt-em text-[11px] font-bold uppercase text-emerald-400">Customer App</p><h3 class="txt-main mt-3 text-xl font-bold text-white">' + esc(t.book) + '</h3><p class="txt-sub mt-2 text-xs text-slate-400">Live map, transparent fares, OTP safety, direct Cash/UPI, and private chat.</p><span class="txt-em mt-5 inline-block text-xs font-bold text-emerald-400">Open Ride App →</span></a>' +
             '<a href="#/captain" class="surface-card rounded-2xl border border-slate-800 bg-slate-900 p-6 hover:border-emerald-500/50"><p class="txt-em text-[11px] font-bold uppercase text-emerald-400">Owner / Rider Portal</p><h3 class="txt-main mt-3 text-xl font-bold text-white">Drive &amp; Keep 100%</h3><p class="txt-sub mt-2 text-xs text-slate-400">KYC upload, live GPS dispatch, free navigation, and direct UPI payouts.</p><span class="txt-em mt-5 inline-block text-xs font-bold text-emerald-400">Open Owner Portal →</span></a>' +
+            '<a href="https://crwo-ride.vercel.app/food" class="surface-card rounded-2xl border border-amber-500/35 bg-slate-900 p-6 hover:border-amber-400"><p class="text-[11px] font-bold uppercase text-amber-300">0% Commission Food</p><h3 class="txt-main mt-3 text-xl font-bold text-white">Order &amp; Restaurant Portal</h3><p class="txt-sub mt-2 text-xs text-slate-400">Veg/Non-Veg food ordering, Restaurant owner dashboard, and auto COD floating cash.</p><span class="mt-5 inline-block text-xs font-bold text-amber-300">Open Food Portal →</span></a>' +
             '<a href="#/admin" class="surface-card rounded-2xl border border-slate-800 bg-slate-900 p-6 hover:border-emerald-500/50"><p class="txt-em text-[11px] font-bold uppercase text-emerald-400">Operations</p><h3 class="txt-main mt-3 text-xl font-bold text-white">Admin Console</h3><p class="txt-sub mt-2 text-xs text-slate-400">Review KYC documents, edit live rate cards, verify owners, and monitor rides.</p><span class="txt-em mt-5 inline-block text-xs font-bold text-emerald-400">Open Admin Console →</span></a>' +
           '</div>' +
         '</div>' +

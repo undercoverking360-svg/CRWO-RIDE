@@ -778,18 +778,10 @@ export default function FoodPage() {
             ) : !profile ? (
               <AuthPanel
                 defaultRole="customer"
-                onSuccess={async () => {
-                  const { data } = await supabase.auth.getSession();
-                  if (data.session?.user) {
-                    setUserEmail(data.session.user.email || "");
-                    const pr = await supabase
-                      .from("profiles")
-                      .select("*")
-                      .eq("id", data.session.user.id)
-                      .maybeSingle();
-                    if (pr.data) setProfile(pr.data as Profile);
-                    await loadUserData(data.session.user.id);
-                  }
+                onAuthenticated={(prof, email) => {
+                  setProfile(prof);
+                  setUserEmail(email || "");
+                  void loadUserData(prof.id);
                 }}
               />
             ) : !merchant ? (

@@ -6,6 +6,7 @@ export const DISPLAY_LABELS: Record<PaymentPurpose, string> = {
   donation: "DONATION",
   subscription_99: "MONTHLY SUBSCRIPTION (₹99)",
   commission_clearance: "2% COMMISSION CASH CLEARANCE",
+  food_floating_cash: "FOOD FLOATING COD DEPOSIT",
 };
 
 const ALLOWED_ORIGINS = new Set([
