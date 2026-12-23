@@ -51,6 +51,8 @@ export default function FoodRestaurantPortalPage() {
     aadhaar_number: "",
     gstin: "", // Marked OPTIONAL
   });
+  const [shopImageFile, setShopImageFile] = useState<File | null>(null);
+  const [shopImagePreview, setShopImagePreview] = useState<string | null>(null);
   const [fssaiFile, setFssaiFile] = useState<File | null>(null);
   const [panFile, setPanFile] = useState<File | null>(null);
   const [aadhaarFile, setAadhaarFile] = useState<File | null>(null);
@@ -147,7 +149,12 @@ export default function FoodRestaurantPortalPage() {
       const lat = pos.coords.latitude.toFixed(6);
       const lng = pos.coords.longitude.toFixed(6);
       setRegForm((f) => ({ ...f, shop_lat: lat, shop_lng: lng }));
-      setGpsStatus(`Exact GPS locked (±${Math.round(pos.coords.accuracy)}m)`);
+      const acc = Math.round(pos.coords.accuracy);
+      setGpsStatus(
+        acc <= 500
+          ? `Exact GPS locked (±${acc}m)`
+          : `Low accuracy (±${acc >= 1000 ? `${(acc / 1000).toFixed(0)}km` : `${acc}m`}) — use Phone GPS or verify Lat/Lng`
+      );
     };
     navigator.geolocation.getCurrentPosition(
       applyPos,
@@ -246,6 +253,16 @@ export default function FoodRestaurantPortalPage() {
         });
       }
 
+      let shopImageUrl: string | null = null;
+      if (shopImageFile) {
+        const ext = shopImageFile.name.split(".").pop() || "jpg";
+        const path = `shops/${uid}-${Date.now()}.${ext}`;
+        const up = await supabase.storage.from("food-images").upload(path, shopImageFile, { upsert: true });
+        if (!up.error) {
+          shopImageUrl = supabase.storage.from("food-images").getPublicUrl(path).data.publicUrl;
+        }
+      }
+
       const [fssaiPath, panPath, aadhaarPath] = await Promise.all([
         uploadOptionalDoc(uid, fssaiFile, "fssai"),
         uploadOptionalDoc(uid, panFile, "pan"),
@@ -266,6 +283,7 @@ export default function FoodRestaurantPortalPage() {
         service_type: "food",
         shop_lat: lat,
         shop_lng: lng,
+        ...(shopImageUrl ? { shop_image_url: shopImageUrl } : {}),
         upi_id: regForm.upi_id.trim() || "pending@upi",
         gstin: regForm.gstin.trim() || null, // Optional
         fssai_fci_cert: regForm.fssai_fci_cert.trim() || null,
@@ -482,6 +500,33 @@ export default function FoodRestaurantPortalPage() {
                     </>
                   )}
                   <input required placeholder="Restaurant Name *" value={regForm.shop_name} onChange={(e) => setRegForm({ ...regForm, shop_name: e.target.value })} className="rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 text-white sm:col-span-2" />
+                  <div className="flex flex-wrap items-center gap-3 rounded-2xl border border-dashed border-amber-500/45 bg-slate-950 p-3 sm:col-span-2">
+                    {shopImagePreview ? (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img src={shopImagePreview} alt="Restaurant Preview" className="h-14 w-14 shrink-0 rounded-xl object-cover ring-2 ring-amber-400/60" />
+                    ) : (
+                      <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-xl bg-amber-500/15 text-xl">🏪</div>
+                    )}
+                    <div className="min-w-0 flex-1 space-y-1">
+                      <p className="font-bold text-white">Restaurant Image / Shop Photo</p>
+                      <p className="truncate text-[10px] text-slate-400">
+                        {shopImageFile ? `Selected: ${shopImageFile.name}` : "Shown to customers inside /ride Food menu"}
+                      </p>
+                    </div>
+                    <label className="cursor-pointer rounded-xl bg-amber-400 px-3.5 py-2 text-[11px] font-black text-slate-950 transition hover:bg-amber-300">
+                      Browse Photo
+                      <input
+                        type="file"
+                        accept="image/*"
+                        onChange={(e) => {
+                          const f = e.target.files?.[0] || null;
+                          setShopImageFile(f);
+                          setShopImagePreview(f ? URL.createObjectURL(f) : null);
+                        }}
+                        className="hidden"
+                      />
+                    </label>
+                  </div>
                 </div>
 
                 {/* Exact Restaurant Location (Authentic GPS Lat/Lng) */}
@@ -519,21 +564,39 @@ export default function FoodRestaurantPortalPage() {
                     Documents (Optional — 12-Month Grace Period • Upload Image / PDF)
                   </p>
                   <div className="grid gap-2.5 sm:grid-cols-2">
-                    <div className="space-y-1">
+                    <div className="space-y-1.5">
                       <input placeholder="FSSAI Certificate No (Optional)" value={regForm.fssai_fci_cert} onChange={(e) => setRegForm({ ...regForm, fssai_fci_cert: e.target.value })} className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-white" />
-                      <input type="file" accept="image/*,.pdf" onChange={(e) => setFssaiFile(e.target.files?.[0] || null)} className="w-full text-[10px] text-slate-400" />
+                      <label className="flex cursor-pointer items-center justify-between gap-2 rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-[11px] hover:border-amber-400/60">
+                        <span className={`truncate ${fssaiFile ? "font-bold text-emerald-300" : "text-slate-400"}`}>
+                          {fssaiFile ? `✓ ${fssaiFile.name}` : "Upload FSSAI (Image / PDF)"}
+                        </span>
+                        <span className="shrink-0 rounded-lg bg-slate-800 px-2.5 py-1 text-[10px] font-black text-amber-300">Browse</span>
+                        <input type="file" accept="image/*,.pdf" onChange={(e) => setFssaiFile(e.target.files?.[0] || null)} className="hidden" />
+                      </label>
                     </div>
-                    <div className="space-y-1">
+                    <div className="space-y-1.5">
                       <input placeholder="PAN Card No (Optional · 12m)" value={regForm.pan_number} onChange={(e) => setRegForm({ ...regForm, pan_number: e.target.value })} className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-white uppercase" />
-                      <input type="file" accept="image/*,.pdf" onChange={(e) => setPanFile(e.target.files?.[0] || null)} className="w-full text-[10px] text-slate-400" />
+                      <label className="flex cursor-pointer items-center justify-between gap-2 rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-[11px] hover:border-amber-400/60">
+                        <span className={`truncate ${panFile ? "font-bold text-emerald-300" : "text-slate-400"}`}>
+                          {panFile ? `✓ ${panFile.name}` : "Upload PAN (Image / PDF)"}
+                        </span>
+                        <span className="shrink-0 rounded-lg bg-slate-800 px-2.5 py-1 text-[10px] font-black text-amber-300">Browse</span>
+                        <input type="file" accept="image/*,.pdf" onChange={(e) => setPanFile(e.target.files?.[0] || null)} className="hidden" />
+                      </label>
                     </div>
-                    <div className="space-y-1">
+                    <div className="space-y-1.5">
                       <input placeholder="Aadhaar Card No (Optional · 12m)" value={regForm.aadhaar_number} onChange={(e) => setRegForm({ ...regForm, aadhaar_number: e.target.value })} className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-white" />
-                      <input type="file" accept="image/*,.pdf" onChange={(e) => setAadhaarFile(e.target.files?.[0] || null)} className="w-full text-[10px] text-slate-400" />
+                      <label className="flex cursor-pointer items-center justify-between gap-2 rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-[11px] hover:border-amber-400/60">
+                        <span className={`truncate ${aadhaarFile ? "font-bold text-emerald-300" : "text-slate-400"}`}>
+                          {aadhaarFile ? `✓ ${aadhaarFile.name}` : "Upload Aadhaar (Image / PDF)"}
+                        </span>
+                        <span className="shrink-0 rounded-lg bg-slate-800 px-2.5 py-1 text-[10px] font-black text-amber-300">Browse</span>
+                        <input type="file" accept="image/*,.pdf" onChange={(e) => setAadhaarFile(e.target.files?.[0] || null)} className="hidden" />
+                      </label>
                     </div>
-                    <div className="space-y-1">
+                    <div className="space-y-1.5">
                       <input placeholder="GST No (Optional)" value={regForm.gstin} onChange={(e) => setRegForm({ ...regForm, gstin: e.target.value })} className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-white uppercase" />
-                      <p className="text-[10px] text-slate-500">GST is optional for small food stalls / home kitchens.</p>
+                      <p className="px-1 text-[10px] text-slate-500">GST is optional for small food stalls / home kitchens.</p>
                     </div>
                   </div>
                 </div>
