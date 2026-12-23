@@ -126,16 +126,23 @@ export function renderCustomerFoodTabHtml(pickup: { lat: number; lng: number; ad
     (restItemsMap[it.merchant_id] = restItemsMap[it.merchant_id] || []).push(it);
   });
 
-  const visibleRests = onlineRests.filter((mr) => {
-    const rItems = restItemsMap[mr.id] || [];
-    if (custFoodApkState.vegFilter !== "all" && rItems.length === 0) return false;
-    if (!q) return true;
-    const restMatch =
-      String(mr.shop_name || "").toLowerCase().includes(q) ||
-      String(mr.city_village || "").toLowerCase().includes(q);
-    if (restMatch) return true;
-    return rItems.some((it) => String(it.name || "").toLowerCase().includes(q));
-  });
+  const visibleRests = onlineRests
+    .filter((mr) => {
+      const rItems = restItemsMap[mr.id] || [];
+      if (custFoodApkState.vegFilter !== "all" && rItems.length === 0) return false;
+      if (!q) return true;
+      const restMatch =
+        String(mr.shop_name || "").toLowerCase().includes(q) ||
+        String(mr.city_village || "").toLowerCase().includes(q);
+      if (restMatch) return true;
+      return rItems.some((it) => String(it.name || "").toLowerCase().includes(q));
+    })
+    .sort((a, b) => {
+      if (refLat != null && refLng != null && a.shop_lat && a.shop_lng && b.shop_lat && b.shop_lng) {
+        return hKm(refLat, refLng, a.shop_lat, a.shop_lng) - hKm(refLat, refLng, b.shop_lat, b.shop_lng);
+      }
+      return String(a.shop_name || "").localeCompare(String(b.shop_name || ""));
+    });
 
   const selectedRest = custFoodApkState.selectedRestId ? mMap[custFoodApkState.selectedRestId] || null : null;
   const list = selectedRest
@@ -335,8 +342,17 @@ export function bindCustomerFoodApkEvents(
   render: () => void
 ) {
   document.getElementById("apf-search")?.addEventListener("input", (e) => {
-    custFoodApkState.search = (e.target as HTMLInputElement).value;
+    const inp = e.target as HTMLInputElement;
+    custFoodApkState.search = inp.value;
+    const pos = inp.selectionStart ?? inp.value.length;
     render();
+    const ns = document.getElementById("apf-search") as HTMLInputElement | null;
+    if (ns) {
+      ns.focus();
+      try {
+        ns.setSelectionRange(pos, pos);
+      } catch {}
+    }
   });
   document.getElementById("apf-city")?.addEventListener("change", (e) => {
     custFoodApkState.cityFilter = (e.target as HTMLSelectElement).value;
@@ -346,8 +362,8 @@ export function bindCustomerFoodApkEvents(
   document.getElementById("apf-nearby")?.addEventListener("click", () => {
     custFoodApkState.cityFilter = "auto";
     custFoodApkState.selectedRestId = "";
-    toast("Showing restaurants within 30 km of your location.");
-    render();
+    toast("Refreshing nearby restaurants (30 km)...");
+    void refreshCustomerFoodApk(sb, profile?.id).then(render);
   });
   document.getElementById("apf-allr")?.addEventListener("click", () => {
     custFoodApkState.selectedRestId = "";

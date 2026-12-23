@@ -1973,6 +1973,11 @@
       var restMatch = String(mr.shop_name || "").toLowerCase().indexOf(q) !== -1 || String(mr.city_village || "").toLowerCase().indexOf(q) !== -1;
       if (restMatch) return true;
       return rItems.some(function (it) { return String(it.name || "").toLowerCase().indexOf(q) !== -1; });
+    }).sort(function (a, b) {
+      if (refLat !== null && refLng !== null && a.shop_lat && a.shop_lng && b.shop_lat && b.shop_lng) {
+        return haversineKm(refLat, refLng, a.shop_lat, a.shop_lng) - haversineKm(refLat, refLng, b.shop_lat, b.shop_lng);
+      }
+      return String(a.shop_name || "").localeCompare(String(b.shop_name || ""));
     });
 
     var selectedRest = custFood.selectedRestId ? (mMap[custFood.selectedRestId] || null) : null;

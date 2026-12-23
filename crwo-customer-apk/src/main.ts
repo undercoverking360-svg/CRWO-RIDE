@@ -1342,6 +1342,7 @@ function bindEvents() {
       state.tab = b.getAttribute("data-tab") as "book" | "history" | "profile" | "food";
       render();
       if (state.tab === "food" && state.profile) {
+        if (!state.pickup) void detectGps(false);
         void refreshCustomerFoodApk(sb, state.profile.id).then(render);
       }
       if (state.tab !== "book" && !state.histLoaded) {
