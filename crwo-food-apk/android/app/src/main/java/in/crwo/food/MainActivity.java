@@ -21,7 +21,7 @@ import com.getcapacitor.BridgeWebChromeClient;
 import com.getcapacitor.BridgeWebViewClient;
 
 public class MainActivity extends BridgeActivity {
-    private static final String CHANNEL_ID = "crwo_food_silent_v3";
+    private static final String CHANNEL_ID = "crwo_food_silent_v4";
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -82,19 +82,20 @@ public class MainActivity extends BridgeActivity {
         }
     }
 
-    // Delete legacy noisy channels & keep ONLY a strictly silent popup channel
+    // Delete legacy noisy channels & keep a strictly silent IMPORTANCE_HIGH channel so full-screen wake works!
     private void ensureOrderChannel() {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return;
         NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
         if (nm == null) return;
         try { nm.deleteNotificationChannel("crwo_food_siren"); } catch (Throwable ignored) {}
         try { nm.deleteNotificationChannel("crwo_food_order_popup_v2"); } catch (Throwable ignored) {}
+        try { nm.deleteNotificationChannel("crwo_food_silent_v3"); } catch (Throwable ignored) {}
         NotificationChannel ch = new NotificationChannel(
             CHANNEL_ID,
-            "CRWO Food Incoming Orders (Silent)",
-            NotificationManager.IMPORTANCE_LOW
+            "CRWO Food Incoming Orders (Auto-Open)",
+            NotificationManager.IMPORTANCE_HIGH
         );
-        ch.setDescription("Silent popup alerts — custom siren plays only inside app");
+        ch.setDescription("Silent auto-open popup alerts — custom siren plays inside app");
         ch.enableVibration(false);
         ch.setSound(null, null);
         ch.setLockscreenVisibility(NotificationCompat.VISIBILITY_PUBLIC);
@@ -186,7 +187,6 @@ public class MainActivity extends BridgeActivity {
                         .setPriority(NotificationCompat.PRIORITY_MAX)
                         .setCategory(NotificationCompat.CATEGORY_CALL)
                         .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
-                        .setSilent(true)
                         .setSound(null)
                         .setVibrate(null)
                         .setAutoCancel(true)

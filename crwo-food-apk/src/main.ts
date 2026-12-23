@@ -430,9 +430,36 @@ function renderOrdersTab(): string {
 
       ${
         newOrds.length > 0
-          ? `<div class="flex items-center justify-between rounded-2xl border border-amber-400/60 bg-amber-500/15 px-3.5 py-2.5 text-xs">
-              <span class="font-black text-amber-300">🔔 ${newOrds.length} New Incoming ${newOrds.length === 1 ? "Order" : "Orders"} Waiting!</span>
-              <button id="btn-mute-siren" type="button" class="rounded-lg bg-slate-950 px-2.5 py-1 text-[10px] font-black text-amber-300 border border-amber-400/40">🔇 Mute Siren</button>
+          ? `<div class="space-y-3">
+              <div class="flex items-center justify-between rounded-2xl border border-amber-400/60 bg-amber-500/15 px-3.5 py-2 text-xs">
+                <span class="font-black text-amber-300">🔔 ${newOrds.length} New ${newOrds.length === 1 ? "Order" : "Orders"} Waiting!</span>
+                <button id="btn-mute-siren" type="button" class="rounded-lg bg-slate-950 px-2.5 py-1 text-[10px] font-black text-amber-300 border border-amber-400/40">🔇 Mute Siren</button>
+              </div>
+              ${newOrds
+                .map((o) => {
+                  const cust = o.customer_id ? state.partyMap[o.customer_id] : null;
+                  const oCode = foodOrderCode(o);
+                  const items = (o.items_json || []).map((i: any) => `${esc(i.name)} × ${esc(i.qty)}`).join(" • ");
+                  return `
+                    <div class="rounded-3xl border-4 border-amber-400 bg-gradient-to-b from-amber-950/60 via-slate-900 to-slate-950 p-5 text-center shadow-2xl shadow-amber-500/20 space-y-3.5">
+                      <div class="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-amber-400 text-2xl text-slate-950 shadow-lg">🔔</div>
+                      <div>
+                        <span class="rounded-full bg-red-500 px-3 py-0.5 text-[10px] font-black uppercase tracking-widest text-white">New Order • ${esc(oCode)}</span>
+                        <h2 class="mt-2 font-mono text-3xl font-black text-emerald-400">₹${esc(o.total_amount)}</h2>
+                        <p class="mt-0.5 text-[11px] font-bold text-amber-200">${o.payment_mode === "online_paid" ? "PAID ONLINE ✓" : "CASH ON DELIVERY (COD)"}</p>
+                      </div>
+                      <button type="button" data-odetail="${esc(o.id)}" class="block w-full rounded-2xl border border-slate-700 bg-slate-950/90 p-3 text-left text-xs space-y-1">
+                        <p class="font-black text-white">${items || "Food Items"}</p>
+                        ${cust ? `<p class="text-slate-300">Customer: <b>${esc(cust.full_name || "Guest")}</b></p>` : ""}
+                        <p class="truncate text-slate-400">📍 ${esc(o.drop_address || "Delivery Address")}</p>
+                      </button>
+                      <div class="grid grid-cols-2 gap-2.5">
+                        <button data-ocanc="${esc(o.id)}" type="button" class="rounded-2xl border border-red-500/50 bg-red-950/50 py-3 text-xs font-black text-red-300">REJECT</button>
+                        <button data-oprep="${esc(o.id)}" type="button" class="rounded-2xl bg-gradient-to-r from-emerald-400 to-amber-400 py-3 text-xs font-black text-slate-950 shadow-lg">ACCEPT &amp; COOK</button>
+                      </div>
+                    </div>`;
+                })
+                .join("")}
             </div>`
           : ""
       }
@@ -446,7 +473,6 @@ function renderOrdersTab(): string {
               <p class="text-xs text-slate-400">Keep your kitchen ONLINE. New orders ring loudly with full-screen popup.</p>
             </div>`
           : `
-            ${newOrds.map((o) => card(o, "NEW ORDER", "bg-amber-400 text-slate-950")).join("")}
             ${prepOrds.map((o) => card(o, "PREPARING", "bg-sky-500/20 text-sky-300")).join("")}
             ${readyOrds.map((o) => card(o, o.status.replace(/_/g, " "), "bg-emerald-500/20 text-emerald-300")).join("")}
           `

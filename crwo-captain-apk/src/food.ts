@@ -28,6 +28,7 @@ export const riderFoodState = {
   activeCustomer: null as any | null,
   chatMessages: [] as any[],
   reachedRestIds: new Set<string>(),
+  fullViewOpen: false,
   history: [] as any[],
   ledgerRows: [] as any[],
   merchantNames: {} as Record<string, string>,
@@ -340,21 +341,31 @@ export function renderRiderFoodSectionHtml(
     const mapSrc = `https://www.openstreetmap.org/export/embed.html?bbox=${encodeURIComponent(bbox)}&layer=mapnik&marker=${mapLat},${mapLng}`;
     const itemsHtml = (af.items_json || []).map((i: any) => `<span class="rounded-lg bg-slate-900 border border-slate-700 px-2.5 py-1 text-[11px] font-bold text-white">${esc(i.name)} × ${esc(i.qty)}</span>`).join("");
 
+    const wrapClass = riderFoodState.fullViewOpen
+      ? `fixed inset-0 z-[9990] overflow-y-auto bg-slate-950 p-3 pb-10`
+      : `space-y-3`;
+    const wrapStyle = riderFoodState.fullViewOpen
+      ? ` style="padding-top:max(env(safe-area-inset-top,0px),36px)"`
+      : ``;
+
     return `
-      <div class="fixed inset-0 z-[9990] overflow-y-auto bg-slate-950 p-3 pb-10" style="padding-top:max(env(safe-area-inset-top,0px),36px)">
-        <div class="mx-auto max-w-md space-y-3">
-          <!-- Top Full-Screen Header -->
-          <div class="flex items-center justify-between rounded-3xl border border-amber-400/40 bg-slate-900 p-3.5 shadow-xl">
-            <div class="space-y-0.5">
-              <div class="flex items-center gap-2">
+      <div class="${wrapClass}"${wrapStyle}>
+        <div class="${riderFoodState.fullViewOpen ? "mx-auto max-w-md " : ""}space-y-3">
+          <!-- Header (compact inline by default, tap Full View to expand) -->
+          <div class="flex items-center justify-between gap-2 rounded-3xl border border-amber-400/40 bg-slate-900 p-3.5 shadow-xl">
+            <div class="min-w-0 space-y-0.5">
+              <div class="flex flex-wrap items-center gap-1.5">
                 <span class="rounded-full bg-amber-400 px-2.5 py-0.5 text-[10px] font-black uppercase text-slate-950">🍔 FOOD</span>
                 <span class="font-mono text-xs font-black text-amber-300">${esc(oCode)}</span>
               </div>
-              <p class="text-[11px] font-bold text-emerald-400">${!isPicked ? (!reachedRest ? "Step 1: Go to Restaurant" : "Step 2: Verify Pickup OTP") : !isDrop ? "Step 3: Deliver to Customer" : "Step 4: Complete Payment & Drop"}</p>
+              <p class="truncate text-[11px] font-bold text-emerald-400">${!isPicked ? (!reachedRest ? "Step 1: Go to Restaurant" : "Step 2: Verify Pickup OTP") : !isDrop ? "Step 3: Deliver to Customer" : "Step 4: Complete Payment & Drop"}</p>
             </div>
-            <div class="text-right">
-              <p class="text-[10px] font-bold text-slate-400">YOU EARN</p>
-              <p class="font-mono text-xl font-black text-emerald-400">₹${Number(af.delivery_fee || 0) + Number(af.pickup_fee || 0)}</p>
+            <div class="flex shrink-0 items-center gap-2">
+              <div class="text-right">
+                <p class="text-[9px] font-bold text-slate-400">EARN</p>
+                <p class="font-mono text-lg font-black text-emerald-400 leading-none">₹${Number(af.delivery_fee || 0) + Number(af.pickup_fee || 0)}</p>
+              </div>
+              <button id="btn-rf-fullview" type="button" class="rounded-xl border border-sky-400/50 bg-sky-500/15 px-2.5 py-2 text-[10px] font-black text-sky-300">${riderFoodState.fullViewOpen ? "↙ Exit" : "⤢ Full View"}</button>
             </div>
           </div>
 
@@ -618,6 +629,10 @@ export function bindRiderFoodEvents(
       toast("Hot Food Order Accepted!");
       render();
     };
+  });
+  document.getElementById("btn-rf-fullview")?.addEventListener("click", () => {
+    riderFoodState.fullViewOpen = !riderFoodState.fullViewOpen;
+    render();
   });
   document.getElementById("btn-rf-reachrest")?.addEventListener("click", () => {
     const af = riderFoodState.active;
