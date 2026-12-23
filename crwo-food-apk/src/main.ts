@@ -350,30 +350,8 @@ function renderOnboarding(): string {
 }
 
 function renderSirenOverlay(): string {
-  const o = state.sirenOrder;
-  if (!o) return "";
-  const cust = o.customer_id ? state.partyMap[o.customer_id] : null;
-  const items = (o.items_json || []).map((i: any) => `${esc(i.name)} × ${esc(i.qty)}`).join(" • ");
-  return `
-    <div class="fixed inset-0 z-[9999] flex items-center justify-center bg-slate-950/95 p-4 backdrop-blur-md">
-      <div class="w-full max-w-sm animate-pulse rounded-3xl border-4 border-amber-400 bg-gradient-to-b from-amber-950/60 via-slate-900 to-slate-950 p-6 text-center shadow-2xl shadow-amber-500/30 space-y-4">
-        <div class="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-amber-400 text-3xl text-slate-950 shadow-xl">🔔</div>
-        <div>
-          <span class="rounded-full bg-red-500 px-3 py-1 text-[10px] font-black uppercase tracking-widest text-white">New Food Order</span>
-          <h2 class="mt-2 font-mono text-3xl font-black text-emerald-400">₹${esc(o.total_amount)}</h2>
-          <p class="mt-1 text-xs font-bold text-amber-200">${o.payment_mode === "online_paid" ? "PAID ONLINE ✓" : "CASH ON DELIVERY (COD)"}</p>
-        </div>
-        <div class="rounded-2xl border border-slate-700 bg-slate-950/90 p-3.5 text-left text-xs space-y-1.5">
-          <p class="font-black text-white">${items || "Food Items"}</p>
-          ${cust ? `<p class="text-slate-300">Customer: <b>${esc(cust.full_name || "Guest")}</b></p>` : ""}
-          <p class="text-slate-400">📍 ${esc(o.drop_address || "Delivery Address")}</p>
-        </div>
-        <div class="grid grid-cols-2 gap-2.5 pt-1">
-          <button id="siren-reject" type="button" class="rounded-2xl border border-red-500/50 bg-red-950/50 py-3.5 text-xs font-black text-red-300">REJECT</button>
-          <button id="siren-accept" type="button" class="rounded-2xl bg-gradient-to-r from-emerald-400 to-amber-400 py-3.5 text-xs font-black text-slate-950 shadow-lg">ACCEPT &amp; COOK</button>
-        </div>
-      </div>
-    </div>`;
+  // Multi-order friendly: no blocking full-screen modal — new orders stack cleanly below the radar counters!
+  return "";
 }
 
 function renderOrdersTab(): string {
@@ -450,6 +428,14 @@ function renderOrdersTab(): string {
         </div>
       </div>
 
+      ${
+        newOrds.length > 0
+          ? `<div class="flex items-center justify-between rounded-2xl border border-amber-400/60 bg-amber-500/15 px-3.5 py-2.5 text-xs">
+              <span class="font-black text-amber-300">🔔 ${newOrds.length} New Incoming ${newOrds.length === 1 ? "Order" : "Orders"} Waiting!</span>
+              <button id="btn-mute-siren" type="button" class="rounded-lg bg-slate-950 px-2.5 py-1 text-[10px] font-black text-amber-300 border border-amber-400/40">🔇 Mute Siren</button>
+            </div>`
+          : ""
+      }
       ${!state.merchant.is_approved ? `<div class="rounded-2xl border border-amber-500/40 bg-amber-950/30 p-3.5 text-xs font-bold text-amber-200">Pending admin approval. Once approved, customers can see your restaurant live.</div>` : ""}
 
       ${
@@ -920,28 +906,11 @@ function bindMainEvents() {
     render();
   });
 
-  // Siren overlay buttons
-  document.getElementById("siren-accept")?.addEventListener("click", async () => {
-    const o = state.sirenOrder;
+  // Inline mute siren button (multiple orders sit cleanly below radar counters)
+  document.getElementById("btn-mute-siren")?.addEventListener("click", () => {
     stopOrderSiren();
     state.sirenOrder = null;
-    if (o) {
-      await sb.from("commerce_orders").update({ status: "preparing", accepted_at: new Date().toISOString() }).eq("id", o.id);
-      toast("Order accepted! Start preparing.");
-      await loadAllData(false);
-    }
-    render();
-  });
-  document.getElementById("siren-reject")?.addEventListener("click", async () => {
-    const o = state.sirenOrder;
-    stopOrderSiren();
-    state.sirenOrder = null;
-    if (o) {
-      await sb.from("commerce_orders").update({ status: "cancelled", cancel_reason: "Rejected by restaurant", cancelled_by: "merchant" }).eq("id", o.id);
-      toast("Order rejected.");
-      await loadAllData(false);
-    }
-    render();
+    toast("Siren muted.");
   });
 
   // Order action buttons

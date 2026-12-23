@@ -280,8 +280,8 @@ export function renderBillingTabHtml(tab: BillingTab, p: any, rides: any[]): str
   const twoPct = Math.round(totEarned * 2) / 100;
 
   return `
-    <div class="mx-auto max-w-xl px-3 py-3 space-y-3">
-      <div class="rounded-3xl border border-rose-500/30 bg-gradient-to-br from-rose-950/35 via-slate-900 to-slate-950 p-4 space-y-3">
+    <div class="mx-auto max-w-xl px-1 py-2 space-y-3">
+      <div class="overflow-hidden rounded-3xl border border-rose-500/30 bg-gradient-to-br from-rose-950/35 via-slate-900 to-slate-950 p-4 space-y-3">
         <span class="inline-flex rounded-full border border-rose-400/35 bg-rose-500/15 px-3 py-1 text-[10px] font-black uppercase text-rose-300">❤️ Support CRWO Community</span>
         <h2 class="text-base font-black text-white">Donate to Keep CRWO 0% Commission</h2>
         <div class="grid grid-cols-4 gap-2">
@@ -295,9 +295,9 @@ export function renderBillingTabHtml(tab: BillingTab, p: any, rides: any[]): str
             )
             .join("")}
         </div>
-        <div class="flex gap-2">
-          <input id="inp-apk-don" type="number" min="1" value="${esc(billingState.donateAmt)}" class="flex-1 rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm font-bold text-white"/>
-          <button id="btn-apk-don-pay" type="button" ${billingState.payBusy ? "disabled" : ""} class="inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-500 px-4 py-2 text-xs font-black text-slate-950 disabled:opacity-60">
+        <div class="flex items-center gap-2">
+          <input id="inp-apk-don" type="number" min="1" value="${esc(billingState.donateAmt)}" class="min-w-0 flex-1 rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm font-bold text-white"/>
+          <button id="btn-apk-don-pay" type="button" ${billingState.payBusy ? "disabled" : ""} class="shrink-0 whitespace-nowrap inline-flex items-center justify-center gap-1.5 rounded-xl bg-emerald-500 px-3 py-2.5 text-[11px] font-black text-slate-950 disabled:opacity-60">
             ${billingState.payBusy ? `${PAY_SPINNER_HTML}<span>Opening...</span>` : "Donate via Razorpay"}
           </button>
         </div>
