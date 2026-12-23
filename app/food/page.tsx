@@ -137,23 +137,38 @@ export default function FoodRestaurantPortalPage() {
     return () => clearInterval(t);
   }, [profile?.id, merchant, loadMerchantData]);
 
-  const detectExactGps = () => {
-    if (!navigator.geolocation) {
+  const detectExactGps = useCallback(() => {
+    if (typeof navigator === "undefined" || !navigator.geolocation) {
       setGpsStatus("GPS not supported on this device");
       return;
     }
     setGpsStatus("Locking exact GPS coordinates...");
+    const applyPos = (pos: GeolocationPosition) => {
+      const lat = pos.coords.latitude.toFixed(6);
+      const lng = pos.coords.longitude.toFixed(6);
+      setRegForm((f) => ({ ...f, shop_lat: lat, shop_lng: lng }));
+      setGpsStatus(`Exact GPS locked (±${Math.round(pos.coords.accuracy)}m)`);
+    };
     navigator.geolocation.getCurrentPosition(
-      (pos) => {
-        const lat = pos.coords.latitude.toFixed(6);
-        const lng = pos.coords.longitude.toFixed(6);
-        setRegForm((f) => ({ ...f, shop_lat: lat, shop_lng: lng }));
-        setGpsStatus(`Exact GPS locked (±${Math.round(pos.coords.accuracy)}m)`);
+      applyPos,
+      () => {
+        // Fast fallback if high-accuracy GPS takes too long indoors/desktop
+        navigator.geolocation.getCurrentPosition(
+          applyPos,
+          () => setGpsStatus("Allow Location permission in browser settings, or enter Lat/Lng."),
+          { enableHighAccuracy: false, timeout: 8000, maximumAge: 60000 }
+        );
       },
-      () => setGpsStatus("Please allow GPS permission and try again."),
-      { enableHighAccuracy: true, timeout: 12000, maximumAge: 0 }
+      { enableHighAccuracy: true, timeout: 5000, maximumAge: 0 }
     );
-  };
+  }, []);
+
+  // Auto-detect exact coordinates as soon as user opens Create Account form
+  useEffect(() => {
+    if (!merchant && authMode === "signup" && !regForm.shop_lat && !regForm.shop_lng) {
+      detectExactGps();
+    }
+  }, [merchant, authMode, regForm.shop_lat, regForm.shop_lng, detectExactGps]);
 
   const uploadOptionalDoc = async (uid: string, file: File | null, label: string): Promise<string | null> => {
     if (!file) return null;
@@ -501,7 +516,7 @@ export default function FoodRestaurantPortalPage() {
                 {/* Optional Documents (12-month grace) + GST Optional */}
                 <div className="space-y-2.5 rounded-2xl border border-amber-500/30 bg-slate-950 p-3.5">
                   <p className="font-bold text-amber-300">
-                    Documents (Optional — 12-Month Grace Period • Upload or DigiLocker)
+                    Documents (Optional — 12-Month Grace Period • Upload Image / PDF)
                   </p>
                   <div className="grid gap-2.5 sm:grid-cols-2">
                     <div className="space-y-1">
