@@ -1169,7 +1169,7 @@ function mainTabsHtml(): string {
                       <p class="text-xs text-slate-400 truncate">• ${esc(hr.pickup_address)}</p>
                       <p class="text-xs text-white truncate">• ${esc(hr.drop_address)}</p>
                       ${earlyEndBreakdownHtml(hr)}
-                      <div class="flex items-center justify-between pt-2 border-t border-slate-800 text-[11px] text-slate-400"><span>${fmtDate(hr.created_at)} · Total: ${Number(hr.actual_distance_km > 0 ? hr.actual_distance_km : hr.distance_km || 0).toFixed(1)} km</span><div class="flex gap-1.5"><button type="button" data-qride="${esc(hr.id)}" class="rounded-lg border border-amber-500/30 bg-amber-500/10 px-2.5 py-1 font-bold text-amber-300">Help / Query</button><button type="button" data-rebook="${esc(hr.id)}" class="rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1 font-bold text-emerald-300">Rebook</button></div></div>
+                      <div class="flex flex-wrap items-center justify-between gap-3 pt-2.5 border-t border-slate-800 text-[11px] text-slate-400"><span class="min-w-0 flex-1 leading-snug pr-1">${fmtDate(hr.created_at)} · Total: ${Number(hr.actual_distance_km > 0 ? hr.actual_distance_km : hr.distance_km || 0).toFixed(1)} km</span><div class="flex shrink-0 items-center gap-2"><button type="button" data-qride="${esc(hr.id)}" class="whitespace-nowrap rounded-lg border border-amber-500/30 bg-amber-500/10 px-2.5 py-1.5 font-bold text-amber-300">Help / Query</button><button type="button" data-rebook="${esc(hr.id)}" class="whitespace-nowrap rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1.5 font-bold text-emerald-300">Rebook</button></div></div>
                     </div>`;
                   })
                   .join("")

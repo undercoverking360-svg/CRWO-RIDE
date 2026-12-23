@@ -139,7 +139,12 @@
   };
 
   var sb = window.supabase.createClient(CONFIG.SUPABASE_URL, CONFIG.SUPABASE_KEY, {
-    auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: false }
+    auth: {
+      persistSession: true,
+      autoRefreshToken: true,
+      detectSessionInUrl: false,
+      lock: function (_name, _acquireTimeout, fn) { return fn(); }
+    }
   });
 
   // ===================== 8 PURE LANGUAGES =====================
@@ -1101,7 +1106,7 @@
                   '<div class="flex items-center justify-between"><span class="rounded-full px-2 py-0.5 text-[10px] font-bold uppercase ' + (isD ? 'bg-emerald-500/15 text-emerald-300' : 'bg-red-500/15 text-red-300') + '">' + esc(hr.status) + ' · ' + esc(hr.vehicle_type) + '</span><span class="txt-em font-mono text-sm font-black text-emerald-400">₹' + esc(hr.fare_amount) + '</span></div>' +
                   '<p class="txt-sub text-xs text-slate-400 truncate">● ' + esc(hr.pickup_address) + '</p>' +
                   '<p class="txt-main text-xs text-white truncate">● ' + esc(hr.drop_address) + '</p>' +
-                  '<div class="flex items-center justify-between pt-2 border-t border-slate-800/80 text-[11px] txt-sub text-slate-400"><span>' + fmtDate(hr.created_at) + ' · ' + Number(hr.distance_km).toFixed(1) + ' km</span><div class="flex gap-1.5"><button type="button" data-qride="' + esc(hr.id) + '" class="rounded-lg border border-amber-500/30 bg-amber-500/10 px-2.5 py-1 font-bold text-amber-300">Help / Query</button><button type="button" data-rebook="' + esc(hr.id) + '" class="rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1 font-bold text-emerald-300">Rebook</button></div></div>' +
+                  '<div class="flex flex-wrap items-center justify-between gap-3 pt-2.5 border-t border-slate-800/80 text-[11px] txt-sub text-slate-400"><span class="min-w-0 flex-1 leading-snug pr-1">' + fmtDate(hr.created_at) + ' · Total: ' + Number(hr.distance_km).toFixed(1) + ' km</span><div class="flex shrink-0 items-center gap-2"><button type="button" data-qride="' + esc(hr.id) + '" class="whitespace-nowrap rounded-lg border border-amber-500/30 bg-amber-500/10 px-2.5 py-1.5 font-bold text-amber-300">Help / Query</button><button type="button" data-rebook="' + esc(hr.id) + '" class="whitespace-nowrap rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1.5 font-bold text-emerald-300">Rebook</button></div></div>' +
                 '</div>';
               }).join("")) +
           '</div>' +
@@ -1429,7 +1434,7 @@
                   '<div class="flex items-center justify-between"><span class="rounded-full px-2 py-0.5 text-[10px] font-bold uppercase ' + (isP ? (isD ? 'bg-amber-500/20 text-amber-300' : 'bg-red-500/15 text-red-300') : (isD ? 'bg-emerald-500/15 text-emerald-300' : 'bg-red-500/15 text-red-300')) + '">' + esc(hr.status) + ' · ' + esc(vTag) + '</span><span class="txt-em font-mono text-sm font-black text-emerald-400">+₹' + esc(hr.fare_amount) + ' <span class="text-[10px] text-slate-500">(₹0 Comm.)</span></span></div>' +
                   '<p class="txt-sub text-xs text-slate-400 truncate">● ' + esc(hr.pickup_address) + '</p>' +
                   '<p class="txt-main text-xs text-white truncate">● ' + esc(hr.drop_address) + '</p>' +
-                  '<div class="flex items-center justify-between pt-2 border-t border-slate-800/80 text-[11px] txt-sub text-slate-400"><span>' + fmtDate(hr.created_at) + ' · ' + Number(hr.distance_km).toFixed(1) + ' km</span><button type="button" data-qride="' + esc(hr.id) + '" class="rounded-lg border border-amber-500/30 bg-amber-500/10 px-2.5 py-1 font-bold text-amber-300">Help / Query</button></div>' +
+                  '<div class="flex flex-wrap items-center justify-between gap-3 pt-2.5 border-t border-slate-800/80 text-[11px] txt-sub text-slate-400"><span class="min-w-0 flex-1 leading-snug pr-1">' + fmtDate(hr.created_at) + ' · Total: ' + Number(hr.distance_km).toFixed(1) + ' km</span><button type="button" data-qride="' + esc(hr.id) + '" class="shrink-0 whitespace-nowrap rounded-lg border border-amber-500/30 bg-amber-500/10 px-2.5 py-1.5 font-bold text-amber-300">Help / Query</button></div>' +
                 '</div>';
               }).join("")) +
           '</div>' +
@@ -3883,12 +3888,15 @@
       var email = String(fd.get("email") || "").trim();
       var password = String(fd.get("password") || "");
       if (mode === "signin") {
-        var si = await sb.auth.signInWithPassword({ email: email, password: password });
+        var normEmail = email.toLowerCase();
+        var siPromise = sb.auth.signInWithPassword({ email: normEmail, password: password });
+        var siTimeout = new Promise(function (_, rej) { setTimeout(function () { rej(new Error("Login timed out. Please check internet and retry.")); }, 12000); });
+        var si = await Promise.race([siPromise, siTimeout]);
         if (si.error) throw si.error;
-        state.userEmail = si.data.user.email || email;
+        state.userEmail = (si.data && si.data.user && si.data.user.email) || normEmail;
         var pr = await sb.from("profiles").select("*").eq("id", si.data.user.id).maybeSingle();
         if (!pr.data) {
-          var cr = await sb.from("profiles").insert({ id: si.data.user.id, role: roleType, full_name: email.split("@")[0], phone: "", is_verified: roleType === "customer", is_online: false }).select("*").single();
+          var cr = await sb.from("profiles").insert({ id: si.data.user.id, role: roleType, full_name: normEmail.split("@")[0], phone: "", is_verified: roleType === "customer", is_online: false }).select("*").single();
           state.profile = cr.data;
         } else state.profile = pr.data;
       } else {
@@ -3914,8 +3922,9 @@
         state.profile = up.data;
       }
       state.authBusy = false;
-      await onRouteDataLoad();
+      state.authLoaded = true;
       render();
+      onRouteDataLoad().then(function () { render(); }).catch(function () { render(); });
     } catch (err) {
       state.authBusy = false;
       render();
@@ -5076,34 +5085,49 @@
   }
 
   async function loadAdminData() {
-    var o = await sb.from("profiles").select("*").eq("role", "rider").order("created_at", { ascending: false });
-    var cc = await sb.from("profiles").select("id", { count: "exact", head: true }).eq("role", "customer");
-    state.adminCustCount = cc.count || 0;
-    var k = await sb.from("rider_kyc").select("*").order("submitted_at", { ascending: false });
-    var r = await sb.from("rides").select("*").order("created_at", { ascending: false }).limit(30);
-    var s = await sb.from("support_messages").select("*").order("created_at", { ascending: false }).limit(40);
-    state.adminOwners = o.data || []; state.adminKyc = k.data || []; state.adminRides = r.data || []; state.adminSupport = s.data || [];
-    await loadFoodAdminData();
+    try {
+      var base = await Promise.all([
+        sb.from("profiles").select("*").eq("role", "rider").order("created_at", { ascending: false }),
+        sb.from("profiles").select("id", { count: "exact", head: true }).eq("role", "customer"),
+        sb.from("rider_kyc").select("*").order("submitted_at", { ascending: false }),
+        sb.from("rides").select("*").order("created_at", { ascending: false }).limit(30),
+        sb.from("support_messages").select("*").order("created_at", { ascending: false }).limit(40),
+        loadFoodAdminData()
+      ]);
+      if (base[0] && base[0].data) state.adminOwners = base[0].data;
+      if (base[1]) state.adminCustCount = base[1].count || 0;
+      if (base[2] && base[2].data) state.adminKyc = base[2].data;
+      if (base[3] && base[3].data) state.adminRides = base[3].data;
+      if (base[4] && base[4].data) state.adminSupport = base[4].data;
+    } catch (e) {}
     state.adminRideMap = {};
-    var rids = state.adminSupport.map(function (x) { return x.ride_id; }).filter(Boolean);
-    if (rids.length > 0) {
-      var rRes = await sb.from("rides").select("*").in("id", rids);
-      var uids = [];
-      (rRes.data || []).forEach(function (rd) { if (rd.customer_id) uids.push(rd.customer_id); if (rd.rider_id) uids.push(rd.rider_id); });
-      var pMap = {};
-      if (uids.length > 0) {
-        var pRes = await sb.from("profiles").select("id, full_name, phone, vehicle_type, vehicle_number").in("id", uids);
-        (pRes.data || []).forEach(function (pr) { pMap[pr.id] = pr; });
+    try {
+      var rids = (state.adminSupport || []).map(function (x) { return x.ride_id; }).filter(Boolean);
+      if (rids.length > 0) {
+        var rRes = await sb.from("rides").select("*").in("id", rids);
+        var uids = [];
+        (rRes.data || []).forEach(function (rd) { if (rd.customer_id) uids.push(rd.customer_id); if (rd.rider_id) uids.push(rd.rider_id); });
+        var pMap = {};
+        if (uids.length > 0) {
+          var pRes = await sb.from("profiles").select("id, full_name, phone, vehicle_type, vehicle_number").in("id", uids);
+          (pRes.data || []).forEach(function (pr) { pMap[pr.id] = pr; });
+        }
+        (rRes.data || []).forEach(function (rd) {
+          state.adminRideMap[rd.id] = { ride: rd, cust: rd.customer_id ? pMap[rd.customer_id] : null, rid: rd.rider_id ? pMap[rd.rider_id] : null };
+        });
       }
-      (rRes.data || []).forEach(function (rd) {
-        state.adminRideMap[rd.id] = { ride: rd, cust: rd.customer_id ? pMap[rd.customer_id] : null, rid: rd.rider_id ? pMap[rd.rider_id] : null };
-      });
-    }
+    } catch (e) {}
     try {
       var sess = await sb.auth.getSession();
       var tok = sess.data && sess.data.session ? sess.data.session.access_token : "";
       if (tok) {
-        var lr = await fetch(CONFIG.RAZORPAY_API_BASE + "/api/razorpay/admin-ledger", { headers: { Authorization: "Bearer " + tok } });
+        var ac = typeof AbortController !== "undefined" ? new AbortController() : null;
+        var tId = ac ? setTimeout(function () { ac.abort(); }, 4500) : null;
+        var lr = await fetch(CONFIG.RAZORPAY_API_BASE + "/api/razorpay/admin-ledger", {
+          headers: { Authorization: "Bearer " + tok },
+          signal: ac ? ac.signal : undefined
+        });
+        if (tId) clearTimeout(tId);
         if (lr.ok) { var lj = await lr.json(); state.adminPayments = lj.payments || []; }
       }
     } catch (e) {}
@@ -5213,9 +5237,10 @@
     render();
     window.addEventListener("hashchange", async function () {
       state.route = (location.hash.replace(/^#/, "") || "/").split("?")[0];
-      await onRouteDataLoad();
       render();
       window.scrollTo(0, 0);
+      try { await onRouteDataLoad(); } catch (e) {}
+      render();
     });
     try {
       await Promise.all([loadRates(), loadTicker()]);
