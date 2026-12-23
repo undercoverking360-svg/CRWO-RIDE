@@ -14,6 +14,7 @@ export function maxFoodWaveKm(createdAt: string): number {
 }
 
 export function foodOrderCode(order: any, merchantPhone?: string | null): string {
+  if (order?.order_code) return String(order.order_code);
   const digits = String(merchantPhone || "").replace(/\D/g, "");
   const last4 = digits.length >= 4 ? digits.slice(-4) : "0000";
   const seq = Number(order?.food_order_num || 1);
@@ -25,6 +26,7 @@ export const riderFoodState = {
   active: null as any | null,
   activeMerchant: null as any | null,
   activeCustomer: null as any | null,
+  chatMessages: [] as any[],
   reachedRestIds: new Set<string>(),
   history: [] as any[],
   ledgerRows: [] as any[],
@@ -144,10 +146,15 @@ export async function refreshRiderFood(sb: SupabaseClient, profile: any) {
   }
 
   if (actRes.data?.customer_id) {
-    const cp = await sb.from("profiles").select("id, full_name, phone").eq("id", actRes.data.customer_id).maybeSingle();
+    const [cp, cm] = await Promise.all([
+      sb.from("profiles").select("id, full_name, phone").eq("id", actRes.data.customer_id).maybeSingle(),
+      sb.from("food_messages").select("*").eq("order_id", actRes.data.id).order("created_at", { ascending: true }),
+    ]);
     riderFoodState.activeCustomer = cp.data || null;
+    riderFoodState.chatMessages = cm.data || [];
   } else {
     riderFoodState.activeCustomer = null;
+    riderFoodState.chatMessages = [];
   }
 
   if (
@@ -416,13 +423,37 @@ export function renderRiderFoodSectionHtml(
                     ${cust?.phone ? `<a href="tel:${esc(cust.phone)}" class="shrink-0 rounded-xl bg-emerald-500 px-3.5 py-2 font-black text-slate-950">📞 Call</a>` : ""}
                   </div>
                   <div class="flex flex-wrap gap-1.5">${itemsHtml}</div>
+                  <div class="rounded-2xl border border-slate-800 bg-slate-950 p-2.5 space-y-2">
+                    <p class="text-[10px] font-black uppercase text-slate-400">🔒 In-App Privacy Chat (Customer)</p>
+                    <div class="max-h-28 overflow-y-auto space-y-1">
+                      ${
+                        riderFoodState.chatMessages.length === 0
+                          ? `<p class="py-1.5 text-center text-[10px] text-slate-500">No messages yet</p>`
+                          : riderFoodState.chatMessages
+                              .map((msg: any) => {
+                                const mine = msg.sender_id === profile?.id;
+                                return `<div class="flex ${mine ? "justify-end" : "justify-start"}"><span class="rounded-xl px-2.5 py-1 text-[11px] ${mine ? "bg-emerald-500 text-slate-950 font-bold" : "bg-slate-800 text-white"}">${esc(msg.message)}</span></div>`;
+                              })
+                              .join("")
+                      }
+                    </div>
+                    <form id="rf-chat-form" class="flex gap-1.5">
+                      <input id="rf-chat-inp" placeholder="Message customer..." class="min-w-0 flex-1 rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-white"/>
+                      <button type="submit" class="shrink-0 rounded-xl bg-emerald-500 px-3.5 text-xs font-black text-slate-950">Send</button>
+                    </form>
+                  </div>
                   <button id="btn-rf-reachdrop" type="button" class="w-full rounded-2xl bg-sky-400 py-3.5 text-sm font-black text-slate-950 shadow-lg">📍 Reached Drop Location</button>
                 </div>`
               : isOnlinePaid
-              ? `<div class="rounded-3xl border border-emerald-500/40 bg-emerald-950/30 p-4 text-center space-y-3"><p class="text-sm font-black text-emerald-300">✓ Already Online Paid — No Cash Collection</p><button id="btn-rf-complete-online" type="button" class="w-full rounded-2xl bg-emerald-500 py-3.5 text-sm font-black text-slate-950">Complete Delivery</button></div>`
+              ? `<div class="rounded-3xl border border-emerald-500/40 bg-emerald-950/30 p-4 text-center space-y-3">
+                  <p class="text-sm font-black text-emerald-300">✓ Already Online Paid — Verify Drop OTP</p>
+                  <input id="inp-rf-dotp" maxlength="4" value="${esc(riderFoodState.dropOtp)}" placeholder="Enter 4-Digit Drop OTP *" class="w-full rounded-2xl border-2 border-emerald-500/50 bg-slate-950 py-3 text-center font-mono text-lg font-black tracking-widest text-white"/>
+                  <button id="btn-rf-complete-online" type="button" class="w-full rounded-2xl bg-emerald-500 py-3.5 text-sm font-black text-slate-950">Complete Delivery</button>
+                </div>`
               : `<div class="rounded-3xl border border-amber-500/40 bg-slate-900 p-4 text-center space-y-2.5">
                   <p class="text-xs font-black text-amber-300">Collect ₹${esc(af.total_amount)} — Merchant QR (${esc(merc?.shop_name || "Restaurant")})</p>
                   ${riderFoodState.qrDataUrl ? `<div class="mx-auto inline-block rounded-2xl bg-white p-2"><img src="${riderFoodState.qrDataUrl}" class="h-44 w-44 rounded-lg"/></div>` : ""}
+                  <input id="inp-rf-dotp" maxlength="4" value="${esc(riderFoodState.dropOtp)}" placeholder="Enter 4-Digit Drop OTP *" class="w-full rounded-2xl border-2 border-emerald-500/50 bg-slate-950 py-2.5 text-center font-mono text-lg font-black tracking-widest text-white"/>
                   <input id="inp-rf-utr" value="${esc(riderFoodState.doorstepUtr)}" placeholder="If paid via QR: enter UTR No" class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white"/>
                   <label class="flex cursor-pointer items-center justify-between rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-[11px]"><span class="truncate text-slate-300">${riderFoodState.doorstepProofFile ? `✓ ${esc(riderFoodState.doorstepProofFile.name)}` : "Payment Proof Photo (optional for QR)"}</span><span class="rounded-lg bg-slate-800 px-2 py-0.5 text-[10px] font-bold text-amber-300">Browse</span><input id="inp-rf-proof" type="file" accept="image/*" class="hidden"/></label>
                   <div class="grid grid-cols-2 gap-2">
@@ -611,6 +642,21 @@ export function bindRiderFoodEvents(
     await refreshRiderFood(sb, profile);
     render();
   });
+  document.getElementById("inp-rf-dotp")?.addEventListener("input", (e) => {
+    riderFoodState.dropOtp = (e.target as HTMLInputElement).value;
+  });
+  document.getElementById("rf-chat-form")?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const af = riderFoodState.active;
+    if (!af || !profile?.id) return;
+    const inp = document.getElementById("rf-chat-inp") as HTMLInputElement | null;
+    const txt = (inp?.value || "").trim();
+    if (!txt) return;
+    if (inp) inp.value = "";
+    await sb.from("food_messages").insert({ order_id: af.id, sender_id: profile.id, message: txt });
+    await refreshRiderFood(sb, profile);
+    render();
+  });
   document.getElementById("inp-rf-utr")?.addEventListener("input", (e) => {
     riderFoodState.doorstepUtr = (e.target as HTMLInputElement).value;
   });
@@ -622,6 +668,10 @@ export function bindRiderFoodEvents(
   const finishDelivery = async (mode: "online" | "qr" | "cash") => {
     const af = riderFoodState.active;
     if (!af || !profile) return;
+    if (riderFoodState.dropOtp.trim() !== String(af.drop_otp)) {
+      toast("Invalid Drop OTP! Ask customer for the 4-digit OTP.");
+      return;
+    }
     const totalFee = Number(af.delivery_fee || 0) + Number(af.pickup_fee || 0);
     if (mode === "qr" && !riderFoodState.doorstepUtr.trim()) {
       toast("Enter UTR number for QR payment.");
@@ -678,6 +728,7 @@ export function bindRiderFoodEvents(
 
     await sb.from("commerce_orders").update(patch).eq("id", af.id);
     riderFoodState.doorstepUtr = "";
+    riderFoodState.dropOtp = "";
     riderFoodState.doorstepProofFile = null;
     await refreshRiderFood(sb, profile);
     toast("Food order delivered! 🎉");

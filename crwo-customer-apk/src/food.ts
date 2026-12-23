@@ -26,6 +26,7 @@ export const custFoodApkState = {
 };
 
 function foodOrderCode(order: any, merchantPhone?: string | null): string {
+  if (order?.order_code) return String(order.order_code);
   const digits = String(merchantPhone || "").replace(/\D/g, "");
   const last4 = digits.length >= 4 ? digits.slice(-4) : "0000";
   const seq = Number(order?.food_order_num || 1);

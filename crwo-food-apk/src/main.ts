@@ -102,6 +102,7 @@ function toast(msg: string) {
 }
 
 function foodOrderCode(order: any): string {
+  if (order?.order_code) return String(order.order_code);
   const digits = String(state.merchant?.phone || "").replace(/\D/g, "");
   const last4 = digits.length >= 4 ? digits.slice(-4) : "0000";
   const seq = Number(order?.food_order_num || 1);
