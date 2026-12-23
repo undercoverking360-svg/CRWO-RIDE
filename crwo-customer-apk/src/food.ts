@@ -184,7 +184,8 @@ export function renderCustomerFoodTabHtml(pickup: { lat: number; lng: number; ad
   const dKm = refLat != null && refLng != null && cartMerc ? Math.max(0.5, hKm(refLat, refLng, cartMerc.shop_lat, cartMerc.shop_lng)) : 2;
   const over30 = refLat != null && refLng != null && cartMerc ? hKm(refLat, refLng, cartMerc.shop_lat, cartMerc.shop_lng) > 30 : false;
   const dFee = Math.max(15, Math.round(dKm * 10));
-  const grand = sub + dFee;
+  const gst = Math.round(sub * 0.05);
+  const grand = sub + gst;
 
   if (custFoodApkState.payMode === "online" && cartMerc && cartMerc.upi_id) {
     const uri = `upi://pay?pa=${encodeURIComponent(cartMerc.upi_id)}&pn=${encodeURIComponent(cartMerc.shop_name || "Restaurant")}&am=${grand.toFixed(2)}&cu=INR&tn=CRWO+Food`;
@@ -309,7 +310,8 @@ export function renderCustomerFoodTabHtml(pickup: { lat: number; lng: number; ad
               ${custFoodApkState.cart.map((c) => `<div class="flex justify-between"><span>${esc(c.name)} × ${c.qty}</span><span class="font-mono font-bold text-emerald-300">₹${c.price * c.qty}</span></div>`).join("")}
               <div class="border-t border-slate-800 pt-2 space-y-1">
                 <div class="flex justify-between text-slate-300"><span>Food Bill</span><span>₹${sub}</span></div>
-                <div class="flex justify-between text-slate-300"><span>Delivery (${dKm} km × ₹10)</span><span>₹${dFee}</span></div>
+                <div class="flex justify-between text-slate-300"><span>GST (5%)</span><span>₹${gst}</span></div>
+                <div class="flex justify-between text-[11px] text-emerald-400"><span>Delivery Charge</span><span>Free for Customer</span></div>
                 <div class="flex justify-between text-sm font-black text-emerald-400"><span>Total</span><span>₹${grand}</span></div>
               </div>
               ${custFoodApkState.savedAddresses.length > 0 ? `<select id="apf-saddr" class="w-full rounded-xl border border-emerald-500/40 bg-slate-950 px-3 py-2 text-xs font-bold text-emerald-300"><option value="">Use Current GPS / Custom Address</option>${custFoodApkState.savedAddresses.map((a) => `<option value="${esc(a.id)}"${custFoodApkState.selectedAddrId === a.id ? " selected" : ""}>${esc(a.label)} — ${esc(a.full_address)}</option>`).join("")}</select>` : ""}
@@ -424,7 +426,8 @@ export function renderCustomerFoodTabHtml(pickup: { lat: number; lng: number; ad
                 <p class="text-slate-200 font-semibold">${(ao.items_json || []).map((i: any) => `${esc(i.name)} × ${esc(i.qty)}`).join(" • ")}</p>
                 <div class="space-y-1 border-t border-slate-800 pt-2">
                   <div class="flex justify-between text-slate-300"><span>Food Bill</span><span class="font-mono font-bold text-white">₹${esc(ao.items_total || 0)}</span></div>
-                  <div class="flex justify-between text-slate-300"><span>Delivery Charge</span><span class="font-mono font-bold text-white">₹${esc(ao.delivery_fee || 0)}</span></div>
+                  <div class="flex justify-between text-slate-300"><span>GST (5%)</span><span class="font-mono font-bold text-white">₹${esc(ao.gst_amount ?? Math.round(Number(ao.items_total || 0) * 0.05))}</span></div>
+                  <div class="flex justify-between text-[11px] text-emerald-400"><span>Delivery Charge</span><span class="font-bold">Free</span></div>
                   <div class="flex justify-between text-base font-black text-emerald-400"><span>Grand Total</span><span class="font-mono">₹${esc(ao.total_amount || 0)}</span></div>
                 </div>
                 ${
@@ -649,17 +652,19 @@ export function bindCustomerFoodApkEvents(
       const dKm = Math.max(0.5, hKm(dLat, dLng, mr.shop_lat, mr.shop_lng));
       const dFee = Math.max(15, Math.round(dKm * 10));
       const sub = custFoodApkState.cart.reduce((s, x) => s + x.price * x.qty, 0);
+      const gst = Math.round(sub * 0.05);
       const ins = await sb.from("commerce_orders").insert({
         order_type: "food",
         customer_id: profile.id,
         merchant_id: mr.id,
         items_json: custFoodApkState.cart,
         items_total: sub,
+        gst_amount: gst,
         delivery_fee: dFee,
         drop_fee: dFee,
         pickup_fee: 0,
         distance_km: dKm,
-        total_amount: sub + dFee,
+        total_amount: sub + gst,
         pickup_address: `${mr.shop_name}, ${mr.city_village}`,
         pickup_lat: mr.shop_lat,
         pickup_lng: mr.shop_lng,

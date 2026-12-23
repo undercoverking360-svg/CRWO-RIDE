@@ -51,6 +51,7 @@ const state = {
   busy: false,
   dishFile: null as File | null,
   shopImgFile: null as File | null,
+  riderPayProofFile: null as File | null,
   gpsStatus: "",
   toastMsg: "",
   toastTimer: 0,
@@ -718,9 +719,40 @@ function render() {
               <p class="font-black uppercase text-emerald-300 text-[10px]">Billing Details</p>
               <p class="font-bold text-white">${(o.items_json || []).map((i: any) => `${esc(i.name)} × ${esc(i.qty)}`).join(" • ")}</p>
               <div class="flex justify-between text-slate-300"><span>Food Bill</span><span>₹${esc(o.items_total || 0)}</span></div>
-              <div class="flex justify-between text-slate-300"><span>Delivery</span><span>₹${esc(o.delivery_fee || 0)}</span></div>
-              <div class="flex justify-between text-base font-black text-emerald-400 border-t border-slate-800 pt-2"><span>Total (${o.payment_mode === "online_paid" ? "PAID" : "COD"})</span><span>₹${esc(o.total_amount)}</span></div>
+              <div class="flex justify-between text-slate-300"><span>GST (5%)</span><span>₹${esc(o.gst_amount ?? Math.round(Number(o.items_total || 0) * 0.05))}</span></div>
+              <div class="flex justify-between text-base font-black text-emerald-400 border-t border-slate-800 pt-2"><span>Customer Total (${o.payment_mode === "online_paid" ? "PAID" : "COD"})</span><span>₹${esc(o.total_amount)}</span></div>
             </div>
+            ${
+              o.rider_id
+                ? (() => {
+                    const rFee = Number(o.delivery_fee || 0) + Number(o.pickup_fee || 0);
+                    const isPaid = o.rider_pay_status === "paid";
+                    return `
+                      <div class="rounded-3xl border ${isPaid ? "border-emerald-500/40" : "border-amber-500/40"} bg-slate-900 p-4 space-y-2.5 text-xs">
+                        <div class="flex items-center justify-between">
+                          <p class="font-black uppercase text-amber-300 text-[10px]">🛵 Rider Delivery Fee Payout</p>
+                          <span class="rounded-full px-2 py-0.5 text-[9px] font-black ${isPaid ? "bg-emerald-500/20 text-emerald-300" : "bg-amber-500/20 text-amber-300"}">${isPaid ? "PAID BY RESTAURANT" : "PENDING BY RESTAURANT"}</span>
+                        </div>
+                        <div class="flex justify-between text-slate-300"><span>Total Distance</span><span class="font-bold text-white">${Number(o.distance_km || 0) + Number(o.pickup_distance_km || 0)} km</span></div>
+                        <div class="flex justify-between font-black text-sm text-emerald-400"><span>Delivery Fee to Rider</span><span>₹${rFee}</span></div>
+                        ${
+                          isPaid
+                            ? `<p class="text-[11px] text-emerald-300">UTR: <b>${esc(o.rider_pay_utr || "-")}</b> ${o.rider_pay_confirmed ? "• Rider Confirmed ✓" : "• Waiting Rider Confirm"}</p>
+                               ${o.rider_pay_proof_url ? `<a href="${esc(o.rider_pay_proof_url)}" target="_blank" class="block text-center rounded-xl border border-emerald-500/40 py-2 font-bold text-emerald-300">View Payment Screenshot</a>` : ""}`
+                            : `<div class="space-y-2 pt-1">
+                                <input id="inp-rpay-utr" placeholder="Enter UPI UTR Number *" class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-white"/>
+                                <label class="flex cursor-pointer items-center justify-between rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-[11px]">
+                                  <span id="rpay-file-lbl" class="truncate text-slate-300">${state.riderPayProofFile ? `✓ ${esc(state.riderPayProofFile.name)}` : "Upload UPI Payment Screenshot"}</span>
+                                  <span class="rounded-lg bg-amber-400 px-2 py-0.5 text-[10px] font-black text-slate-950">Browse</span>
+                                  <input id="inp-rpay-proof" type="file" accept="image/*" class="hidden"/>
+                                </label>
+                                <button id="btn-rpay-mark" data-oid="${esc(o.id)}" type="button" class="w-full rounded-xl bg-emerald-500 py-2.5 text-xs font-black text-slate-950">Mark Rider Fee Paid (₹${rFee})</button>
+                              </div>`
+                        }
+                      </div>`;
+                  })()
+                : ""
+            }
             <div class="rounded-3xl border border-slate-800 bg-slate-900 p-4 flex items-center justify-between gap-2 text-xs">
               <div class="min-w-0">
                 <p class="text-[10px] font-bold uppercase text-sky-300">Customer</p>
@@ -920,6 +952,42 @@ function bindMainEvents() {
   });
   document.getElementById("btn-odetail-x")?.addEventListener("click", () => {
     state.detailOrderId = "";
+    state.riderPayProofFile = null;
+    render();
+  });
+  document.getElementById("inp-rpay-proof")?.addEventListener("change", (e) => {
+    state.riderPayProofFile = (e.target as HTMLInputElement).files?.[0] || null;
+    const lbl = document.getElementById("rpay-file-lbl");
+    if (lbl && state.riderPayProofFile) lbl.textContent = `✓ ${state.riderPayProofFile.name}`;
+  });
+  document.getElementById("btn-rpay-mark")?.addEventListener("click", async (e) => {
+    const oid = (e.currentTarget as HTMLElement).dataset.oid || "";
+    const utr = (document.getElementById("inp-rpay-utr") as HTMLInputElement | null)?.value?.trim() || "";
+    if (!oid || !utr) {
+      toast("Enter UPI UTR number.");
+      return;
+    }
+    let proofUrl: string | null = null;
+    if (state.riderPayProofFile) {
+      proofUrl = await uploadFoodImage(state.riderPayProofFile, "rider-payouts");
+    }
+    const up = await sb
+      .from("commerce_orders")
+      .update({
+        rider_pay_status: "paid",
+        rider_pay_utr: utr,
+        rider_pay_proof_url: proofUrl,
+        rider_paid_at: new Date().toISOString(),
+        delivery_fee_paid: true,
+      })
+      .eq("id", oid);
+    if (up.error) {
+      toast(up.error.message);
+      return;
+    }
+    state.riderPayProofFile = null;
+    toast("Marked Rider Delivery Fee PAID by Restaurant!");
+    await loadAllData(false);
     render();
   });
   document.querySelectorAll<HTMLElement>("[data-oprep]").forEach((b) => {

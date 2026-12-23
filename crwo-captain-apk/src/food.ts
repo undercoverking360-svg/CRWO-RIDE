@@ -262,7 +262,53 @@ export function renderRiderFoodFloatingWalletHtml(): string {
         </div>
       </div>
 
-      <p class="text-[10px] text-slate-500">3-day deadline rule: unpaid COD deducts automatically from future delivery fees; same-restaurant online orders auto-settle COD too.</p>
+      <!-- Food Order Delivery Fee Payout History (Restaurant → Rider) -->
+      <div class="rounded-2xl border border-amber-500/35 bg-slate-950 p-3 space-y-2">
+        <p class="text-[10px] font-black uppercase tracking-wider text-amber-300">🍔 Food Delivery Payouts (${riderFoodState.history.length})</p>
+        <div class="max-h-56 overflow-y-auto space-y-2 text-[11px]">
+          ${
+            riderFoodState.history.length === 0
+              ? `<p class="py-3 text-center text-slate-500">No delivered food orders yet.</p>`
+              : riderFoodState.history
+                  .map((o) => {
+                    const mName = riderFoodState.merchantNames[o.merchant_id] || "Restaurant";
+                    const mPhone = riderFoodState.merchantPhones[o.merchant_id] || "";
+                    const oCode = foodOrderCode(o, mPhone);
+                    const totalKm = (Number(o.distance_km || 0) + Number(o.pickup_distance_km || 0)).toFixed(1);
+                    const dFee = Number(o.delivery_fee || 0) + Number(o.pickup_fee || 0);
+                    const isPaid = o.rider_pay_status === "paid";
+                    const isConf = Boolean(o.rider_pay_confirmed);
+                    return `
+                      <div class="rounded-2xl border ${isPaid ? "border-emerald-500/40" : "border-amber-500/35"} bg-slate-900 p-2.5 space-y-1.5">
+                        <div class="flex items-center justify-between gap-2">
+                          <span class="font-mono font-black text-amber-300">${esc(oCode)}</span>
+                          <span class="rounded-full px-2 py-0.5 text-[9px] font-black ${isConf ? "bg-emerald-500 text-slate-950" : isPaid ? "bg-emerald-500/20 text-emerald-300" : "bg-amber-500/20 text-amber-300"}">${isConf ? "CONFIRMED ✓" : isPaid ? "PAID BY REST" : "PENDING BY REST"}</span>
+                        </div>
+                        <div class="flex items-center justify-between gap-2">
+                          <span class="truncate font-bold text-white">${esc(mName)}</span>
+                          ${mPhone ? `<a href="tel:${esc(mPhone)}" class="shrink-0 rounded-lg bg-sky-500/20 px-2 py-0.5 text-[10px] font-bold text-sky-300">📞 ${esc(mPhone)}</a>` : ""}
+                        </div>
+                        <div class="flex items-center justify-between text-slate-300">
+                          <span>Distance: <b class="text-white">${totalKm} km</b></span>
+                          <span class="font-mono font-black text-emerald-400">Fee: ₹${dFee}</span>
+                        </div>
+                        ${
+                          isPaid
+                            ? `<div class="rounded-xl bg-slate-950 p-2 space-y-1.5">
+                                <p class="text-[10px] text-emerald-300">UTR: <b class="text-white">${esc(o.rider_pay_utr || "-")}</b></p>
+                                ${o.rider_pay_proof_url ? `<a href="${esc(o.rider_pay_proof_url)}" target="_blank" class="block rounded-lg border border-sky-500/40 py-1 text-center text-[10px] font-bold text-sky-300">View UPI Payment Image</a>` : ""}
+                                ${!isConf ? `<button type="button" data-rf-confirm="${esc(o.id)}" class="w-full rounded-lg bg-emerald-500 py-1.5 text-[10px] font-black text-slate-950">✓ Confirm Payment Received</button>` : ""}
+                              </div>`
+                            : ""
+                        }
+                      </div>`;
+                  })
+                  .join("")
+          }
+        </div>
+      </div>
+
+      <p class="text-[10px] text-slate-500">Delivery fees are settled directly by the restaurant based on distance.</p>
     </div>`;
 }
 
@@ -450,6 +496,16 @@ export function bindRiderFoodEvents(
   });
   document.getElementById("rf-dep-ref")?.addEventListener("click", () => {
     void refreshRiderFood(sb, profile).then(render);
+  });
+  document.querySelectorAll<HTMLElement>("[data-rf-confirm]").forEach((b) => {
+    b.onclick = async () => {
+      const oid = b.dataset.rfConfirm || "";
+      if (!oid) return;
+      await sb.from("commerce_orders").update({ rider_pay_confirmed: true }).eq("id", oid);
+      toast("Payment received confirmed!");
+      await refreshRiderFood(sb, profile);
+      render();
+    };
   });
   document.getElementById("rf-dep-pay")?.addEventListener("click", async () => {
     const amt = Number(riderFoodState.depositAmount || 0);
