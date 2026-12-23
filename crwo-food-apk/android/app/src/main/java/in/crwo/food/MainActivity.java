@@ -31,21 +31,29 @@ public class MainActivity extends BridgeActivity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
 
-        // Allow incoming food orders to wake screen and appear over lock screen
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
-            setShowWhenLocked(true);
-            setTurnScreenOn(true);
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
+                setShowWhenLocked(true);
+                setTurnScreenOn(true);
+            }
+        } catch (Throwable ignored) {
         }
 
-        ensureSirenChannel();
+        try {
+            ensureSirenChannel();
+        } catch (Throwable ignored) {
+        }
 
         // Prompt once for "Display over other apps" (Overlay) permission for auto-on incoming order popup
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && !Settings.canDrawOverlays(this)) {
-            SharedPreferences prefs = getSharedPreferences("crwo_food_prefs", MODE_PRIVATE);
-            if (!prefs.getBoolean("asked_overlay_once", false)) {
-                prefs.edit().putBoolean("asked_overlay_once", true).apply();
-                openOverlaySettings();
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && !Settings.canDrawOverlays(this)) {
+                SharedPreferences prefs = getSharedPreferences("crwo_food_prefs", MODE_PRIVATE);
+                if (!prefs.getBoolean("asked_overlay_once", false)) {
+                    prefs.edit().putBoolean("asked_overlay_once", true).apply();
+                    openOverlaySettings();
+                }
             }
+        } catch (Throwable ignored) {
         }
 
         if (this.bridge != null && this.bridge.getWebView() != null) {

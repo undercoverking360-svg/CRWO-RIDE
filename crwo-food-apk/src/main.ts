@@ -15,7 +15,7 @@ import {
   unlockSirenAudio,
 } from "./siren";
 
-const APP_VERSION = "1.0.0";
+const APP_VERSION = "1.0.1";
 const VERSION_MANIFEST_URL = "https://undercoverking360-svg.github.io/CRWO-RIDE/version.json";
 const CONFIG = {
   SUPABASE_URL: "https://fkwncejhcahnqfmvbban.supabase.co",
