@@ -14,8 +14,14 @@ import {
   stopOrderSiren,
   unlockSirenAudio,
 } from "./siren";
+import {
+  bindBillingTabEvents,
+  loadCaptainPaymentHistory,
+  renderBillingTabHtml,
+  startBillingRealtimeSync,
+} from "./billingTabs";
 
-const APP_VERSION = "1.0.1";
+const APP_VERSION = "1.0.2";
 const VERSION_MANIFEST_URL = "https://undercoverking360-svg.github.io/CRWO-RIDE/version.json";
 const CONFIG = {
   SUPABASE_URL: "https://fkwncejhcahnqfmvbban.supabase.co",
@@ -27,9 +33,10 @@ const sb = createClient(CONFIG.SUPABASE_URL, CONFIG.SUPABASE_KEY, {
 });
 
 const isNative = Capacitor.isNativePlatform();
-type TabId = "orders" | "menu" | "wallet" | "history" | "shop";
+type TabId = "orders" | "menu" | "wallet" | "history" | "shop" | "support" | "payments";
 
 const state = {
+  theme: (localStorage.getItem("crwo_food_theme") === "light" ? "light" : "dark") as "dark" | "light",
   authLoaded: false,
   authMode: "signin" as "signin" | "signup",
   authBusy: false,
@@ -52,6 +59,26 @@ const state = {
 
 let ordersChannel: RealtimeChannel | null = null;
 let fallbackTimer: number | null = null;
+
+function applyTheme() {
+  const root = document.documentElement;
+  if (state.theme === "light") {
+    root.classList.remove("dark");
+    root.classList.add("light");
+    document.body.classList.remove("bg-slate-950", "text-slate-100");
+    document.body.classList.add("bg-slate-50", "text-slate-900");
+  } else {
+    root.classList.remove("light");
+    root.classList.add("dark");
+    document.body.classList.remove("bg-slate-50", "text-slate-900");
+    document.body.classList.add("bg-slate-950", "text-slate-100");
+  }
+  localStorage.setItem("crwo_food_theme", state.theme);
+  if (isNative) {
+    StatusBar.setBackgroundColor({ color: state.theme === "light" ? "#ffffff" : "#020617" }).catch(() => {});
+    StatusBar.setStyle({ style: state.theme === "light" ? Style.Light : Style.Dark }).catch(() => {});
+  }
+}
 
 function esc(s: unknown): string {
   return String(s ?? "").replace(/[&<>"']/g, (c) =>
@@ -604,28 +631,31 @@ function render() {
       ? renderWalletTab()
       : state.tab === "history"
       ? renderHistoryTab()
+      : state.tab === "support" || state.tab === "payments"
+      ? renderBillingTabHtml(state.tab, state.profile, state.orders)
       : renderShopTab();
 
   app.innerHTML = `
-    <div class="min-h-screen bg-slate-950 pb-24">
-      <header class="sticky top-0 z-30 border-b border-slate-800/80 bg-slate-950/95 px-3 py-2.5 backdrop-blur-md">
+    <div class="min-h-screen ${state.theme === "light" ? "bg-slate-50 text-slate-900" : "bg-slate-950 text-slate-100"} pb-24">
+      <header class="safe-top sticky top-0 z-30 border-b ${state.theme === "light" ? "border-slate-200 bg-white/95" : "border-slate-800/80 bg-slate-950/95"} px-3 py-2.5 backdrop-blur-md">
         <div class="mx-auto flex max-w-xl items-center justify-between gap-2">
-          <div class="flex min-w-0 items-center gap-2.5">
-            <img src="/crwo-food-logo.png" class="h-9 w-9 shrink-0 rounded-xl border border-amber-400/40"/>
+          <div class="flex min-w-0 items-center gap-2">
+            <img src="/crwo-food-logo.png" class="h-9 w-9 shrink-0 rounded-xl border border-amber-400/40 object-cover"/>
             <div class="min-w-0">
-              <p class="truncate text-sm font-black text-white">${esc(m.shop_name)}</p>
-              <p class="truncate text-[10px] font-bold text-amber-300">${esc(m.city_village || "CRWO Food")}</p>
+              <p class="truncate text-xs font-black ${state.theme === "light" ? "text-slate-900" : "text-white"}">CRWO <span class="text-amber-400">Food</span></p>
+              <p class="truncate text-[10px] font-bold text-emerald-400">${esc(m.shop_name)} · ${esc(m.city_village || "")}</p>
             </div>
           </div>
-          <div class="flex shrink-0 items-center gap-2">
-            <button id="btn-online-tog" type="button" class="rounded-full px-3.5 py-1.5 text-[11px] font-black shadow ${m.is_online ? "bg-emerald-500 text-slate-950" : "border border-slate-700 bg-slate-900 text-slate-300"}">${m.is_online ? "● ONLINE" : "○ OFFLINE"}</button>
-            <button id="btn-logout" type="button" class="rounded-xl border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-[11px] font-bold text-slate-300">↪</button>
+          <div class="flex shrink-0 items-center gap-1.5">
+            <button id="btn-online-tog" type="button" class="rounded-full px-3 py-1.5 text-[10px] font-black shadow ${m.is_online ? "bg-emerald-500 text-slate-950" : "border border-slate-700 bg-slate-900 text-slate-300"}">${m.is_online ? "● ONLINE" : "○ OFFLINE"}</button>
+            <button id="btn-theme-tog" type="button" title="Toggle Theme" class="rounded-xl border ${state.theme === "light" ? "border-slate-300 bg-slate-100 text-slate-800" : "border-slate-700 bg-slate-900 text-amber-300"} px-2 py-1.5 text-xs">${state.theme === "light" ? "🌙" : "☀️"}</button>
+            <button id="btn-logout" type="button" title="Logout" class="rounded-xl border ${state.theme === "light" ? "border-slate-300 bg-slate-100 text-slate-700" : "border-slate-700 bg-slate-900 text-slate-300"} px-2 py-1.5 text-xs font-bold">↪</button>
           </div>
         </div>
       </header>
       <main class="mx-auto max-w-xl px-3 py-4">${body}</main>
-      <nav class="fixed bottom-0 inset-x-0 z-30 border-t border-slate-800 bg-slate-950/95 backdrop-blur-md">
-        <div class="mx-auto grid max-w-xl grid-cols-5 text-[10px] font-bold">
+      <nav class="safe-bottom fixed bottom-0 inset-x-0 z-30 border-t ${state.theme === "light" ? "border-slate-200 bg-white/95" : "border-slate-800 bg-slate-950/95"} backdrop-blur-md">
+        <div class="mx-auto grid max-w-xl grid-cols-7 text-[9px] font-bold">
           ${(
             [
               ["orders", "🔔", "Orders"],
@@ -633,11 +663,13 @@ function render() {
               ["wallet", "💰", "Wallet"],
               ["history", "🕒", "History"],
               ["shop", "🏪", "Shop"],
+              ["support", "🛡️", "Support"],
+              ["payments", "💳", "Payments"],
             ] as const
           )
             .map(
               ([id, icon, lbl]) =>
-                `<button type="button" data-tab="${id}" class="flex flex-col items-center gap-0.5 py-2.5 ${state.tab === id ? "text-amber-400" : "text-slate-400"}"><span class="text-base">${icon}</span><span>${lbl}</span></button>`
+                `<button type="button" data-tab="${id}" class="flex flex-col items-center justify-center gap-0.5 py-2 ${state.tab === id ? "text-amber-400" : "text-slate-400"}"><span class="text-sm">${icon}</span><span class="truncate">${lbl}</span></button>`
             )
             .join("")}
         </div>
@@ -742,9 +774,30 @@ function bindMainEvents() {
     b.onclick = () => {
       unlockSirenAudio();
       state.tab = (b.dataset.tab as TabId) || "orders";
+      if ((state.tab === "support" || state.tab === "payments") && state.profile?.id) {
+        void loadCaptainPaymentHistory(sb, state.profile.id).then(render);
+      }
       render();
     };
   });
+  document.getElementById("btn-theme-tog")?.addEventListener("click", () => {
+    state.theme = state.theme === "dark" ? "light" : "dark";
+    applyTheme();
+    render();
+  });
+  if ((state.tab === "support" || state.tab === "payments") && state.profile) {
+    bindBillingTabEvents(
+      sb,
+      state.profile,
+      async () => {
+        const pr = await sb.from("profiles").select("*").eq("id", state.profile.id).maybeSingle();
+        if (pr.data) state.profile = pr.data;
+        await loadCaptainPaymentHistory(sb, state.profile.id);
+      },
+      toast,
+      render
+    );
+  }
   document.getElementById("btn-logout")?.addEventListener("click", async () => {
     stopOrderSiren();
     await sb.auth.signOut();
@@ -939,6 +992,7 @@ async function checkAppUpdate() {
 
 async function boot() {
   notifyUpdaterReady();
+  applyTheme();
   startNetworkGuard({
     probeUrl: `${CONFIG.SUPABASE_URL}/auth/v1/health`,
     accentClass: "amber",
@@ -949,9 +1003,10 @@ async function boot() {
   });
   if (isNative) {
     try {
-      await StatusBar.setStyle({ style: Style.Dark });
-      await StatusBar.setBackgroundColor({ color: "#020617" });
-      await LocalNotifications.requestPermissions();
+      await StatusBar.setOverlaysWebView({ overlay: false }).catch(() => {});
+      await StatusBar.setStyle({ style: state.theme === "light" ? Style.Light : Style.Dark }).catch(() => {});
+      await StatusBar.setBackgroundColor({ color: state.theme === "light" ? "#ffffff" : "#020617" }).catch(() => {});
+      await LocalNotifications.requestPermissions().catch(() => {});
     } catch {}
     CapApp.addListener("appStateChange", ({ isActive }) => {
       if (isActive) {
@@ -967,6 +1022,17 @@ async function boot() {
       const pr = await sb.from("profiles").select("*").eq("id", s.data.session.user.id).maybeSingle();
       state.profile = pr.data || { id: s.data.session.user.id, email: s.data.session.user.email };
       await loadAllData(false);
+      await loadCaptainPaymentHistory(sb, state.profile.id);
+      startBillingRealtimeSync(
+        sb,
+        state.profile.id,
+        async () => {
+          const pr2 = await sb.from("profiles").select("*").eq("id", state.profile.id).maybeSingle();
+          if (pr2.data) state.profile = pr2.data;
+          await loadCaptainPaymentHistory(sb, state.profile.id);
+        },
+        render
+      );
       subscribeMerchantOrders();
     }
   } catch {}
