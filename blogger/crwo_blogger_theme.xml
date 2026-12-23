@@ -379,6 +379,21 @@
     adminKyc: [],
     adminRides: [],
     adminPayments: [],
+    foodAdmMerchants: [],
+    foodAdmLedger: [],
+    foodAdmAutoscan: [],
+    foodAdmSettings: { floating_cash_limit: 500, pickup_per_km: 5, drop_per_km: 10, cod_deadline_days: 3 },
+    foodScanQuery: "",
+    foodScanFilter: "all",
+    foodRestDropId: "all",
+    foodRestSearch: "",
+    foodRestPendingOnly: true,
+    foodRiderDropId: "all",
+    foodRiderSearch: "",
+    foodClearMercId: "",
+    foodClearRiderId: "",
+    foodClearAmt: "",
+    foodClearUtr: "",
     tickerSetting: null,
     tickerEditLang: "all",
     gpsTimer: null,
@@ -1459,6 +1474,350 @@
   }
 
   // ===================== ADMIN PAGE (#/admin) — Login Only =====================
+
+  // ===================== FOOD ADMIN CONTROL PANEL (AUTOSCAN + COD/RIDER RECORDS) =====================
+  function faFmtDT(iso) {
+    if (!iso) return "—";
+    try {
+      return new Date(iso).toLocaleString("en-IN", { day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
+    } catch (e) { return "—"; }
+  }
+  function faSettledLbl(v) {
+    if (v === "company") return "Company (Floating Cash)";
+    if (v === "customer") return "By Customer";
+    if (v === "rider_hand_cash") return "By Rider (In-Hand Cash)";
+    return "Unpaid";
+  }
+  async function loadFoodAdminData() {
+    try {
+      var res = await Promise.all([
+        sb.from("merchants").select("*").order("shop_name", { ascending: true }),
+        sb.from("food_floating_cash_ledger").select("*").order("created_at", { ascending: false }).limit(500),
+        sb.from("food_settings").select("*").eq("id", "default").maybeSingle(),
+        sb.rpc("admin_get_food_cod_autoscan", { p_merchant_id: null, p_rider_id: null })
+      ]);
+      if (res[0] && res[0].data) state.foodAdmMerchants = res[0].data;
+      if (res[1] && res[1].data) state.foodAdmLedger = res[1].data;
+      if (res[2] && res[2].data) state.foodAdmSettings = res[2].data;
+      if (res[3] && !res[3].error && Array.isArray(res[3].data)) state.foodAdmAutoscan = res[3].data;
+    } catch (e) {}
+  }
+  function foodAdminSectionHtml() {
+    var merchants = state.foodAdmMerchants || [];
+    var ledger = state.foodAdmLedger || [];
+    var autoscan = state.foodAdmAutoscan || [];
+    var riders = state.adminOwners || [];
+    var s = state.foodAdmSettings || { floating_cash_limit: 500, pickup_per_km: 5, drop_per_km: 10, cod_deadline_days: 3 };
+
+    var mMap = {}; merchants.forEach(function (m) { mMap[m.id] = m; });
+    var rMap = {}; riders.forEach(function (r) { rMap[r.id] = r; });
+
+    var netByMerc = {}; var netByRider = {};
+    ledger.forEach(function (row) {
+      var d = row.entry_type === "cod_collected" ? Number(row.amount || 0) : -Number(row.amount || 0);
+      netByMerc[row.merchant_id] = (netByMerc[row.merchant_id] || 0) + d;
+      if (row.rider_id) netByRider[row.rider_id] = (netByRider[row.rider_id] || 0) + d;
+    });
+
+    var totalOut = 0, unpaidCnt = 0, ov3 = 0, ov6 = 0, paidCnt = 0;
+    autoscan.forEach(function (r) {
+      var rem = Number(r.remaining_due || 0);
+      totalOut += rem;
+      var isU = r.payment_status === "unpaid" && rem > 0;
+      if (isU) { unpaidCnt++; if (Number(r.passed_days || 0) >= 3) ov3++; if (Number(r.passed_days || 0) >= 6) ov6++; }
+      if (r.payment_status === "paid") paidCnt++;
+    });
+
+    var sq = (state.foodScanQuery || "").trim().toLowerCase();
+    var sf = state.foodScanFilter || "all";
+    var fScan = autoscan.filter(function (r) {
+      var rem = Number(r.remaining_due || 0);
+      var isU = r.payment_status === "unpaid" && rem > 0;
+      if (sf === "unpaid" && !isU) return false;
+      if (sf === "paid" && r.payment_status !== "paid") return false;
+      if (sf === "overdue3" && !(isU && Number(r.passed_days || 0) >= 3)) return false;
+      if (sf === "overdue6" && !(isU && Number(r.passed_days || 0) >= 6)) return false;
+      if (!sq) return true;
+      return ((r.order_code || "") + " " + (r.order_id || "") + " " + (r.rider_name || "") + " " + (r.rider_phone || "") + " " + (r.merchant_name || "") + " " + (r.merchant_phone || "") + " " + (r.utr_no || "")).toLowerCase().indexOf(sq) > -1;
+    });
+
+    var rsq = (state.foodRestSearch || "").trim().toLowerCase();
+    var matchMercs = !rsq ? merchants : merchants.filter(function (m) {
+      return ((m.shop_name || "") + " " + (m.phone || "") + " " + (m.owner_name || "")).toLowerCase().indexOf(rsq) > -1;
+    });
+    var restRows = autoscan.filter(function (r) {
+      if (state.foodRestDropId !== "all" && r.merchant_id !== state.foodRestDropId) return false;
+      if (state.foodRestPendingOnly && !(r.payment_status === "unpaid" && Number(r.remaining_due || 0) > 0)) return false;
+      if (!rsq) return true;
+      return ((r.merchant_name || "") + " " + (r.merchant_phone || "") + " " + (r.order_code || "") + " " + (r.rider_name || "")).toLowerCase().indexOf(rsq) > -1;
+    });
+
+    var rdsq = (state.foodRiderSearch || "").trim().toLowerCase();
+    var matchRiders = !rdsq ? riders : riders.filter(function (r) {
+      return ((r.full_name || "") + " " + (r.phone || "")).toLowerCase().indexOf(rdsq) > -1;
+    });
+    var rdrLedgerRows = ledger.filter(function (row) {
+      if (state.foodRiderDropId !== "all" && row.rider_id !== state.foodRiderDropId) return false;
+      if (!rdsq) return true;
+      var rd = row.rider_id ? rMap[row.rider_id] : null;
+      var mc = mMap[row.merchant_id];
+      return (((rd && rd.full_name) || "") + " " + ((rd && rd.phone) || "") + " " + ((mc && mc.shop_name) || "") + " " + (row.utr_no || "") + " " + (row.note || "")).toLowerCase().indexOf(rdsq) > -1;
+    });
+    var selRdr = state.foodRiderDropId !== "all" ? rMap[state.foodRiderDropId] : null;
+
+    var scanFilterBtns = [["all", "All"], ["unpaid", "Not Paid (Red)"], ["paid", "Paid"], ["overdue3", "3+ Days"], ["overdue6", "6+ Days"]].map(function (p) {
+      return '<button type="button" data-fasf="' + p[0] + '" class="rounded-xl px-3 py-2 text-[10px] font-black ' + (sf === p[0] ? 'bg-sky-400 text-slate-950' : 'border border-slate-700 bg-slate-900 text-slate-300') + '">' + p[1] + '</button>';
+    }).join("");
+
+    var scanRowsHtml = fScan.length === 0
+      ? '<tr><td colspan="10" class="px-4 py-8 text-center text-slate-500">No matching COD food orders found.</td></tr>'
+      : fScan.map(function (r, idx) {
+          var rem = Number(r.remaining_due || 0);
+          var isU = r.payment_status === "unpaid" && rem > 0;
+          var isP = r.payment_status === "paid";
+          var isDir = r.settled_via === "customer" || r.settled_via === "rider_hand_cash";
+          var pDays = Number(r.passed_days || 0);
+          var dCls = !isU ? "bg-emerald-500/15 text-emerald-300" : pDays >= 6 ? "bg-red-600 text-white" : pDays >= 3 ? "bg-amber-500/25 text-amber-300" : "bg-slate-800 text-slate-300";
+          var blkCod = Boolean(r.rider_food_cod_blocked);
+          var blkId = Boolean(r.rider_food_id_blocked);
+          return '<tr class="' + (isU && pDays >= 6 ? 'bg-red-950/20' : '') + '">' +
+            '<td class="px-3 py-2.5 font-mono text-slate-400">' + (idx + 1) + '</td>' +
+            '<td class="px-3 py-2.5 font-mono font-black text-amber-300 whitespace-nowrap">' + esc(r.order_code || String(r.order_id).slice(0, 8)) + '</td>' +
+            '<td class="px-3 py-2.5 whitespace-nowrap text-[11px] text-slate-300">' + esc(faFmtDT(r.cod_collected_at)) + '</td>' +
+            '<td class="px-3 py-2.5"><p class="font-bold text-white whitespace-nowrap">' + esc(r.rider_name) + '</p><p class="text-[10px] text-slate-400">' + esc(r.rider_phone || "—") + '</p>' +
+              (blkCod ? '<span class="mt-0.5 mr-1 inline-block rounded bg-amber-500/20 px-1.5 py-0.5 text-[9px] font-black text-amber-300">COD BLOCKED</span>' : '') +
+              (blkId ? '<span class="mt-0.5 inline-block rounded bg-red-600 px-1.5 py-0.5 text-[9px] font-black text-white">FOOD ID BLOCKED</span>' : '') +
+            '</td>' +
+            '<td class="px-3 py-2.5"><p class="font-bold text-white whitespace-nowrap">' + esc(r.merchant_name) + '</p><p class="text-[10px] text-slate-400">' + esc(r.merchant_phone || "—") + '</p></td>' +
+            '<td class="px-3 py-2.5 whitespace-nowrap"><p class="font-mono font-black text-white">₹' + Number(r.cod_net_amount || 0).toFixed(0) + '</p><p class="text-[10px] text-slate-400">Bill ₹' + Number(r.total_amount || 0).toFixed(0) + ' • Fee ₹' + Number(r.delivery_fee || 0).toFixed(0) + '</p>' +
+              (isU && Number(r.company_allocated_amount || 0) > 0 ? '<p class="text-[10px] font-bold text-amber-300">Rem Due: ₹' + rem.toFixed(0) + ' (₹' + Number(r.company_allocated_amount).toFixed(0) + ' paid)</p>' : '') +
+            '</td>' +
+            '<td class="px-3 py-2.5 whitespace-nowrap"><span class="rounded-full px-2.5 py-1 font-mono text-[10px] font-black ' + dCls + '">' + pDays + 'd</span></td>' +
+            '<td class="px-3 py-2.5">' +
+              (isP
+                ? '<span class="inline-block rounded-full bg-emerald-500/20 px-2.5 py-1 text-[10px] font-black text-emerald-300">' + (isDir ? 'PAID TO RESTAURANT' : 'PAID BY FLOATING CASH') + '</span><p class="mt-0.5 text-[10px] text-slate-400">' + esc(faSettledLbl(r.settled_via)) + (r.utr_no ? ' • ' + esc(r.utr_no) : '') + '</p>'
+                : isU
+                ? '<span class="inline-block rounded-full bg-red-600/90 px-2.5 py-1 text-[10px] font-black text-white">NOT PAID BY FLOATING CASH</span>'
+                : '<span class="rounded-full bg-sky-500/20 px-2.5 py-1 text-[10px] font-bold text-sky-300">IN PROGRESS</span>') +
+            '</td>' +
+            '<td class="px-3 py-2.5 whitespace-nowrap text-[11px]">' + (r.payment_date ? '<span class="text-slate-300">' + esc(faFmtDT(r.payment_date)) + '</span>' : '<span class="font-bold text-red-400">Pending</span>') + '</td>' +
+            '<td class="px-3 py-2.5"><div class="flex flex-wrap gap-1.5">' +
+              (isU ? '<button type="button" data-faclr="' + esc(r.order_id) + '" data-faclrcode="' + esc(r.order_code || "") + '" data-faclramt="' + rem.toFixed(0) + '" class="rounded-lg bg-emerald-500 px-2.5 py-1 text-[10px] font-black text-slate-950">Clear Paid</button>' : '') +
+              (r.rider_id && (pDays >= 3 || blkCod) ? '<button type="button" data-fablk="' + esc(r.rider_id) + '" data-facod="' + (blkCod ? '0' : '1') + '" data-faid="' + (blkId ? '1' : '0') + '" class="rounded-lg px-2.5 py-1 text-[10px] font-black ' + (blkCod ? 'border border-emerald-500/40 bg-emerald-500/15 text-emerald-300' : 'bg-amber-400 text-slate-950') + '">' + (blkCod ? 'Unblock COD' : 'Block COD (3d+)') + '</button>' : '') +
+              (r.rider_id && (pDays >= 6 || blkId) ? '<button type="button" data-fablk="' + esc(r.rider_id) + '" data-facod="' + (blkCod ? '1' : '0') + '" data-faid="' + (blkId ? '0' : '1') + '" class="rounded-lg px-2.5 py-1 text-[10px] font-black ' + (blkId ? 'border border-emerald-500/40 bg-emerald-500/15 text-emerald-300' : 'bg-red-600 text-white') + '">' + (blkId ? 'Unblock Food ID' : 'Block Food ID (6d+)') + '</button>' : '') +
+            '</div></td>' +
+          '</tr>';
+        }).join("");
+
+    var restRowsHtml = restRows.length === 0
+      ? '<tr><td colspan="9" class="px-4 py-6 text-center text-slate-500">No matching restaurant COD records.</td></tr>'
+      : restRows.map(function (r, idx) {
+          var isP = r.payment_status === "paid";
+          return '<tr>' +
+            '<td class="px-3 py-2 font-mono text-slate-400">' + (idx + 1) + '</td>' +
+            '<td class="px-3 py-2 whitespace-nowrap text-[11px] text-slate-300">' + esc(faFmtDT(r.cod_collected_at)) + '</td>' +
+            '<td class="px-3 py-2 font-mono font-bold text-amber-300">' + esc(r.order_code || String(r.order_id).slice(0, 8)) + '</td>' +
+            '<td class="px-3 py-2"><p class="font-bold text-white">' + esc(r.merchant_name) + '</p><p class="text-[10px] text-slate-400">' + esc(r.merchant_phone) + '</p></td>' +
+            '<td class="px-3 py-2 text-slate-300">' + esc(r.rider_name) + ' (' + esc(r.rider_phone || "—") + ')</td>' +
+            '<td class="px-3 py-2 font-mono font-black text-amber-300">₹' + Number(isP ? r.cod_net_amount : r.remaining_due).toFixed(0) + '</td>' +
+            '<td class="px-3 py-2 font-mono text-slate-300">' + Number(r.passed_days || 0) + 'd</td>' +
+            '<td class="px-3 py-2">' + (isP ? '<span class="rounded-full bg-emerald-500/20 px-2 py-0.5 text-[10px] font-black text-emerald-300">PAID (' + esc(faSettledLbl(r.settled_via)) + ')</span>' : '<span class="rounded-full bg-red-600 px-2 py-0.5 text-[10px] font-black text-white">NOT PAID</span>') + '</td>' +
+            '<td class="px-3 py-2 text-[11px] text-slate-300">' + esc(faFmtDT(r.payment_date)) + '</td>' +
+          '</tr>';
+        }).join("");
+
+    var rdrLedgerHtml = rdrLedgerRows.length === 0
+      ? '<tr><td colspan="8" class="px-4 py-6 text-center text-slate-500">No floating cash entries match.</td></tr>'
+      : rdrLedgerRows.map(function (row, idx) {
+          var rd = row.rider_id ? rMap[row.rider_id] : null;
+          var mc = mMap[row.merchant_id];
+          var isAdd = row.entry_type === "cod_collected";
+          var bTxt = row.entry_type === "cod_collected" ? "COD Collected" : row.entry_type === "merchant_direct_settle" ? "Direct to Restaurant" : row.entry_type === "delivery_auto_settle" ? "Auto Delivery Settle" : row.entry_type === "overdue_delivery_deduct" ? "Overdue Deduct" : "Company Clear / Razorpay";
+          var bCls = isAdd ? "bg-amber-500/15 text-amber-300" : row.entry_type === "merchant_direct_settle" ? "bg-sky-500/15 text-sky-300" : "bg-emerald-500/15 text-emerald-300";
+          return '<tr>' +
+            '<td class="px-3 py-2 font-mono text-slate-400">' + (idx + 1) + '</td>' +
+            '<td class="px-3 py-2 whitespace-nowrap text-[11px] text-slate-300">' + esc(faFmtDT(row.created_at)) + '</td>' +
+            '<td class="px-3 py-2"><p class="font-bold text-white">' + esc((rd && rd.full_name) || "Rider") + '</p><p class="text-[10px] text-slate-400">' + esc((rd && rd.phone) || "—") + '</p></td>' +
+            '<td class="px-3 py-2 font-semibold text-white">' + esc((mc && mc.shop_name) || "Restaurant") + '</td>' +
+            '<td class="px-3 py-2"><span class="rounded-full px-2 py-0.5 text-[10px] font-bold ' + bCls + '">' + bTxt + '</span></td>' +
+            '<td class="px-3 py-2 font-mono font-black ' + (isAdd ? 'text-amber-300' : 'text-emerald-400') + '">' + (isAdd ? '+' : '-') + '₹' + Number(row.amount || 0).toFixed(2) + '</td>' +
+            '<td class="px-3 py-2 font-mono text-[11px] text-slate-300">' + esc(row.utr_no || "—") + '</td>' +
+            '<td class="px-3 py-2 text-[11px] text-slate-400 max-w-[220px] truncate">' + esc(row.note || "—") + '</td>' +
+          '</tr>';
+        }).join("");
+
+    var selRdrCard = !selRdr ? '' : (
+      '<div class="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-700 bg-slate-900 p-3.5 text-xs">' +
+        '<div><p class="font-black text-white">' + esc(selRdr.full_name) + ' • <span class="text-sky-400">' + esc(selRdr.phone || "—") + '</span></p>' +
+        '<p class="font-mono font-bold text-amber-300">Current Floating Cash Balance: ₹' + Math.max(0, netByRider[selRdr.id] || 0).toFixed(2) + '</p></div>' +
+        '<div class="flex flex-wrap gap-2">' +
+          '<button type="button" data-fablk="' + esc(selRdr.id) + '" data-facod="' + (selRdr.food_cod_blocked ? '0' : '1') + '" data-faid="' + (selRdr.food_id_blocked ? '1' : '0') + '" class="rounded-xl px-3 py-1.5 text-[11px] font-black ' + (selRdr.food_cod_blocked ? 'border border-emerald-500/40 bg-emerald-500/15 text-emerald-300' : 'bg-amber-400 text-slate-950') + '">' + (selRdr.food_cod_blocked ? 'Unblock COD' : 'Block COD (3d+)') + '</button>' +
+          '<button type="button" data-fablk="' + esc(selRdr.id) + '" data-facod="' + (selRdr.food_cod_blocked ? '1' : '0') + '" data-faid="' + (selRdr.food_id_blocked ? '0' : '1') + '" class="rounded-xl px-3 py-1.5 text-[11px] font-black ' + (selRdr.food_id_blocked ? 'border border-emerald-500/40 bg-emerald-500/15 text-emerald-300' : 'bg-red-600 text-white') + '">' + (selRdr.food_id_blocked ? 'Unblock Food ID' : 'Block Food ID (6d+)') + '</button>' +
+        '</div>' +
+      '</div>'
+    );
+
+    var mercCardsHtml = merchants.length === 0
+      ? '<p class="rounded-xl border border-slate-800 bg-slate-950/60 p-4 text-xs text-slate-400">No restaurants registered yet.</p>'
+      : '<div class="grid gap-2 sm:grid-cols-2">' + merchants.map(function (m) {
+          return '<div class="flex items-center justify-between gap-3 rounded-2xl border border-slate-800 bg-slate-950/70 p-3 text-xs">' +
+            '<div class="min-w-0"><p class="truncate font-black text-white">' + esc(m.shop_name) + ' <span class="' + (m.is_online ? 'text-emerald-400' : 'text-slate-500') + '">● ' + (m.is_online ? 'ONLINE' : 'OFFLINE') + '</span></p>' +
+            '<p class="truncate text-[11px] text-slate-400">' + esc(m.owner_name) + ' • ' + esc(m.phone) + ' • ' + esc(m.city_village) + '</p>' +
+            '<p class="text-[10px] text-amber-300">UPI: ' + esc(m.upi_id) + ' • COD Due: ₹' + Math.max(0, netByMerc[m.id] || 0).toFixed(0) + '</p></div>' +
+            '<button type="button" data-famerapp="' + esc(m.id) + '" data-facur="' + (m.is_approved ? '1' : '0') + '" class="shrink-0 rounded-xl px-3 py-1.5 text-[11px] font-black ' + (m.is_approved ? 'border border-emerald-500/40 bg-emerald-500/15 text-emerald-300' : 'bg-emerald-500 text-slate-950') + '">' + (m.is_approved ? 'Approved ✓' : 'Approve') + '</button>' +
+          '</div>';
+        }).join("") + '</div>';
+
+    return (
+      '<section class="space-y-5 rounded-3xl border border-amber-500/35 bg-slate-900/85 p-5">' +
+        '<div class="flex flex-wrap items-center justify-between gap-2">' +
+          '<div><h2 class="txt-main text-lg font-black text-white">CRWO Food — Floating Cash Control, Autoscan &amp; COD Verification</h2><p class="txt-sub text-xs text-slate-400">Order ID Autoscan • 3-Day COD Block • 6-Day Food ID Block • Restaurant &amp; Rider COD Records</p></div>' +
+          '<button id="btn-fa-refresh" type="button" class="rounded-xl border border-amber-500/40 bg-amber-500/15 px-3 py-1.5 text-xs font-bold text-amber-300">Refresh Food Data</button>' +
+        '</div>' +
+
+        '<div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">' +
+          '<div class="rounded-2xl border border-amber-500/35 bg-slate-950/80 p-4"><p class="text-[10px] font-bold uppercase text-amber-300">Total Unpaid Floating Cash</p><p class="mt-1 font-mono text-2xl font-black text-white">₹' + totalOut.toFixed(0) + '</p><p class="text-[11px] text-slate-400">' + unpaidCnt + ' unpaid COD orders</p></div>' +
+          '<div class="rounded-2xl border border-orange-500/35 bg-orange-950/20 p-4"><p class="text-[10px] font-bold uppercase text-orange-300">3+ Days Overdue (COD Block)</p><p class="mt-1 font-mono text-2xl font-black text-orange-400">' + ov3 + '</p><p class="text-[11px] text-orange-200/70">Block COD until cleared</p></div>' +
+          '<div class="rounded-2xl border border-red-500/45 bg-red-950/25 p-4"><p class="text-[10px] font-bold uppercase text-red-300">6+ Days Critical (Food ID Block)</p><p class="mt-1 font-mono text-2xl font-black text-red-400">' + ov6 + '</p><p class="text-[11px] text-red-200/70">Block Food ID until cleared</p></div>' +
+          '<div class="rounded-2xl border border-emerald-500/35 bg-emerald-950/20 p-4"><p class="text-[10px] font-bold uppercase text-emerald-300">Paid / Settled COD Orders</p><p class="mt-1 font-mono text-2xl font-black text-emerald-400">' + paidCnt + '</p><p class="text-[11px] text-emerald-200/70">' + merchants.length + ' Restaurants • ' + riders.length + ' Riders</p></div>' +
+        '</div>' +
+
+        '<div class="grid gap-3 rounded-2xl border border-slate-800 bg-slate-950/70 p-4 sm:grid-cols-5 text-xs">' +
+          '<label class="text-slate-300"><span class="mb-1 block text-[10px] font-bold uppercase text-amber-300">Floating Limit (₹)</span><input id="fa-set-lim" type="number" value="' + esc(s.floating_cash_limit) + '" class="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-white"/></label>' +
+          '<label class="text-slate-300"><span class="mb-1 block text-[10px] font-bold uppercase text-slate-400">Pickup ₹/km</span><input id="fa-set-pk" type="number" value="' + esc(s.pickup_per_km) + '" class="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-white"/></label>' +
+          '<label class="text-slate-300"><span class="mb-1 block text-[10px] font-bold uppercase text-slate-400">Drop ₹/km</span><input id="fa-set-dr" type="number" value="' + esc(s.drop_per_km) + '" class="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-white"/></label>' +
+          '<label class="text-slate-300"><span class="mb-1 block text-[10px] font-bold uppercase text-red-300">COD Days</span><input id="fa-set-dy" type="number" value="' + esc(s.cod_deadline_days) + '" class="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-white"/></label>' +
+          '<div class="flex items-end"><button id="btn-fa-saveset" type="button" class="w-full rounded-xl bg-amber-400 py-2 text-xs font-black text-slate-950">Save Food Rules</button></div>' +
+        '</div>' +
+
+        '<div class="space-y-3 rounded-2xl border-2 border-sky-500/40 bg-slate-950/80 p-4">' +
+          '<div><h3 class="text-sm font-black uppercase tracking-wider text-sky-300">Auto-Scan by Order ID — COD Floating Cash Tracker (' + fScan.length + ')</h3><p class="text-[11px] text-slate-400">Same-row Order ID status: RED = Not Paid by Floating Cash • GREEN = Paid by Floating Cash / Direct to Restaurant • 3+ Days COD Block • 6+ Days Food ID Block</p></div>' +
+          '<div class="flex flex-wrap items-center gap-2"><input id="fa-scan-q" value="' + esc(state.foodScanQuery) + '" placeholder="Auto-scan Order ID (e.g. CF0957002), rider name/phone, restaurant name/phone..." class="min-w-[240px] flex-1 rounded-xl border border-sky-500/40 bg-slate-900 px-3.5 py-2 text-xs text-white"/><div class="flex flex-wrap gap-1.5">' + scanFilterBtns + '</div></div>' +
+          '<div class="overflow-x-auto rounded-2xl border border-slate-800 bg-slate-900/60"><table class="w-full min-w-[1120px] text-left text-xs"><thead class="border-b border-slate-800 bg-slate-950 text-[10px] font-black uppercase text-slate-400"><tr><th class="px-3 py-2.5">Sl</th><th class="px-3 py-2.5">Order ID</th><th class="px-3 py-2.5">Cash Collected Time</th><th class="px-3 py-2.5">Rider Name</th><th class="px-3 py-2.5">Restaurant Name</th><th class="px-3 py-2.5">Amount (Net COD)</th><th class="px-3 py-2.5">Passed Days</th><th class="px-3 py-2.5">Status of Payment</th><th class="px-3 py-2.5">Payment Date</th><th class="px-3 py-2.5">Overdue Controls</th></tr></thead><tbody class="divide-y divide-slate-800/70">' + scanRowsHtml + '</tbody></table></div>' +
+        '</div>' +
+
+        '<div class="space-y-3 rounded-2xl border border-amber-500/40 bg-slate-950/75 p-4">' +
+          '<div class="flex flex-wrap items-center justify-between gap-2"><h3 class="text-sm font-black uppercase tracking-wider text-amber-300">Restaurant COD Floating Cash (' + restRows.length + ')</h3><label class="flex items-center gap-2 text-xs font-bold text-slate-300"><input id="fa-rest-pend" type="checkbox"' + (state.foodRestPendingOnly ? ' checked="checked"' : '') + ' class="accent-amber-400"/><span>Pending COD Only</span></label></div>' +
+          '<div class="grid gap-2 sm:grid-cols-2">' +
+            '<select id="fa-rest-drop" class="rounded-xl border border-amber-500/40 bg-slate-900 px-3 py-2.5 text-xs font-bold text-white"><option value="all">All Registered Restaurants (' + merchants.length + ')</option>' + matchMercs.map(function (m) { return '<option value="' + esc(m.id) + '"' + (state.foodRestDropId === m.id ? ' selected="selected"' : '') + '>' + esc(m.shop_name) + ' • ' + esc(m.phone) + ' (Due ₹' + Math.max(0, netByMerc[m.id] || 0).toFixed(0) + ')</option>'; }).join("") + '</select>' +
+            '<input id="fa-rest-q" value="' + esc(state.foodRestSearch) + '" placeholder="Search restaurant by name or mobile number..." class="rounded-xl border border-slate-700 bg-slate-900 px-3.5 py-2.5 text-xs text-white"/>' +
+          '</div>' +
+          '<div class="overflow-x-auto rounded-2xl border border-slate-800 bg-slate-900/60"><table class="w-full min-w-[780px] text-left text-xs"><thead class="border-b border-slate-800 bg-slate-950 text-[10px] font-black uppercase text-slate-400"><tr><th class="px-3 py-2.5">Sl</th><th class="px-3 py-2.5">Timestamp</th><th class="px-3 py-2.5">Order ID</th><th class="px-3 py-2.5">Restaurant</th><th class="px-3 py-2.5">Rider</th><th class="px-3 py-2.5">Pending / Net COD</th><th class="px-3 py-2.5">Days</th><th class="px-3 py-2.5">Status</th><th class="px-3 py-2.5">Payment Date</th></tr></thead><tbody class="divide-y divide-slate-800/70">' + restRowsHtml + '</tbody></table></div>' +
+        '</div>' +
+
+        '<div class="space-y-3 rounded-2xl border border-emerald-500/35 bg-slate-950/75 p-4">' +
+          '<h3 class="text-sm font-black uppercase tracking-wider text-emerald-300">Rider Food Floating Cash Record (' + rdrLedgerRows.length + ')</h3>' +
+          '<div class="grid gap-2 sm:grid-cols-2">' +
+            '<select id="fa-rdr-drop" class="rounded-xl border border-emerald-500/40 bg-slate-900 px-3 py-2.5 text-xs font-bold text-white"><option value="all">All Registered Riders (' + riders.length + ')</option>' + matchRiders.map(function (r) { return '<option value="' + esc(r.id) + '"' + (state.foodRiderDropId === r.id ? ' selected="selected"' : '') + '>' + esc(r.full_name) + ' • ' + esc(r.phone || "—") + ' (Floating ₹' + Math.max(0, netByRider[r.id] || 0).toFixed(0) + ')</option>'; }).join("") + '</select>' +
+            '<input id="fa-rdr-q" value="' + esc(state.foodRiderSearch) + '" placeholder="Search rider by name, mobile number, restaurant, or UTR..." class="rounded-xl border border-slate-700 bg-slate-900 px-3.5 py-2.5 text-xs text-white"/>' +
+          '</div>' +
+          selRdrCard +
+          '<div class="overflow-x-auto rounded-2xl border border-slate-800 bg-slate-900/60"><table class="w-full min-w-[780px] text-left text-xs"><thead class="border-b border-slate-800 bg-slate-950 text-[10px] font-black uppercase text-slate-400"><tr><th class="px-3 py-2.5">Sl</th><th class="px-3 py-2.5">Timestamp</th><th class="px-3 py-2.5">Rider</th><th class="px-3 py-2.5">Restaurant</th><th class="px-3 py-2.5">Entry Type</th><th class="px-3 py-2.5">Amount</th><th class="px-3 py-2.5">UTR / Ref</th><th class="px-3 py-2.5">Note</th></tr></thead><tbody class="divide-y divide-slate-800/70">' + rdrLedgerHtml + '</tbody></table></div>' +
+        '</div>' +
+
+        '<form id="fa-clear-form" class="grid gap-2 rounded-2xl border border-emerald-500/30 bg-slate-950/70 p-4 sm:grid-cols-5">' +
+          '<div class="sm:col-span-5 text-xs font-black text-emerald-300">Weekly Manual Clear — Company COD Settlement (Admin Terminal)</div>' +
+          '<select id="fa-clr-merc" required class="rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-white"><option value="">Select Restaurant (A–Z)</option>' + merchants.map(function (m) { return '<option value="' + esc(m.id) + '"' + (state.foodClearMercId === m.id ? ' selected="selected"' : '') + '>' + esc(m.shop_name) + ' (Due ₹' + Math.max(0, netByMerc[m.id] || 0).toFixed(0) + ')</option>'; }).join("") + '</select>' +
+          '<select id="fa-clr-rdr" class="rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-white"><option value="">Select Rider</option>' + riders.map(function (r) { return '<option value="' + esc(r.id) + '"' + (state.foodClearRiderId === r.id ? ' selected="selected"' : '') + '>' + esc(r.full_name) + ' (' + esc(r.phone || "—") + ')</option>'; }).join("") + '</select>' +
+          '<input id="fa-clr-amt" type="number" min="1" step="0.01" required value="' + esc(state.foodClearAmt) + '" placeholder="Paid Amount (₹)" class="rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-white"/>' +
+          '<input id="fa-clr-utr" value="' + esc(state.foodClearUtr) + '" placeholder="UTR / Ref No" class="rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-white"/>' +
+          '<button type="submit" class="rounded-xl bg-emerald-500 py-2 text-xs font-black text-slate-950">Record Clear</button>' +
+        '</form>' +
+
+        '<div class="space-y-2"><h3 class="text-xs font-black uppercase tracking-wider text-emerald-300">Registered Restaurants (' + merchants.length + ')</h3>' + mercCardsHtml + '</div>' +
+      '</section>'
+    );
+  }
+  function bindFoodAdminEvents() {
+    function keepFocus(id) { var el = document.getElementById(id); if (el) { el.focus(); try { el.setSelectionRange(el.value.length, el.value.length); } catch (e) {} } }
+    var bRef = document.getElementById("btn-fa-refresh");
+    if (bRef) bRef.onclick = function () { loadFoodAdminData().then(render); };
+    var bSet = document.getElementById("btn-fa-saveset");
+    if (bSet) bSet.onclick = async function () {
+      var up = await sb.from("food_settings").upsert({
+        id: "default",
+        floating_cash_limit: Number(document.getElementById("fa-set-lim").value) || 500,
+        pickup_per_km: Number(document.getElementById("fa-set-pk").value) || 5,
+        drop_per_km: Number(document.getElementById("fa-set-dr").value) || 10,
+        cod_deadline_days: Number(document.getElementById("fa-set-dy").value) || 3,
+        updated_at: new Date().toISOString()
+      });
+      if (up.error) { toast(up.error.message); return; }
+      toast("Food Floating Cash & Rate settings saved!");
+      await loadFoodAdminData(); render();
+    };
+    var sq = document.getElementById("fa-scan-q");
+    if (sq) sq.oninput = function () { state.foodScanQuery = sq.value; render(); keepFocus("fa-scan-q"); };
+    document.querySelectorAll("[data-fasf]").forEach(function (b) {
+      b.onclick = function () { state.foodScanFilter = b.getAttribute("data-fasf"); render(); };
+    });
+    var rd = document.getElementById("fa-rest-drop");
+    if (rd) rd.onchange = function () { state.foodRestDropId = rd.value; render(); };
+    var rq = document.getElementById("fa-rest-q");
+    if (rq) rq.oninput = function () { state.foodRestSearch = rq.value; render(); keepFocus("fa-rest-q"); };
+    var rp = document.getElementById("fa-rest-pend");
+    if (rp) rp.onchange = function () { state.foodRestPendingOnly = rp.checked; render(); };
+    var rdr = document.getElementById("fa-rdr-drop");
+    if (rdr) rdr.onchange = function () { state.foodRiderDropId = rdr.value; render(); };
+    var rdq = document.getElementById("fa-rdr-q");
+    if (rdq) rdq.oninput = function () { state.foodRiderSearch = rdq.value; render(); keepFocus("fa-rdr-q"); };
+    document.querySelectorAll("[data-faclr]").forEach(function (b) {
+      b.onclick = async function () {
+        var oid = b.getAttribute("data-faclr");
+        var code = b.getAttribute("data-faclrcode") || "order";
+        var amt = b.getAttribute("data-faclramt") || "0";
+        if (!window.confirm("Mark " + code + " PAID via Company (₹" + amt + ")?")) return;
+        var res = await sb.rpc("merchant_confirm_cod_settlement", { p_order_id: oid, p_collected_by: "company", p_utr_no: "ADMIN COMPANY CLEAR" });
+        if (res.error) { toast(res.error.message); return; }
+        toast(code + " marked PAID BY FLOATING CASH!");
+        await loadFoodAdminData(); render();
+      };
+    });
+    document.querySelectorAll("[data-fablk]").forEach(function (b) {
+      b.onclick = async function () {
+        var rid = b.getAttribute("data-fablk");
+        var codB = b.getAttribute("data-facod") === "1";
+        var idB = b.getAttribute("data-faid") === "1";
+        var res = await sb.rpc("admin_set_rider_food_block", {
+          p_rider_id: rid,
+          p_cod_blocked: codB,
+          p_id_blocked: idB,
+          p_reason: idB ? "Food ID blocked due to unpaid COD floating cash (6+ days overdue)" : codB ? "COD orders blocked until overdue floating cash (3+ days) is cleared" : null
+        });
+        if (res.error) { toast(res.error.message); return; }
+        toast(idB ? "Food ID BLOCKED" : codB ? "COD BLOCKED until cleared" : "Rider blocks cleared — active!");
+        await loadAdminData(); render();
+      };
+    });
+    document.querySelectorAll("[data-famerapp]").forEach(function (b) {
+      b.onclick = async function () {
+        var mid = b.getAttribute("data-famerapp");
+        var cur = b.getAttribute("data-facur") === "1";
+        var up = await sb.from("merchants").update({ is_approved: !cur, updated_at: new Date().toISOString() }).eq("id", mid);
+        if (up.error) { toast(up.error.message); return; }
+        toast(!cur ? "Restaurant APPROVED!" : "Restaurant BLOCKED.");
+        await loadFoodAdminData(); render();
+      };
+    });
+    var cf = document.getElementById("fa-clear-form");
+    if (cf) cf.onsubmit = async function (e) {
+      e.preventDefault();
+      var mid = document.getElementById("fa-clr-merc").value;
+      var rid = document.getElementById("fa-clr-rdr").value || null;
+      var amt = Number(document.getElementById("fa-clr-amt").value);
+      var utr = document.getElementById("fa-clr-utr").value.trim() || null;
+      if (!mid || !Number.isFinite(amt) || amt <= 0) { toast("Select restaurant and valid amount."); return; }
+      var ins = await sb.from("food_floating_cash_ledger").insert({
+        merchant_id: mid, rider_id: rid, entry_type: "admin_manual_clear", amount: amt, utr_no: utr,
+        note: "Weekly manual clear by Admin", created_by: state.profile ? state.profile.id : null
+      });
+      if (ins.error) { toast(ins.error.message); return; }
+      state.foodClearAmt = ""; state.foodClearUtr = "";
+      toast("Cleared ₹" + amt + " COD due!");
+      await loadFoodAdminData(); render();
+    };
+  }
+
   function adminView() {
     if (!state.authLoaded) return '<div class="py-24 text-center txt-sub text-sm text-slate-400">Loading...</div>';
     if (!state.profile) return '<div class="mx-auto max-w-xl px-4 py-10">' + authFormHtml("customer", true, "CRWO Admin Login", "Authorized administrator access only") + '</div>';
@@ -1664,6 +2023,8 @@
               }).join("") +
             '</tbody></table></div>') +
         '</section>' +
+
+        foodAdminSectionHtml() +
 
         '<section class="surface-card rounded-3xl border border-slate-800 bg-slate-900/80 p-5 space-y-3">' +
           '<h2 class="txt-main text-lg font-bold text-white">Recent &amp; Active Rides (' + state.adminRides.length + ')</h2>' +
@@ -4600,6 +4961,7 @@
         await loadAdminData(); render();
       };
     });
+    bindFoodAdminEvents();
   }
 
   async function loadAdminData() {
@@ -4610,6 +4972,7 @@
     var r = await sb.from("rides").select("*").order("created_at", { ascending: false }).limit(30);
     var s = await sb.from("support_messages").select("*").order("created_at", { ascending: false }).limit(40);
     state.adminOwners = o.data || []; state.adminKyc = k.data || []; state.adminRides = r.data || []; state.adminSupport = s.data || [];
+    await loadFoodAdminData();
     state.adminRideMap = {};
     var rids = state.adminSupport.map(function (x) { return x.ride_id; }).filter(Boolean);
     if (rids.length > 0) {
