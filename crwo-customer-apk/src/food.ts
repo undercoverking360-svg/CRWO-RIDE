@@ -25,6 +25,43 @@ export const custFoodApkState = {
   overlayDismissedOrderId: "",
 };
 
+async function autoDetectUtr12(file: File): Promise<string | null> {
+  const match12 = (text: string): string | null => {
+    const labeled = text.match(/(?:utr|ref|upi|txn|transaction|rrn)[^\d]{0,20}(\d{12})\b/i);
+    if (labeled?.[1]) return labeled[1];
+    const any12 = text.match(/\b(\d{12})\b/);
+    return any12?.[1] || null;
+  };
+  try {
+    const TD = (window as any).TextDetector;
+    if (typeof TD === "function") {
+      const bmp = await createImageBitmap(file);
+      const det = new TD();
+      const blocks = await det.detect(bmp);
+      const full = (blocks || []).map((b: any) => b.rawValue || "").join(" ");
+      const hit = match12(full);
+      if (hit) return hit;
+    }
+  } catch {}
+  try {
+    if (!(window as any).Tesseract) {
+      await new Promise<void>((res, rej) => {
+        const s = document.createElement("script");
+        s.src = "https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js";
+        s.onload = () => res();
+        s.onerror = () => rej(new Error("OCR unavailable"));
+        document.head.appendChild(s);
+      });
+    }
+    const T = (window as any).Tesseract;
+    if (T?.recognize) {
+      const r = await T.recognize(file, "eng");
+      return match12(String(r?.data?.text || ""));
+    }
+  } catch {}
+  return null;
+}
+
 function foodOrderCode(order: any, merchantPhone?: string | null): string {
   if (order?.order_code) return String(order.order_code);
   const digits = String(merchantPhone || "").replace(/\D/g, "");
@@ -624,9 +661,21 @@ export function bindCustomerFoodApkEvents(
   document.getElementById("apf-utr")?.addEventListener("input", (e) => {
     custFoodApkState.utr = (e.target as HTMLInputElement).value;
   });
-  document.getElementById("apf-proof")?.addEventListener("change", (e) => {
-    custFoodApkState.proofFile = (e.target as HTMLInputElement).files?.[0] || null;
+  document.getElementById("apf-proof")?.addEventListener("change", async (e) => {
+    const file = (e.target as HTMLInputElement).files?.[0] || null;
+    custFoodApkState.proofFile = file;
     render();
+    if (file && !custFoodApkState.utr.trim()) {
+      toast("Scanning screenshot for 12-digit UTR...");
+      const utr = await autoDetectUtr12(file);
+      if (utr) {
+        custFoodApkState.utr = utr;
+        toast(`UTR auto-detected: ${utr} ✓`);
+        render();
+      } else {
+        toast("Could not detect UTR automatically — enter manually.");
+      }
+    }
   });
   document.getElementById("apf-place")?.addEventListener("click", async () => {
     if (!profile) return;

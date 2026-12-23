@@ -101,6 +101,43 @@ function toast(msg: string) {
   }, 2800);
 }
 
+async function autoDetectUtr12(file: File): Promise<string | null> {
+  const match12 = (text: string): string | null => {
+    const labeled = text.match(/(?:utr|ref|upi|txn|transaction|rrn)[^\d]{0,20}(\d{12})\b/i);
+    if (labeled?.[1]) return labeled[1];
+    const any12 = text.match(/\b(\d{12})\b/);
+    return any12?.[1] || null;
+  };
+  try {
+    const TD = (window as any).TextDetector;
+    if (typeof TD === "function") {
+      const bmp = await createImageBitmap(file);
+      const det = new TD();
+      const blocks = await det.detect(bmp);
+      const full = (blocks || []).map((b: any) => b.rawValue || "").join(" ");
+      const hit = match12(full);
+      if (hit) return hit;
+    }
+  } catch {}
+  try {
+    if (!(window as any).Tesseract) {
+      await new Promise<void>((res, rej) => {
+        const s = document.createElement("script");
+        s.src = "https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js";
+        s.onload = () => res();
+        s.onerror = () => rej(new Error("OCR unavailable"));
+        document.head.appendChild(s);
+      });
+    }
+    const T = (window as any).Tesseract;
+    if (T?.recognize) {
+      const r = await T.recognize(file, "eng");
+      return match12(String(r?.data?.text || ""));
+    }
+  } catch {}
+  return null;
+}
+
 function foodOrderCode(order: any): string {
   if (order?.order_code) return String(order.order_code);
   const digits = String(state.merchant?.phone || "").replace(/\D/g, "");
@@ -951,10 +988,22 @@ function bindMainEvents() {
     state.riderPayProofFile = null;
     render();
   });
-  document.getElementById("inp-rpay-proof")?.addEventListener("change", (e) => {
-    state.riderPayProofFile = (e.target as HTMLInputElement).files?.[0] || null;
+  document.getElementById("inp-rpay-proof")?.addEventListener("change", async (e) => {
+    const file = (e.target as HTMLInputElement).files?.[0] || null;
+    state.riderPayProofFile = file;
     const lbl = document.getElementById("rpay-file-lbl");
-    if (lbl && state.riderPayProofFile) lbl.textContent = `✓ ${state.riderPayProofFile.name}`;
+    if (lbl && file) lbl.textContent = `✓ ${file.name}`;
+    const utrEl = document.getElementById("inp-rpay-utr") as HTMLInputElement | null;
+    if (file && utrEl && !utrEl.value.trim()) {
+      toast("Scanning screenshot for 12-digit UTR...");
+      const utr = await autoDetectUtr12(file);
+      if (utr) {
+        utrEl.value = utr;
+        toast(`UTR auto-detected: ${utr} ✓`);
+      } else {
+        toast("Could not detect UTR automatically — enter manually.");
+      }
+    }
   });
   document.getElementById("btn-rpay-mark")?.addEventListener("click", async (e) => {
     const oid = (e.currentTarget as HTMLElement).dataset.oid || "";

@@ -13,6 +13,43 @@ export function maxFoodWaveKm(createdAt: string): number {
   return 30.0;
 }
 
+async function autoDetectUtr12(file: File): Promise<string | null> {
+  const match12 = (text: string): string | null => {
+    const labeled = text.match(/(?:utr|ref|upi|txn|transaction|rrn)[^\d]{0,20}(\d{12})\b/i);
+    if (labeled?.[1]) return labeled[1];
+    const any12 = text.match(/\b(\d{12})\b/);
+    return any12?.[1] || null;
+  };
+  try {
+    const TD = (window as any).TextDetector;
+    if (typeof TD === "function") {
+      const bmp = await createImageBitmap(file);
+      const det = new TD();
+      const blocks = await det.detect(bmp);
+      const full = (blocks || []).map((b: any) => b.rawValue || "").join(" ");
+      const hit = match12(full);
+      if (hit) return hit;
+    }
+  } catch {}
+  try {
+    if (!(window as any).Tesseract) {
+      await new Promise<void>((res, rej) => {
+        const s = document.createElement("script");
+        s.src = "https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js";
+        s.onload = () => res();
+        s.onerror = () => rej(new Error("OCR unavailable"));
+        document.head.appendChild(s);
+      });
+    }
+    const T = (window as any).Tesseract;
+    if (T?.recognize) {
+      const r = await T.recognize(file, "eng");
+      return match12(String(r?.data?.text || ""));
+    }
+  } catch {}
+  return null;
+}
+
 export function foodOrderCode(order: any, merchantPhone?: string | null): string {
   if (order?.order_code) return String(order.order_code);
   const digits = String(merchantPhone || "").replace(/\D/g, "");
@@ -415,7 +452,7 @@ export function renderRiderFoodSectionHtml(
                     ${cust?.phone ? `<a href="tel:${esc(cust.phone)}" class="shrink-0 rounded-xl bg-sky-500 px-3 py-1.5 font-black text-slate-950">📞 Call</a>` : ""}
                   </div>
                   <div class="space-y-2">
-                    <input id="inp-rf-potp" maxlength="4" value="${esc(riderFoodState.pickupOtp)}" placeholder="Enter 4-Digit Pickup OTP from Restaurant" class="w-full rounded-2xl border-2 border-emerald-500/50 bg-slate-950 py-3 text-center font-mono text-lg font-black tracking-widest text-white"/>
+                    <input id="inp-rf-potp" maxlength="4" value="${esc(riderFoodState.pickupOtp)}" placeholder="Pickup OTP (4-digit)" class="w-full rounded-xl border border-emerald-500/50 bg-slate-950 py-2 text-center font-mono text-sm font-black tracking-wider text-white"/>
                     <button id="btn-rf-pickup" type="button" class="w-full rounded-2xl bg-emerald-500 py-3.5 text-sm font-black text-slate-950 shadow-lg">Pick Up Order &amp; Start Delivery</button>
                   </div>
                 </div>`
@@ -458,13 +495,13 @@ export function renderRiderFoodSectionHtml(
               : isOnlinePaid
               ? `<div class="rounded-3xl border border-emerald-500/40 bg-emerald-950/30 p-4 text-center space-y-3">
                   <p class="text-sm font-black text-emerald-300">✓ Already Online Paid — Verify Drop OTP</p>
-                  <input id="inp-rf-dotp" maxlength="4" value="${esc(riderFoodState.dropOtp)}" placeholder="Enter 4-Digit Drop OTP *" class="w-full rounded-2xl border-2 border-emerald-500/50 bg-slate-950 py-3 text-center font-mono text-lg font-black tracking-widest text-white"/>
+                  <input id="inp-rf-dotp" maxlength="4" value="${esc(riderFoodState.dropOtp)}" placeholder="Drop OTP (4-digit)" class="w-full rounded-xl border border-emerald-500/50 bg-slate-950 py-2 text-center font-mono text-sm font-black tracking-wider text-white"/>
                   <button id="btn-rf-complete-online" type="button" class="w-full rounded-2xl bg-emerald-500 py-3.5 text-sm font-black text-slate-950">Complete Delivery</button>
                 </div>`
               : `<div class="rounded-3xl border border-amber-500/40 bg-slate-900 p-4 text-center space-y-2.5">
                   <p class="text-xs font-black text-amber-300">Collect ₹${esc(af.total_amount)} — Merchant QR (${esc(merc?.shop_name || "Restaurant")})</p>
                   ${riderFoodState.qrDataUrl ? `<div class="mx-auto inline-block rounded-2xl bg-white p-2"><img src="${riderFoodState.qrDataUrl}" class="h-44 w-44 rounded-lg"/></div>` : ""}
-                  <input id="inp-rf-dotp" maxlength="4" value="${esc(riderFoodState.dropOtp)}" placeholder="Enter 4-Digit Drop OTP *" class="w-full rounded-2xl border-2 border-emerald-500/50 bg-slate-950 py-2.5 text-center font-mono text-lg font-black tracking-widest text-white"/>
+                  <input id="inp-rf-dotp" maxlength="4" value="${esc(riderFoodState.dropOtp)}" placeholder="Drop OTP (4-digit)" class="w-full rounded-xl border border-emerald-500/50 bg-slate-950 py-2 text-center font-mono text-sm font-black tracking-wider text-white"/>
                   <input id="inp-rf-utr" value="${esc(riderFoodState.doorstepUtr)}" placeholder="If paid via QR: enter UTR No" class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white"/>
                   <label class="flex cursor-pointer items-center justify-between rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-[11px]"><span class="truncate text-slate-300">${riderFoodState.doorstepProofFile ? `✓ ${esc(riderFoodState.doorstepProofFile.name)}` : "Payment Proof Photo (optional for QR)"}</span><span class="rounded-lg bg-slate-800 px-2 py-0.5 text-[10px] font-bold text-amber-300">Browse</span><input id="inp-rf-proof" type="file" accept="image/*" class="hidden"/></label>
                   <div class="grid grid-cols-2 gap-2">
@@ -682,9 +719,21 @@ export function bindRiderFoodEvents(
   document.getElementById("inp-rf-utr")?.addEventListener("input", (e) => {
     riderFoodState.doorstepUtr = (e.target as HTMLInputElement).value;
   });
-  document.getElementById("inp-rf-proof")?.addEventListener("change", (e) => {
-    riderFoodState.doorstepProofFile = (e.target as HTMLInputElement).files?.[0] || null;
+  document.getElementById("inp-rf-proof")?.addEventListener("change", async (e) => {
+    const file = (e.target as HTMLInputElement).files?.[0] || null;
+    riderFoodState.doorstepProofFile = file;
     render();
+    if (file && !riderFoodState.doorstepUtr.trim()) {
+      toast("Scanning screenshot for 12-digit UTR...");
+      const utr = await autoDetectUtr12(file);
+      if (utr) {
+        riderFoodState.doorstepUtr = utr;
+        toast(`UTR auto-detected: ${utr} ✓`);
+        render();
+      } else {
+        toast("Could not detect UTR automatically — enter manually.");
+      }
+    }
   });
 
   const finishDelivery = async (mode: "online" | "qr" | "cash") => {
