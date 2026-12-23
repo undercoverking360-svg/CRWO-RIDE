@@ -15,6 +15,7 @@ import { startNetworkGuard, verifyInternetNow } from "./networkGuard";
 import {
   playOnlineTapTone,
   startIncomingBellRingtone,
+  startParcelRingtone,
   stopIncomingBellRingtone,
   unlockRingtoneAudio,
 } from "./ringtone";
@@ -34,6 +35,7 @@ import {
   refreshRiderParcels,
   renderRiderParcelSectionHtml,
   riderParcelState,
+  showParcelOverlay,
 } from "./parcel";
 
 type VehicleType = "bike" | "auto" | "cab";
@@ -817,13 +819,13 @@ function homeHtml(): string {
           }
           <p class="mt-0.5 flex items-center gap-1 text-[10px] text-emerald-400">${ICONS.gps} ${esc(state.gpsStatus)}</p>
         </div>
-        <button id="btn-online" type="button" ${state.togglingOnline || state.activeRide ? "disabled" : ""} title="${state.activeRide ? "Complete your active ride before going offline" : ""}" class="rounded-2xl px-4 py-2.5 text-xs font-black shadow-lg ${
-          state.activeRide
+        <button id="btn-online" type="button" ${state.togglingOnline || state.activeRide || riderParcelState.active ? "disabled" : ""} title="${state.activeRide || riderParcelState.active ? "Complete your active Ride/Parcel before going offline" : ""}" class="rounded-2xl px-4 py-2.5 text-xs font-black shadow-lg ${
+          state.activeRide || riderParcelState.active
             ? "cursor-not-allowed border border-amber-500/40 bg-amber-500/15 text-amber-300 opacity-70"
             : p.is_online
               ? "bg-emerald-500 text-slate-950"
               : "border border-slate-700 bg-slate-950 text-slate-300"
-        }">${state.activeRide ? "● On Ride" : p.is_online ? `● ${esc(t.online)}` : esc(t.offline)}</button>
+        }">${riderParcelState.active ? "● On Parcel" : state.activeRide ? "● On Ride" : p.is_online ? `● ${esc(t.online)}` : esc(t.offline)}</button>
       </div>
 
       ${
@@ -1475,8 +1477,10 @@ async function loadIncomingRides() {
       const newP = pWave.filter((pc) => !riderParcelState.rungIds.has(pc.id));
       if (newP.length > 0 && state.soundEnabled) {
         newP.forEach((pc) => riderParcelState.rungIds.add(pc.id));
-        startIncomingBellRingtone(15000);
+        startParcelRingtone(15000);
         const fp = newP[0];
+        const pAway = Math.round(haversineKm(cLat, cLng, Number(fp.pickup_lat), Number(fp.pickup_lng)) * 10) / 10;
+        showParcelOverlay(fp, pAway, sb, p, toast, render, stopIncomingBellRingtone);
         void notifyNative(
           "📦 New CRWO Parcel Request!",
           `Fare: ₹${fp.fare_amount} • ${fp.goods_description} (${fp.weight_kg} kg) • ${fp.pickup_address}`
@@ -2099,8 +2103,8 @@ function bindEvents() {
     if (!state.profile || state.togglingOnline) return;
     unlockRingtoneAudio();
     const next = !state.profile.is_online;
-    if (!next && state.activeRide) {
-      toast("Complete or cancel your active ride before going offline.");
+    if (!next && (state.activeRide || riderParcelState.active)) {
+      toast("Complete or cancel your active Ride/Parcel before going offline.");
       return;
     }
     const gate = getBillingGate(state.profile);

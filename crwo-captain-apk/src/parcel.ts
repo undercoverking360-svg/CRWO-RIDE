@@ -38,6 +38,73 @@ function hKm(lat1: number, lng1: number, lat2: number, lng2: number): number {
   return Math.round(R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a)) * 10) / 10;
 }
 
+export function dismissParcelOverlay(): void {
+  document.getElementById("crwo-parcel-overlay")?.remove();
+}
+
+export function showParcelOverlay(
+  pc: any,
+  pAway: number | null,
+  sb: SupabaseClient,
+  profile: any,
+  toast: (m: string) => void,
+  render: () => void,
+  stopRing: () => void
+): void {
+  dismissParcelOverlay();
+  const wrap = document.createElement("div");
+  wrap.id = "crwo-parcel-overlay";
+  wrap.className = "fixed inset-0 z-[9990] flex items-end justify-center bg-slate-950/85 p-3 backdrop-blur-sm sm:items-center";
+  wrap.innerHTML = `
+    <div class="w-full max-w-md rounded-3xl border-2 border-amber-400 bg-slate-900 p-5 shadow-2xl shadow-amber-950/60 space-y-3">
+      <div class="flex items-start justify-between gap-2">
+        <div>
+          <span class="inline-flex items-center gap-1.5 rounded-full bg-amber-400 px-3 py-1 text-[10px] font-black uppercase text-slate-950 animate-pulse">📦 NEW PARCEL ORDER</span>
+          <p class="mt-1.5 text-xs font-bold uppercase text-amber-300">${esc(pc.vehicle_type)} • ₹0 Commission</p>
+        </div>
+        <p class="font-mono text-3xl font-black text-emerald-400">₹${esc(pc.fare_amount)}</p>
+      </div>
+      <div class="flex flex-wrap gap-1.5 text-[11px] font-bold">
+        ${pAway !== null ? `<span class="rounded-full border border-sky-500/40 bg-sky-500/15 px-2.5 py-0.5 text-sky-300">📍 Pickup: ${pAway} km away</span>` : ""}
+        <span class="rounded-full bg-emerald-500/15 px-2.5 py-0.5 text-emerald-300">🏁 Total Trip: ${esc(pc.distance_km)} km</span>
+      </div>
+      <div class="rounded-2xl border border-slate-800 bg-slate-950 p-3 text-xs space-y-1.5">
+        <p class="text-emerald-300">● <b>Pickup:</b> ${esc(pc.pickup_address)}</p>
+        <p class="text-white font-semibold">● <b>Drop:</b> ${esc(pc.drop_address)}</p>
+      </div>
+      <div class="rounded-2xl border border-amber-500/35 bg-amber-950/30 px-3.5 py-2 text-xs text-amber-200">
+        <b>Goods:</b> ${esc(pc.goods_description)} · Qty: ${esc(pc.goods_qty || 1)} · <b>${esc(pc.weight_kg)} kg</b>
+      </div>
+      <div class="grid grid-cols-3 gap-2 pt-1">
+        <button id="ov-rp-rej" type="button" class="rounded-2xl border border-red-500/40 bg-red-500/15 py-3.5 text-xs font-black text-red-300">Reject</button>
+        <button id="ov-rp-acc" type="button" class="col-span-2 rounded-2xl bg-amber-400 py-3.5 text-sm font-black text-slate-950">Accept Parcel</button>
+      </div>
+    </div>`;
+  document.body.appendChild(wrap);
+  document.getElementById("ov-rp-rej")?.addEventListener("click", () => {
+    stopRing();
+    riderParcelState.rejectedIds.push(pc.id);
+    dismissParcelOverlay();
+    render();
+  });
+  document.getElementById("ov-rp-acc")?.addEventListener("click", async () => {
+    stopRing();
+    dismissParcelOverlay();
+    const res = await sb
+      .from("parcel_orders")
+      .update({ rider_id: profile.id, status: "accepted", accepted_at: new Date().toISOString() })
+      .eq("id", pc.id)
+      .select("*")
+      .single();
+    if (res.error) { toast(res.error.message); return; }
+    riderParcelState.active = res.data;
+    riderParcelState.dropVerified = false;
+    riderParcelState.qrDataUrl = null;
+    toast("Parcel Accepted!");
+    render();
+  });
+}
+
 export async function refreshRiderParcels(sb: SupabaseClient, profile: any) {
   if (!profile?.id) return;
   const act = await sb

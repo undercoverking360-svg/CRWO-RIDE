@@ -74,6 +74,35 @@ export function stopIncomingBellRingtone(): void {
   ringStopAt = 0;
 }
 
+function playParcelCourierChime(): void {
+  const ctx = getCtx();
+  if (!ctx) return;
+  try {
+    const now = ctx.currentTime;
+    const notes = [
+      { freq: 587.33, offset: 0.0, dur: 0.22 },
+      { freq: 880.0, offset: 0.14, dur: 0.22 },
+      { freq: 1174.66, offset: 0.28, dur: 0.36 },
+    ];
+    for (const n of notes) {
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = "triangle";
+      osc.frequency.setValueAtTime(n.freq, now + n.offset);
+      g.gain.setValueAtTime(0.001, now + n.offset);
+      g.gain.exponentialRampToValueAtTime(0.28, now + n.offset + 0.02);
+      g.gain.exponentialRampToValueAtTime(0.0008, now + n.offset + n.dur);
+      osc.connect(g);
+      g.connect(ctx.destination);
+      osc.start(now + n.offset);
+      osc.stop(now + n.offset + n.dur + 0.04);
+    }
+    if (typeof navigator !== "undefined" && typeof navigator.vibrate === "function") {
+      navigator.vibrate([180, 90, 180]);
+    }
+  } catch {}
+}
+
 export function startIncomingBellRingtone(durationMs = 15000): void {
   stopIncomingBellRingtone();
   ringStopAt = Date.now() + durationMs;
@@ -85,4 +114,17 @@ export function startIncomingBellRingtone(durationMs = 15000): void {
     }
     playTempleBellStrike();
   }, 1600);
+}
+
+export function startParcelRingtone(durationMs = 15000): void {
+  stopIncomingBellRingtone();
+  ringStopAt = Date.now() + durationMs;
+  playParcelCourierChime();
+  ringTimer = window.setInterval(() => {
+    if (Date.now() >= ringStopAt) {
+      stopIncomingBellRingtone();
+      return;
+    }
+    playParcelCourierChime();
+  }, 1350);
 }
