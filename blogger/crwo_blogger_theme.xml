@@ -1958,22 +1958,28 @@
     });
 
     var q = (custFood.search || "").trim().toLowerCase();
-    var list = custFood.items.filter(function (it) {
-      if (custFood.vegFilter === "veg" && !it.is_veg) return false;
-      if (custFood.vegFilter === "nonveg" && it.is_veg) return false;
-      if (custFood.selectedRestId && it.merchant_id !== custFood.selectedRestId) return false;
-      var mr = mMap[it.merchant_id];
-      if (!mr || !mr.is_online) return false;
-      if (custFood.cityFilter === "auto") {
-        if (refLat !== null && refLng !== null && mr.shop_lat && mr.shop_lng) {
-          if (haversineKm(refLat, refLng, mr.shop_lat, mr.shop_lng) > 30) return false;
-        }
-      } else if (custFood.cityFilter !== "all") {
-        if (String(mr.city_village || "").trim().toLowerCase() !== String(custFood.cityFilter).trim().toLowerCase()) return false;
-      }
-      if (!q) return true;
-      return String(it.name || "").toLowerCase().indexOf(q) !== -1 || String(mr.shop_name || "").toLowerCase().indexOf(q) !== -1 || String(mr.city_village || "").toLowerCase().indexOf(q) !== -1;
+    var restItemsMap = {};
+    custFood.items.forEach(function (it) {
+      if (custFood.vegFilter === "veg" && !it.is_veg) return;
+      if (custFood.vegFilter === "nonveg" && it.is_veg) return;
+      if (!restItemsMap[it.merchant_id]) restItemsMap[it.merchant_id] = [];
+      restItemsMap[it.merchant_id].push(it);
     });
+
+    var visibleRests = onlineRests.filter(function (mr) {
+      var rItems = restItemsMap[mr.id] || [];
+      if (custFood.vegFilter !== "all" && rItems.length === 0) return false;
+      if (!q) return true;
+      var restMatch = String(mr.shop_name || "").toLowerCase().indexOf(q) !== -1 || String(mr.city_village || "").toLowerCase().indexOf(q) !== -1;
+      if (restMatch) return true;
+      return rItems.some(function (it) { return String(it.name || "").toLowerCase().indexOf(q) !== -1; });
+    });
+
+    var selectedRest = custFood.selectedRestId ? (mMap[custFood.selectedRestId] || null) : null;
+    var list = selectedRest ? (restItemsMap[selectedRest.id] || []).filter(function (it) {
+      if (!q) return true;
+      return String(it.name || "").toLowerCase().indexOf(q) !== -1 || String(selectedRest.shop_name || "").toLowerCase().indexOf(q) !== -1;
+    }) : [];
 
     var cartQtyMap = {};
     custFood.cart.forEach(function (c) { cartQtyMap[c.item_id] = Number(c.qty || 0); });
@@ -2005,46 +2011,64 @@
           '</div>' +
         '</div>' +
 
-        /* Swiggy/Zomato Style Nearby Restaurants Strip */
-        (onlineRests.length > 0 ? (
-          '<div class="space-y-2">' +
-            '<div class="flex items-center justify-between px-1"><h3 class="text-[11px] font-black uppercase tracking-wider text-amber-300">🍽️ Nearby Restaurants (' + onlineRests.length + ')</h3>' + (custFood.selectedRestId ? '<button id="cf-allrest" type="button" class="text-[11px] font-bold text-emerald-400">Show All</button>' : '') + '</div>' +
-            '<div class="flex gap-2.5 overflow-x-auto pb-1">' + onlineRests.map(function (r) {
-              var dist = (refLat !== null && refLng !== null) ? (Math.round(haversineKm(refLat, refLng, r.shop_lat, r.shop_lng) * 10) / 10) : null;
-              var sel = custFood.selectedRestId === r.id;
-              return '<button type="button" data-cfrest="' + esc(r.id) + '" class="w-44 shrink-0 text-left rounded-2xl border p-2.5 transition ' + (sel ? 'border-amber-400 bg-amber-500/15' : 'border-slate-800 bg-slate-900 hover:border-emerald-500/40') + '">' +
-                (r.shop_image_url ? '<img src="' + esc(r.shop_image_url) + '" alt="' + esc(r.shop_name) + '" class="h-20 w-full rounded-xl object-cover mb-2"/>' : '<div class="mb-2 flex h-20 w-full items-center justify-center rounded-xl bg-slate-800 text-2xl">🏪</div>') +
-                '<p class="truncate text-xs font-black text-white">' + esc(r.shop_name) + '</p>' +
-                '<p class="truncate text-[10px] text-emerald-400 font-semibold">● ONLINE · ' + esc(r.city_village) + (dist !== null ? ' · ' + dist + ' km' : '') + '</p>' +
-              '</button>';
-            }).join("") + '</div>' +
+        /* Full-Width Restaurant Cards on Home -> Click to open full Menu */
+        (!selectedRest ? (
+          '<div class="space-y-3">' +
+            '<div class="flex items-center justify-between px-1"><h3 class="text-[11px] font-black uppercase tracking-wider text-amber-300">🍽️ Restaurants (' + visibleRests.length + ')</h3></div>' +
+            (visibleRests.length === 0 ? '<div class="rounded-3xl border border-slate-800 bg-slate-900 p-8 text-center text-xs text-slate-400">' + (custFood.loaded ? 'No online restaurants found for this filter.' : 'Loading restaurants...') + '</div>' :
+              visibleRests.map(function (r) {
+                var dist = (refLat !== null && refLng !== null && r.shop_lat && r.shop_lng) ? (Math.round(haversineKm(refLat, refLng, r.shop_lat, r.shop_lng) * 10) / 10) : null;
+                var rCount = (restItemsMap[r.id] || []).length;
+                return '<button type="button" data-cfrest="' + esc(r.id) + '" class="w-full overflow-hidden rounded-3xl border border-slate-800 bg-slate-900 text-left shadow-lg transition hover:border-emerald-500/40">' +
+                  (r.shop_image_url ? '<img src="' + esc(r.shop_image_url) + '" alt="' + esc(r.shop_name) + '" class="h-48 sm:h-56 w-full object-cover"/>' : '<div class="flex h-44 w-full items-center justify-center bg-slate-800 text-5xl">🏪</div>') +
+                  '<div class="flex items-center justify-between gap-3 p-4">' +
+                    '<div class="min-w-0 flex-1 space-y-1">' +
+                      '<p class="truncate text-base font-black text-white">' + esc(r.shop_name) + '</p>' +
+                      '<p class="truncate text-xs font-semibold text-emerald-400">● Online · ' + esc(r.city_village || "") + (dist !== null ? ' · ' + dist + ' km' : '') + '</p>' +
+                    '</div>' +
+                    '<div class="shrink-0 text-right space-y-1">' +
+                      '<span class="inline-block rounded-full bg-amber-400/15 px-2.5 py-1 text-[10px] font-black text-amber-300">' + rCount + (rCount === 1 ? ' Dish' : ' Dishes') + '</span>' +
+                      '<p class="text-[11px] font-black text-emerald-400">View Menu →</p>' +
+                    '</div>' +
+                  '</div>' +
+                '</button>';
+              }).join("")) +
           '</div>'
-        ) : '') +
-
-        /* Swiggy/Zomato Style Food Menu Cards */
-        (list.length === 0 ? '<div class="rounded-3xl border border-slate-800 bg-slate-900 p-8 text-center text-xs text-slate-400">' + (custFood.loaded ? 'No online restaurant dishes found in this range/filter.' : 'Loading nearby restaurants...') + '</div>' :
-          '<div class="grid gap-3 sm:grid-cols-2">' + list.map(function (it) {
-            var mr = mMap[it.merchant_id];
-            var qInCart = cartQtyMap[it.id] || 0;
-            var distI = (refLat !== null && refLng !== null && mr) ? (Math.round(haversineKm(refLat, refLng, mr.shop_lat, mr.shop_lng) * 10) / 10) : null;
-            return '<div class="flex flex-col justify-between gap-2.5 rounded-3xl border border-slate-800 bg-slate-900 p-3.5 shadow-lg hover:border-emerald-500/35">' +
-              '<div class="flex gap-3">' +
-                '<div class="min-w-0 flex-1 space-y-1">' +
-                  '<div class="flex items-center gap-1.5"><span class="inline-flex h-3.5 w-3.5 items-center justify-center rounded border text-[8px] font-black ' + (it.is_veg ? 'border-emerald-400 text-emerald-400' : 'border-red-400 text-red-400') + '">●</span><span class="text-[10px] font-bold ' + (it.is_veg ? 'text-emerald-400' : 'text-red-400') + '">' + (it.is_veg ? 'VEG' : 'NON-VEG') + '</span><span class="text-[10px] text-slate-400">· ⏱ ' + esc(it.prep_time_min || 20) + 'm</span></div>' +
-                  '<p class="font-black text-white text-sm leading-snug">' + esc(it.name) + '</p>' +
-                  '<p class="truncate text-[11px] font-semibold text-amber-300">' + esc(mr ? mr.shop_name : "") + (mr ? ' · ' + esc(mr.city_village) : '') + (distI !== null ? ' (' + distI + ' km)' : '') + '</p>' +
-                  '<p class="text-[10px] text-slate-400">' + esc(it.unit || "1 plate") + ' · Min ' + esc(it.min_qty || 1) + '</p>' +
-                '</div>' +
-                (it.image_url ? '<img src="' + esc(it.image_url) + '" alt="' + esc(it.name) + '" class="h-20 w-20 shrink-0 rounded-2xl object-cover border border-slate-800"/>' : '<div class="flex h-20 w-20 shrink-0 items-center justify-center rounded-2xl bg-slate-800 text-2xl">🍛</div>') +
+        ) : (
+          '<div class="space-y-3">' +
+            '<div class="flex items-center justify-between gap-2">' +
+              '<button id="cf-allrest" type="button" class="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs font-black text-white">← All Restaurants</button>' +
+              '<span class="text-[11px] font-bold text-amber-300">' + list.length + (list.length === 1 ? ' Item' : ' Items') + '</span>' +
+            '</div>' +
+            '<div class="overflow-hidden rounded-3xl border border-amber-400/40 bg-slate-900 shadow-lg">' +
+              (selectedRest.shop_image_url ? '<img src="' + esc(selectedRest.shop_image_url) + '" alt="' + esc(selectedRest.shop_name) + '" class="h-44 sm:h-52 w-full object-cover"/>' : '<div class="flex h-36 w-full items-center justify-center bg-slate-800 text-4xl">🏪</div>') +
+              '<div class="p-3.5 space-y-0.5">' +
+                '<p class="text-base font-black text-white">' + esc(selectedRest.shop_name) + '</p>' +
+                '<p class="text-xs font-semibold text-emerald-400">● Online · ' + esc(selectedRest.city_village || "") + ((refLat !== null && refLng !== null && selectedRest.shop_lat && selectedRest.shop_lng) ? ' · ' + (Math.round(haversineKm(refLat, refLng, selectedRest.shop_lat, selectedRest.shop_lng) * 10) / 10) + ' km' : '') + '</p>' +
               '</div>' +
-              '<div class="flex items-center justify-between border-t border-slate-800/80 pt-2">' +
-                '<span class="font-mono text-lg font-black text-emerald-400">₹' + esc(it.price) + '</span>' +
-                (qInCart > 0 ?
-                  '<div class="flex items-center gap-2 rounded-xl border border-emerald-500 bg-emerald-500/15 px-2 py-1 text-xs font-black text-emerald-300"><button type="button" data-cfdec="' + esc(it.id) + '" class="px-1.5 text-sm">−</button><span>' + qInCart + '</span><button type="button" data-cfadd="' + esc(it.id) + '" class="px-1.5 text-sm">+</button></div>' :
-                  '<button type="button" data-cfadd="' + esc(it.id) + '" class="rounded-xl bg-emerald-500 px-4 py-1.5 text-xs font-black text-slate-950 shadow">ADD +</button>') +
-              '</div>' +
-            '</div>';
-          }).join("") + '</div>') +
+            '</div>' +
+            (list.length === 0 ? '<div class="rounded-3xl border border-slate-800 bg-slate-900 p-8 text-center text-xs text-slate-400">No menu items match this filter.</div>' :
+              '<div class="grid gap-3 sm:grid-cols-2">' + list.map(function (it) {
+                var qInCart = cartQtyMap[it.id] || 0;
+                return '<div class="flex flex-col justify-between gap-2.5 rounded-3xl border border-slate-800 bg-slate-900 p-3.5 shadow-lg hover:border-emerald-500/35">' +
+                  '<div class="flex gap-3">' +
+                    '<div class="min-w-0 flex-1 space-y-1">' +
+                      '<div class="flex items-center gap-1.5"><span class="inline-flex h-3.5 w-3.5 items-center justify-center rounded border text-[8px] font-black ' + (it.is_veg ? 'border-emerald-400 text-emerald-400' : 'border-red-400 text-red-400') + '">●</span><span class="text-[10px] font-bold ' + (it.is_veg ? 'text-emerald-400' : 'text-red-400') + '">' + (it.is_veg ? 'VEG' : 'NON-VEG') + '</span><span class="text-[10px] text-slate-400">· ⏱ ' + esc(it.prep_time_min || 20) + 'm</span></div>' +
+                      '<p class="font-black text-white text-sm leading-snug">' + esc(it.name) + '</p>' +
+                      '<p class="text-[10px] text-slate-400">' + esc(it.unit || "1 plate") + ' · Min ' + esc(it.min_qty || 1) + '</p>' +
+                    '</div>' +
+                    (it.image_url ? '<img src="' + esc(it.image_url) + '" alt="' + esc(it.name) + '" class="h-20 w-20 shrink-0 rounded-2xl object-cover border border-slate-800"/>' : '<div class="flex h-20 w-20 shrink-0 items-center justify-center rounded-2xl bg-slate-800 text-2xl">🍛</div>') +
+                  '</div>' +
+                  '<div class="flex items-center justify-between border-t border-slate-800/80 pt-2">' +
+                    '<span class="font-mono text-lg font-black text-emerald-400">₹' + esc(it.price) + '</span>' +
+                    (qInCart > 0 ?
+                      '<div class="flex items-center gap-2 rounded-xl border border-emerald-500 bg-emerald-500/15 px-2 py-1 text-xs font-black text-emerald-300"><button type="button" data-cfdec="' + esc(it.id) + '" class="px-1.5 text-sm">−</button><span>' + qInCart + '</span><button type="button" data-cfadd="' + esc(it.id) + '" class="px-1.5 text-sm">+</button></div>' :
+                      '<button type="button" data-cfadd="' + esc(it.id) + '" class="rounded-xl bg-emerald-500 px-4 py-1.5 text-xs font-black text-slate-950 shadow">ADD +</button>') +
+                  '</div>' +
+                '</div>';
+              }).join("") + '</div>') +
+          '</div>'
+        )) +
 
         /* Swiggy/Zomato Cart & Billing Checkout */
         (custFood.cart.length > 0 && cartMerc ? (

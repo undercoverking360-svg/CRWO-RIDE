@@ -119,20 +119,34 @@ export function renderCustomerFoodTabHtml(pickup: { lat: number; lng: number; ad
   });
 
   const q = custFoodApkState.search.trim().toLowerCase();
-  const list = custFoodApkState.items.filter((it) => {
-    if (custFoodApkState.vegFilter === "veg" && !it.is_veg) return false;
-    if (custFoodApkState.vegFilter === "nonveg" && it.is_veg) return false;
-    if (custFoodApkState.selectedRestId && it.merchant_id !== custFoodApkState.selectedRestId) return false;
-    const mr = mMap[it.merchant_id];
-    if (!mr || !mr.is_online) return false;
-    if (custFoodApkState.cityFilter === "auto" && refLat != null && refLng != null && mr.shop_lat && mr.shop_lng) {
-      if (hKm(refLat, refLng, mr.shop_lat, mr.shop_lng) > 30) return false;
-    } else if (custFoodApkState.cityFilter !== "all" && custFoodApkState.cityFilter !== "auto") {
-      if (String(mr.city_village || "").trim().toLowerCase() !== custFoodApkState.cityFilter.trim().toLowerCase()) return false;
-    }
-    if (!q) return true;
-    return String(it.name || "").toLowerCase().includes(q) || String(mr.shop_name || "").toLowerCase().includes(q);
+  const restItemsMap: Record<string, any[]> = {};
+  custFoodApkState.items.forEach((it) => {
+    if (custFoodApkState.vegFilter === "veg" && !it.is_veg) return;
+    if (custFoodApkState.vegFilter === "nonveg" && it.is_veg) return;
+    (restItemsMap[it.merchant_id] = restItemsMap[it.merchant_id] || []).push(it);
   });
+
+  const visibleRests = onlineRests.filter((mr) => {
+    const rItems = restItemsMap[mr.id] || [];
+    if (custFoodApkState.vegFilter !== "all" && rItems.length === 0) return false;
+    if (!q) return true;
+    const restMatch =
+      String(mr.shop_name || "").toLowerCase().includes(q) ||
+      String(mr.city_village || "").toLowerCase().includes(q);
+    if (restMatch) return true;
+    return rItems.some((it) => String(it.name || "").toLowerCase().includes(q));
+  });
+
+  const selectedRest = custFoodApkState.selectedRestId ? mMap[custFoodApkState.selectedRestId] || null : null;
+  const list = selectedRest
+    ? (restItemsMap[selectedRest.id] || []).filter((it) => {
+        if (!q) return true;
+        return (
+          String(it.name || "").toLowerCase().includes(q) ||
+          String(selectedRest.shop_name || "").toLowerCase().includes(q)
+        );
+      })
+    : [];
 
   const qtyMap: Record<string, number> = {};
   custFoodApkState.cart.forEach((c) => {
@@ -179,55 +193,87 @@ export function renderCustomerFoodTabHtml(pickup: { lat: number; lng: number; ad
       </div>
 
       ${
-        onlineRests.length > 0
-          ? `<div class="space-y-1.5">
-              <div class="flex items-center justify-between px-1"><span class="text-[10px] font-black uppercase text-amber-300">🍽️ Nearby Restaurants (${onlineRests.length})</span>${custFoodApkState.selectedRestId ? `<button id="apf-allr" type="button" class="text-[11px] font-bold text-emerald-400">Show All</button>` : ""}</div>
-              <div class="flex gap-2 overflow-x-auto pb-1">
-                ${onlineRests
-                  .map(
-                    (r) => `<button type="button" data-apfrest="${esc(r.id)}" class="w-40 shrink-0 text-left rounded-2xl border p-2 ${custFoodApkState.selectedRestId === r.id ? "border-amber-400 bg-amber-500/15" : "border-slate-800 bg-slate-900"}">
-                      ${r.shop_image_url ? `<img src="${esc(r.shop_image_url)}" class="h-16 w-full rounded-xl object-cover mb-1.5"/>` : `<div class="mb-1.5 flex h-16 items-center justify-center rounded-xl bg-slate-800 text-xl">🏪</div>`}
-                      <p class="truncate text-xs font-black text-white">${esc(r.shop_name)}</p>
-                      <p class="truncate text-[10px] text-emerald-400">● ${esc(r.city_village)}${refLat != null && refLng != null ? ` · ${hKm(refLat, refLng, r.shop_lat, r.shop_lng)}km` : ""}</p>
-                    </button>`
-                  )
-                  .join("")}
+        !selectedRest
+          ? `<div class="space-y-3">
+              <div class="flex items-center justify-between px-1">
+                <span class="text-[11px] font-black uppercase tracking-wider text-amber-300">🍽️ Restaurants (${visibleRests.length})</span>
+              </div>
+              ${
+                visibleRests.length === 0
+                  ? `<div class="rounded-3xl border border-slate-800 bg-slate-900 p-8 text-center text-xs text-slate-400">${custFoodApkState.loaded ? "No online restaurants found for this filter." : "Loading restaurants..."}</div>`
+                  : visibleRests
+                      .map((r) => {
+                        const rCount = (restItemsMap[r.id] || []).length;
+                        const distR = refLat != null && refLng != null && r.shop_lat && r.shop_lng ? hKm(refLat, refLng, r.shop_lat, r.shop_lng) : null;
+                        return `<button type="button" data-apfrest="${esc(r.id)}" class="w-full overflow-hidden rounded-3xl border border-slate-800 bg-slate-900 text-left shadow-lg transition active:scale-[0.99] hover:border-emerald-500/40">
+                          ${
+                            r.shop_image_url
+                              ? `<img src="${esc(r.shop_image_url)}" alt="${esc(r.shop_name)}" class="h-48 w-full object-cover"/>`
+                              : `<div class="flex h-44 w-full items-center justify-center bg-slate-800 text-5xl">🏪</div>`
+                          }
+                          <div class="flex items-center justify-between gap-3 p-4">
+                            <div class="min-w-0 flex-1 space-y-1">
+                              <p class="truncate text-base font-black text-white">${esc(r.shop_name)}</p>
+                              <p class="truncate text-xs font-semibold text-emerald-400">● Online · ${esc(r.city_village || "")}${distR != null ? ` · ${distR} km` : ""}</p>
+                            </div>
+                            <div class="shrink-0 text-right space-y-1">
+                              <span class="inline-block rounded-full bg-amber-400/15 px-2.5 py-1 text-[10px] font-black text-amber-300">${rCount} ${rCount === 1 ? "Dish" : "Dishes"}</span>
+                              <p class="text-[11px] font-black text-emerald-400">View Menu →</p>
+                            </div>
+                          </div>
+                        </button>`;
+                      })
+                      .join("")
+              }
+            </div>`
+          : `<div class="space-y-3">
+              <div class="flex items-center justify-between gap-2">
+                <button id="apf-allr" type="button" class="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs font-black text-white">← All Restaurants</button>
+                <span class="text-[11px] font-bold text-amber-300">${list.length} ${list.length === 1 ? "Item" : "Items"}</span>
+              </div>
+              <div class="overflow-hidden rounded-3xl border border-amber-400/40 bg-slate-900 shadow-lg">
+                ${
+                  selectedRest.shop_image_url
+                    ? `<img src="${esc(selectedRest.shop_image_url)}" alt="${esc(selectedRest.shop_name)}" class="h-44 w-full object-cover"/>`
+                    : `<div class="flex h-36 w-full items-center justify-center bg-slate-800 text-4xl">🏪</div>`
+                }
+                <div class="p-3.5 space-y-0.5">
+                  <p class="text-base font-black text-white">${esc(selectedRest.shop_name)}</p>
+                  <p class="text-xs font-semibold text-emerald-400">● Online · ${esc(selectedRest.city_village || "")}${refLat != null && refLng != null && selectedRest.shop_lat && selectedRest.shop_lng ? ` · ${hKm(refLat, refLng, selectedRest.shop_lat, selectedRest.shop_lng)} km` : ""}</p>
+                </div>
+              </div>
+              <div class="space-y-2.5">
+                ${
+                  list.length === 0
+                    ? `<div class="rounded-3xl border border-slate-800 bg-slate-900 p-8 text-center text-xs text-slate-400">No menu items match this filter.</div>`
+                    : list
+                        .map((it) => {
+                          const qn = qtyMap[it.id] || 0;
+                          return `
+                            <div class="surface-card rounded-3xl border border-slate-800 bg-slate-900 p-3.5 space-y-2">
+                              <div class="flex gap-3">
+                                <div class="min-w-0 flex-1 space-y-1">
+                                  <span class="text-[10px] font-bold ${it.is_veg ? "text-emerald-400" : "text-red-400"}">● ${it.is_veg ? "VEG" : "NON-VEG"} · ⏱ ${esc(it.prep_time_min || 20)}m</span>
+                                  <p class="text-sm font-black text-white">${esc(it.name)}</p>
+                                  <p class="text-[10px] text-slate-400">${esc(it.unit || "1 plate")} · Min ${esc(it.min_qty || 1)}</p>
+                                </div>
+                                ${it.image_url ? `<img src="${esc(it.image_url)}" class="h-20 w-20 shrink-0 rounded-2xl object-cover"/>` : `<div class="flex h-20 w-20 shrink-0 items-center justify-center rounded-2xl bg-slate-800 text-2xl">🍛</div>`}
+                              </div>
+                              <div class="flex items-center justify-between pt-1">
+                                <span class="font-mono text-base font-black text-emerald-400">₹${esc(it.price)}</span>
+                                ${
+                                  qn > 0
+                                    ? `<div class="flex items-center gap-2 rounded-xl border border-emerald-500 bg-emerald-500/15 px-2.5 py-1 text-xs font-black text-emerald-300"><button type="button" data-apfdec="${esc(it.id)}">−</button><span>${qn}</span><button type="button" data-apfadd="${esc(it.id)}">+</button></div>`
+                                    : `<button type="button" data-apfadd="${esc(it.id)}" class="rounded-xl bg-emerald-500 px-4 py-1.5 text-xs font-black text-slate-950">ADD +</button>`
+                                }
+                              </div>
+                            </div>`;
+                        })
+                        .join("")
+                }
               </div>
             </div>`
-          : ""
       }
-
-      <div class="space-y-2.5">
-        ${
-          list.length === 0
-            ? `<div class="rounded-3xl border border-slate-800 bg-slate-900 p-8 text-center text-xs text-slate-400">${custFoodApkState.loaded ? "No online dishes nearby (30 km)." : "Loading CRWO Food..."}</div>`
-            : list
-                .map((it) => {
-                  const mr = mMap[it.merchant_id];
-                  const qn = qtyMap[it.id] || 0;
-                  return `
-                    <div class="surface-card rounded-3xl border border-slate-800 bg-slate-900 p-3.5 space-y-2">
-                      <div class="flex gap-3">
-                        <div class="min-w-0 flex-1 space-y-1">
-                          <span class="text-[10px] font-bold ${it.is_veg ? "text-emerald-400" : "text-red-400"}">● ${it.is_veg ? "VEG" : "NON-VEG"} · ⏱ ${esc(it.prep_time_min || 20)}m</span>
-                          <p class="text-sm font-black text-white">${esc(it.name)}</p>
-                          <p class="truncate text-[11px] text-amber-300">${esc(mr?.shop_name || "")} · ${esc(mr?.city_village || "")}</p>
-                        </div>
-                        ${it.image_url ? `<img src="${esc(it.image_url)}" class="h-16 w-16 shrink-0 rounded-2xl object-cover"/>` : ""}
-                      </div>
-                      <div class="flex items-center justify-between pt-1">
-                        <span class="font-mono text-base font-black text-emerald-400">₹${esc(it.price)}</span>
-                        ${
-                          qn > 0
-                            ? `<div class="flex items-center gap-2 rounded-xl border border-emerald-500 bg-emerald-500/15 px-2.5 py-1 text-xs font-black text-emerald-300"><button type="button" data-apfdec="${esc(it.id)}">−</button><span>${qn}</span><button type="button" data-apfadd="${esc(it.id)}">+</button></div>`
-                            : `<button type="button" data-apfadd="${esc(it.id)}" class="rounded-xl bg-emerald-500 px-4 py-1.5 text-xs font-black text-slate-950">ADD +</button>`
-                        }
-                      </div>
-                    </div>`;
-                })
-                .join("")
-        }
-      </div>
 
       ${
         custFoodApkState.cart.length > 0 && cartMerc
