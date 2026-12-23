@@ -33,6 +33,7 @@ export function unlockSirenAudio(): void {
   getCtx();
 }
 
+// Loud custom ambulance/emergency two-tone siren (NO vibration, NO system ringtone)
 function playSirenSweep(): void {
   const ctx = getCtx();
   if (!ctx) return;
@@ -41,21 +42,18 @@ function playSirenSweep(): void {
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
     osc.type = "sawtooth";
-    osc.frequency.setValueAtTime(720, now);
-    osc.frequency.linearRampToValueAtTime(1480, now + 0.35);
-    osc.frequency.linearRampToValueAtTime(720, now + 0.7);
+    osc.frequency.setValueAtTime(680, now);
+    osc.frequency.linearRampToValueAtTime(1120, now + 0.3);
+    osc.frequency.linearRampToValueAtTime(680, now + 0.6);
+    osc.frequency.linearRampToValueAtTime(1120, now + 0.9);
     gain.gain.setValueAtTime(0.001, now);
-    gain.gain.exponentialRampToValueAtTime(0.32, now + 0.04);
-    gain.gain.exponentialRampToValueAtTime(0.28, now + 0.62);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.72);
+    gain.gain.exponentialRampToValueAtTime(0.38, now + 0.03);
+    gain.gain.setValueAtTime(0.38, now + 0.88);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.95);
     osc.connect(gain);
     gain.connect(ctx.destination);
     osc.start(now);
-    osc.stop(now + 0.74);
-
-    if (typeof navigator !== "undefined" && typeof navigator.vibrate === "function") {
-      navigator.vibrate([300, 120, 300]);
-    }
+    osc.stop(now + 0.98);
   } catch {}
 }
 
@@ -83,20 +81,5 @@ export function startOrderSiren(title: string, body: string, orderId: string, du
       return;
     }
     playSirenSweep();
-  }, 850);
-}
-
-export function hasOverlayPerm(): boolean {
-  try {
-    if (typeof window.CrwoFoodNative?.hasOverlayPermission === "function") {
-      return Boolean(window.CrwoFoodNative.hasOverlayPermission());
-    }
-  } catch {}
-  return false;
-}
-
-export function requestOverlayPerm(): void {
-  try {
-    window.CrwoFoodNative?.requestOverlayPermission?.();
-  } catch {}
+  }, 980);
 }

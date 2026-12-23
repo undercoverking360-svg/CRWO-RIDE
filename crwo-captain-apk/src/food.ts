@@ -318,7 +318,7 @@ export function renderRiderFoodSectionHtml(
               <div class="flex items-center justify-between gap-1.5">
                 <span class="shrink-0 text-lg font-black text-emerald-400">₹${totalEarn}</span>
                 <div class="flex min-w-0 items-center gap-1 whitespace-nowrap text-[9.5px] font-bold">
-                  <span class="shrink-0 rounded-full border border-rose-500/40 bg-rose-500/20 px-2 py-0.5 font-black uppercase text-rose-300">🚨 HOT FOOD</span>
+                  <span class="shrink-0 rounded-full border border-amber-400/50 bg-amber-400/20 px-2.5 py-0.5 font-black uppercase text-amber-300">🍔 FOOD</span>
                   <span class="shrink-0 rounded-full bg-sky-500/15 px-2 py-0.5 text-sky-300">P: ${pKm}km (₹${pFee})</span>
                   <span class="shrink-0 rounded-full bg-emerald-500/15 px-2 py-0.5 text-emerald-300">D: ${Number(o.distance_km || 0).toFixed(1)}km (₹${dFee})</span>
                 </div>

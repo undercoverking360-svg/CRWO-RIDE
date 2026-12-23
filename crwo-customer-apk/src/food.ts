@@ -21,6 +21,8 @@ export const custFoodApkState = {
   busy: false,
   orders: [] as any[],
   riderMap: {} as Record<string, any>,
+  chatMap: {} as Record<string, any[]>,
+  overlayDismissedOrderId: "",
 };
 
 function esc(s: unknown): string {
@@ -62,6 +64,17 @@ export async function refreshCustomerFoodApk(sb: SupabaseClient, customerId?: st
     (rp.data || []).forEach((u: any) => {
       custFoodApkState.riderMap[u.id] = u;
     });
+  }
+  const activeOids = custFoodApkState.orders
+    .filter((o) => o.rider_id && !["delivered", "completed", "cancelled"].includes(o.status))
+    .map((o) => o.id);
+  if (activeOids.length > 0) {
+    const cm = await sb.from("food_messages").select("*").in("order_id", activeOids).order("created_at", { ascending: true });
+    const nextMap: Record<string, any[]> = {};
+    (cm.data || []).forEach((msg: any) => {
+      (nextMap[msg.order_id] = nextMap[msg.order_id] || []).push(msg);
+    });
+    custFoodApkState.chatMap = nextMap;
   }
   custFoodApkState.loaded = true;
 }
@@ -321,16 +334,154 @@ export function renderCustomerFoodTabHtml(pickup: { lat: number; lng: number; ad
           ? `<div class="space-y-2.5"><p class="text-[11px] font-black uppercase text-slate-400">Live Food Orders (${custFoodApkState.orders.length})</p>${custFoodApkState.orders
               .map((o) => {
                 const rdr = o.rider_id ? custFoodApkState.riderMap[o.rider_id] : null;
-                return `<div class="surface-card rounded-2xl border border-slate-800 bg-slate-900 p-3.5 text-xs space-y-2">
+                const isAct = !["delivered", "completed", "cancelled"].includes(o.status);
+                return `<div class="surface-card rounded-2xl border ${isAct ? "border-amber-400/50" : "border-slate-800"} bg-slate-900 p-3.5 text-xs space-y-2">
                   <div class="flex justify-between font-bold"><span class="font-mono text-amber-300">#${esc(String(o.id).slice(0, 8))} • ${esc(o.status.toUpperCase())}</span><span class="font-mono text-emerald-400">₹${esc(o.total_amount)}</span></div>
                   <p class="text-slate-200">${(o.items_json || []).map((i: any) => `${esc(i.name)} ×${esc(i.qty)}`).join(", ")}</p>
                   <p class="text-[11px] text-slate-400">${o.payment_mode === "online_paid" ? "PAID ALREADY ✓" : "COD"} • Drop OTP: <b class="text-white">${esc(o.drop_otp)}</b></p>
+                  ${isAct ? `<button type="button" data-apf-track="${esc(o.id)}" class="w-full rounded-xl bg-gradient-to-r from-amber-400 to-emerald-400 py-2 font-black text-slate-950">Track Live Order</button>` : ""}
                   ${rdr ? `<div class="flex items-center justify-between rounded-xl bg-slate-950 p-2.5"><span class="font-bold text-white">${esc(rdr.full_name)} (${esc(rdr.vehicle_number || "")})</span>${rdr.phone ? `<a href="tel:${esc(rdr.phone)}" class="rounded-lg bg-emerald-500 px-3 py-1 font-black text-slate-950">Call</a>` : ""}</div>` : ""}
                 </div>`;
               })
               .join("")}</div>`
           : ""
       }
+
+      ${(() => {
+        const ao = custFoodApkState.orders.find(
+          (o) =>
+            ["preparing", "ready", "assigned", "rider_assigned", "picked_up", "out_for_delivery", "reached_drop"].includes(o.status) &&
+            custFoodApkState.overlayDismissedOrderId !== o.id
+        );
+        if (!ao) return "";
+        const rest = mMap[ao.merchant_id] || null;
+        const rdr = ao.rider_id ? custFoodApkState.riderMap[ao.rider_id] : null;
+        const msgs = custFoodApkState.chatMap[ao.id] || [];
+        const elMin = Math.max(0, Math.round((Date.now() - new Date(ao.created_at).getTime()) / 60000));
+        const etaTotal = Number(ao.expected_prep_min || 30);
+        const remMin = Math.max(1, etaTotal - elMin);
+        const stepOrder = ["preparing", "ready", "assigned", "picked_up", "reached_drop"];
+        const normStatus = ao.status === "rider_assigned" ? "assigned" : ao.status === "out_for_delivery" ? "picked_up" : ao.status;
+        const sIdx = Math.max(0, stepOrder.indexOf(normStatus));
+        const mLat = Number(ao.pickup_lat || rest?.shop_lat || 28.36);
+        const mLng = Number(ao.pickup_lng || rest?.shop_lng || 76.91);
+        const dLat = Number(ao.drop_lat || mLat);
+        const dLng = Number(ao.drop_lng || mLng);
+        const pad = 0.012;
+        const bbox = `${Math.min(mLng, dLng) - pad},${Math.min(mLat, dLat) - pad},${Math.max(mLng, dLng) + pad},${Math.max(mLat, dLat) + pad}`;
+        const mapSrc = `https://www.openstreetmap.org/export/embed.html?bbox=${encodeURIComponent(bbox)}&layer=mapnik&marker=${mLat},${mLng}`;
+        const gMapsUrl = `https://www.google.com/maps/dir/?api=1&origin=${mLat},${mLng}&destination=${dLat},${dLng}`;
+        const isCod = ao.payment_mode !== "online_paid";
+        const upiPayUri = rest?.upi_id
+          ? `upi://pay?pa=${encodeURIComponent(rest.upi_id)}&pn=${encodeURIComponent(rest.shop_name || "Restaurant")}&am=${Number(ao.total_amount || 0).toFixed(2)}&cu=INR&tn=${encodeURIComponent("CRWO Food Order")}`
+          : "";
+        return `
+          <div class="fixed inset-0 z-[9995] overflow-y-auto bg-slate-950/98 p-3 pb-10 backdrop-blur-md">
+            <div class="mx-auto max-w-md space-y-3">
+              <!-- Top ETA Banner -->
+              <div class="rounded-3xl bg-gradient-to-r from-amber-500 via-orange-500 to-emerald-500 p-[2px] shadow-2xl">
+                <div class="rounded-[22px] bg-slate-950 p-4 space-y-3">
+                  <div class="flex items-center justify-between">
+                    <div>
+                      <p class="text-[10px] font-black uppercase tracking-widest text-amber-300">Live Food Tracking</p>
+                      <h2 class="text-2xl font-black text-white">~${remMin} min <span class="text-xs font-bold text-slate-400">(${elMin}m elapsed)</span></h2>
+                    </div>
+                    <button id="apf-ov-close" type="button" class="rounded-full border border-slate-700 bg-slate-900 px-3 py-1.5 text-xs font-black text-slate-200">Minimize ✕</button>
+                  </div>
+                  <div class="grid grid-cols-5 gap-1 text-center text-[9px] font-black">
+                    ${["Accepted", "Ready", "Rider", "On Way", "Drop"]
+                      .map((lbl, i) => `<div class="rounded-lg py-1.5 ${i <= sIdx ? "bg-emerald-500 text-slate-950" : "bg-slate-800 text-slate-400"}">${lbl}</div>`)
+                      .join("")}
+                  </div>
+                  <p class="text-center text-xs font-bold text-emerald-300">Status: ${esc(ao.status.replace(/_/g, " ").toUpperCase())} • Drop OTP: <span class="font-mono text-white">${esc(ao.drop_otp)}</span></p>
+                </div>
+              </div>
+
+              <!-- Live Map Preview -->
+              <div class="overflow-hidden rounded-3xl border border-slate-800 bg-slate-900 shadow-lg">
+                <iframe src="${mapSrc}" class="h-44 w-full border-0" loading="lazy"></iframe>
+                <div class="flex items-center justify-between px-3 py-2 text-[11px]">
+                  <span class="truncate font-semibold text-slate-300">📍 ${esc(ao.drop_address || "")}</span>
+                  <a href="${gMapsUrl}" target="_blank" class="shrink-0 rounded-lg bg-sky-500 px-2.5 py-1 font-black text-slate-950">Maps ↗</a>
+                </div>
+              </div>
+
+              <!-- Colorful Billing Details -->
+              <div class="rounded-3xl border border-emerald-500/40 bg-gradient-to-br from-emerald-950/50 via-slate-900 to-amber-950/30 p-4 space-y-2 text-xs shadow-lg">
+                <div class="flex items-center justify-between">
+                  <p class="text-xs font-black uppercase tracking-wider text-emerald-300">🧾 Billing Details</p>
+                  <span class="rounded-full px-2.5 py-0.5 text-[10px] font-black ${isCod ? "bg-amber-400 text-slate-950" : "bg-emerald-500 text-slate-950"}">${isCod ? "CASH ON DELIVERY" : "PAID ONLINE ✓"}</span>
+                </div>
+                <p class="text-slate-200 font-semibold">${(ao.items_json || []).map((i: any) => `${esc(i.name)} × ${esc(i.qty)}`).join(" • ")}</p>
+                <div class="space-y-1 border-t border-slate-800 pt-2">
+                  <div class="flex justify-between text-slate-300"><span>Food Bill</span><span class="font-mono font-bold text-white">₹${esc(ao.items_total || 0)}</span></div>
+                  <div class="flex justify-between text-slate-300"><span>Delivery Charge</span><span class="font-mono font-bold text-white">₹${esc(ao.delivery_fee || 0)}</span></div>
+                  <div class="flex justify-between text-base font-black text-emerald-400"><span>Grand Total</span><span class="font-mono">₹${esc(ao.total_amount || 0)}</span></div>
+                </div>
+                ${
+                  isCod && upiPayUri
+                    ? `<a href="${upiPayUri}" class="mt-2 block w-full rounded-xl bg-gradient-to-r from-sky-400 to-emerald-400 py-2.5 text-center text-xs font-black text-slate-950 shadow">💳 Pay ₹${esc(ao.total_amount)} via UPI Now</a>`
+                    : ""
+                }
+              </div>
+
+              <!-- Restaurant Card -->
+              ${
+                rest
+                  ? `<div class="flex items-center justify-between gap-3 rounded-3xl border border-amber-500/40 bg-slate-900 p-3.5 shadow-lg">
+                      <div class="flex min-w-0 items-center gap-3">
+                        ${rest.shop_image_url ? `<img src="${esc(rest.shop_image_url)}" class="h-14 w-14 shrink-0 rounded-2xl object-cover border border-amber-400/40"/>` : `<div class="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl bg-slate-800 text-2xl">🏪</div>`}
+                        <div class="min-w-0">
+                          <p class="text-[10px] font-bold uppercase text-amber-300">Restaurant</p>
+                          <p class="truncate text-sm font-black text-white">${esc(rest.shop_name)}</p>
+                          <p class="truncate text-[11px] text-slate-400">${esc(rest.city_village || "")}</p>
+                        </div>
+                      </div>
+                      ${rest.phone ? `<a href="tel:${esc(rest.phone)}" class="shrink-0 rounded-xl bg-amber-400 px-3.5 py-2 text-xs font-black text-slate-950">📞 Call</a>` : ""}
+                    </div>`
+                  : ""
+              }
+
+              <!-- Assigned Delivery Rider + In-App Privacy Chat -->
+              ${
+                rdr
+                  ? `<div class="rounded-3xl border border-emerald-500/40 bg-slate-900 p-3.5 space-y-3 shadow-lg">
+                      <div class="flex items-center justify-between gap-3">
+                        <div class="flex min-w-0 items-center gap-3">
+                          ${rdr.avatar_url ? `<img src="${esc(rdr.avatar_url)}" class="h-14 w-14 shrink-0 rounded-2xl object-cover border border-emerald-400/40"/>` : `<div class="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl bg-emerald-500/20 text-lg font-black text-emerald-300">R</div>`}
+                          <div class="min-w-0">
+                            <p class="text-[10px] font-bold uppercase text-emerald-300">Delivery Partner</p>
+                            <p class="truncate text-sm font-black text-white">${esc(rdr.full_name)}</p>
+                            <p class="truncate text-[11px] text-slate-400">${esc(rdr.vehicle_type || "Bike")} · ${esc(rdr.vehicle_number || "")}</p>
+                          </div>
+                        </div>
+                        ${rdr.phone ? `<a href="tel:${esc(rdr.phone)}" class="shrink-0 rounded-xl bg-emerald-500 px-3.5 py-2 text-xs font-black text-slate-950">📞 Call</a>` : ""}
+                      </div>
+                      <div class="rounded-2xl border border-slate-800 bg-slate-950 p-2.5 space-y-2">
+                        <p class="text-[10px] font-black uppercase text-slate-400">🔒 In-App Privacy Chat</p>
+                        <div class="max-h-28 overflow-y-auto space-y-1">
+                          ${
+                            msgs.length === 0
+                              ? `<p class="text-center text-[10px] text-slate-500 py-2">Send delivery instructions to your rider</p>`
+                              : msgs
+                                  .map((msg) => {
+                                    const mine = msg.sender_id === ao.customer_id;
+                                    return `<div class="flex ${mine ? "justify-end" : "justify-start"}"><span class="rounded-xl px-2.5 py-1 text-[11px] ${mine ? "bg-emerald-500 text-slate-950 font-bold" : "bg-slate-800 text-white"}">${esc(msg.message)}</span></div>`;
+                                  })
+                                  .join("")
+                          }
+                        </div>
+                        <form data-apf-chat="${esc(ao.id)}" class="flex gap-1.5">
+                          <input name="msg" placeholder="Message delivery partner..." class="min-w-0 flex-1 rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-white"/>
+                          <button type="submit" class="shrink-0 rounded-xl bg-emerald-500 px-3.5 text-xs font-black text-slate-950">Send</button>
+                        </form>
+                      </div>
+                    </div>`
+                  : `<div class="rounded-3xl border border-slate-800 bg-slate-900 p-3.5 text-center text-xs text-amber-300 font-bold">⏳ Waiting for restaurant to mark ready &amp; assign nearby rider...</div>`
+              }
+            </div>
+          </div>`;
+      })()}
     </div>`;
 }
 
@@ -405,6 +556,33 @@ export function bindCustomerFoodApkEvents(
         .map((c) => (c.item_id === iid ? { ...c, qty: c.qty - 1 } : c))
         .filter((c) => c.qty > 0);
       if (custFoodApkState.cart.length === 0) custFoodApkState.cartMerchantId = "";
+      render();
+    };
+  });
+  document.getElementById("apf-ov-close")?.addEventListener("click", () => {
+    const ao = custFoodApkState.orders.find((o) =>
+      ["preparing", "ready", "assigned", "rider_assigned", "picked_up", "out_for_delivery", "reached_drop"].includes(o.status)
+    );
+    if (ao) custFoodApkState.overlayDismissedOrderId = ao.id;
+    render();
+  });
+  document.querySelectorAll<HTMLElement>("[data-apf-track]").forEach((b) => {
+    b.onclick = () => {
+      custFoodApkState.overlayDismissedOrderId = "";
+      render();
+    };
+  });
+  document.querySelectorAll<HTMLFormElement>("[data-apf-chat]").forEach((f) => {
+    f.onsubmit = async (e) => {
+      e.preventDefault();
+      if (!profile?.id) return;
+      const oid = f.dataset.apfChat || "";
+      const inp = f.querySelector("input[name='msg']") as HTMLInputElement | null;
+      const txt = (inp?.value || "").trim();
+      if (!txt || !oid) return;
+      if (inp) inp.value = "";
+      await sb.from("food_messages").insert({ order_id: oid, sender_id: profile.id, message: txt });
+      await refreshCustomerFoodApk(sb, profile.id);
       render();
     };
   });

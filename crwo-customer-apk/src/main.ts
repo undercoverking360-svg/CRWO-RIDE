@@ -2083,6 +2083,21 @@ async function onLoggedIn() {
   if (state.profile?.id) {
     await loadActiveParcelCustomer(sb, state.profile.id);
     if (parcelState.activeParcel) startCustomerParcelPoll(sb, state.profile.id, render);
+    sb.channel(`cust-food-orders-${state.profile.id}`)
+      .on(
+        "postgres_changes",
+        {
+          event: "*",
+          schema: "public",
+          table: "commerce_orders",
+          filter: `customer_id=eq.${state.profile.id}`,
+        },
+        async () => {
+          await refreshCustomerFoodApk(sb, state.profile.id);
+          render();
+        }
+      )
+      .subscribe();
   }
   const rc = await sb.from("rate_cards").select("*");
   (rc.data || []).forEach((x: any) => {

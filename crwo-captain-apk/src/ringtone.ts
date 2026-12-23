@@ -129,7 +129,7 @@ export function startParcelRingtone(durationMs = 15000): void {
   }, 1350);
 }
 
-// Urgent Police / Ambulance two-tone siren for HOT FOOD orders
+// Urgent Ambulance two-tone siren for FOOD orders (NO vibration, NO system ringtone)
 function playFoodEmergencySiren(): void {
   const ctx = getCtx();
   if (!ctx) return;
@@ -138,21 +138,18 @@ function playFoodEmergencySiren(): void {
     const osc = ctx.createOscillator();
     const g = ctx.createGain();
     osc.type = "sawtooth";
-    osc.frequency.setValueAtTime(660, now);
-    osc.frequency.linearRampToValueAtTime(980, now + 0.32);
-    osc.frequency.linearRampToValueAtTime(660, now + 0.64);
-    osc.frequency.linearRampToValueAtTime(980, now + 0.96);
+    osc.frequency.setValueAtTime(680, now);
+    osc.frequency.linearRampToValueAtTime(1120, now + 0.3);
+    osc.frequency.linearRampToValueAtTime(680, now + 0.6);
+    osc.frequency.linearRampToValueAtTime(1120, now + 0.9);
     g.gain.setValueAtTime(0.001, now);
-    g.gain.exponentialRampToValueAtTime(0.22, now + 0.03);
-    g.gain.setValueAtTime(0.22, now + 0.92);
-    g.gain.exponentialRampToValueAtTime(0.001, now + 1.0);
+    g.gain.exponentialRampToValueAtTime(0.36, now + 0.03);
+    g.gain.setValueAtTime(0.36, now + 0.88);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.95);
     osc.connect(g);
     g.connect(ctx.destination);
     osc.start(now);
-    osc.stop(now + 1.04);
-    if (typeof navigator !== "undefined" && typeof navigator.vibrate === "function") {
-      navigator.vibrate([260, 90, 260, 90, 320]);
-    }
+    osc.stop(now + 0.98);
   } catch {}
 }
 

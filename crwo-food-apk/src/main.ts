@@ -8,8 +8,6 @@ import { StatusBar, Style } from "@capacitor/status-bar";
 import { checkAppUpdate as runUpdaterCheck, notifyUpdaterReady } from "./updater";
 import { startNetworkGuard, verifyInternetNow } from "./networkGuard";
 import {
-  hasOverlayPerm,
-  requestOverlayPerm,
   startOrderSiren,
   stopOrderSiren,
   unlockSirenAudio,
@@ -563,23 +561,8 @@ function renderHistoryTab(): string {
 
 function renderShopTab(): string {
   const m = state.merchant;
-  const ov = hasOverlayPerm();
   return `
     <div class="space-y-4">
-      <div class="rounded-3xl border border-slate-800 bg-slate-900 p-4 space-y-3">
-        <div class="flex items-center justify-between">
-          <div>
-            <p class="text-sm font-black text-white">Full-Screen Auto Popup</p>
-            <p class="text-[11px] text-slate-400">Display over other apps for instant orders</p>
-          </div>
-          <span class="rounded-full px-2.5 py-1 text-[10px] font-black ${ov ? "bg-emerald-500/20 text-emerald-300" : "bg-red-500/20 text-red-300"}">${ov ? "ENABLED" : "OFF"}</span>
-        </div>
-        <div class="grid grid-cols-2 gap-2 text-xs">
-          <button id="btn-overlay-perm" type="button" class="rounded-xl border border-amber-400/50 bg-amber-500/15 py-2.5 font-black text-amber-300">Allow Overlay</button>
-          <button id="btn-test-siren" type="button" class="rounded-xl bg-emerald-500 py-2.5 font-black text-slate-950">🔊 Test Siren</button>
-        </div>
-      </div>
-
       <form id="shop-form" class="rounded-3xl border border-slate-800 bg-slate-900 p-4 space-y-3 text-xs">
         <p class="text-xs font-black uppercase text-amber-300">Restaurant Profile</p>
         ${m.shop_image_url ? `<img src="${esc(m.shop_image_url)}" class="h-36 w-full rounded-2xl object-cover"/>` : ""}
@@ -926,16 +909,7 @@ function bindMainEvents() {
     };
   });
 
-  // Shop Profile + Overlay/Siren controls
-  document.getElementById("btn-overlay-perm")?.addEventListener("click", () => {
-    requestOverlayPerm();
-    toast("Enable 'Display over other apps' for CRWO Food.");
-  });
-  document.getElementById("btn-test-siren")?.addEventListener("click", () => {
-    unlockSirenAudio();
-    startOrderSiren("TEST FOOD ORDER SIREN", "Loud siren & full-screen alert is working!", "test-siren", 4000);
-    toast("Playing loud siren test...");
-  });
+  // Shop Profile
   document.getElementById("shop-img")?.addEventListener("change", (e) => {
     state.shopImgFile = (e.target as HTMLInputElement).files?.[0] || null;
     render();

@@ -6,9 +6,6 @@ import android.app.PendingIntent;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
-import android.media.AudioAttributes;
-import android.media.Ringtone;
-import android.media.RingtoneManager;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -24,8 +21,7 @@ import com.getcapacitor.BridgeWebChromeClient;
 import com.getcapacitor.BridgeWebViewClient;
 
 public class MainActivity extends BridgeActivity {
-    private static final String CHANNEL_ID = "crwo_food_siren";
-    private Ringtone activeSiren = null;
+    private static final String CHANNEL_ID = "crwo_food_order_popup_v2";
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -40,11 +36,11 @@ public class MainActivity extends BridgeActivity {
         }
 
         try {
-            ensureSirenChannel();
+            ensureOrderChannel();
         } catch (Throwable ignored) {
         }
 
-        // Prompt once for "Display over other apps" (Overlay) permission for auto-on incoming order popup
+        // Prompt once for "Display over other apps" (Overlay) so new orders auto-open on screen
         try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && !Settings.canDrawOverlays(this)) {
                 SharedPreferences prefs = getSharedPreferences("crwo_food_prefs", MODE_PRIVATE);
@@ -86,26 +82,20 @@ public class MainActivity extends BridgeActivity {
         }
     }
 
-    private void ensureSirenChannel() {
+    // Silent notification channel (NO system ringtone, NO vibration — custom siren plays in app!)
+    private void ensureOrderChannel() {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return;
         NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
         if (nm == null) return;
         NotificationChannel ch = new NotificationChannel(
             CHANNEL_ID,
-            "CRWO Food Order Siren",
+            "CRWO Food Incoming Orders",
             NotificationManager.IMPORTANCE_HIGH
         );
-        ch.setDescription("Loud full-screen alerts for new incoming restaurant orders");
-        ch.enableVibration(true);
-        ch.setVibrationPattern(new long[]{0, 800, 250, 800, 250, 800});
+        ch.setDescription("Full-screen popup alerts for incoming restaurant orders");
+        ch.enableVibration(false);
+        ch.setSound(null, null);
         ch.setLockscreenVisibility(NotificationCompat.VISIBILITY_PUBLIC);
-        Uri ringUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM);
-        if (ringUri == null) ringUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE);
-        AudioAttributes attrs = new AudioAttributes.Builder()
-            .setUsage(AudioAttributes.USAGE_ALARM)
-            .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-            .build();
-        ch.setSound(ringUri, attrs);
         nm.createNotificationChannel(ch);
     }
 
@@ -117,16 +107,6 @@ public class MainActivity extends BridgeActivity {
                 Uri.parse("package:" + getPackageName())
             );
             startActivity(overlayIntent);
-        } catch (Exception ignored) {
-        }
-    }
-
-    private void stopNativeRingtone() {
-        try {
-            if (activeSiren != null && activeSiren.isPlaying()) {
-                activeSiren.stop();
-            }
-            activeSiren = null;
         } catch (Exception ignored) {
         }
     }
@@ -147,7 +127,7 @@ public class MainActivity extends BridgeActivity {
 
         @JavascriptInterface
         public void stopSiren() {
-            runOnUiThread(() -> stopNativeRingtone());
+            // Custom siren runs in WebAudio — no native system ringtone to stop
         }
 
         @JavascriptInterface
@@ -162,24 +142,7 @@ public class MainActivity extends BridgeActivity {
                         );
                         wl.acquire(15_000L);
                     }
-                } catch (Exception ignored) {
-                }
-
-                // Start loud native alarm ringtone immediately
-                try {
-                    stopNativeRingtone();
-                    Uri uri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM);
-                    if (uri == null) uri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE);
-                    if (uri != null) {
-                        activeSiren = RingtoneManager.getRingtone(getApplicationContext(), uri);
-                        if (activeSiren != null) {
-                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                                activeSiren.setLooping(true);
-                            }
-                            activeSiren.play();
-                        }
-                    }
-                } catch (Exception ignored) {
+                } catch (Throwable ignored) {
                 }
 
                 Intent launchIntent = new Intent(MainActivity.this, MainActivity.class);
@@ -202,19 +165,18 @@ public class MainActivity extends BridgeActivity {
                     pendingFlags
                 );
 
-                // Bring app directly to front if overlay permission is granted
+                // Auto-open app directly on top of screen when overlay permission is granted
                 if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M || Settings.canDrawOverlays(MainActivity.this)) {
                     try {
                         startActivity(launchIntent);
-                    } catch (Exception ignored) {
+                    } catch (Throwable ignored) {
                     }
                 }
 
+                // Full-screen intent notification with NO system ringtone and NO vibration
                 NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
                 if (nm != null) {
-                    ensureSirenChannel();
-                    Uri soundUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM);
-                    if (soundUri == null) soundUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE);
+                    ensureOrderChannel();
                     NotificationCompat.Builder builder = new NotificationCompat.Builder(MainActivity.this, CHANNEL_ID)
                         .setSmallIcon(getApplicationInfo().icon)
                         .setContentTitle(title != null && !title.isEmpty() ? title : "NEW CRWO FOOD ORDER!")
@@ -222,8 +184,9 @@ public class MainActivity extends BridgeActivity {
                         .setPriority(NotificationCompat.PRIORITY_MAX)
                         .setCategory(NotificationCompat.CATEGORY_CALL)
                         .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
-                        .setSound(soundUri)
-                        .setVibrate(new long[]{0, 800, 250, 800, 250, 800})
+                        .setSilent(true)
+                        .setSound(null)
+                        .setVibrate(null)
                         .setAutoCancel(true)
                         .setContentIntent(fullScreenPI)
                         .setFullScreenIntent(fullScreenPI, true);
