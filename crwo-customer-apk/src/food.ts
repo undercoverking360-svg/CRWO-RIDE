@@ -3,7 +3,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 export const custFoodApkState = {
   loaded: false,
   vegFilter: "all" as "all" | "veg" | "nonveg",
-  cityFilter: "auto",
+  cityFilter: "all",
   selectedRestId: "",
   search: "",
   restaurants: [] as any[],
@@ -156,9 +156,8 @@ export function renderCustomerFoodTabHtml(pickup: { lat: number; lng: number; ad
       <div class="flex flex-wrap items-center gap-2">
         <input id="apf-search" value="${esc(custFoodApkState.search)}" placeholder="Search dish or restaurant..." class="min-w-[150px] flex-1 rounded-2xl border border-slate-700 bg-slate-900 px-3.5 py-2.5 text-xs text-white"/>
         <select id="apf-city" class="rounded-xl border border-emerald-500/40 bg-slate-900 px-2.5 py-2 text-[11px] font-bold text-emerald-300">
-          <option value="auto"${custFoodApkState.cityFilter === "auto" ? " selected" : ""}>📍 ${esc(currentCityName ? `${currentCityName} (GPS)` : "Current City (GPS)")}</option>
           <option value="all"${custFoodApkState.cityFilter === "all" ? " selected" : ""}>All Cities</option>
-          ${otherCities.map((c) => `<option value="${esc(c)}"${custFoodApkState.cityFilter === c ? " selected" : ""}>${esc(c)}</option>`).join("")}
+          ${cities.map((c) => `<option value="${esc(c)}"${custFoodApkState.cityFilter.toLowerCase() === c.toLowerCase() ? " selected" : ""}>${esc(c)}</option>`).join("")}
         </select>
         <div class="flex rounded-xl border border-slate-800 bg-slate-900 p-1 text-[10px] font-bold">
           ${(["all", "veg", "nonveg"] as const)
@@ -179,16 +178,16 @@ export function renderCustomerFoodTabHtml(pickup: { lat: number; lng: number; ad
       </div>
 
       <div class="flex items-center gap-1.5 overflow-x-auto pb-1">
-        <button type="button" data-apfcity="auto" class="shrink-0 rounded-full border px-3 py-1 text-[11px] font-bold ${
-          custFoodApkState.cityFilter === "auto"
-            ? "border-emerald-400 bg-emerald-500 text-slate-950"
-            : "border-emerald-500/35 bg-emerald-500/10 text-emerald-300"
-        }">📍 ${esc(currentCityName ? `${currentCityName} (GPS)` : "Current City (GPS)")}</button>
         <button type="button" data-apfcity="all" class="shrink-0 rounded-full border px-3 py-1 text-[11px] font-bold ${
           custFoodApkState.cityFilter === "all"
             ? "border-amber-400 bg-amber-400 text-slate-950"
             : "border-slate-700 bg-slate-900 text-slate-300"
         }">All Cities</button>
+        ${currentCityName ? `<button type="button" data-apfcity="${esc(currentCityName)}" class="shrink-0 rounded-full border px-3 py-1 text-[11px] font-bold ${
+          custFoodApkState.cityFilter.toLowerCase() === currentCityName.toLowerCase()
+            ? "border-emerald-400 bg-emerald-500 text-slate-950"
+            : "border-slate-700 bg-slate-900 text-slate-300"
+        }">${esc(currentCityName)}</button>` : ""}
         ${otherCities
           .map((c) => {
             const active = custFoodApkState.cityFilter.toLowerCase() === c.toLowerCase();
