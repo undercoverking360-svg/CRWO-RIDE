@@ -120,7 +120,7 @@ export function renderCustomerKiranaTabHtml(pickup: { lat: number; lng: number; 
       if (s.cityFilter !== "all" && String(m.city_village || "").trim().toLowerCase() !== s.cityFilter.toLowerCase()) return false;
       if (!q) return true;
       const hitShop = String(m.shop_name || "").toLowerCase().includes(q) || String(m.city_village || "").toLowerCase().includes(q);
-      const hitItem = (shopItemsMap[m.id] || []).some((it) => String(it.name || "").toLowerCase().includes(q));
+      const hitItem = (shopItemsMap[m.id] || []).some((it) => String(it.name || "").toLowerCase().includes(q) || String(it.category || "").toLowerCase().includes(q));
       return hitShop || hitItem;
     })
     .sort((a, b) => {
@@ -303,6 +303,10 @@ export function renderCustomerKiranaTabHtml(pickup: { lat: number; lng: number; 
                         <p class="text-[11px] font-black text-emerald-400">View Store →</p>
                       </div>
                     </div>
+                    ${q ? (() => {
+                      const hits = (shopItemsMap[m.id] || []).filter((it) => String(it.name || "").toLowerCase().includes(q) || String(it.category || "").toLowerCase().includes(q)).slice(0, 4);
+                      return hits.length > 0 ? `<div class="flex flex-wrap gap-1.5 px-4 pb-3.5">${hits.map((it) => `<span class="rounded-full border border-emerald-500/35 bg-emerald-500/15 px-2.5 py-0.5 text-[10px] font-bold text-emerald-300">✓ ${esc(it.name)} · ₹${esc(it.price)}</span>`).join("")}</div>` : "";
+                    })() : ""}
                   </button>`;
                 })
                 .join("")
@@ -465,7 +469,10 @@ export function bindCustomerKiranaEvents(
     b.onclick = async () => {
       s.selectedShopId = b.dataset.apkshop || "";
       s.categoryFilter = "all";
+      s.searchQ = "";
       s.cart = {};
+      s.items = s.allItems.filter((it: any) => it.merchant_id === s.selectedShopId);
+      render();
       await refreshCustomerKirana(sb, profile.id);
       render();
     };

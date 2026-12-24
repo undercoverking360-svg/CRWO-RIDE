@@ -1747,7 +1747,9 @@ function render() {
     bindCustomerParcelEvents(sb, state.profile, state.pickup, state.drop, state.routeInfo, toast, render);
     if (state.tab === "food") {
       bindCustomerFoodApkEvents(sb, state.profile, state.pickup, toast, render);
-  if (state.tab === "kirana" && state.profile) bindCustomerKiranaEvents(sb, state.profile, state.pickup, toast, render);
+    }
+    if (state.tab === "kirana") {
+      bindCustomerKiranaEvents(sb, state.profile, state.pickup, toast, render);
     }
   }
   const existingAddrOv = document.getElementById("crwo-addr-modal-ov");
