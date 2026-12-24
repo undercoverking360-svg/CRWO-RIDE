@@ -344,7 +344,10 @@ export function renderCustomerFoodTabHtml(pickup: { lat: number; lng: number; ad
     custFoodApkState.qrDataUrl = `https://api.qrserver.com/v1/create-qr-code/?size=200x200&data=${encodeURIComponent(uri)}`;
   }
 
-  const activeOrderCnt = custFoodApkState.orders.filter((o) => !["delivered", "completed", "cancelled"].includes(o.status)).length;
+  const activeFoodOrder = custFoodApkState.orders.find((o) =>
+    ["received", "preparing", "ready", "assigned", "rider_assigned", "picked_up", "out_for_delivery", "reached_drop"].includes(o.status)
+  );
+  const activeOrderCnt = activeFoodOrder ? 1 : 0;
   const openQueryCnt = Object.values(custFoodApkState.queryMap).filter((q: any) => q?.status === "open" || isReplyVisible24h(q)).length;
 
   const renderHistoryListHtml = () => {
@@ -750,7 +753,14 @@ export function renderCustomerFoodTabHtml(pickup: { lat: number; lng: number; ad
                     </div>`
                   : ""
               }
-              <button id="apf-place" type="button" ${custFoodApkState.busy || over30 ? "disabled" : ""} class="w-full rounded-xl bg-emerald-500 py-3 text-sm font-black text-slate-950 disabled:opacity-50">${custFoodApkState.busy ? "Placing..." : `Place Order (₹${grand})`}</button>
+              ${
+                activeFoodOrder
+                  ? `<div class="rounded-2xl border border-amber-400/50 bg-amber-950/35 p-3 text-center space-y-2">
+                      <p class="text-[11px] font-black text-amber-300">⏳ You already have 1 active Food order. Complete it before ordering again! (You can still book a Ride or Parcel from Book tab.)</p>
+                      <button type="button" data-apf-track="${esc(activeFoodOrder.id)}" class="w-full rounded-xl bg-amber-400 py-2 text-xs font-black text-slate-950">Track Ongoing Food Order</button>
+                    </div>`
+                  : `<button id="apf-place" type="button" ${custFoodApkState.busy || over30 ? "disabled" : ""} class="w-full rounded-xl bg-emerald-500 py-3 text-sm font-black text-slate-950 disabled:opacity-50">${custFoodApkState.busy ? "Placing..." : `Place Order (₹${grand})`}</button>`
+              }
             </div>`
           : ""
       }
@@ -1164,6 +1174,21 @@ export function bindCustomerFoodApkEvents(
   });
   document.getElementById("apf-place")?.addEventListener("click", async () => {
     if (!profile) return;
+    // Food concurrency lock: only 1 active Food order at a time (Ride/Parcel can run in parallel!)
+    const exFood = await sb
+      .from("commerce_orders")
+      .select("id")
+      .eq("order_type", "food")
+      .eq("customer_id", profile.id)
+      .in("status", ["received", "preparing", "ready", "assigned", "rider_assigned", "picked_up", "out_for_delivery", "reached_drop"])
+      .limit(1)
+      .maybeSingle();
+    if (exFood.data) {
+      toast("Complete your active Food order before placing another!");
+      await refreshCustomerFoodApk(sb, profile.id);
+      render();
+      return;
+    }
     const mr = custFoodApkState.restaurants.find((x) => x.id === custFoodApkState.cartMerchantId);
     if (!mr || custFoodApkState.cart.length === 0) return;
     const selA = custFoodApkState.savedAddresses.find((a) => a.id === custFoodApkState.selectedAddrId) || null;

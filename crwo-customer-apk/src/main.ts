@@ -19,6 +19,7 @@ import {
 } from "./parcel";
 import {
   checkAppUpdate as runUpdaterCheck,
+  getEffectiveVersion,
   notifyUpdaterReady,
 } from "./updater";
 import { startNetworkGuard, verifyInternetNow } from "./networkGuard";
@@ -1006,13 +1007,17 @@ function headerHtml(): string {
 }
 
 function bottomNavHtml(): string {
-  if (!state.profile || state.activeRide) return "";
+  if (!state.profile) return "";
   const t = tr();
-  const tabs: { id: "book" | "history" | "profile" | "food"; icon: string; label: string }[] = [
-    { id: "book", icon: ICONS.nav, label: t.book },
+  const hasRideOrParcel = Boolean(state.activeRide || parcelState.activeParcel);
+  const hasFoodActive = custFoodApkState.orders.some((o) =>
+    ["received", "preparing", "ready", "assigned", "rider_assigned", "picked_up", "out_for_delivery", "reached_drop"].includes(o.status)
+  );
+  const tabs: { id: "book" | "history" | "profile" | "food"; icon: string; label: string; live?: boolean }[] = [
+    { id: "book", icon: ICONS.nav, label: t.book, live: hasRideOrParcel },
     { id: "history", icon: ICONS.history, label: t.history },
     { id: "profile", icon: ICONS.user, label: t.profile },
-    { id: "food", icon: `<span class="text-sm leading-none">🍔</span>`, label: "Food" },
+    { id: "food", icon: `<span class="text-sm leading-none">🍔</span>`, label: "Food", live: hasFoodActive },
   ];
   return `
     <nav class="safe-bottom surface-base fixed bottom-0 left-0 right-0 z-50 border-t border-slate-800 bg-slate-950/95 backdrop-blur-lg">
@@ -1020,9 +1025,9 @@ function bottomNavHtml(): string {
         ${tabs
           .map((tb) => {
             const act = state.tab === tb.id;
-            return `<button type="button" data-tab="${tb.id}" class="flex flex-col items-center justify-center gap-0.5 text-[11px] font-bold ${
+            return `<button type="button" data-tab="${tb.id}" class="relative flex flex-col items-center justify-center gap-0.5 text-[11px] font-bold ${
               act ? "text-emerald-400" : "text-slate-400"
-            }">${tb.icon}<span>${esc(tb.label)}</span></button>`;
+            }">${tb.live ? `<span class="absolute right-4 top-1.5 h-2.5 w-2.5 rounded-full bg-amber-400 ring-2 ring-slate-950 animate-pulse"></span>` : ""}${tb.icon}<span>${esc(tb.label)}</span></button>`;
           })
           .join("")}
       </div>
@@ -1438,9 +1443,9 @@ function render() {
     ? '<div class="py-24 text-center text-sm text-slate-400">Loading CRWO...</div>'
     : !state.profile
       ? authHtml()
-      : parcelState.activeParcel
+      : state.tab === "book" && parcelState.activeParcel
         ? renderActiveParcelCustomerHtml(state.profile.id)
-        : state.activeRide
+        : state.tab === "book" && state.activeRide
           ? activeRideHtml()
           : mainTabsHtml();
 
@@ -1568,7 +1573,7 @@ function render() {
       render();
     });
   }
-  if (state.profile && !parcelState.activeParcel && (state.activeRide || state.tab === "book")) {
+  if (state.profile && state.tab === "book" && !parcelState.activeParcel) {
     setTimeout(mountMap, 30);
   }
 }
@@ -1604,7 +1609,15 @@ function bindEvents() {
 
   document.querySelectorAll<HTMLElement>("[data-tab]").forEach((b) => {
     b.onclick = () => {
-      state.tab = b.getAttribute("data-tab") as "book" | "history" | "profile" | "food";
+      const nextTab = b.getAttribute("data-tab") as "book" | "history" | "profile" | "food";
+      if (nextTab !== "food") {
+        // Minimize full-screen food live tracker whenever customer switches tab so Ride/Parcel/Profile stay freely accessible!
+        const activeFo = custFoodApkState.orders.find((o) =>
+          ["preparing", "ready", "assigned", "rider_assigned", "picked_up", "out_for_delivery", "reached_drop"].includes(o.status)
+        );
+        if (activeFo) custFoodApkState.overlayDismissedOrderId = activeFo.id;
+      }
+      state.tab = nextTab;
       render();
       if (state.tab === "food" && state.profile) {
         if (!state.pickup) void detectGps(false);
@@ -2162,26 +2175,52 @@ async function handleBook() {
   }
   try {
     try {
-      const vchk = await sb.rpc("is_app_version_allowed", { p_app_key: "customer", p_version: APP_VERSION });
+      let realNativeVer = APP_VERSION;
+      if (isNative) {
+        try {
+          const info = await CapApp.getInfo();
+          if (info?.version) realNativeVer = info.version;
+        } catch {}
+      }
+      const effVer = getEffectiveVersion("customer", realNativeVer);
+      const vchk = await sb.rpc("is_app_version_allowed", { p_app_key: "customer", p_version: effVer });
       if (vchk.data === false) {
         await checkAppUpdate();
+        toast("Please update app to latest version to book.");
         return;
       }
     } catch {}
-    // Check if an active ride already exists (prevent duplicate rides)
-    const ex = await sb
-      .from("rides")
-      .select("*")
-      .eq("customer_id", state.profile.id)
-      .in("status", ["searching", "accepted", "arrived", "started"])
-      .order("created_at", { ascending: false })
-      .limit(1)
-      .maybeSingle();
-    if (ex.data) {
-      state.activeRide = ex.data;
-      state.lastNotifiedStatus = ex.data.status;
-      subscribeRide(ex.data.id);
-      toast("You already have an active ride.");
+    // Shared slot lock: 1 active Ride OR 1 active Parcel (Food/Grocery can run simultaneously!)
+    const [exRide, exParcel] = await Promise.all([
+      sb
+        .from("rides")
+        .select("*")
+        .eq("customer_id", state.profile.id)
+        .in("status", ["searching", "accepted", "arrived", "started"])
+        .order("created_at", { ascending: false })
+        .limit(1)
+        .maybeSingle(),
+      sb
+        .from("parcel_orders")
+        .select("*")
+        .eq("customer_id", state.profile.id)
+        .in("status", ["searching", "accepted", "arrived_pickup", "picked_up", "started", "reached_drop"])
+        .order("created_at", { ascending: false })
+        .limit(1)
+        .maybeSingle(),
+    ]);
+    if (exRide.data) {
+      state.activeRide = exRide.data;
+      state.lastNotifiedStatus = exRide.data.status;
+      subscribeRide(exRide.data.id);
+      toast("You already have an active ride. Complete or cancel it first.");
+      render();
+      return;
+    }
+    if (exParcel.data) {
+      parcelState.activeParcel = exParcel.data;
+      startCustomerParcelPoll(sb, state.profile.id, render);
+      toast("You already have an active parcel. Complete or cancel it before booking a ride.");
       render();
       return;
     }

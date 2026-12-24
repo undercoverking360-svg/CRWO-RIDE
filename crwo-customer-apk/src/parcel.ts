@@ -284,6 +284,36 @@ export function bindCustomerParcelEvents(
     if (!profile || !pickup || !drop || !routeInfo || !isParcelFormValid(true)) return;
     parcelState.busy = true;
     render();
+    // Shared slot lock: 1 active Ride OR 1 active Parcel (Food/Grocery can run simultaneously!)
+    const [exRide, exParcel] = await Promise.all([
+      sb
+        .from("rides")
+        .select("id")
+        .eq("customer_id", profile.id)
+        .in("status", ["searching", "accepted", "arrived", "started"])
+        .limit(1)
+        .maybeSingle(),
+      sb
+        .from("parcel_orders")
+        .select("*")
+        .eq("customer_id", profile.id)
+        .in("status", ["searching", "accepted", "arrived_pickup", "picked_up", "started", "reached_drop"])
+        .limit(1)
+        .maybeSingle(),
+    ]);
+    if (exRide.data) {
+      parcelState.busy = false;
+      toast("You already have an active ride. Complete or cancel it before booking a parcel.");
+      render();
+      return;
+    }
+    if (exParcel.data) {
+      parcelState.busy = false;
+      parcelState.activeParcel = exParcel.data;
+      toast("You already have an active parcel.");
+      render();
+      return;
+    }
     const fare = calcParcelFare(routeInfo.km, parcelState.vehicle, parcelState.weightKg);
     const res = await sb
       .from("parcel_orders")
