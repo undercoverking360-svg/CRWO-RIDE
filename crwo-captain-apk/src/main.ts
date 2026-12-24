@@ -1061,7 +1061,6 @@ function walletHtml(): string {
 
   return `
     <div class="mx-auto max-w-xl px-3 py-4 space-y-3">
-      ${renderRiderFoodFloatingWalletHtml()}
       <div class="surface-card rounded-3xl border border-emerald-500/30 bg-slate-900 p-5 text-center space-y-1">
         <p class="text-[11px] font-bold uppercase tracking-wider text-emerald-400">Today's Earnings (Resets Daily)</p>
         <p class="text-3xl font-black text-white">₹${today.amt}</p>
@@ -1123,6 +1122,8 @@ function walletHtml(): string {
           </div>
         </div>
       </div>
+
+      ${renderRiderFoodFloatingWalletHtml()}
     </div>
   `;
 }

@@ -100,6 +100,9 @@ export const riderFoodState = {
   depositMerchantId: "",
   depositAmount: "",
   depositBusy: false,
+  kiranaDepositMerchantId: "",
+  kiranaDepositAmount: "",
+  kiranaDepositBusy: false,
   issueModalOpen: false,
   issueType: "customer_no_call" as "customer_no_call" | "customer_no_chat" | "accident" | "vehicle_transfer",
   issueBusy: false,
@@ -270,43 +273,104 @@ export async function refreshRiderFood(sb: SupabaseClient, profile: any) {
   );
 }
 
-export function renderRiderFoodFloatingWalletHtml(): string {
+function computeFloatingBucket(kind: "food" | "grocery") {
+  const isG = kind === "grocery";
+  const rows = riderFoodState.ledgerRows.filter((r) =>
+    isG ? r.order_type === "grocery" : r.order_type !== "grocery"
+  );
+  const hist = riderFoodState.history.filter((o) =>
+    isG ? o.order_type === "grocery" : o.order_type !== "grocery"
+  );
+  const byMap: Record<string, { merchant_id: string; shop_name: string; due_amount: number }> = {};
+  let balance = 0;
+  for (const r of rows) {
+    if (r.entry_type === "company_merchant_payout") continue;
+    const amt = Number(r.amount || 0);
+    const delta = r.entry_type === "cod_collected" ? amt : -amt;
+    balance += delta;
+    const mid = r.merchant_id || "";
+    if (!mid) continue;
+    if (!byMap[mid]) {
+      byMap[mid] = {
+        merchant_id: mid,
+        shop_name: riderFoodState.merchantNames[mid] || (isG ? "Kirana Store" : "Restaurant"),
+        due_amount: 0,
+      };
+    }
+    byMap[mid].due_amount += delta;
+  }
+  const by_merchant = Object.values(byMap)
+    .map((m) => ({ ...m, due_amount: Math.max(0, m.due_amount) }))
+    .filter((m) => m.due_amount > 0);
+  const limit = Number(
+    isG
+      ? riderFoodState.grocerySettings.floating_cash_limit || 500
+      : riderFoodState.floatingSummary.limit || riderFoodState.settings.floating_cash_limit || 500
+  );
+  return {
+    rows,
+    hist,
+    by_merchant,
+    balance: Math.max(0, balance),
+    limit,
+  };
+}
+
+function renderSingleFloatingWalletCard(kind: "food" | "grocery"): string {
+  const isG = kind === "grocery";
   const fs = riderFoodState.floatingSummary;
-  const pct = Math.min(100, Math.round((Number(fs.balance || 0) / Math.max(1, Number(fs.limit || 500))) * 100));
-  const dueMerchants = fs.by_merchant || [];
-  if (!riderFoodState.depositMerchantId && dueMerchants.length > 0) {
-    riderFoodState.depositMerchantId = dueMerchants[0].merchant_id;
-    if (!riderFoodState.depositAmount) {
-      riderFoodState.depositAmount = String(Math.ceil(Number(dueMerchants[0].due_amount || 0)));
+  const bucket = computeFloatingBucket(kind);
+  const pct = Math.min(100, Math.round((bucket.balance / Math.max(1, bucket.limit)) * 100));
+  const dueMerchants = bucket.by_merchant;
+  const selMercId = isG ? riderFoodState.kiranaDepositMerchantId : riderFoodState.depositMerchantId;
+  const selAmt = isG ? riderFoodState.kiranaDepositAmount : riderFoodState.depositAmount;
+  const busy = isG ? riderFoodState.kiranaDepositBusy : riderFoodState.depositBusy;
+  if (!selMercId && dueMerchants.length > 0) {
+    if (isG) {
+      riderFoodState.kiranaDepositMerchantId = dueMerchants[0].merchant_id;
+      if (!riderFoodState.kiranaDepositAmount) riderFoodState.kiranaDepositAmount = String(Math.ceil(dueMerchants[0].due_amount));
+    } else {
+      riderFoodState.depositMerchantId = dueMerchants[0].merchant_id;
+      if (!riderFoodState.depositAmount) riderFoodState.depositAmount = String(Math.ceil(dueMerchants[0].due_amount));
     }
   }
+  const pfx = isG ? "kf" : "rf";
+  const accentText = isG ? "text-red-400" : "text-amber-300";
+  const accentBorder = isG ? "border-red-500/40" : "border-amber-500/35";
+  const barCol = isG ? "bg-red-500" : "bg-amber-400";
+  const icon = isG ? "🛒" : "🍔";
+  const label = isG ? "Kirana" : "Food";
+  const shopFallback = isG ? "Kirana Store" : "Restaurant";
+  const overdueFlag = fs.has_overdue && bucket.balance > 0;
+  const idBlk = !isG && fs.food_id_blocked;
+  const codBlk = !isG && fs.food_cod_blocked;
 
   return `
-    <div class="surface-card rounded-3xl border ${fs.has_overdue ? "border-red-500/55" : "border-amber-500/35"} bg-slate-900 p-4 space-y-3">
+    <div class="surface-card rounded-3xl border ${overdueFlag ? "border-red-500/65" : accentBorder} bg-slate-900 p-4 space-y-3">
       <div class="flex items-center justify-between">
         <div>
-          <p class="text-[10px] font-black uppercase tracking-wider text-amber-300">🍔 Food Floating Cash Wallet</p>
-          <p class="text-xl font-black text-white">₹${Number(fs.balance || 0).toFixed(0)} <span class="text-xs font-semibold text-slate-400">/ ₹${Number(fs.limit || 500).toFixed(0)} limit</span></p>
+          <p class="text-[10px] font-black uppercase tracking-wider ${accentText}">${icon} ${label} Floating Cash Wallet</p>
+          <p class="text-xl font-black text-white">₹${bucket.balance.toFixed(0)} <span class="text-xs font-semibold text-slate-400">/ ₹${bucket.limit.toFixed(0)} limit</span></p>
         </div>
         ${
-          fs.food_id_blocked
+          idBlk
             ? `<span class="rounded-full bg-red-600 px-2.5 py-1 text-[10px] font-black text-white">FOOD ID BLOCKED</span>`
-            : fs.food_cod_blocked
+            : codBlk
             ? `<span class="rounded-full bg-amber-500/25 px-2.5 py-1 text-[10px] font-black text-amber-300">COD BLOCKED</span>`
-            : fs.has_overdue
+            : overdueFlag
             ? `<span class="rounded-full bg-red-500/20 px-2.5 py-1 text-[10px] font-black text-red-300">OVERDUE (${fs.max_overdue_days || 3}d+)</span>`
             : `<span class="rounded-full bg-emerald-500/15 px-2.5 py-1 text-[10px] font-bold text-emerald-300">Active</span>`
         }
       </div>
       ${
-        fs.food_id_blocked
+        idBlk
           ? `<div class="rounded-xl border border-red-500/60 bg-red-950/60 px-3 py-2 text-[11px] font-bold text-red-200">Food ID Blocked: ${esc(fs.food_blocked_reason || "Clear unpaid COD floating cash (6+ days overdue) to reactivate food orders.")}</div>`
-          : fs.food_cod_blocked
+          : codBlk
           ? `<div class="rounded-xl border border-amber-500/60 bg-amber-950/50 px-3 py-2 text-[11px] font-bold text-amber-200">COD Orders Blocked: ${esc(fs.food_blocked_reason || "Clear overdue floating cash (3+ days) to receive COD orders again.")}</div>`
           : ""
       }
       <div class="h-2 w-full overflow-hidden rounded-full bg-slate-950">
-        <div class="h-full rounded-full ${fs.has_overdue || pct >= 100 ? "bg-red-500" : "bg-amber-400"}" style="width:${pct}%"></div>
+        <div class="h-full rounded-full ${overdueFlag || pct >= 100 ? "bg-red-500" : barCol}" style="width:${pct}%"></div>
       </div>
 
       ${
@@ -314,23 +378,23 @@ export function renderRiderFoodFloatingWalletHtml(): string {
           ? `<div class="space-y-1.5 text-[11px]">${dueMerchants
               .map(
                 (m) =>
-                  `<div class="flex justify-between rounded-xl bg-slate-950 px-3 py-1.5"><span class="text-slate-200 font-semibold truncate">${esc(m.shop_name)}</span><span class="font-mono font-bold text-amber-300">Due ₹${Number(m.due_amount).toFixed(0)}</span></div>`
+                  `<div class="flex justify-between rounded-xl bg-slate-950 px-3 py-1.5"><span class="text-slate-200 font-semibold truncate">${esc(m.shop_name)}</span><span class="font-mono font-bold ${accentText}">Due ₹${Number(m.due_amount).toFixed(0)}</span></div>`
               )
               .join("")}</div>`
-          : `<p class="text-[11px] text-slate-400">No pending COD food cash held.</p>`
+          : `<p class="text-[11px] text-slate-400">No pending COD ${label.toLowerCase()} cash held.</p>`
       }
 
-      <!-- Deposit Floating Cash via Razorpay right from this window -->
+      <!-- Deposit ${label} Floating Cash via Razorpay -->
       <div class="rounded-2xl border border-emerald-500/30 bg-slate-950 p-3 space-y-2 text-xs">
-        <p class="text-[11px] font-black text-emerald-300">💳 Deposit Floating Cash (Razorpay)</p>
+        <p class="text-[11px] font-black text-emerald-300">💳 Deposit ${label} Floating Cash (Razorpay)</p>
         ${
           dueMerchants.length > 0
-            ? `<select id="rf-dep-merc" class="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-white">
+            ? `<select id="${pfx}-dep-merc" class="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-white">
                 ${dueMerchants
                   .map(
                     (m) =>
                       `<option value="${esc(m.merchant_id)}"${
-                        riderFoodState.depositMerchantId === m.merchant_id ? " selected" : ""
+                        (isG ? riderFoodState.kiranaDepositMerchantId : riderFoodState.depositMerchantId) === m.merchant_id ? " selected" : ""
                       }>${esc(m.shop_name)} (Due ₹${Number(m.due_amount).toFixed(0)})</option>`
                   )
                   .join("")}
@@ -338,33 +402,33 @@ export function renderRiderFoodFloatingWalletHtml(): string {
             : ""
         }
         <div class="flex items-center gap-2">
-          <input id="rf-dep-amt" type="number" min="1" value="${esc(riderFoodState.depositAmount)}" placeholder="Enter Amount (₹)" class="min-w-0 flex-1 rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs font-bold text-white"/>
-          <button id="rf-dep-pay" type="button" ${riderFoodState.depositBusy ? "disabled" : ""} class="shrink-0 whitespace-nowrap rounded-xl bg-emerald-500 px-3.5 py-2 text-xs font-black text-slate-950 disabled:opacity-50">
-            ${riderFoodState.depositBusy ? "Opening..." : "Pay via Razorpay"}
+          <input id="${pfx}-dep-amt" type="number" min="1" value="${esc(isG ? riderFoodState.kiranaDepositAmount : riderFoodState.depositAmount)}" placeholder="Enter Amount (₹)" class="min-w-0 flex-1 rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs font-bold text-white"/>
+          <button id="${pfx}-dep-pay" type="button" ${busy ? "disabled" : ""} class="shrink-0 whitespace-nowrap rounded-xl bg-emerald-500 px-3.5 py-2 text-xs font-black text-slate-950 disabled:opacity-50">
+            ${busy ? "Opening..." : "Pay via Razorpay"}
           </button>
         </div>
       </div>
 
-      <!-- Inside COD Orders & Deposit History Container with Restaurant Name -->
+      <!-- ${label} COD Orders & Deposit History -->
       <div class="rounded-2xl border border-slate-800 bg-slate-950 p-3 space-y-2">
         <div class="flex items-center justify-between">
-          <p class="text-[10px] font-black uppercase tracking-wider text-slate-300">📜 COD &amp; Floating Deposit History (${riderFoodState.ledgerRows.length})</p>
-          <button id="rf-dep-ref" type="button" class="text-[10px] font-bold text-emerald-400">Refresh</button>
+          <p class="text-[10px] font-black uppercase tracking-wider text-slate-300">📜 ${label} COD &amp; Deposit History (${bucket.rows.length})</p>
+          <button id="${pfx}-dep-ref" type="button" class="text-[10px] font-bold text-emerald-400">Refresh</button>
         </div>
         <div class="max-h-44 overflow-y-auto space-y-1.5 text-[11px]">
           ${
-            riderFoodState.ledgerRows.length === 0
-              ? `<p class="py-3 text-center text-slate-500">No COD food transactions yet.</p>`
-              : riderFoodState.ledgerRows
+            bucket.rows.length === 0
+              ? `<p class="py-3 text-center text-slate-500">No COD ${label.toLowerCase()} transactions yet.</p>`
+              : bucket.rows
                   .map((row) => {
                     const isAdd = row.entry_type === "cod_collected";
-                    const mName = riderFoodState.merchantNames[row.merchant_id] || "Restaurant";
+                    const mName = riderFoodState.merchantNames[row.merchant_id] || shopFallback;
                     const mPhone = riderFoodState.merchantPhones[row.merchant_id] || "";
                     const lbl =
                       row.entry_type === "cod_collected"
                         ? "COD PAYMENT RECEIVED"
                         : row.entry_type === "merchant_direct_settle"
-                        ? "Direct to Restaurant (Zeroed)"
+                        ? `Direct to ${shopFallback} (Zeroed)`
                         : row.entry_type === "delivery_auto_settle"
                         ? "Online Auto-Settle"
                         : row.entry_type === "overdue_delivery_deduct"
@@ -376,7 +440,7 @@ export function renderRiderFoodFloatingWalletHtml(): string {
                           <p class="truncate font-bold text-white">${esc(mName)}${mPhone ? ` · <a href="tel:${esc(mPhone)}" class="text-sky-400">${esc(mPhone)}</a>` : ""}</p>
                           <p class="truncate text-[10px] text-slate-400">${esc(lbl)}${row.utr_no && row.utr_no !== lbl ? ` · ${esc(row.utr_no)}` : ""} · ${new Date(row.created_at).toLocaleDateString("en-IN", { day: "2-digit", month: "short" })}</p>
                         </div>
-                        <span class="shrink-0 font-mono font-black ${isAdd ? "text-amber-300" : "text-emerald-400"}">${isAdd ? "+" : "-"}₹${Number(row.amount).toFixed(0)}</span>
+                        <span class="shrink-0 font-mono font-black ${isAdd ? accentText : "text-emerald-400"}">${isAdd ? "+" : "-"}₹${Number(row.amount).toFixed(0)}</span>
                       </div>`;
                   })
                   .join("")
@@ -384,16 +448,16 @@ export function renderRiderFoodFloatingWalletHtml(): string {
         </div>
       </div>
 
-      <!-- Food Order Delivery Fee Payout History (Restaurant → Rider) -->
-      <div class="rounded-2xl border border-amber-500/35 bg-slate-950 p-3 space-y-2">
-        <p class="text-[10px] font-black uppercase tracking-wider text-amber-300">🍔 Food Delivery Payouts (${riderFoodState.history.length})</p>
+      <!-- ${label} Order Delivery Fee Payout History -->
+      <div class="rounded-2xl border ${accentBorder} bg-slate-950 p-3 space-y-2">
+        <p class="text-[10px] font-black uppercase tracking-wider ${accentText}">${icon} ${label} Delivery Payouts (${bucket.hist.length})</p>
         <div class="max-h-56 overflow-y-auto space-y-2 text-[11px]">
           ${
-            riderFoodState.history.length === 0
-              ? `<p class="py-3 text-center text-slate-500">No delivered food orders yet.</p>`
-              : riderFoodState.history
+            bucket.hist.length === 0
+              ? `<p class="py-3 text-center text-slate-500">No delivered ${label.toLowerCase()} orders yet.</p>`
+              : bucket.hist
                   .map((o) => {
-                    const mName = riderFoodState.merchantNames[o.merchant_id] || "Restaurant";
+                    const mName = riderFoodState.merchantNames[o.merchant_id] || shopFallback;
                     const mPhone = riderFoodState.merchantPhones[o.merchant_id] || "";
                     const oCode = foodOrderCode(o, mPhone);
                     const totalKm = (Number(o.distance_km || 0) + Number(o.pickup_distance_km || 0)).toFixed(1);
@@ -403,10 +467,10 @@ export function renderRiderFoodFloatingWalletHtml(): string {
                     const isConf = Boolean(o.rider_pay_confirmed);
                     const utrDisp = isCod ? "COD PAYMENT RECEIVED" : String(o.rider_pay_utr || "-");
                     return `
-                      <div class="rounded-2xl border ${isPaid ? "border-emerald-500/40" : "border-amber-500/35"} bg-slate-900 p-2.5 space-y-1.5">
+                      <div class="rounded-2xl border ${isPaid ? "border-emerald-500/40" : accentBorder} bg-slate-900 p-2.5 space-y-1.5">
                         <div class="flex items-center justify-between gap-2">
-                          <span class="font-mono font-black text-amber-300">${esc(oCode)}</span>
-                          <span class="rounded-full px-2 py-0.5 text-[9px] font-black ${isConf ? "bg-emerald-500 text-slate-950" : isPaid ? "bg-emerald-500/20 text-emerald-300" : "bg-amber-500/20 text-amber-300"}">${isConf ? "CONFIRMED ✓" : isPaid ? "PAID BY REST" : "PENDING BY REST"}</span>
+                          <span class="font-mono font-black ${accentText}">${esc(oCode)}</span>
+                          <span class="rounded-full px-2 py-0.5 text-[9px] font-black ${isConf ? "bg-emerald-500 text-slate-950" : isPaid ? "bg-emerald-500/20 text-emerald-300" : "bg-amber-500/20 text-amber-300"}">${isConf ? "CONFIRMED ✓" : isPaid ? (isG ? "PAID BY STORE" : "PAID BY REST") : (isG ? "PENDING BY STORE" : "PENDING BY REST")}</span>
                         </div>
                         <div class="flex items-center justify-between gap-2">
                           <span class="truncate font-bold text-white">${esc(mName)}</span>
@@ -422,7 +486,7 @@ export function renderRiderFoodFloatingWalletHtml(): string {
                                 <p class="truncate text-[10px] text-emerald-300">UTR: <b class="font-mono text-white">${esc(utrDisp)}</b></p>
                                 <button type="button" data-rf-openproof="${esc(o.id)}" class="shrink-0 rounded-lg bg-sky-500 px-2.5 py-1 text-[10px] font-black text-slate-950">${isConf ? "View Proof" : "View & Confirm"}</button>
                               </div>`
-                            : `<p class="text-[10px] text-amber-300/90">Waiting for restaurant UPI payment...</p>`
+                            : `<p class="text-[10px] ${accentText}/90">Waiting for ${shopFallback.toLowerCase()} UPI payment...</p>`
                         }
                         <div class="flex flex-wrap items-center justify-between gap-1 border-t border-slate-800/80 pt-1.5 text-[9px] text-slate-400">
                           <span>Delivered: ${o.delivered_at ? esc(new Date(o.delivered_at).toLocaleString("en-IN", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" })) : "—"}</span>
@@ -434,56 +498,63 @@ export function renderRiderFoodFloatingWalletHtml(): string {
           }
         </div>
       </div>
+    </div>`;
+}
 
-      ${(() => {
-        if (!riderFoodState.payoutModalOrderId) return "";
-        const o = riderFoodState.history.find((x) => x.id === riderFoodState.payoutModalOrderId);
-        if (!o) return "";
-        const mName = riderFoodState.merchantNames[o.merchant_id] || "Restaurant";
-        const mPhone = riderFoodState.merchantPhones[o.merchant_id] || "";
-        const oCode = foodOrderCode(o, mPhone);
-        const totalKm = (Number(o.distance_km || 0) + Number(o.pickup_distance_km || 0)).toFixed(1);
-        const dFee = Number(o.delivery_fee || 0) + Number(o.pickup_fee || 0);
-        const isCod = o.payment_mode === "cod";
-        const isConf = Boolean(o.rider_pay_confirmed);
-        const utrDisp = isCod ? "COD PAYMENT RECEIVED" : String(o.rider_pay_utr || "-");
-        return `
-          <div class="fixed inset-0 z-[9998] flex items-center justify-center bg-slate-950/92 p-4 backdrop-blur-md">
-            <div class="w-full max-w-sm rounded-3xl border border-emerald-500/45 bg-slate-900 p-5 space-y-3 shadow-2xl">
-              <div class="flex items-center justify-between">
-                <div>
-                  <p class="font-mono text-sm font-black text-amber-300">${esc(oCode)}</p>
-                  <p class="text-[11px] font-bold text-emerald-400">Restaurant Delivery Fee Proof</p>
-                </div>
-                <button id="rf-proof-x" type="button" class="rounded-xl border border-slate-700 px-3 py-1.5 text-xs font-bold text-slate-300">Close</button>
-              </div>
-              <div class="rounded-2xl bg-slate-950 p-3 text-xs space-y-1.5">
-                <div class="flex items-center justify-between gap-2">
-                  <span class="font-black text-white">${esc(mName)}</span>
-                  ${mPhone ? `<a href="tel:${esc(mPhone)}" class="shrink-0 rounded-lg bg-sky-500 px-2.5 py-1 text-[10px] font-black text-slate-950">📞 ${esc(mPhone)}</a>` : ""}
-                </div>
-                <div class="flex justify-between text-slate-300"><span>Total Distance</span><b class="text-white">${totalKm} km</b></div>
-                <div class="flex justify-between text-slate-300"><span>Delivery Fee</span><b class="font-mono text-emerald-400">₹${dFee}</b></div>
-                <div class="flex justify-between text-slate-300"><span>UTR / Mode</span><b class="font-mono text-amber-300">${esc(utrDisp)}</b></div>
-              </div>
-              ${
-                o.rider_pay_proof_url
-                  ? `<div class="space-y-2">
-                      <img src="${esc(o.rider_pay_proof_url)}" alt="Payment Proof" class="max-h-56 w-full rounded-2xl border border-slate-700 object-contain bg-slate-950"/>
-                      <a href="${esc(o.rider_pay_proof_url)}" target="_blank" class="block rounded-xl border border-sky-500/40 py-2 text-center text-xs font-bold text-sky-300">Open Full Payment Image ↗</a>
-                    </div>`
-                  : `<p class="rounded-xl bg-slate-950 py-3 text-center text-[11px] text-slate-400">${isCod ? "Auto-settled via COD cash collection (Total − Delivery Fee)." : "No screenshot uploaded."}</p>`
-              }
-              ${
-                !isConf
-                  ? `<button type="button" data-rf-confirm="${esc(o.id)}" class="w-full rounded-2xl bg-emerald-500 py-3 text-xs font-black text-slate-950 shadow">✓ Confirm Payment Received</button>`
-                  : `<p class="rounded-xl bg-emerald-500/15 py-2.5 text-center text-xs font-black text-emerald-300">✓ Confirmed &amp; Locked</p>`
-              }
+export function renderRiderFoodFloatingWalletHtml(): string {
+  const proofModal = (() => {
+    if (!riderFoodState.payoutModalOrderId) return "";
+    const o = riderFoodState.history.find((x) => x.id === riderFoodState.payoutModalOrderId);
+    if (!o) return "";
+    const isG = o.order_type === "grocery";
+    const mName = riderFoodState.merchantNames[o.merchant_id] || (isG ? "Kirana Store" : "Restaurant");
+    const mPhone = riderFoodState.merchantPhones[o.merchant_id] || "";
+    const oCode = foodOrderCode(o, mPhone);
+    const totalKm = (Number(o.distance_km || 0) + Number(o.pickup_distance_km || 0)).toFixed(1);
+    const dFee = Number(o.delivery_fee || 0) + Number(o.pickup_fee || 0);
+    const isCod = o.payment_mode === "cod";
+    const isConf = Boolean(o.rider_pay_confirmed);
+    const utrDisp = isCod ? "COD PAYMENT RECEIVED" : String(o.rider_pay_utr || "-");
+    return `
+      <div class="fixed inset-0 z-[9998] flex items-center justify-center bg-slate-950/92 p-4 backdrop-blur-md">
+        <div class="w-full max-w-sm rounded-3xl border border-emerald-500/45 bg-slate-900 p-5 space-y-3 shadow-2xl">
+          <div class="flex items-center justify-between">
+            <div>
+              <p class="font-mono text-sm font-black ${isG ? "text-red-300" : "text-amber-300"}">${esc(oCode)}</p>
+              <p class="text-[11px] font-bold text-emerald-400">${isG ? "Kirana Store" : "Restaurant"} Delivery Fee Proof</p>
             </div>
-          </div>`;
-      })()}
+            <button id="rf-proof-x" type="button" class="rounded-xl border border-slate-700 px-3 py-1.5 text-xs font-bold text-slate-300">Close</button>
+          </div>
+          <div class="rounded-2xl bg-slate-950 p-3 text-xs space-y-1.5">
+            <div class="flex items-center justify-between gap-2">
+              <span class="font-black text-white">${esc(mName)}</span>
+              ${mPhone ? `<a href="tel:${esc(mPhone)}" class="shrink-0 rounded-lg bg-sky-500 px-2.5 py-1 text-[10px] font-black text-slate-950">📞 ${esc(mPhone)}</a>` : ""}
+            </div>
+            <div class="flex justify-between text-slate-300"><span>Total Distance</span><b class="text-white">${totalKm} km</b></div>
+            <div class="flex justify-between text-slate-300"><span>Delivery Fee</span><b class="font-mono text-emerald-400">₹${dFee}</b></div>
+            <div class="flex justify-between text-slate-300"><span>UTR / Mode</span><b class="font-mono text-amber-300">${esc(utrDisp)}</b></div>
+          </div>
+          ${
+            o.rider_pay_proof_url
+              ? `<a href="${esc(o.rider_pay_proof_url)}" target="_blank" class="block overflow-hidden rounded-2xl border border-sky-500/40 bg-slate-950">
+                  <img src="${esc(o.rider_pay_proof_url)}" alt="Proof" class="max-h-64 w-full object-contain"/>
+                </a>`
+              : `<p class="rounded-2xl bg-slate-950 p-4 text-center text-xs text-slate-400">No screenshot uploaded (${isCod ? "Direct Cash / COD" : "UPI UTR"}).</p>`
+          }
+          ${
+            !isConf
+              ? `<button type="button" data-rf-confirm="${esc(o.id)}" class="w-full rounded-2xl bg-emerald-500 py-3 text-xs font-black text-slate-950">✓ Confirm Payment Received</button>`
+              : `<p class="text-center text-xs font-black text-emerald-400">✓ Confirmed Received</p>`
+          }
+        </div>
+      </div>`;
+  })();
 
-      <p class="text-[10px] text-slate-500">COD orders auto-subtract Delivery Fee from Floating Cash &amp; mark Paid (UTR: COD).</p>
+  return `
+    <div class="space-y-3">
+      ${renderSingleFloatingWalletCard("food")}
+      ${renderSingleFloatingWalletCard("grocery")}
+      ${proofModal}
     </div>`;
 }
 
@@ -585,7 +656,7 @@ export function renderRiderFoodSectionHtml(
                   </div>
                   ${isTransferHandover && merc?.phone ? `<div class="flex items-center justify-between rounded-xl bg-slate-950 px-3 py-2 text-[11px]"><span class="truncate text-slate-300">${af.order_type === "grocery" ? "🛒" : "🏪"} ${esc(merc?.shop_name || (af.order_type === "grocery" ? "Kirana Store" : "Restaurant"))}</span><a href="tel:${esc(merc.phone)}" class="shrink-0 font-bold ${af.order_type === "grocery" ? "text-red-300" : "text-amber-300"}">${af.order_type === "grocery" ? "📞 Call Kirana" : "📞 Call Rest."}</a></div>` : ""}
                   <div class="space-y-2">
-                    <input id="inp-rf-potp" maxlength="4" value="${esc(riderFoodState.pickupOtp)}" placeholder="${isTransferHandover ? "Transfer OTP (4-digit)" : "Pickup OTP (4-digit)"}" class="w-full rounded-xl border ${isTransferHandover ? "border-amber-400/70" : "border-emerald-500/50"} bg-slate-950 py-2.5 text-center font-mono text-base font-black tracking-[0.35em] text-white"/>
+                    <input id="inp-rf-potp" maxlength="4" value="${esc(riderFoodState.pickupOtp)}" placeholder="${isTransferHandover ? "Transfer OTP (4-digit)" : "Pickup OTP (4-digit)"}" class="w-full rounded-xl border ${isTransferHandover ? "border-amber-400/70" : "border-emerald-500/50"} bg-slate-950 py-2 text-center font-mono text-sm font-black tracking-[0.2em] text-white"/>
                     <button id="btn-rf-pickup" type="button" class="w-full rounded-2xl bg-emerald-500 py-3.5 text-sm font-black text-slate-950 shadow-lg">${isTransferHandover ? "Verify Transfer OTP & Start Delivery" : "Pick Up Order &amp; Start Delivery"}</button>
                   </div>
                 </div>`
@@ -737,7 +808,7 @@ export function renderRiderFoodSectionHtml(
             </div>`
           : `<div class="rounded-2xl border border-emerald-400/50 bg-slate-950/90 p-4 text-center space-y-2.5">
               <p class="text-[10px] font-black uppercase tracking-widest text-emerald-300">TRANSFER OTP (NEW PICKUP OTP)</p>
-              <div class="mx-auto inline-flex items-center justify-center rounded-2xl border-2 border-emerald-400/70 bg-emerald-500/15 px-6 py-2.5 font-mono text-3xl font-black tracking-[0.45em] text-white shadow-inner">${esc(otpDigits)}</div>
+              <div class="mx-auto inline-flex items-center justify-center rounded-xl border-2 border-emerald-400/70 bg-emerald-500/15 px-4 py-1.5 font-mono text-xl font-black tracking-[0.25em] text-white shadow-inner">${esc(otpDigits)}</div>
               <p class="text-[11px] text-emerald-100/90">यह <b>Transfer OTP</b> नए राइडर को दें। जैसे ही वह इसे डालेगा, उसकी डिलीवरी शुरू हो जाएगी।</p>
               <p class="text-[10px] font-bold text-amber-300">🔒 Customer का Drop OTP वही पुराना (unchanged) रहेगा।</p>
             </div>
@@ -834,6 +905,61 @@ export function bindRiderFoodEvents(
   });
   document.getElementById("rf-dep-ref")?.addEventListener("click", () => {
     void refreshRiderFood(sb, profile).then(render);
+  });
+  document.getElementById("kf-dep-merc")?.addEventListener("change", (e) => {
+    riderFoodState.kiranaDepositMerchantId = (e.target as HTMLSelectElement).value;
+    const kb = computeFloatingBucket("grocery");
+    const f = kb.by_merchant.find((m) => m.merchant_id === riderFoodState.kiranaDepositMerchantId);
+    if (f) riderFoodState.kiranaDepositAmount = String(Math.ceil(Number(f.due_amount || 0)));
+    render();
+  });
+  document.getElementById("kf-dep-amt")?.addEventListener("input", (e) => {
+    riderFoodState.kiranaDepositAmount = (e.target as HTMLInputElement).value;
+  });
+  document.getElementById("kf-dep-ref")?.addEventListener("click", () => {
+    void refreshRiderFood(sb, profile).then(render);
+  });
+  document.getElementById("kf-dep-pay")?.addEventListener("click", async () => {
+    const amt = Number(riderFoodState.kiranaDepositAmount || 0);
+    if (!Number.isFinite(amt) || amt < 1) {
+      toast("Enter deposit amount (min ₹1).");
+      return;
+    }
+    riderFoodState.kiranaDepositBusy = true;
+    render();
+    try {
+      const { data: sess } = await sb.auth.getSession();
+      const token = sess.session?.access_token;
+      if (!token) throw new Error("Please sign in again.");
+      const res = await fetch(`${RAZORPAY_API_BASE}/api/razorpay/create-payment-link`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          purpose: "food_floating_cash",
+          amountInr: amt,
+          merchantId: riderFoodState.kiranaDepositMerchantId || undefined,
+          returnTo: "",
+        }),
+      });
+      const j = await res.json();
+      if (!res.ok || !j.shortUrl) throw new Error(j.error || "Could not create Razorpay link.");
+      toast("Opening Razorpay Payment Page...");
+      const linkEl = document.createElement("a");
+      linkEl.href = j.shortUrl;
+      linkEl.target = "_blank";
+      linkEl.rel = "noopener noreferrer";
+      document.body.appendChild(linkEl);
+      linkEl.click();
+      linkEl.remove();
+    } catch (err: any) {
+      toast(err?.message || "Razorpay error");
+    } finally {
+      riderFoodState.kiranaDepositBusy = false;
+      render();
+    }
   });
   document.querySelectorAll<HTMLElement>("[data-rf-openproof]").forEach((b) => {
     b.onclick = () => {

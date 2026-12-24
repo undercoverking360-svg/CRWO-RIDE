@@ -626,7 +626,7 @@ function renderOrdersTab(): string {
           </div>
           ${
             showPickupOtp
-              ? `<span class="shrink-0 rounded-xl border border-emerald-400/50 bg-emerald-500/20 px-2.5 py-1 font-mono text-xs font-black text-emerald-300">OTP: ${esc(o.pickup_otp)}</span>`
+              ? `<span class="shrink-0 rounded-lg border border-emerald-400/50 bg-emerald-500/20 px-2 py-0.5 font-mono text-[10px] font-black text-emerald-300">OTP: ${esc(o.pickup_otp)}</span>`
               : `<span class="font-mono text-lg font-black text-emerald-400">₹${esc(o.total_amount)}</span>`
           }
         </div>
@@ -1737,13 +1737,13 @@ function render() {
               <button id="btn-odetail-x" type="button" class="rounded-xl border border-slate-700 bg-slate-950 px-3 py-1.5 text-xs font-black text-white">Close ✕</button>
             </div>
             <div class="grid grid-cols-2 gap-2 text-center">
-              <div class="rounded-2xl border border-emerald-500/40 bg-emerald-950/30 p-3">
-                <p class="text-[10px] font-bold uppercase text-emerald-300">Pickup OTP (Rider)</p>
-                <p class="font-mono text-2xl font-black tracking-widest text-white">${esc(o.pickup_otp || "----")}</p>
+              <div class="rounded-xl border border-emerald-500/40 bg-emerald-950/30 px-2.5 py-2">
+                <p class="text-[9px] font-bold uppercase text-emerald-300">Pickup OTP</p>
+                <p class="font-mono text-base font-black tracking-[0.18em] text-white">${esc(o.pickup_otp || "----")}</p>
               </div>
-              <div class="rounded-2xl border border-sky-500/40 bg-sky-950/30 p-3">
-                <p class="text-[10px] font-bold uppercase text-sky-300">Drop OTP (Customer)</p>
-                <p class="font-mono text-2xl font-black tracking-widest text-white">${esc(o.drop_otp || "----")}</p>
+              <div class="rounded-xl border border-sky-500/40 bg-sky-950/30 px-2.5 py-2">
+                <p class="text-[9px] font-bold uppercase text-sky-300">Drop OTP</p>
+                <p class="font-mono text-base font-black tracking-[0.18em] text-white">${esc(o.drop_otp || "----")}</p>
               </div>
             </div>
             <div class="rounded-3xl border border-slate-800 bg-slate-900 p-4 space-y-2 text-xs">
@@ -2653,7 +2653,7 @@ function bindMainEvents() {
         table { width: 100%; border-collapse: collapse; font-size: 12px; }
         .tot { font-size: 16px; font-weight: 900; }
         .note { background: #fef3c7; border: 1px solid #f59e0b; padding: 7px 9px; border-radius: 6px; font-size: 11px; font-weight: 700; margin: 8px 0; }
-        .otp { background: #f1f5f9; border: 1px solid #0f172a; padding: 6px 10px; border-radius: 6px; text-align: center; font-weight: 900; letter-spacing: 2px; margin-top: 8px; }
+        .otp { background: #f1f5f9; border: 1px solid #0f172a; padding: 4px 8px; border-radius: 6px; text-align: center; font-size: 11px; font-weight: 900; letter-spacing: 1.5px; margin-top: 6px; }
         .foot { text-align: center; font-size: 10px; color: #475569; padding: 8px 10px 12px; border-top: 1px dashed #94a3b8; }
       </style></head><body>
       <div class="sheet">
