@@ -33,6 +33,7 @@ const CONFIG = {
   SUPABASE_URL: "https://fkwncejhcahnqfmvbban.supabase.co",
   SUPABASE_KEY: "sb_publishable_ougFJF3b3r8NXwn3b53LxQ_jcjZwPpW",
   OLA_MAPS_KEY: "BUR5fftIqYf1j9squRHhoXTOpL0BKR2BJlRZFrKb",
+  RESOLVE_MAP_API: "https://crwo-ride.vercel.app/api/resolve-map-link",
   GMAIL_WEBHOOK:
     "https://script.google.com/macros/s/AKfycbw26uFd59r5B3mRNv1ijWOq3DLptCBXCAWsS_r9XdYFKoASr6me0upGT-IjtTXjXoZ3/exec",
   SUPPORT_EMAIL: "crwosupport@gmail.com",
@@ -253,6 +254,11 @@ async function initNative() {
   } catch {}
   try {
     CapApp.addListener("backButton", () => {
+      const ml = document.getElementById("crwo-maplink-ov");
+      if (ml) {
+        ml.remove();
+        return;
+      }
       const m = document.getElementById("modal");
       if (m && !m.classList.contains("hidden")) {
         m.classList.add("hidden");
@@ -338,6 +344,213 @@ function parseSharedCoordsJs(raw: unknown): { lat: number; lng: number } | null 
     }
   }
   return null;
+}
+
+function looksLikeMapLinkOrCoords(raw: unknown): boolean {
+  const s = String(raw || "").trim();
+  if (!s) return false;
+  if (/^-?\d{1,2}\.\d{3,}\s*,\s*-?\d{1,3}\.\d{3,}$/.test(s)) return true;
+  if (/^geo:/i.test(s)) return true;
+  if (/https?:\/\/[^\s]*(?:maps\.app\.goo\.gl|goo\.gl\/maps|goo\.gl\/|share\.google|g\.co\/|google\.[a-z.]+\/maps|maps\.google\.|openstreetmap\.org|osm\.org)/i.test(s)) {
+    return true;
+  }
+  return false;
+}
+
+interface ResolvedMapPin {
+  lat: number;
+  lng: number;
+  address: string;
+  state?: string;
+  city?: string;
+  road_colony?: string;
+  source?: string;
+}
+
+async function resolveMapLink(rawText: string): Promise<ResolvedMapPin | null> {
+  const raw = String(rawText || "").trim();
+  if (!raw) return null;
+  const hasHttpUrl = /https?:\/\/[^\s]+/i.test(raw);
+
+  // If no HTTP URL (e.g., geo: URI or raw "lat, lng"), parse locally for instant response
+  if (!hasHttpUrl) {
+    const local = parseSharedCoordsJs(raw);
+    if (local && isValidLatLng(local.lat, local.lng)) {
+      const addr = safeAddrText(await reverseAddr(local.lat, local.lng), "Pinned Location");
+      return { lat: local.lat, lng: local.lng, address: addr, source: "local" };
+    }
+    return null;
+  }
+
+  // Prefer server-side resolver for HTTP URLs (follows redirects, reads !3d!4d, staticmap, ?cid=)
+  try {
+    const ac = typeof AbortController !== "undefined" ? new AbortController() : null;
+    const tid = ac ? window.setTimeout(() => ac.abort(), 14000) : 0;
+    try {
+      const res = await fetch(CONFIG.RESOLVE_MAP_API, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ url: raw }),
+        signal: ac ? ac.signal : undefined,
+      });
+      const data = await res.json().catch(() => null);
+      if (data?.ok && isValidLatLng(data.lat, data.lng)) {
+        const lat = Number(data.lat);
+        const lng = Number(data.lng);
+        let address = safeAddrText(data.address || data.label || data.placeLabel, "");
+        if (!address) {
+          address = safeAddrText(await reverseAddr(lat, lng), "Pinned Location");
+        }
+        return {
+          lat,
+          lng,
+          address,
+          state: data.state || "",
+          city: data.city || "",
+          road_colony: data.road_colony || "",
+          source: data.source || "server",
+        };
+      }
+    } finally {
+      if (tid) window.clearTimeout(tid);
+    }
+  } catch {}
+
+  // Offline / API fallback: parse coords embedded directly in raw URL text
+  const fallback = parseSharedCoordsJs(raw);
+  if (fallback && isValidLatLng(fallback.lat, fallback.lng)) {
+    const addr = safeAddrText(await reverseAddr(fallback.lat, fallback.lng), "Pinned Location");
+    return { lat: fallback.lat, lng: fallback.lng, address: addr, source: "local-fallback" };
+  }
+  return null;
+}
+
+async function applyResolvedMapPin(
+  target: "pickup" | "drop",
+  pin: ResolvedMapPin,
+  openSaveAfter = false
+) {
+  if (!isValidLatLng(pin.lat, pin.lng)) {
+    toast("Exact GPS pin nahi mila — valid Google Maps link paste karein.");
+    return;
+  }
+  const addr = safeAddrText(pin.address, "Pinned Location");
+  if (target === "pickup") {
+    lastPickupAccuracy = 0;
+    state.pickup = { lat: pin.lat, lng: pin.lng, address: addr };
+    state.gpsStatus = "ready";
+    state.gpsError = "";
+    state.editPickup = false;
+  } else {
+    state.drop = { lat: pin.lat, lng: pin.lng, address: addr };
+  }
+  state.tab = "book";
+  if (state.pickup && state.drop) await calcRoute();
+  toast(target === "pickup" ? "Exact Pickup GPS pin set! 📍" : "Exact Drop GPS pin set! 📍");
+  if (openSaveAfter) {
+    await openSaveGpsModal(pin.lat, pin.lng, addr, undefined, {
+      state: pin.state,
+      city: pin.city,
+      road_colony: pin.road_colony,
+    });
+  } else {
+    render();
+  }
+}
+
+function openPasteMapLinkModal(defaultTarget: "pickup" | "drop" = "pickup") {
+  document.getElementById("crwo-maplink-ov")?.remove();
+  let target: "pickup" | "drop" = defaultTarget;
+  const ov = document.createElement("div");
+  ov.id = "crwo-maplink-ov";
+  ov.className = "fixed inset-0 z-[9998] flex items-center justify-center bg-slate-950/90 p-4 backdrop-blur-sm";
+  ov.innerHTML = `<div class="w-full max-w-sm rounded-3xl border border-sky-500/40 bg-slate-900 p-5 space-y-3 text-xs shadow-2xl">
+    <div class="flex items-center justify-between">
+      <div>
+        <p class="text-[10px] font-black uppercase text-sky-400">🔗 Google Maps Converter</p>
+        <h3 class="text-sm font-black text-white">Paste Share Link</h3>
+      </div>
+      <button id="ml-close" type="button" class="text-xs font-bold text-slate-400">Close</button>
+    </div>
+    <p class="text-[11px] leading-relaxed text-slate-400">Google Maps / WhatsApp ka share link (<span class="text-slate-200">maps.app.goo.gl</span>, <span class="text-slate-200">goo.gl/maps</span>, <span class="text-slate-200">?cid=</span>) ya exact <span class="text-slate-200">lat, lng</span> paste karein.</p>
+    <div class="grid grid-cols-2 gap-1.5">
+      <button type="button" data-ml-target="pickup" class="rounded-xl py-2 font-black ${target === "pickup" ? "bg-emerald-500 text-slate-950" : "border border-slate-700 bg-slate-950 text-slate-300"}">Set as Pickup</button>
+      <button type="button" data-ml-target="drop" class="rounded-xl py-2 font-black ${target === "drop" ? "bg-red-500 text-white" : "border border-slate-700 bg-slate-950 text-slate-300"}">Set as Drop</button>
+    </div>
+    <div class="space-y-1.5">
+      <textarea id="ml-input" rows="3" placeholder="https://maps.app.goo.gl/... ya 25.1465, 82.5698" class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white focus:border-sky-400 focus:outline-none"></textarea>
+      <button id="ml-paste" type="button" class="w-full rounded-xl border border-slate-700 bg-slate-800 py-1.5 text-[11px] font-bold text-sky-300">📋 Paste from Clipboard</button>
+    </div>
+    <label class="flex items-center gap-2 text-[11px] text-slate-300">
+      <input id="ml-save-chk" type="checkbox" class="rounded border-slate-600 bg-slate-950"/>
+      <span>Also open Save GPS Address form</span>
+    </label>
+    <p id="ml-err" class="hidden rounded-xl border border-red-500/30 bg-red-500/10 px-3 py-2 text-[11px] text-red-300"></p>
+    <button id="ml-go" type="button" class="w-full rounded-xl bg-sky-500 py-3 text-sm font-black text-slate-950 disabled:opacity-50">Convert &amp; Set Exact Pin</button>
+  </div>`;
+  document.body.appendChild(ov);
+
+  const inp = ov.querySelector("#ml-input") as HTMLTextAreaElement;
+  const errEl = ov.querySelector("#ml-err") as HTMLElement;
+  const goBtn = ov.querySelector("#ml-go") as HTMLButtonElement;
+  const saveChk = ov.querySelector("#ml-save-chk") as HTMLInputElement;
+  const showErr = (msg: string) => {
+    errEl.textContent = msg;
+    errEl.classList.remove("hidden");
+  };
+
+  ov.querySelector("#ml-close")?.addEventListener("click", () => ov.remove());
+  ov.addEventListener("click", (e) => { if (e.target === ov) ov.remove(); });
+  ov.querySelectorAll<HTMLButtonElement>("[data-ml-target]").forEach((btn) => {
+    btn.onclick = () => {
+      target = btn.dataset.mlTarget === "drop" ? "drop" : "pickup";
+      ov.querySelectorAll<HTMLButtonElement>("[data-ml-target]").forEach((b) => {
+        const isPick = b.dataset.mlTarget === "pickup";
+        const active = b.dataset.mlTarget === target;
+        b.className = active
+          ? `rounded-xl py-2 font-black ${isPick ? "bg-emerald-500 text-slate-950" : "bg-red-500 text-white"}`
+          : "rounded-xl py-2 font-black border border-slate-700 bg-slate-950 text-slate-300";
+      });
+    };
+  });
+  ov.querySelector("#ml-paste")?.addEventListener("click", async () => {
+    try {
+      const txt = await navigator.clipboard.readText();
+      if (txt?.trim()) {
+        inp.value = txt.trim();
+        errEl.classList.add("hidden");
+      } else {
+        toast("Clipboard empty hai — box mein long-press karke paste karein.");
+      }
+    } catch {
+      toast("Box mein long-press karke Paste karein.");
+      inp.focus();
+    }
+  });
+  goBtn.onclick = async () => {
+    const val = inp.value.trim();
+    if (!val) {
+      showErr("Pehle Google Maps share link ya coordinates paste karein.");
+      return;
+    }
+    errEl.classList.add("hidden");
+    goBtn.disabled = true;
+    goBtn.textContent = "Converting exact pin...";
+    try {
+      const pin = await resolveMapLink(val);
+      if (!pin) {
+        showErr("Is link se exact GPS pin nahi mila. Google Maps se full Share link copy karke try karein.");
+        return;
+      }
+      const openSave = Boolean(saveChk.checked);
+      ov.remove();
+      await applyResolvedMapPin(target, pin, openSave);
+    } finally {
+      goBtn.disabled = false;
+      goBtn.textContent = "Convert & Set Exact Pin";
+    }
+  };
+  setTimeout(() => inp.focus(), 60);
 }
 
 async function fetchJsonWithTimeout(url: string, timeoutMs = 4500): Promise<any> {
@@ -431,7 +644,13 @@ async function loadSavedAddresses() {
   }
 }
 
-async function openSaveGpsModal(lat: number, lng: number, knownAddress?: string, existing?: any) {
+async function openSaveGpsModal(
+  lat: number,
+  lng: number,
+  knownAddress?: string,
+  existing?: any,
+  prefill?: { state?: string; city?: string; road_colony?: string }
+) {
   if (!isValidLatLng(lat, lng)) {
     toast("No valid GPS location yet — tap Refresh GPS or share exact map pin!");
     return;
@@ -466,22 +685,24 @@ async function openSaveGpsModal(lat: number, lng: number, knownAddress?: string,
     title_tag: "Self",
     recipient_name: state.profile?.full_name || "",
     phone: state.profile?.phone || "",
-    state: "",
-    city: "",
-    road_colony: "",
+    state: prefill?.state || "",
+    city: prefill?.city || "",
+    road_colony: prefill?.road_colony || "",
     full_address: isCoordLikeText(knownAddress) ? "" : String(knownAddress || "").trim(),
   };
   state.addrModalOpen = true;
   render();
-  const parts = await reverseAddrParts(lat, lng);
-  if (state.addrModalOpen && !state.addrEditingId && Math.abs(state.addrDraft.lat - lat) < 0.0001) {
-    if (!state.addrDraft.state) state.addrDraft.state = parts.state;
-    if (!state.addrDraft.city) state.addrDraft.city = parts.city;
-    if (!state.addrDraft.road_colony) state.addrDraft.road_colony = parts.road_colony;
-    if (!state.addrDraft.full_address || isCoordLikeText(state.addrDraft.full_address)) {
-      state.addrDraft.full_address = safeAddrText(parts.full_address, "Pinned Location");
+  if (!state.addrDraft.state || !state.addrDraft.city || !state.addrDraft.full_address) {
+    const parts = await reverseAddrParts(lat, lng);
+    if (state.addrModalOpen && !state.addrEditingId && Math.abs(state.addrDraft.lat - lat) < 0.0001) {
+      if (!state.addrDraft.state) state.addrDraft.state = parts.state;
+      if (!state.addrDraft.city) state.addrDraft.city = parts.city;
+      if (!state.addrDraft.road_colony) state.addrDraft.road_colony = parts.road_colony;
+      if (!state.addrDraft.full_address || isCoordLikeText(state.addrDraft.full_address)) {
+        state.addrDraft.full_address = safeAddrText(parts.full_address, "Pinned Location");
+      }
+      render();
     }
-    render();
   }
 }
 
@@ -493,6 +714,9 @@ async function handleSharedLocationPayload(detail: any) {
   }
   let lat = Number(detail.lat);
   let lng = Number(detail.lng);
+  let resolvedPrefill: { state?: string; city?: string; road_colony?: string } | undefined;
+  let resolvedAddress = "";
+
   if (!isValidLatLng(lat, lng)) {
     const parsed = parseSharedCoordsJs(detail.raw);
     if (parsed) {
@@ -500,7 +724,25 @@ async function handleSharedLocationPayload(detail: any) {
       lng = parsed.lng;
     }
   }
-  if (!isValidLatLng(lat, lng) && detail.query && String(detail.query).trim().length >= 2) {
+  // Server-side resolver for maps.app.goo.gl, goo.gl/maps, share.google, ?cid= & WhatsApp links
+  if (!isValidLatLng(lat, lng)) {
+    const rawCandidate = String(detail.raw || detail.query || "").trim();
+    if (rawCandidate && (looksLikeMapLinkOrCoords(rawCandidate) || /https?:\/\//i.test(rawCandidate))) {
+      toast("Converting shared Google Maps link...");
+      const resolved = await resolveMapLink(rawCandidate);
+      if (resolved && isValidLatLng(resolved.lat, resolved.lng)) {
+        lat = resolved.lat;
+        lng = resolved.lng;
+        resolvedAddress = safeAddrText(resolved.address, "");
+        resolvedPrefill = {
+          state: resolved.state,
+          city: resolved.city,
+          road_colony: resolved.road_colony,
+        };
+      }
+    }
+  }
+  if (!isValidLatLng(lat, lng) && detail.query && String(detail.query).trim().length >= 2 && !/^https?:\/\//i.test(String(detail.query).trim())) {
     try {
       const hits = await searchPlaces(String(detail.query).trim());
       const top = hits.find((h) => isValidLatLng(h.lat, h.lng));
@@ -511,13 +753,13 @@ async function handleSharedLocationPayload(detail: any) {
     } catch {}
   }
   if (!isValidLatLng(lat, lng)) {
-    toast("Exact GPS pin nahi mila — map par tap karke ya search se location select karein.");
+    toast("Exact GPS pin nahi mila — Paste Map Link button ya map pin use karein.");
     state.tab = "book";
     state.editPickup = true;
     render();
     return;
   }
-  const addr = safeAddrText(await reverseAddr(lat, lng), String(detail.query || "Pinned Location"));
+  const addr = safeAddrText(resolvedAddress || await reverseAddr(lat, lng), String(detail.query || "Pinned Location"));
   lastPickupAccuracy = 0;
   state.pickup = { lat, lng, address: addr };
   state.gpsStatus = "ready";
@@ -526,7 +768,7 @@ async function handleSharedLocationPayload(detail: any) {
   state.tab = "book";
   if (state.drop) await calcRoute();
   toast("Exact GPS pin loaded! Fill details to save address.");
-  await openSaveGpsModal(lat, lng, addr);
+  await openSaveGpsModal(lat, lng, addr, undefined, resolvedPrefill);
 }
 
 async function searchPlaces(q: string): Promise<PlaceResult[]> {
@@ -1511,19 +1753,22 @@ function mainTabsHtml(): string {
             <span class="inline-flex items-center gap-1 text-[11px] font-bold uppercase text-emerald-400">${ICONS.gps} ${esc(t.pickup)}</span>
             <div class="flex items-center gap-1.5">
               <button id="btn-edit-pick" type="button" class="text-[11px] font-semibold text-slate-400">${state.editPickup ? "Done" : "Edit"}</button>
-              <button id="btn-save-gps" type="button" class="rounded-lg border border-amber-400/40 bg-amber-500/15 px-2 py-0.5 text-[10px] font-black text-amber-300">💾 Save GPS</button>
               <button id="btn-gps" type="button" class="rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 text-[10px] font-bold text-emerald-400">${esc(t.refreshGps)}</button>
             </div>
           </div>
           ${
             !state.editPickup
               ? `<div id="pickup-display" class="surface-base rounded-xl border border-slate-800 bg-slate-950 px-3 py-2 text-xs text-white truncate">${esc(pickupText)}</div>`
-              : `<input id="inp-pick" value="${esc(state.pickup ? state.pickup.address : "")}" placeholder="Search pickup area, flat, or shop..." class="w-full rounded-xl border border-emerald-500/40 bg-slate-950 px-3 py-2 text-sm text-white"/><div id="pick-res" class="mt-1 space-y-1"></div>`
+              : `<input id="inp-pick" value="${esc(state.pickup ? state.pickup.address : "")}" placeholder="Search area or paste Google Maps link..." class="w-full rounded-xl border border-emerald-500/40 bg-slate-950 px-3 py-2 text-sm text-white"/><div id="pick-res" class="mt-1 space-y-1"></div>`
           }
+          <div class="mt-1.5 flex items-center gap-1.5">
+            <button id="btn-map-link" type="button" class="flex-1 rounded-lg border border-sky-400/40 bg-sky-500/10 px-2 py-1 text-[10px] font-bold text-sky-300">🔗 Paste Map Link</button>
+            <button id="btn-save-gps" type="button" class="flex-1 rounded-lg border border-amber-400/40 bg-amber-500/15 px-2 py-1 text-[10px] font-black text-amber-300">💾 Save GPS</button>
+          </div>
         </div>
         <div>
           <span class="inline-flex items-center gap-1 text-[11px] font-bold uppercase text-red-400">${ICONS.pin} ${esc(t.drop)}</span>
-          <input id="inp-drop" value="${esc(state.drop ? state.drop.address : "")}" placeholder="Search destination, mall, flat..." class="mt-1 w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 text-sm text-white"/>
+          <input id="inp-drop" value="${esc(state.drop ? state.drop.address : "")}" placeholder="Search destination or paste Map link..." class="mt-1 w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 text-sm text-white"/>
           <div id="drop-res" class="mt-1 space-y-1"></div>
         </div>
       </div>
@@ -1771,6 +2016,9 @@ function bindEvents() {
   const bg = document.getElementById("btn-gps");
   if (bg) bg.onclick = () => void detectGps(true);
 
+  const bml = document.getElementById("btn-map-link");
+  if (bml) bml.onclick = () => openPasteMapLinkModal("pickup");
+
   const bsg = document.getElementById("btn-save-gps");
   if (bsg) {
     bsg.onclick = () => {
@@ -1827,10 +2075,39 @@ function bindEvents() {
   const ip = document.getElementById("inp-pick") as HTMLInputElement | null;
   if (ip) {
     let pt: ReturnType<typeof setTimeout>;
+    const resolvePickInput = async (raw: string) => {
+      const box = document.getElementById("pick-res");
+      if (box) {
+        box.innerHTML = `<div class="rounded-xl border border-sky-500/40 bg-sky-500/10 px-3 py-2 text-xs font-bold text-sky-300">Converting Google Maps link to exact pin...</div>`;
+      }
+      const pin = await resolveMapLink(raw);
+      if (pin) {
+        await applyResolvedMapPin("pickup", pin, false);
+      } else if (box) {
+        box.innerHTML = `<div class="rounded-xl border border-red-500/35 bg-red-500/10 px-3 py-2 text-[11px] text-red-300">Exact GPS pin nahi mila. Full Google Maps Share link copy karein.</div>`;
+      }
+    };
+    ip.onpaste = () => {
+      setTimeout(() => {
+        const q = ip.value.trim();
+        if (looksLikeMapLinkOrCoords(q)) {
+          clearTimeout(pt);
+          void resolvePickInput(q);
+        }
+      }, 40);
+    };
     ip.oninput = () => {
       clearTimeout(pt);
       const q = ip.value.trim();
       if (q.length < 3) return;
+      if (looksLikeMapLinkOrCoords(q)) {
+        const box = document.getElementById("pick-res");
+        if (box) {
+          box.innerHTML = `<button id="btn-resolve-pick-link" type="button" class="w-full rounded-xl border border-sky-400/50 bg-sky-500/15 px-3 py-2.5 text-left text-xs font-black text-sky-300">📍 Convert Map Link to Exact Pickup Pin</button>`;
+          document.getElementById("btn-resolve-pick-link")?.addEventListener("click", () => void resolvePickInput(q));
+        }
+        return;
+      }
       pt = setTimeout(async () => {
         const list = await searchPlaces(q);
         const box = document.getElementById("pick-res");
@@ -1862,10 +2139,39 @@ function bindEvents() {
   const idr = document.getElementById("inp-drop") as HTMLInputElement | null;
   if (idr) {
     let dt: ReturnType<typeof setTimeout>;
+    const resolveDropInput = async (raw: string) => {
+      const box = document.getElementById("drop-res");
+      if (box) {
+        box.innerHTML = `<div class="rounded-xl border border-sky-500/40 bg-sky-500/10 px-3 py-2 text-xs font-bold text-sky-300">Converting Google Maps link to exact pin...</div>`;
+      }
+      const pin = await resolveMapLink(raw);
+      if (pin) {
+        await applyResolvedMapPin("drop", pin, false);
+      } else if (box) {
+        box.innerHTML = `<div class="rounded-xl border border-red-500/35 bg-red-500/10 px-3 py-2 text-[11px] text-red-300">Exact GPS pin nahi mila. Full Google Maps Share link copy karein.</div>`;
+      }
+    };
+    idr.onpaste = () => {
+      setTimeout(() => {
+        const q = idr.value.trim();
+        if (looksLikeMapLinkOrCoords(q)) {
+          clearTimeout(dt);
+          void resolveDropInput(q);
+        }
+      }, 40);
+    };
     idr.oninput = () => {
       clearTimeout(dt);
       const q = idr.value.trim();
       if (q.length < 3) return;
+      if (looksLikeMapLinkOrCoords(q)) {
+        const box = document.getElementById("drop-res");
+        if (box) {
+          box.innerHTML = `<button id="btn-resolve-drop-link" type="button" class="w-full rounded-xl border border-sky-400/50 bg-sky-500/15 px-3 py-2.5 text-left text-xs font-black text-sky-300">📍 Convert Map Link to Exact Drop Pin</button>`;
+          document.getElementById("btn-resolve-drop-link")?.addEventListener("click", () => void resolveDropInput(q));
+        }
+        return;
+      }
       dt = setTimeout(async () => {
         const list = await searchPlaces(q);
         const box = document.getElementById("drop-res");
