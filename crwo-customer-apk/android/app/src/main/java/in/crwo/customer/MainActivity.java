@@ -16,36 +16,51 @@ import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
+import java.net.URLDecoder;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.UUID;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import org.json.JSONObject;
 
 public class MainActivity extends BridgeActivity {
-    private String pendingSharedJson = null;
+    private volatile String pendingSharedJson = null;
 
-    private String jsonEscape(String s) {
-        if (s == null) return "";
-        return s.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", " ").replace("\r", " ");
+    private boolean isValidCoord(double lat, double lng) {
+        if (Double.isNaN(lat) || Double.isNaN(lng) || Double.isInfinite(lat) || Double.isInfinite(lng)) return false;
+        if (lat < -90.0 || lat > 90.0 || lng < -180.0 || lng > 180.0) return false;
+        // Reject Null Island (0, 0) e.g. from geo:0,0?q=... placeholder
+        return !(Math.abs(lat) < 0.001 && Math.abs(lng) < 0.001);
     }
 
-    private double[] parseCoords(String input) {
+    private String safeDecode(String s) {
+        if (s == null) return "";
+        try {
+            return URLDecoder.decode(s, "UTF-8");
+        } catch (Exception ignored) {
+            return s;
+        }
+    }
+
+    private double[] parseCoordsSingle(String input) {
         if (input == null || input.isEmpty()) return null;
+        // Priority order: exact pinned place (!3d/!4d) -> query/ll/destination/center params -> @viewport -> non-zero geo: -> generic pair
         String[] patterns = new String[] {
-            "geo:(-?\\d{1,3}\\.\\d+),(-?\\d{1,3}\\.\\d+)",
-            "[?&](?:q|ll|destination|center|query)=(-?\\d{1,3}\\.\\d+)%2C(-?\\d{1,3}\\.\\d+)",
-            "[?&](?:q|ll|destination|center|query)=(-?\\d{1,3}\\.\\d+),(-?\\d{1,3}\\.\\d+)",
-            "@(-?\\d{1,3}\\.\\d+),(-?\\d{1,3}\\.\\d+)",
+            "!3d(-?\\d{1,2}\\.\\d{3,})!4d(-?\\d{1,3}\\.\\d{3,})",
+            "[?&](?:q|ll|destination|center|query|daddr|saddr)=(?:loc:)?\\s*(-?\\d{1,2}\\.\\d{3,})\\s*,\\s*\\+?(-?\\d{1,3}\\.\\d{3,})",
+            "maps/search/(?:[^?/]*/)?(-?\\d{1,2}\\.\\d{3,})\\s*,\\s*\\+?(-?\\d{1,3}\\.\\d{3,})",
+            "geo:(-?\\d{1,2}\\.\\d{3,})\\s*,\\s*(-?\\d{1,3}\\.\\d{3,})",
+            "@(-?\\d{1,2}\\.\\d{3,})\\s*,\\s*(-?\\d{1,3}\\.\\d{3,})",
             "(-?\\d{1,2}\\.\\d{4,})\\s*,\\s*(-?\\d{1,3}\\.\\d{4,})"
         };
         for (String p : patterns) {
-            Matcher m = Pattern.compile(p).matcher(input);
-            if (m.find()) {
+            Matcher m = Pattern.compile(p, Pattern.CASE_INSENSITIVE).matcher(input);
+            while (m.find()) {
                 try {
                     double lat = Double.parseDouble(m.group(1));
                     double lng = Double.parseDouble(m.group(2));
-                    if (lat >= -90 && lat <= 90 && lng >= -180 && lng <= 180) {
+                    if (isValidCoord(lat, lng)) {
                         return new double[] { lat, lng };
                     }
                 } catch (Exception ignored) {}
@@ -54,23 +69,90 @@ public class MainActivity extends BridgeActivity {
         return null;
     }
 
+    private double[] parseCoords(String input) {
+        if (input == null || input.isEmpty()) return null;
+        // Check decoded form first so %2C / + encoded coords in ?q= / ?query= win over geo:0,0
+        String decoded = safeDecode(input);
+        double[] c = parseCoordsSingle(decoded);
+        if (c != null) return c;
+        if (!decoded.equals(input)) {
+            c = parseCoordsSingle(input);
+            if (c != null) return c;
+        }
+        // Check nested continue=/link=/url= parameters used by Google dynamic links
+        Matcher nested = Pattern.compile("[?&](?:continue|link|url)=([^&]+)", Pattern.CASE_INSENSITIVE).matcher(input);
+        while (nested.find()) {
+            String inner = safeDecode(nested.group(1));
+            c = parseCoordsSingle(inner);
+            if (c != null) return c;
+        }
+        return null;
+    }
+
+    private String extractQueryLabel(String input) {
+        if (input == null || input.isEmpty()) return "";
+        String decoded = safeDecode(input);
+        Matcher paren = Pattern.compile("\\(([^()]{2,80})\\)").matcher(decoded);
+        if (paren.find()) {
+            String lbl = paren.group(1).trim();
+            if (!lbl.isEmpty()) return lbl;
+        }
+        Matcher qm = Pattern.compile("[?&](?:q|query)=([^&]+)", Pattern.CASE_INSENSITIVE).matcher(decoded);
+        if (qm.find()) {
+            String qv = qm.group(1).replace("+", " ").trim();
+            // Strip leading "loc:" or bare coordinates if present
+            qv = qv.replaceFirst("(?i)^loc:\\s*", "").trim();
+            if (!qv.matches("^-?\\d+(\\.\\d+)?\\s*,\\s*-?\\d+(\\.\\d+)?$")) {
+                return qv;
+            }
+        }
+        return "";
+    }
+
     private String followRedirectForMapsUrl(String startUrl) {
         String cur = startUrl;
-        for (int i = 0; i < 4; i++) {
+        for (int i = 0; i < 8; i++) {
             HttpURLConnection conn = null;
             try {
-                conn = (HttpURLConnection) new URL(cur).openConnection();
+                URL curUrl = new URL(cur);
+                conn = (HttpURLConnection) curUrl.openConnection();
                 conn.setInstanceFollowRedirects(false);
                 conn.setRequestMethod("GET");
-                conn.setConnectTimeout(6000);
-                conn.setReadTimeout(6000);
-                conn.setRequestProperty("User-Agent", "Mozilla/5.0");
+                conn.setConnectTimeout(6500);
+                conn.setReadTimeout(6500);
+                conn.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Mobile Safari/537.36");
                 int code = conn.getResponseCode();
                 if (code >= 300 && code < 400) {
                     String loc = conn.getHeaderField("Location");
                     if (loc == null || loc.isEmpty()) break;
-                    cur = loc;
+                    cur = new URL(curUrl, loc).toString();
                     if (parseCoords(cur) != null) return cur;
+                } else if (code >= 200 && code < 300) {
+                    // Fallback: inspect small HTML slice for meta refresh / canonical / !3d...!4d... pin coords
+                    InputStream is = conn.getInputStream();
+                    if (is != null) {
+                        ByteArrayOutputStream baos = new ByteArrayOutputStream();
+                        byte[] buf = new byte[4096];
+                        int total = 0;
+                        int n;
+                        while (total < 131072 && (n = is.read(buf)) != -1) {
+                            baos.write(buf, 0, n);
+                            total += n;
+                        }
+                        is.close();
+                        String html = baos.toString("UTF-8");
+                        if (parseCoords(html) != null) return html;
+                        Matcher meta = Pattern.compile("url=([^\"'\\s>]+)", Pattern.CASE_INSENSITIVE).matcher(html);
+                        if (meta.find()) {
+                            String next = safeDecode(meta.group(1)).replace("&amp;", "&");
+                            if (!next.equals(cur) && next.startsWith("http")) {
+                                cur = next;
+                                if (parseCoords(cur) != null) return cur;
+                                continue;
+                            }
+                        }
+                    }
+                    break;
                 } else {
                     break;
                 }
@@ -95,26 +177,41 @@ public class MainActivity extends BridgeActivity {
         }
         if (raw == null || raw.trim().isEmpty()) return;
 
-        final String finalRaw = raw;
+        final String finalRaw = raw.trim();
         new Thread(() -> {
             String source = finalRaw;
             double[] coords = parseCoords(source);
+            String label = extractQueryLabel(source);
             if (coords == null) {
-                Matcher urlM = Pattern.compile("(https?://\\S+)").matcher(source);
-                if (urlM.find()) {
+                Matcher urlM = Pattern.compile("(https?://[^\\s\"'<>]+)").matcher(source);
+                while (urlM.find()) {
                     String expanded = followRedirectForMapsUrl(urlM.group(1));
                     coords = parseCoords(expanded);
-                    source = expanded;
+                    if (label.isEmpty()) label = extractQueryLabel(expanded);
+                    if (coords != null) {
+                        source = expanded;
+                        break;
+                    }
                 }
             }
             String json;
-            if (coords != null) {
-                json = "{\"lat\":" + coords[0] + ",\"lng\":" + coords[1] + ",\"raw\":\"" + jsonEscape(finalRaw) + "\"}";
-            } else {
-                json = "{\"lat\":null,\"lng\":null,\"raw\":\"" + jsonEscape(finalRaw) + "\"}";
+            try {
+                JSONObject obj = new JSONObject();
+                if (coords != null && isValidCoord(coords[0], coords[1])) {
+                    obj.put("lat", coords[0]);
+                    obj.put("lng", coords[1]);
+                } else {
+                    obj.put("lat", JSONObject.NULL);
+                    obj.put("lng", JSONObject.NULL);
+                }
+                obj.put("query", label != null ? label : "");
+                obj.put("raw", finalRaw.length() > 600 ? finalRaw.substring(0, 600) : finalRaw);
+                json = obj.toString();
+            } catch (Exception ignored) {
+                return;
             }
             pendingSharedJson = json;
-            final String dispatchJson = json;
+            final String dispatchJson = json.replace("\u2028", "\\u2028").replace("\u2029", "\\u2029");
             runOnUiThread(() -> {
                 if (this.bridge != null && this.bridge.getWebView() != null) {
                     this.bridge.getWebView().evaluateJavascript(

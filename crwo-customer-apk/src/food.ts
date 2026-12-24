@@ -140,6 +140,20 @@ function foodOrderCode(order: any, merchantPhone?: string | null): string {
   return `CF${last4}${String(seq).padStart(3, "0")}`;
 }
 
+function isValidLatLng(lat: unknown, lng: unknown): boolean {
+  const la = Number(lat);
+  const ln = Number(lng);
+  if (!Number.isFinite(la) || !Number.isFinite(ln)) return false;
+  if (la < -90 || la > 90 || ln < -180 || ln > 180) return false;
+  return !(Math.abs(la) < 0.001 && Math.abs(ln) < 0.001);
+}
+
+function isCoordLikeText(s: unknown): boolean {
+  const t = String(s ?? "").trim();
+  if (!t) return true;
+  return /^-?\d+(\.\d+)?\s*,\s*-?\d+(\.\d+)?$/.test(t);
+}
+
 function esc(s: unknown): string {
   return String(s ?? "").replace(/[&<>"']/g, (c) =>
     ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c] || c)
@@ -224,9 +238,11 @@ export function renderCustomerFoodTabHtml(pickup: { lat: number; lng: number; ad
   });
   const cities = Object.values(cityMap).sort((a, b) => a.localeCompare(b));
 
-  const selAddr = custFoodApkState.savedAddresses.find((a) => a.id === custFoodApkState.selectedAddrId) || null;
-  const refLat = selAddr ? Number(selAddr.lat) : pickup ? pickup.lat : null;
-  const refLng = selAddr ? Number(selAddr.lng) : pickup ? pickup.lng : null;
+  const rawSelAddr = custFoodApkState.savedAddresses.find((a) => a.id === custFoodApkState.selectedAddrId) || null;
+  const selAddr = rawSelAddr && isValidLatLng(rawSelAddr.lat, rawSelAddr.lng) ? rawSelAddr : null;
+  const validPickup = pickup && isValidLatLng(pickup.lat, pickup.lng) ? pickup : null;
+  const refLat = selAddr ? Number(selAddr.lat) : validPickup ? Number(validPickup.lat) : null;
+  const refLng = selAddr ? Number(selAddr.lng) : validPickup ? Number(validPickup.lng) : null;
 
   let currentCityName = "";
   if (selAddr?.city) {
@@ -330,8 +346,9 @@ export function renderCustomerFoodTabHtml(pickup: { lat: number; lng: number; ad
   });
   const cartMerc = custFoodApkState.cartMerchantId ? mMap[custFoodApkState.cartMerchantId] : null;
   const sub = custFoodApkState.cart.reduce((s, x) => s + x.price * x.qty, 0);
-  const dKm = refLat != null && refLng != null && cartMerc ? Math.max(0.5, hKm(refLat, refLng, cartMerc.shop_lat, cartMerc.shop_lng)) : 2;
-  const over30 = refLat != null && refLng != null && cartMerc ? hKm(refLat, refLng, cartMerc.shop_lat, cartMerc.shop_lng) > 30 : false;
+  const validShopLoc = cartMerc && isValidLatLng(cartMerc.shop_lat, cartMerc.shop_lng);
+  const dKm = refLat != null && refLng != null && validShopLoc ? Math.max(0.5, hKm(refLat, refLng, cartMerc.shop_lat, cartMerc.shop_lng)) : 2;
+  const over30 = refLat != null && refLng != null && validShopLoc ? hKm(refLat, refLng, cartMerc.shop_lat, cartMerc.shop_lng) > 30 : false;
   const dropRate = Number(custFoodApkState.foodSettings?.drop_per_km || 10);
   const dFee = Math.max(15, Math.round(dKm * dropRate));
   const gstInfo = calcFoodGst(sub, cartMerc);
@@ -692,12 +709,28 @@ export function renderCustomerFoodTabHtml(pickup: { lat: number; lng: number; ad
                 <button id="apf-addr-bar" type="button" class="w-full rounded-xl border border-emerald-500/35 bg-slate-950 px-3 py-2.5 text-left text-xs text-white flex items-center justify-between gap-2">
                   <span class="min-w-0 truncate">${
                     selAddr
-                      ? `<b class="text-emerald-300">${esc(selAddr.location_type || selAddr.label || "Home")} (${esc(selAddr.title_tag || "Self")}):</b> ${esc(selAddr.full_address)}`
-                      : esc(custFoodApkState.dropAddr || pickup?.address || "Tap to choose saved address or type below")
+                      ? `<b class="text-emerald-300">${esc(selAddr.location_type || selAddr.label || "Home")} (${esc(selAddr.title_tag || "Self")}):</b> ${esc(isCoordLikeText(selAddr.full_address) ? "Pinned Address" : selAddr.full_address)}`
+                      : esc(
+                          !isCoordLikeText(custFoodApkState.dropAddr)
+                            ? custFoodApkState.dropAddr
+                            : validPickup && !isCoordLikeText(validPickup.address)
+                              ? validPickup.address
+                              : "Tap to choose saved address or type below"
+                        )
                   }</span>
                   <span class="shrink-0 text-emerald-400 font-black">▾</span>
                 </button>
-                <input id="apf-drop" value="${esc(selAddr ? selAddr.full_address : custFoodApkState.dropAddr || pickup?.address || "")}" placeholder="Or edit delivery address..." class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-white"/>
+                <input id="apf-drop" value="${esc(
+                  selAddr
+                    ? isCoordLikeText(selAddr.full_address)
+                      ? ""
+                      : selAddr.full_address
+                    : !isCoordLikeText(custFoodApkState.dropAddr)
+                      ? custFoodApkState.dropAddr
+                      : validPickup && !isCoordLikeText(validPickup.address)
+                        ? validPickup.address
+                        : ""
+                )}" placeholder="Enter delivery house, landmark, area..." class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-white"/>
               </div>
               ${
                 custFoodApkState.addrPickerOpen
@@ -708,7 +741,7 @@ export function renderCustomerFoodTabHtml(pickup: { lat: number; lng: number; ad
                           <button id="apf-addr-x" type="button" class="rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1 text-[10px] font-bold text-slate-300">Close</button>
                         </div>
                         <button id="apf-addr-use-gps" type="button" class="w-full rounded-2xl border border-sky-500/40 bg-sky-500/15 p-3 text-left text-xs font-bold text-sky-300">
-                          📡 Use Current Live GPS ${pickup ? `(${Number(pickup.lat).toFixed(4)}, ${Number(pickup.lng).toFixed(4)})` : ""}
+                          📡 Use Current Live GPS ${validPickup ? `(${Number(validPickup.lat).toFixed(4)}, ${Number(validPickup.lng).toFixed(4)})` : "(Detecting...)"}
                         </button>
                         ${
                           custFoodApkState.savedAddresses.length === 0
@@ -1118,8 +1151,12 @@ export function bindCustomerFoodApkEvents(
     render();
   });
   document.getElementById("apf-addr-use-gps")?.addEventListener("click", () => {
+    if (!pickup || !isValidLatLng(pickup.lat, pickup.lng)) {
+      toast("Valid GPS not locked yet — go to Book tab and tap Refresh GPS.");
+      return;
+    }
     custFoodApkState.selectedAddrId = "";
-    custFoodApkState.dropAddr = pickup?.address || "";
+    custFoodApkState.dropAddr = isCoordLikeText(pickup.address) ? "Current Location" : String(pickup.address || "");
     custFoodApkState.addrPickerOpen = false;
     toast("Using current live GPS.");
     render();
@@ -1128,13 +1165,13 @@ export function bindCustomerFoodApkEvents(
     b.onclick = () => {
       const id = b.dataset.apfPickaddr || "";
       const f = custFoodApkState.savedAddresses.find((a) => a.id === id);
-      if (f && Number.isFinite(Number(f.lat)) && Number.isFinite(Number(f.lng))) {
+      if (f && isValidLatLng(f.lat, f.lng)) {
         custFoodApkState.selectedAddrId = f.id;
-        custFoodApkState.dropAddr = String(f.full_address || "");
+        custFoodApkState.dropAddr = isCoordLikeText(f.full_address) ? "Pinned Address" : String(f.full_address || "");
         custFoodApkState.addrPickerOpen = false;
         toast(`Selected ${f.location_type || f.label || "Address"} (${f.title_tag || "Self"})`);
       } else {
-        toast("Saved address GPS invalid — pick another.");
+        toast("Saved address GPS invalid — re-save this address.");
       }
       render();
     };
@@ -1207,11 +1244,19 @@ export function bindCustomerFoodApkEvents(
         const up = await sb.storage.from("payment-proofs").upload(proofPath, custFoodApkState.proofFile, { upsert: true });
         if (up.error) { toast(up.error.message); return; }
       }
-      const dLatRaw = selA ? Number(selA.lat) : pickup ? Number(pickup.lat) : Number(mr.shop_lat);
-      const dLngRaw = selA ? Number(selA.lng) : pickup ? Number(pickup.lng) : Number(mr.shop_lng);
-      const dLat = Number.isFinite(dLatRaw) ? dLatRaw : Number(mr.shop_lat);
-      const dLng = Number.isFinite(dLngRaw) ? dLngRaw : Number(mr.shop_lng);
+      const validSelA = selA && isValidLatLng(selA.lat, selA.lng) ? selA : null;
+      const validPk = pickup && isValidLatLng(pickup.lat, pickup.lng) ? pickup : null;
+      if (!validSelA && !validPk) {
+        toast("Valid GPS not locked yet — select a saved address or enable GPS!");
+        return;
+      }
+      const dLat = validSelA ? Number(validSelA.lat) : Number(validPk!.lat);
+      const dLng = validSelA ? Number(validSelA.lng) : Number(validPk!.lng);
       const dKm = Math.max(0.5, hKm(dLat, dLng, mr.shop_lat, mr.shop_lng));
+      if (isValidLatLng(mr.shop_lat, mr.shop_lng) && dKm > 30) {
+        toast("Delivery location exceeds 30 km range from restaurant.");
+        return;
+      }
       const dropRate = Number(custFoodApkState.foodSettings?.drop_per_km || 10);
       const dFee = Math.max(15, Math.round(dKm * dropRate));
       const sub = custFoodApkState.cart.reduce((s, x) => s + x.price * x.qty, 0);

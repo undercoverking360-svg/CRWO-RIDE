@@ -309,12 +309,23 @@ async function notifyNative(
   } catch {}
 }
 
+function isValidLatLng(lat: unknown, lng: unknown): boolean {
+  const la = Number(lat);
+  const ln = Number(lng);
+  if (!Number.isFinite(la) || !Number.isFinite(ln)) return false;
+  if (la < -90 || la > 90 || ln < -180 || ln > 180) return false;
+  return !(Math.abs(la) < 0.001 && Math.abs(ln) < 0.001);
+}
+
 async function getFastGps(): Promise<{ lat: number; lng: number } | null> {
   const tryWeb = (highAcc: boolean, timeout: number): Promise<{ lat: number; lng: number } | null> =>
     new Promise((resolve) => {
       if (!navigator.geolocation) return resolve(null);
       navigator.geolocation.getCurrentPosition(
-        (p) => resolve({ lat: p.coords.latitude, lng: p.coords.longitude }),
+        (p) =>
+          isValidLatLng(p.coords.latitude, p.coords.longitude)
+            ? resolve({ lat: p.coords.latitude, lng: p.coords.longitude })
+            : resolve(null),
         () => resolve(null),
         { enableHighAccuracy: highAcc, timeout, maximumAge: highAcc ? 0 : 30000 }
       );
@@ -324,13 +335,16 @@ async function getFastGps(): Promise<{ lat: number; lng: number } | null> {
     // Fast cached/network fix first (<0.5s), then high-accuracy fallback
     try {
       const p = await Geolocation.getCurrentPosition({ enableHighAccuracy: false, timeout: 2000, maximumAge: 30000 });
-      return { lat: p.coords.latitude, lng: p.coords.longitude };
-    } catch {
-      try {
-        const p2 = await Geolocation.getCurrentPosition({ enableHighAccuracy: true, timeout: 4000, maximumAge: 15000 });
+      if (isValidLatLng(p.coords.latitude, p.coords.longitude)) {
+        return { lat: p.coords.latitude, lng: p.coords.longitude };
+      }
+    } catch {}
+    try {
+      const p2 = await Geolocation.getCurrentPosition({ enableHighAccuracy: true, timeout: 4000, maximumAge: 15000 });
+      if (isValidLatLng(p2.coords.latitude, p2.coords.longitude)) {
         return { lat: p2.coords.latitude, lng: p2.coords.longitude };
-      } catch {}
-    }
+      }
+    } catch {}
   }
   return (await tryWeb(false, 2000)) || (await tryWeb(true, 4000));
 }

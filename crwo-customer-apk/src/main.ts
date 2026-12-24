@@ -295,46 +295,131 @@ function applyTheme() {
 }
 
 // ===================== OLA MAPS + OSM FALLBACK =====================
-async function reverseAddr(lat: number, lng: number): Promise<string> {
-  if (CONFIG.OLA_MAPS_KEY) {
-    try {
-      const or = await fetch(
-        `https://api.olamaps.io/places/v1/reverse-geocode?latlng=${lat},${lng}&api_key=${encodeURIComponent(CONFIG.OLA_MAPS_KEY)}`
-      );
-      const oj = await or.json();
-      if (oj?.results?.[0]?.formatted_address) return oj.results[0].formatted_address;
-    } catch {}
-  }
-  try {
-    const r = await fetch(`https://photon.komoot.io/reverse?lat=${lat}&lon=${lng}`);
-    const d = await r.json();
-    const p = d?.features?.[0]?.properties;
-    if (p) {
-      const lbl = [p.name, p.suburb, p.city, p.state].filter(Boolean).join(", ");
-      if (lbl) return lbl;
+function isValidLatLng(lat: unknown, lng: unknown): boolean {
+  const la = Number(lat);
+  const ln = Number(lng);
+  if (!Number.isFinite(la) || !Number.isFinite(ln)) return false;
+  if (la < -90 || la > 90 || ln < -180 || ln > 180) return false;
+  return !(Math.abs(la) < 0.001 && Math.abs(ln) < 0.001);
+}
+
+function isCoordLikeText(s: unknown): boolean {
+  const t = String(s ?? "").trim();
+  if (!t) return true;
+  return /^-?\d+(\.\d+)?\s*,\s*-?\d+(\.\d+)?$/.test(t);
+}
+
+function safeAddrText(s: unknown, fallback = "Pinned Location"): string {
+  const t = String(s ?? "").trim();
+  if (!t || isCoordLikeText(t)) return fallback;
+  return t;
+}
+
+function parseSharedCoordsJs(raw: unknown): { lat: number; lng: number } | null {
+  const s = String(raw || "");
+  if (!s) return null;
+  const decoded = (() => {
+    try { return decodeURIComponent(s); } catch { return s; }
+  })();
+  const patterns = [
+    /!3d(-?\d{1,2}\.\d{3,})!4d(-?\d{1,3}\.\d{3,})/i,
+    /[?&](?:q|ll|destination|center|query|daddr|saddr)=(?:loc:)?\s*(-?\d{1,2}\.\d{3,})\s*,\s*\+?(-?\d{1,3}\.\d{3,})/i,
+    /maps\/search\/(?:[^?/]*\/)?(-?\d{1,2}\.\d{3,})\s*,\s*\+?(-?\d{1,3}\.\d{3,})/i,
+    /geo:(-?\d{1,2}\.\d{3,})\s*,\s*(-?\d{1,3}\.\d{3,})/i,
+    /@(-?\d{1,2}\.\d{3,})\s*,\s*(-?\d{1,3}\.\d{3,})/i,
+    /(-?\d{1,2}\.\d{4,})\s*,\s*(-?\d{1,3}\.\d{4,})/,
+  ];
+  for (const hay of [decoded, s]) {
+    for (const rx of patterns) {
+      const m = hay.match(rx);
+      if (m && isValidLatLng(m[1], m[2])) {
+        return { lat: Number(m[1]), lng: Number(m[2]) };
+      }
     }
-  } catch {}
+  }
+  return null;
+}
+
+async function fetchJsonWithTimeout(url: string, timeoutMs = 4500): Promise<any> {
+  const ac = typeof AbortController !== "undefined" ? new AbortController() : null;
+  const tid = ac ? window.setTimeout(() => ac.abort(), timeoutMs) : 0;
   try {
-    const nr = await fetch(`https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${lat}&lon=${lng}`);
-    const nd = await nr.json();
-    if (nd?.display_name) return String(nd.display_name).split(",").slice(0, 4).join(",").trim();
-  } catch {}
-  return `${lat.toFixed(5)}, ${lng.toFixed(5)}`;
+    const res = await fetch(url, ac ? { signal: ac.signal } : undefined);
+    if (!res.ok) return null;
+    return await res.json();
+  } catch {
+    return null;
+  } finally {
+    if (tid) window.clearTimeout(tid);
+  }
+}
+
+let pendingSharedDetail: any = null;
+
+async function reverseAddr(lat: number, lng: number): Promise<string> {
+  if (!isValidLatLng(lat, lng)) return "Current Location";
+  if (CONFIG.OLA_MAPS_KEY) {
+    const oj = await fetchJsonWithTimeout(
+      `https://api.olamaps.io/places/v1/reverse-geocode?latlng=${lat},${lng}&api_key=${encodeURIComponent(CONFIG.OLA_MAPS_KEY)}`
+    );
+    const oa = oj?.results?.[0]?.formatted_address;
+    if (oa && !isCoordLikeText(oa)) return String(oa).trim();
+  }
+  const nd = await fetchJsonWithTimeout(
+    `https://nominatim.openstreetmap.org/reverse?format=jsonv2&zoom=18&addressdetails=1&lat=${lat}&lon=${lng}`
+  );
+  if (nd?.display_name && !isCoordLikeText(nd.display_name)) {
+    return String(nd.display_name).split(",").slice(0, 4).join(",").trim();
+  }
+  const pd = await fetchJsonWithTimeout(`https://photon.komoot.io/reverse?lat=${lat}&lon=${lng}`);
+  const p = pd?.features?.[0]?.properties;
+  if (p) {
+    const lbl = [p.name, p.suburb, p.city, p.state].filter(Boolean).join(", ");
+    if (lbl && !isCoordLikeText(lbl)) return lbl;
+  }
+  const bd = await fetchJsonWithTimeout(
+    `https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=${lat}&longitude=${lng}&localityLanguage=en`
+  );
+  if (bd) {
+    const lbl = [bd.locality, bd.city, bd.principalSubdivision].filter(Boolean).join(", ");
+    if (lbl && !isCoordLikeText(lbl)) return lbl;
+  }
+  return "Pinned Location";
 }
 
 async function reverseAddrParts(lat: number, lng: number): Promise<{ full_address: string; state: string; city: string; road_colony: string }> {
-  try {
-    const nr = await fetch(`https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${lat}&lon=${lng}`);
-    const nd = await nr.json();
+  if (!isValidLatLng(lat, lng)) {
+    return { full_address: "", state: "", city: "", road_colony: "" };
+  }
+  const nd = await fetchJsonWithTimeout(
+    `https://nominatim.openstreetmap.org/reverse?format=jsonv2&zoom=18&addressdetails=1&lat=${lat}&lon=${lng}`
+  );
+  if (nd) {
     const ad = nd?.address || {};
     const road_colony = [ad.road, ad.neighbourhood, ad.suburb, ad.residential, ad.hamlet, ad.locality].filter(Boolean).slice(0, 2).join(", ");
     const city = String(ad.city || ad.town || ad.village || ad.county || ad.state_district || "").trim();
     const st = String(ad.state || "").trim();
-    const full = nd?.display_name ? String(nd.display_name).split(",").slice(0, 5).join(",").trim() : `${lat.toFixed(5)}, ${lng.toFixed(5)}`;
-    return { full_address: full, state: st, city, road_colony };
-  } catch {}
+    const full = nd?.display_name && !isCoordLikeText(nd.display_name)
+      ? String(nd.display_name).split(",").slice(0, 5).join(",").trim()
+      : [road_colony, city, st].filter(Boolean).join(", ");
+    if (full || st || city || road_colony) {
+      return { full_address: full || "Pinned Location", state: st, city, road_colony };
+    }
+  }
+  const bd = await fetchJsonWithTimeout(
+    `https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=${lat}&longitude=${lng}&localityLanguage=en`
+  );
+  if (bd) {
+    const road_colony = String(bd.locality || "").trim();
+    const city = String(bd.city || bd.locality || "").trim();
+    const st = String(bd.principalSubdivision || "").trim();
+    const full = [road_colony, city !== road_colony ? city : "", st].filter(Boolean).join(", ");
+    if (full) {
+      return { full_address: full, state: st, city, road_colony };
+    }
+  }
   const fallback = await reverseAddr(lat, lng);
-  return { full_address: fallback, state: "", city: "", road_colony: "" };
+  return { full_address: safeAddrText(fallback, "Pinned Location"), state: "", city: "", road_colony: "" };
 }
 
 async function loadSavedAddresses() {
@@ -347,11 +432,15 @@ async function loadSavedAddresses() {
 }
 
 async function openSaveGpsModal(lat: number, lng: number, knownAddress?: string, existing?: any) {
-  if (!Number.isFinite(lat) || !Number.isFinite(lng)) {
-    toast("No valid GPS location yet — tap Refresh GPS first!");
+  if (!isValidLatLng(lat, lng)) {
+    toast("No valid GPS location yet — tap Refresh GPS or share exact map pin!");
     return;
   }
   if (existing) {
+    if (!isValidLatLng(existing.lat, existing.lng)) {
+      toast("This saved address has invalid GPS — detect live GPS and save again.");
+      return;
+    }
     state.addrEditingId = existing.id;
     state.addrDraft = {
       lat: Number(existing.lat),
@@ -363,7 +452,7 @@ async function openSaveGpsModal(lat: number, lng: number, knownAddress?: string,
       state: existing.state || "",
       city: existing.city || "",
       road_colony: existing.road_colony || "",
-      full_address: existing.full_address || "",
+      full_address: safeAddrText(existing.full_address, ""),
     };
     state.addrModalOpen = true;
     render();
@@ -380,7 +469,7 @@ async function openSaveGpsModal(lat: number, lng: number, knownAddress?: string,
     state: "",
     city: "",
     road_colony: "",
-    full_address: knownAddress || `${lat.toFixed(5)}, ${lng.toFixed(5)}`,
+    full_address: isCoordLikeText(knownAddress) ? "" : String(knownAddress || "").trim(),
   };
   state.addrModalOpen = true;
   render();
@@ -389,8 +478,8 @@ async function openSaveGpsModal(lat: number, lng: number, knownAddress?: string,
     if (!state.addrDraft.state) state.addrDraft.state = parts.state;
     if (!state.addrDraft.city) state.addrDraft.city = parts.city;
     if (!state.addrDraft.road_colony) state.addrDraft.road_colony = parts.road_colony;
-    if (!knownAddress || knownAddress.includes(",") === false || /^-?\d/.test(knownAddress.trim())) {
-      state.addrDraft.full_address = parts.full_address;
+    if (!state.addrDraft.full_address || isCoordLikeText(state.addrDraft.full_address)) {
+      state.addrDraft.full_address = safeAddrText(parts.full_address, "Pinned Location");
     }
     render();
   }
@@ -398,23 +487,45 @@ async function openSaveGpsModal(lat: number, lng: number, knownAddress?: string,
 
 async function handleSharedLocationPayload(detail: any) {
   if (!detail) return;
-  const lat = Number(detail.lat);
-  const lng = Number(detail.lng);
-  if (!Number.isFinite(lat) || !Number.isFinite(lng)) {
-    toast("Shared location received — pin exact spot on map or search address.");
+  if (!state.authLoaded || !state.profile) {
+    pendingSharedDetail = detail;
+    return;
+  }
+  let lat = Number(detail.lat);
+  let lng = Number(detail.lng);
+  if (!isValidLatLng(lat, lng)) {
+    const parsed = parseSharedCoordsJs(detail.raw);
+    if (parsed) {
+      lat = parsed.lat;
+      lng = parsed.lng;
+    }
+  }
+  if (!isValidLatLng(lat, lng) && detail.query && String(detail.query).trim().length >= 2) {
+    try {
+      const hits = await searchPlaces(String(detail.query).trim());
+      const top = hits.find((h) => isValidLatLng(h.lat, h.lng));
+      if (top) {
+        lat = top.lat;
+        lng = top.lng;
+      }
+    } catch {}
+  }
+  if (!isValidLatLng(lat, lng)) {
+    toast("Exact GPS pin nahi mila — map par tap karke ya search se location select karein.");
     state.tab = "book";
     state.editPickup = true;
     render();
     return;
   }
-  const addr = await reverseAddr(lat, lng);
+  const addr = safeAddrText(await reverseAddr(lat, lng), String(detail.query || "Pinned Location"));
   lastPickupAccuracy = 0;
   state.pickup = { lat, lng, address: addr };
   state.gpsStatus = "ready";
+  state.gpsError = "";
   state.editPickup = false;
   state.tab = "book";
   if (state.drop) await calcRoute();
-  toast("Shared GPS loaded! Fill details to save address.");
+  toast("Exact GPS pin loaded! Fill details to save address.");
   await openSaveGpsModal(lat, lng, addr);
 }
 
@@ -567,7 +678,7 @@ async function getInstantGpsFix(): Promise<{ lat: number; lng: number; accuracy:
         timeout: 1800,
         maximumAge: 15000,
       });
-      if (fast?.coords) {
+      if (fast?.coords && isValidLatLng(fast.coords.latitude, fast.coords.longitude)) {
         return {
           lat: fast.coords.latitude,
           lng: fast.coords.longitude,
@@ -581,11 +692,13 @@ async function getInstantGpsFix(): Promise<{ lat: number; lng: number; accuracy:
     try {
       navigator.geolocation.getCurrentPosition(
         (pos) =>
-          resolve({
-            lat: pos.coords.latitude,
-            lng: pos.coords.longitude,
-            accuracy: Number(pos.coords.accuracy || 999),
-          }),
+          isValidLatLng(pos.coords.latitude, pos.coords.longitude)
+            ? resolve({
+                lat: pos.coords.latitude,
+                lng: pos.coords.longitude,
+                accuracy: Number(pos.coords.accuracy || 999),
+              })
+            : resolve(null),
         () => resolve(null),
         { enableHighAccuracy: false, timeout: 1800, maximumAge: 15000 }
       );
@@ -617,6 +730,7 @@ async function streamConvergedGpsFix(
         { enableHighAccuracy: true, timeout: maxWaitMs, maximumAge: 0 },
         (pos, err) => {
           if (err || !pos?.coords || settled) return;
+          if (!isValidLatLng(pos.coords.latitude, pos.coords.longitude)) return;
           const acc = Number(pos.coords.accuracy || 999);
           const candidate = { lat: pos.coords.latitude, lng: pos.coords.longitude, accuracy: acc };
           if (!best || acc < best.accuracy) {
@@ -659,6 +773,7 @@ async function streamConvergedGpsFix(
     try {
       watchId = navigator.geolocation.watchPosition(
         (pos) => {
+          if (!isValidLatLng(pos.coords.latitude, pos.coords.longitude)) return;
           const acc = Number(pos.coords.accuracy || 999);
           const candidate = { lat: pos.coords.latitude, lng: pos.coords.longitude, accuracy: acc };
           if (!best || acc < best.accuracy) {
@@ -696,7 +811,7 @@ async function detectGps(forceFresh = false) {
   let appliedAcc = forceFresh ? Infinity : lastPickupAccuracy ?? Infinity;
 
   const applyCoords = async (lat: number, lng: number, accuracy: number, showPinFirst = false) => {
-    if (mySeq !== gpsRunSeq || state.editPickup) return;
+    if (mySeq !== gpsRunSeq || state.editPickup || !isValidLatLng(lat, lng)) return;
     // Strict accuracy gate: never overwrite a sharp fix with a coarser cell-tower jump
     if (accuracy > appliedAcc && appliedAcc <= 150) return;
     appliedAcc = accuracy;
@@ -705,13 +820,13 @@ async function detectGps(forceFresh = false) {
       state.pickup = {
         lat,
         lng,
-        address: state.pickup?.address || "Current Location",
+        address: safeAddrText(state.pickup?.address, "Current Location"),
       };
       state.gpsStatus = "ready";
       state.gpsError = "";
       render();
     }
-    const addr = await reverseAddr(lat, lng);
+    const addr = safeAddrText(await reverseAddr(lat, lng), "Current Location");
     if (mySeq !== gpsRunSeq || state.editPickup) return;
     // Only apply resolved address if this fix is still the best one
     if (accuracy > appliedAcc) return;
@@ -1382,7 +1497,9 @@ function mainTabsHtml(): string {
   const pickupText =
     state.gpsStatus === "detecting"
       ? "Detecting GPS..."
-      : state.pickup?.address || state.gpsError || "Enable GPS or tap Edit Pickup";
+      : state.pickup && isValidLatLng(state.pickup.lat, state.pickup.lng)
+        ? safeAddrText(state.pickup.address, "Current Location")
+        : state.gpsError || "Enable GPS or tap Edit Pickup";
 
   return `
     <div class="mx-auto w-full max-w-xl px-3 py-4 space-y-3">
@@ -1522,6 +1639,10 @@ function render() {
     document.getElementById("save-addr-form")?.addEventListener("submit", async (e) => {
       e.preventDefault();
       if (!state.profile?.id) return;
+      if (!isValidLatLng(state.addrDraft.lat, state.addrDraft.lng)) {
+        toast("Invalid GPS coordinates — tap Refresh GPS or share exact pin!");
+        return;
+      }
       state.addrBusy = true;
       render();
       try {
@@ -1668,8 +1789,12 @@ function bindEvents() {
     b.onclick = async () => {
       const a = state.savedAddresses.find((x) => x.id === b.dataset.useaddr);
       if (!a) return;
+      if (!isValidLatLng(a.lat, a.lng)) {
+        toast("Invalid GPS on this saved address — delete and re-save with live GPS.");
+        return;
+      }
       lastPickupAccuracy = 0;
-      state.pickup = { lat: Number(a.lat), lng: Number(a.lng), address: a.full_address };
+      state.pickup = { lat: Number(a.lat), lng: Number(a.lng), address: safeAddrText(a.full_address, "Saved Location") };
       state.gpsStatus = "ready";
       state.editPickup = false;
       state.tab = "book";
@@ -1977,9 +2102,13 @@ function bindEvents() {
     b.onclick = async () => {
       const hr = state.history.find((x) => x.id === b.getAttribute("data-rebook"));
       if (!hr) return;
+      if (!isValidLatLng(hr.pickup_lat, hr.pickup_lng) || !isValidLatLng(hr.drop_lat, hr.drop_lng)) {
+        toast("Old ride GPS missing — select pickup & drop manually.");
+        return;
+      }
       lastPickupAccuracy = 0;
-      state.pickup = { lat: hr.pickup_lat, lng: hr.pickup_lng, address: hr.pickup_address };
-      state.drop = { lat: hr.drop_lat, lng: hr.drop_lng, address: hr.drop_address };
+      state.pickup = { lat: hr.pickup_lat, lng: hr.pickup_lng, address: safeAddrText(hr.pickup_address, "Pickup Location") };
+      state.drop = { lat: hr.drop_lat, lng: hr.drop_lng, address: safeAddrText(hr.drop_address, "Drop Location") };
       state.vehicle = hr.vehicle_type;
       state.tab = "book";
       await calcRoute();
@@ -2561,6 +2690,11 @@ async function boot() {
       void handleSharedLocationPayload(parsed);
     }
   } catch {}
+  if (pendingSharedDetail && state.profile) {
+    const saved = pendingSharedDetail;
+    pendingSharedDetail = null;
+    void handleSharedLocationPayload(saved);
+  }
   render();
 }
 
