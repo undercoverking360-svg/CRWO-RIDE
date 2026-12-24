@@ -1227,7 +1227,7 @@
           (state.chatMsgs.filter(function (m) { return String(m.message || '').indexOf('__CRWO_RATING__:') !== 0; }).length === 0 ? '<p class="text-center text-xs text-slate-500">Share pickup landmark here.</p>' :
             state.chatMsgs.filter(function (m) { return String(m.message || '').indexOf('__CRWO_RATING__:') !== 0; }).map(function (m) {
               var mine = state.profile && m.sender_id === state.profile.id;
-              return '<div class="flex ' + (mine ? 'justify-end' : 'justify-start') + '"><span class="max-w-[80%] rounded-xl px-3 py-1.5 text-xs ' + (mine ? 'bg-emerald-500 text-slate-950 font-semibold' : 'surface-muted bg-slate-800 text-white') + '">' + esc(m.message) + '</span></div>';
+              var mTxt = String(m.message || ''); var mHit = mTxt.match(/https?:\/\/[^\s<>"')\]]*(?:google\.[a-z.]+\/maps|maps\.google\.|maps\.app\.goo\.gl|goo\.gl\/maps|share\.google)[^\s<>"')\]]*/i); var mHtml = mHit ? (esc(mTxt.replace(mHit[0], '').trim()) + '<a href="' + esc(mHit[0].replace(/[.,;!?]+$/, '')) + '" target="_blank" rel="noopener" class="mt-1 inline-block rounded-lg bg-sky-500 px-2.5 py-1 text-[10px] font-black text-slate-950">🧭 Open in Google Maps</a>') : esc(mTxt); return '<div class="flex ' + (mine ? 'justify-end' : 'justify-start') + '"><span class="max-w-[80%] break-words rounded-xl px-3 py-1.5 text-xs ' + (mine ? 'bg-emerald-500 text-slate-950 font-semibold' : 'surface-muted bg-slate-800 text-white') + '">' + mHtml + '</span></div>';
             }).join("")) +
         '</div>' +
         '<form id="chat-form" class="flex gap-2"><input id="chat-inp" placeholder="Message..." class="flex-1 rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white"/><button type="submit" class="rounded-xl bg-emerald-500 px-4 text-xs font-bold text-slate-950">Send</button></form>' +
@@ -1504,12 +1504,14 @@
         sb.from("merchants").select("*").order("shop_name", { ascending: true }),
         sb.from("food_floating_cash_ledger").select("*").order("created_at", { ascending: false }).limit(500),
         sb.from("food_settings").select("*").eq("id", "default").maybeSingle(),
-        sb.rpc("admin_get_food_cod_autoscan", { p_merchant_id: null, p_rider_id: null })
+        sb.rpc("admin_get_food_cod_autoscan", { p_merchant_id: null, p_rider_id: null }),
+        sb.from("commerce_orders").select("id,order_code,food_order_num,merchant_id,rider_id,status,total_amount,payment_mode,pickup_otp,drop_otp,created_at,picked_up_at,delivered_at,expected_prep_min,estimated_delivery_min,distance_km,cancel_reason,cancelled_by,transfer_count").eq("order_type", "food").order("created_at", { ascending: false }).limit(150)
       ]);
       if (res[0] && res[0].data) state.foodAdmMerchants = res[0].data;
       if (res[1] && res[1].data) state.foodAdmLedger = res[1].data;
       if (res[2] && res[2].data) state.foodAdmSettings = res[2].data;
       if (res[3] && !res[3].error && Array.isArray(res[3].data)) state.foodAdmAutoscan = res[3].data;
+      if (res[4] && res[4].data) state.foodAdmOrders = res[4].data;
     } catch (e) {}
   }
   function foodAdminSectionHtml() {
@@ -1703,6 +1705,32 @@
           '<div class="rounded-2xl border border-emerald-500/35 bg-emerald-950/20 p-4"><p class="text-[10px] font-bold uppercase text-emerald-300">Paid / Settled COD Orders</p><p class="mt-1 font-mono text-2xl font-black text-emerald-400">' + paidCnt + '</p><p class="text-[11px] text-emerald-200/70">' + merchants.length + ' Restaurants • ' + riders.length + ' Riders</p></div>' +
         '</div>' +
 
+        (function () {
+          var fOrds = state.foodAdmOrders || [];
+          var fRows = fOrds.length === 0 ? '<tr><td colspan="12" class="px-4 py-6 text-center text-slate-500">No food orders yet.</td></tr>' : fOrds.map(function (o) {
+            var mc = mMap[o.merchant_id] || {};
+            var rd = rMap[o.rider_id] || {};
+            var isDel = o.status === "delivered" || o.status === "completed";
+            var isCanc = o.status === "cancelled";
+            var code = o.order_code || ("CF" + String(o.food_order_num || 1));
+            var est = Number(o.estimated_delivery_min || 0) || (Number(o.expected_prep_min || 25) + Math.max(10, Math.ceil(Number(o.distance_km || 2) * 4)));
+            var stCls = isDel ? "bg-emerald-500/20 text-emerald-300 border-emerald-500/40" : (isCanc ? "bg-red-500/20 text-red-300 border-red-500/40" : "bg-amber-500/20 text-amber-300 border-amber-500/40");
+            return '<tr class="hover:bg-slate-900/70">' +
+              '<td class="px-2.5 py-2 font-mono font-black text-amber-300 whitespace-nowrap">' + esc(code) + '</td>' +
+              '<td class="px-2.5 py-2 text-white whitespace-nowrap">' + esc(rd.full_name || "Unassigned") + (Number(o.transfer_count || 0) > 0 ? ' 🔄' : '') + '</td>' +
+              '<td class="px-2.5 py-2 whitespace-nowrap"><span class="rounded-full border px-2 py-0.5 text-[9px] font-black uppercase ' + stCls + '">' + esc(isDel ? "DELIVERED" : (isCanc ? "CANCELLED" : o.status)) + '</span></td>' +
+              '<td class="px-2.5 py-2 font-mono text-white whitespace-nowrap">₹' + esc(o.total_amount || 0) + '</td>' +
+              '<td class="px-2.5 py-2 font-mono text-slate-300 whitespace-nowrap">' + esc(mc.phone || "—") + '</td>' +
+              '<td class="px-2.5 py-2 font-mono text-slate-300 whitespace-nowrap">' + esc(rd.phone || "—") + '</td>' +
+              '<td class="px-2.5 py-2 text-slate-300 whitespace-nowrap">' + esc(o.created_at ? new Date(o.created_at).toLocaleString("en-IN", { day:"2-digit", month:"short", hour:"2-digit", minute:"2-digit" }) : "—") + '</td>' +
+              '<td class="px-2.5 py-2 text-slate-300 whitespace-nowrap">' + esc(o.picked_up_at ? new Date(o.picked_up_at).toLocaleString("en-IN", { day:"2-digit", month:"short", hour:"2-digit", minute:"2-digit" }) : "—") + '</td>' +
+              '<td class="px-2.5 py-2 text-slate-300 whitespace-nowrap">' + esc(o.delivered_at ? new Date(o.delivered_at).toLocaleString("en-IN", { day:"2-digit", month:"short", hour:"2-digit", minute:"2-digit" }) : "—") + '</td>' +
+              '<td class="px-2.5 py-2 font-mono text-sky-300 whitespace-nowrap">' + est + 'm</td>' +
+              '<td class="px-2.5 py-2 font-mono text-amber-200 whitespace-nowrap">' + esc(o.pickup_otp || "—") + ' / ' + esc(o.drop_otp || "—") + '</td>' +
+              '<td class="px-2.5 py-2 text-red-300">' + esc(o.cancel_reason || "—") + '</td></tr>';
+          }).join("");
+          return '<div class="space-y-2 rounded-2xl border border-emerald-500/35 bg-slate-950/80 p-4"><h3 class="text-sm font-black text-emerald-300">🍔 Live &amp; All Food Orders (' + fOrds.length + ')</h3><div class="overflow-x-auto rounded-xl border border-slate-800"><table class="w-full min-w-[1100px] text-left text-[11px]"><thead class="bg-slate-900 text-[10px] uppercase text-slate-400"><tr><th class="px-2.5 py-2">Order ID</th><th class="px-2.5 py-2">Rider</th><th class="px-2.5 py-2">Status</th><th class="px-2.5 py-2">Amount</th><th class="px-2.5 py-2">Rest. No</th><th class="px-2.5 py-2">Rider No</th><th class="px-2.5 py-2">Order Time</th><th class="px-2.5 py-2">Pickup Time</th><th class="px-2.5 py-2">Delivered Time</th><th class="px-2.5 py-2">Est.</th><th class="px-2.5 py-2">P/D OTP</th><th class="px-2.5 py-2">Cancel Reason</th></tr></thead><tbody class="divide-y divide-slate-800/70">' + fRows + '</tbody></table></div></div>';
+        })() +
         '<div class="grid gap-3 rounded-2xl border border-slate-800 bg-slate-950/70 p-4 sm:grid-cols-5 text-xs">' +
           '<label class="text-slate-300"><span class="mb-1 block text-[10px] font-bold uppercase text-amber-300">Floating Limit (₹)</span><input id="fa-set-lim" type="number" value="' + esc(s.floating_cash_limit) + '" class="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-white"/></label>' +
           '<label class="text-slate-300"><span class="mb-1 block text-[10px] font-bold uppercase text-slate-400">Pickup ₹/km</span><input id="fa-set-pk" type="number" value="' + esc(s.pickup_per_km) + '" class="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-white"/></label>' +
@@ -3072,13 +3100,26 @@
         var itemHit = (o.items_json || []).some(function (i) { return String(i.name || "").toLowerCase().indexOf(hq) !== -1; });
         return custN.indexOf(hq) !== -1 || itemHit || String(o.id).toLowerCase().indexOf(hq) !== -1;
       });
-      content = '<div class="flex flex-wrap gap-2"><input id="f-hist-q" value="' + esc(foodState.histSearch) + '" placeholder="Search customer, item or ID..." class="flex-1 rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-white"/>' +
+      var hDelCnt = foodState.orders.filter(function (x) { return x.status === "delivered" || x.status === "completed"; }).length;
+      var hCancCnt = foodState.orders.filter(function (x) { return x.status === "cancelled"; }).length;
+      var hRiderFare = foodState.orders.filter(function (x) { return x.status === "delivered" || x.status === "completed"; }).reduce(function (s, x) { return s + Number(x.delivery_fee || 0) + Number(x.pickup_fee || 0); }, 0);
+      content = '<div class="grid grid-cols-2 sm:grid-cols-4 gap-2 text-center text-xs">' +
+        '<button type="button" data-fhist="delivered" class="rounded-2xl border p-2.5 ' + (foodState.histFilter === "delivered" ? 'border-emerald-400 bg-emerald-500/20' : 'border-slate-800 bg-slate-900') + '"><p class="text-[10px] font-bold uppercase text-emerald-300">Delivered</p><p class="font-mono text-lg font-black text-emerald-400">' + hDelCnt + '</p></button>' +
+        '<button type="button" data-fhist="cancelled" class="rounded-2xl border p-2.5 ' + (foodState.histFilter === "cancelled" ? 'border-red-400 bg-red-500/20' : 'border-slate-800 bg-slate-900') + '"><p class="text-[10px] font-bold uppercase text-red-300">Cancelled</p><p class="font-mono text-lg font-black text-red-400">' + hCancCnt + '</p></button>' +
+        '<div class="rounded-2xl border border-sky-500/30 bg-slate-900 p-2.5"><p class="text-[10px] font-bold uppercase text-sky-300">Rider Fare</p><p class="font-mono text-lg font-black text-sky-400">₹' + hRiderFare.toFixed(0) + '</p></div>' +
+        '<div class="rounded-2xl border border-amber-500/30 bg-slate-900 p-2.5"><p class="text-[10px] font-bold uppercase text-amber-300">Total Delivered</p><p class="font-mono text-lg font-black text-amber-300">' + hDelCnt + '</p></div></div>' +
+        '<div class="flex flex-wrap gap-2"><input id="f-hist-q" value="' + esc(foodState.histSearch) + '" placeholder="Search customer, item or ID..." class="flex-1 rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-white"/>' +
         ["all","pending","delivered","cancelled"].map(function (hf) {
           return '<button type="button" data-fhist="' + hf + '" class="rounded-xl px-3 py-1.5 text-xs font-bold uppercase ' + (foodState.histFilter === hf ? 'bg-amber-400 text-slate-950' : 'border border-slate-800 bg-slate-900 text-slate-400') + '">' + hf + '</button>';
         }).join("") + '</div>' +
       (hList.map(function (o) {
         var custN = (foodState.partyMap[o.customer_id] || {}).full_name || "Customer";
-        return '<div class="rounded-2xl border border-slate-800 bg-slate-900 p-3 text-xs space-y-1"><div class="flex justify-between font-bold"><span>#' + esc(String(o.id).slice(0,8)) + ' · ' + esc(custN) + ' · ' + esc(String(o.status).toUpperCase()) + '</span><span class="text-emerald-400">₹' + esc(o.items_total) + '</span></div><p class="text-slate-400">' + (o.items_json || []).map(function (i) { return esc(i.name) + ' ×' + esc(i.qty); }).join(", ") + ' · ' + esc(o.distance_km || 0) + ' km</p>' + (o.cancel_reason ? '<p class="text-[11px] text-red-300">Reason: ' + esc(o.cancel_reason) + '</p>' : '') + '</div>';
+        var rdrN = (foodState.partyMap[o.rider_id] || {}).full_name || "Unassigned";
+        var isCanc = o.status === "cancelled";
+        var dFee = Number(o.delivery_fee || 0) + Number(o.pickup_fee || 0);
+        var dPaid = o.payment_mode === "cod" || o.rider_pay_status === "paid";
+        var stCls = isCanc ? "bg-red-500/20 text-red-300" : "bg-emerald-500/20 text-emerald-300";
+        return '<div class="rounded-2xl border ' + (isCanc ? 'border-red-500/40' : 'border-emerald-500/35') + ' bg-slate-900 p-3 text-xs space-y-1.5"><div class="flex justify-between items-center gap-2 font-bold"><div class="flex flex-wrap items-center gap-1.5"><span class="font-mono text-amber-300">' + esc(o.order_code || ("CF" + String(o.id).slice(0,5))) + '</span><span class="rounded-full px-2 py-0.5 text-[9px] font-black uppercase ' + stCls + '">' + esc(String(o.status).toUpperCase()) + '</span><span class="text-slate-300">' + esc(custN) + '</span></div><span class="font-mono text-emerald-400">₹' + esc(o.total_amount || o.items_total) + '</span></div><p class="text-slate-300">' + (o.items_json || []).map(function (i) { return esc(i.name) + ' ×' + esc(i.qty); }).join(", ") + ' · ' + esc(o.distance_km || 0) + ' km · ' + (o.payment_mode === "online_paid" ? "ONLINE PAID" : "COD") + '</p><p class="text-[11px] text-slate-400">Rider: <b class="text-white">' + esc(rdrN) + '</b> · Delivery: ₹' + dFee + ' (<span class="' + (dPaid ? 'text-emerald-400' : 'text-amber-300') + '">' + (dPaid ? 'PAID' : 'NOT PAID') + '</span>)' + (o.customer_rating ? ' · <span class="text-amber-400">' + o.customer_rating + '★</span>' : '') + '</p>' + (o.cancel_reason ? '<p class="text-[11px] text-red-300"><b>Reason:</b> ' + esc(o.cancel_reason) + '</p>' : '') + '</div>';
       }).join("") || '<p class="rounded-2xl border border-slate-800 bg-slate-900 p-6 text-center text-xs text-slate-400">No orders in history.</p>');
     } else if (foodState.tab === "support" || foodState.tab === "payments") {
       var prevCapTab = state.capTab;
