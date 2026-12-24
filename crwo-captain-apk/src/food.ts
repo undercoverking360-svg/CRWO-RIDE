@@ -97,6 +97,13 @@ export const riderFoodState = {
   depositMerchantId: "",
   depositAmount: "",
   depositBusy: false,
+  issueModalOpen: false,
+  issueType: "customer_no_call" as "customer_no_call" | "customer_no_chat" | "accident" | "vehicle_transfer",
+  issueBusy: false,
+  accidentFile: null as File | null,
+  accidentLat: null as number | null,
+  accidentLng: null as number | null,
+  accidentGpsBusy: false,
   settings: {
     floating_cash_limit: 500,
     pickup_per_km: 5,
@@ -164,11 +171,13 @@ export async function refreshRiderFood(sb: SupabaseClient, profile: any) {
   if (!sumRes.error && sumRes.data) riderFoodState.floatingSummary = sumRes.data;
   riderFoodState.active = actRes.data || null;
   riderFoodState.ledgerRows = legRes.data || [];
-  riderFoodState.history = (histRes.data || []).sort(
-    (a: any, b: any) =>
-      new Date(b.delivered_at || b.created_at).getTime() -
-      new Date(a.delivered_at || a.created_at).getTime()
-  );
+  riderFoodState.history = (histRes.data || [])
+    .filter((o: any) => o.transferred_from_rider_id !== profile.id)
+    .sort(
+      (a: any, b: any) =>
+        new Date(b.delivered_at || b.created_at).getTime() -
+        new Date(a.delivered_at || a.created_at).getTime()
+    );
 
   const mIds = Array.from(
     new Set(
@@ -375,6 +384,10 @@ export function renderRiderFoodFloatingWalletHtml(): string {
                               </div>`
                             : `<p class="text-[10px] text-amber-300/90">Waiting for restaurant UPI payment...</p>`
                         }
+                        <div class="flex flex-wrap items-center justify-between gap-1 border-t border-slate-800/80 pt-1.5 text-[9px] text-slate-400">
+                          <span>Delivered: ${o.delivered_at ? esc(new Date(o.delivered_at).toLocaleString("en-IN", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" })) : "—"}</span>
+                          <span>${isPaid ? `Paid: ${o.rider_paid_at || o.cod_payment_date ? esc(new Date(o.rider_paid_at || o.cod_payment_date).toLocaleString("en-IN", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" })) : "—"}` : "Pending"}</span>
+                        </div>
                       </div>`;
                   })
                   .join("")
@@ -586,6 +599,63 @@ export function renderRiderFoodSectionHtml(
                     <button id="btn-rf-complete-cash" type="button" class="rounded-xl bg-amber-400 py-3 text-xs font-black text-slate-950">Collected Cash</button>
                   </div>
                 </div>`
+          }
+          ${
+            af.return_to_restaurant
+              ? `<div class="rounded-2xl border border-amber-400/50 bg-amber-950/35 p-3 text-xs space-y-2">
+                  <p class="font-black text-amber-300">↩ Return Order to Restaurant (${esc(String(af.rider_issue_type || "issue").replace(/_/g, " ").toUpperCase())})</p>
+                  <p class="text-[11px] text-amber-100/90">कृपया ऑर्डर रेस्टोरेंट को वापस दें और Drop/Return OTP डालकर ऑर्डर पूरा करें।</p>
+                  <div class="flex gap-2">
+                    <a href="${gUrl(af.pickup_lat, af.pickup_lng)}" class="flex-1 rounded-xl bg-sky-500 py-2 text-center font-black text-slate-950">🧭 NAV Restaurant</a>
+                    ${merc?.phone ? `<a href="tel:${esc(merc.phone)}" class="rounded-xl bg-amber-400 px-3 py-2 font-black text-slate-950">📞 Call</a>` : ""}
+                  </div>
+                  <div class="flex gap-2">
+                    <input id="inp-rf-ret-otp" maxlength="4" value="${esc(riderFoodState.dropOtp)}" placeholder="Drop OTP" class="w-28 rounded-xl border border-emerald-500/50 bg-slate-950 py-2 text-center font-mono text-sm font-black text-white"/>
+                    <button id="btn-rf-ret-done" type="button" class="flex-1 rounded-xl bg-emerald-500 py-2 font-black text-slate-950">Complete Return</button>
+                  </div>
+                </div>`
+              : `<button id="btn-rf-open-issue" type="button" class="w-full rounded-2xl border border-red-500/40 bg-red-950/25 py-2.5 text-xs font-black text-red-300">⚠️ Delivery Issue / Transfer / Cancel</button>`
+          }
+          ${
+            riderFoodState.issueModalOpen
+              ? `<div class="fixed inset-0 z-[9999] flex items-center justify-center bg-slate-950/90 p-4 backdrop-blur-sm">
+                  <div class="w-full max-w-sm rounded-3xl border border-red-500/40 bg-slate-900 p-5 space-y-3 text-xs shadow-2xl">
+                    <div class="flex items-center justify-between">
+                      <h3 class="text-sm font-black text-white">Delivery Issue / Cancel</h3>
+                      <button id="rf-iss-x" type="button" class="text-xs font-bold text-slate-400">Close</button>
+                    </div>
+                    <div class="space-y-1.5">
+                      ${([
+                        ["customer_no_call", "📞 Customer is not responding the call"],
+                        ["customer_no_chat", "💬 Not answering in chat"],
+                        ["accident", "🚑 Met an accident (Camera + GPS proof)"],
+                        ["vehicle_transfer", "🛵 Vehicle issue — Transfer Order"],
+                      ] as const)
+                        .map(
+                          ([val, lbl]) =>
+                            `<button type="button" data-rf-isstype="${val}" class="w-full rounded-xl border px-3 py-2.5 text-left font-bold ${riderFoodState.issueType === val ? "border-amber-400 bg-amber-500/20 text-amber-200" : "border-slate-700 bg-slate-950 text-slate-300"}">${lbl}</button>`
+                        )
+                        .join("")}
+                    </div>
+                    ${
+                      riderFoodState.issueType === "accident"
+                        ? `<div class="rounded-2xl border border-red-500/35 bg-red-950/30 p-3 space-y-2">
+                            <p class="text-[11px] font-bold text-red-200">केवल लाइव कैमरा फ़ोटो व वर्तमान GPS लोकेशन मान्य है:</p>
+                            <label class="flex cursor-pointer items-center justify-between rounded-xl border border-red-400/50 bg-slate-950 px-3 py-2.5">
+                              <span class="truncate ${riderFoodState.accidentFile ? "font-bold text-emerald-300" : "text-slate-300"}">${riderFoodState.accidentFile ? `✓ ${esc(riderFoodState.accidentFile.name)}` : "📷 Open Live Camera (Mandatory)"}</span>
+                              <span class="rounded-lg bg-red-500 px-2 py-0.5 text-[10px] font-black text-white">Camera</span>
+                              <input id="rf-acc-cam" type="file" accept="image/*" capture="environment" class="hidden"/>
+                            </label>
+                            <p class="text-[10px] text-sky-300">${riderFoodState.accidentGpsBusy ? "लोकेशन प्राप्त हो रही है..." : riderFoodState.accidentLat ? `✓ GPS Captured: ${riderFoodState.accidentLat.toFixed(5)}, ${riderFoodState.accidentLng?.toFixed(5)}` : "सब्मिट करने पर लाइव GPS ऑटो लॉक होगा।"}</p>
+                          </div>`
+                        : riderFoodState.issueType === "vehicle_transfer"
+                          ? `<p class="rounded-xl border border-sky-500/35 bg-sky-950/30 px-3 py-2 text-[11px] text-sky-200">ऑर्डर तुरंत पास के दूसरे राइडर को ट्रांसफ़र हो जाएगा और आपकी हिस्ट्री से हट जाएगा। यदि कोई राइडर नहीं मिलता तो रेस्टोरेंट को लौटाएं।</p>`
+                          : `<p class="rounded-xl border border-amber-500/35 bg-amber-950/30 px-3 py-2 text-[11px] text-amber-200">यह ऑर्डर रेस्टोरेंट को वापस देना होगा और Drop OTP डालकर ही पूरा होगा।</p>`
+                    }
+                    <button id="rf-iss-submit" type="button" ${riderFoodState.issueBusy ? "disabled" : ""} class="w-full rounded-xl bg-amber-400 py-3 text-sm font-black text-slate-950 disabled:opacity-50">${riderFoodState.issueBusy ? "Processing..." : riderFoodState.issueType === "vehicle_transfer" ? "Transfer Order Now" : "Submit Issue"}</button>
+                  </div>
+                </div>`
+              : ""
           }
         </div>
       </div>`;
@@ -946,4 +1016,141 @@ export function bindRiderFoodEvents(
   document.getElementById("btn-rf-complete-online")?.addEventListener("click", () => void finishDelivery("online"));
   document.getElementById("btn-rf-complete-qr")?.addEventListener("click", () => void finishDelivery("qr"));
   document.getElementById("btn-rf-complete-cash")?.addEventListener("click", () => void finishDelivery("cash"));
+
+  document.getElementById("btn-rf-open-issue")?.addEventListener("click", () => {
+    riderFoodState.issueModalOpen = true;
+    render();
+  });
+  document.getElementById("rf-iss-x")?.addEventListener("click", () => {
+    riderFoodState.issueModalOpen = false;
+    render();
+  });
+  document.querySelectorAll<HTMLElement>("[data-rf-isstype]").forEach((btn) => {
+    btn.onclick = () => {
+      riderFoodState.issueType = btn.dataset.rfIsstype as any;
+      if (riderFoodState.issueType === "accident" && !riderFoodState.accidentLat && navigator.geolocation) {
+        riderFoodState.accidentGpsBusy = true;
+        navigator.geolocation.getCurrentPosition(
+          (pos) => {
+            riderFoodState.accidentLat = pos.coords.latitude;
+            riderFoodState.accidentLng = pos.coords.longitude;
+            riderFoodState.accidentGpsBusy = false;
+            render();
+          },
+          () => {
+            riderFoodState.accidentGpsBusy = false;
+            render();
+          },
+          { enableHighAccuracy: true, timeout: 6000, maximumAge: 0 }
+        );
+      }
+      render();
+    };
+  });
+  document.getElementById("rf-acc-cam")?.addEventListener("change", (e) => {
+    riderFoodState.accidentFile = (e.target as HTMLInputElement).files?.[0] || null;
+    render();
+  });
+  document.getElementById("rf-iss-submit")?.addEventListener("click", async () => {
+    const af = riderFoodState.active;
+    if (!af || !profile || riderFoodState.issueBusy) return;
+    const t = riderFoodState.issueType;
+    if (t === "accident" && !riderFoodState.accidentFile) {
+      toast("कृपया लाइव कैमरे से फोटो लें।");
+      return;
+    }
+    riderFoodState.issueBusy = true;
+    render();
+    try {
+      if (t === "vehicle_transfer") {
+        const rpc = await sb.rpc("rider_transfer_food_order", {
+          p_order_id: af.id,
+          p_reason: "Vehicle issue - transferred to nearby rider",
+        });
+        if (rpc.error || !rpc.data?.ok) {
+          toast(rpc.error?.message || rpc.data?.error || "ट्रांसफ़र विफल रहा।");
+          return;
+        }
+        riderFoodState.issueModalOpen = false;
+        riderFoodState.active = null;
+        riderFoodState.fullViewOpen = false;
+        toast("ऑर्डर दूसरे नजदीकी राइडर को ट्रांसफ़र हो गया!");
+        await refreshRiderFood(sb, profile);
+        render();
+        return;
+      }
+
+      let proofPath: string | null = null;
+      let accLat = riderFoodState.accidentLat ?? gps?.lat ?? profile?.current_lat ?? null;
+      let accLng = riderFoodState.accidentLng ?? gps?.lng ?? profile?.current_lng ?? null;
+      if (t === "accident" && riderFoodState.accidentFile) {
+        proofPath = `${profile.id}/accident-${Date.now()}.jpg`;
+        const up = await sb.storage.from("payment-proofs").upload(proofPath, riderFoodState.accidentFile, { upsert: true });
+        if (up.error) {
+          toast("फोटो अपलोड विफल: " + up.error.message);
+          return;
+        }
+      }
+      const patch: Record<string, unknown> = {
+        rider_issue_type: t,
+        return_to_restaurant: true,
+        cancel_reason:
+          t === "customer_no_call"
+            ? "Customer is not responding the call"
+            : t === "customer_no_chat"
+              ? "Not answering in chat"
+              : "Met an accident",
+      };
+      if (t === "accident") {
+        patch.accident_proof_path = proofPath;
+        patch.accident_lat = accLat;
+        patch.accident_lng = accLng;
+        patch.accident_at = new Date().toISOString();
+      }
+      const upd = await sb.from("commerce_orders").update(patch).eq("id", af.id).select("*").maybeSingle();
+      if (upd.error) {
+        toast(upd.error.message);
+        return;
+      }
+      if (upd.data) riderFoodState.active = upd.data;
+      riderFoodState.issueModalOpen = false;
+      riderFoodState.accidentFile = null;
+      toast("रेस्टोरेंट को ऑर्डर वापस करें और Drop OTP से पूरा करें।");
+      render();
+    } finally {
+      riderFoodState.issueBusy = false;
+    }
+  });
+  document.getElementById("inp-rf-ret-otp")?.addEventListener("input", (e) => {
+    riderFoodState.dropOtp = (e.target as HTMLInputElement).value.trim();
+  });
+  document.getElementById("btn-rf-ret-done")?.addEventListener("click", async () => {
+    const af = riderFoodState.active;
+    if (!af) return;
+    if (String(riderFoodState.dropOtp).trim() !== String(af.drop_otp).trim()) {
+      toast("सही 4-अंकों का Drop OTP दर्ज करें।");
+      return;
+    }
+    const upd = await sb
+      .from("commerce_orders")
+      .update({
+        status: "cancelled",
+        cancelled_by: "rider",
+        returned_at: new Date().toISOString(),
+        cancel_reason: af.cancel_reason || "Returned to restaurant",
+      })
+      .eq("id", af.id)
+      .select("*")
+      .maybeSingle();
+    if (upd.error) {
+      toast(upd.error.message);
+      return;
+    }
+    riderFoodState.dropOtp = "";
+    riderFoodState.active = null;
+    riderFoodState.fullViewOpen = false;
+    toast("रिटर्न Drop OTP के साथ पूरा हुआ।");
+    await refreshRiderFood(sb, profile);
+    render();
+  });
 }

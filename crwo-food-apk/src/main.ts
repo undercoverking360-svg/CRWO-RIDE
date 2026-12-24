@@ -53,6 +53,7 @@ const state = {
   proofZoomUtr: "",
   ledgerSearch: "",
   ledgerShowCancelled: false,
+  historyTab: "delivered" as "delivered" | "cancelled",
   codCollectedByDraft: {} as Record<string, string>,
   codBusyId: "",
   verifyBusyId: "",
@@ -1082,25 +1083,80 @@ function renderWalletTab(): string {
 }
 
 function renderHistoryTab(): string {
-  const past = state.orders.filter((o) => ["delivered", "completed", "cancelled"].includes(o.status));
+  const deliveredAll = state.orders.filter((o) => o.status === "delivered" || o.status === "completed");
+  const cancelledAll = state.orders.filter((o) => o.status === "cancelled");
+  const totalRiderFare = deliveredAll.reduce((s, o) => s + Number(o.delivery_fee || 0) + Number(o.pickup_fee || 0), 0);
+  const showing = state.historyTab === "cancelled" ? cancelledAll : deliveredAll;
+  const isOrderPaid = (o: any) => o.payment_mode === "cod" || o.rider_pay_status === "paid";
+
   return `
     <div class="space-y-3">
-      <p class="px-1 text-[11px] font-black uppercase text-slate-400">Order History (${past.length})</p>
+      <!-- Top 4 Tab / Summary Buttons: Delivered | Cancelled | Rider Fare | Total Delivered -->
+      <div class="grid grid-cols-2 gap-2 text-center sm:grid-cols-4">
+        <button type="button" data-htab="delivered" class="rounded-2xl border p-3 transition ${state.historyTab === "delivered" ? "border-emerald-400 bg-emerald-500/20" : "border-slate-800 bg-slate-900"}">
+          <p class="text-[10px] font-bold uppercase text-emerald-300">Delivered</p>
+          <p class="mt-0.5 font-mono text-xl font-black text-emerald-400">${deliveredAll.length}</p>
+        </button>
+        <button type="button" data-htab="cancelled" class="rounded-2xl border p-3 transition ${state.historyTab === "cancelled" ? "border-red-400 bg-red-500/20" : "border-slate-800 bg-slate-900"}">
+          <p class="text-[10px] font-bold uppercase text-red-300">Cancelled</p>
+          <p class="mt-0.5 font-mono text-xl font-black text-red-400">${cancelledAll.length}</p>
+        </button>
+        <div class="rounded-2xl border border-sky-500/30 bg-slate-900 p-3">
+          <p class="text-[10px] font-bold uppercase text-sky-300">Rider Fare</p>
+          <p class="mt-0.5 font-mono text-xl font-black text-sky-400">₹${totalRiderFare.toFixed(0)}</p>
+        </div>
+        <div class="rounded-2xl border border-amber-500/30 bg-slate-900 p-3">
+          <p class="text-[10px] font-bold uppercase text-amber-300">Total Delivered</p>
+          <p class="mt-0.5 font-mono text-xl font-black text-amber-300">${deliveredAll.length}</p>
+          <p class="text-[9px] text-slate-400">Cancelled: ${cancelledAll.length}</p>
+        </div>
+      </div>
+
       ${
-        past.length === 0
-          ? `<div class="rounded-3xl border border-slate-800 bg-slate-900 p-8 text-center text-xs text-slate-400">No past orders yet.</div>`
-          : past
-              .map(
-                (o) => `
-                <div class="rounded-3xl border border-slate-800 bg-slate-900 p-4 text-xs space-y-1.5">
-                  <div class="flex justify-between font-bold">
-                    <span class="${o.status === "cancelled" ? "text-red-400" : "text-emerald-400"}">${esc(o.status.toUpperCase())}</span>
-                    <span class="font-mono text-sm text-white">₹${esc(o.total_amount)}</span>
+        showing.length === 0
+          ? `<div class="rounded-3xl border border-slate-800 bg-slate-900 p-8 text-center text-xs text-slate-400">No ${state.historyTab === "cancelled" ? "cancelled" : "delivered"} orders yet.</div>`
+          : showing
+              .map((o) => {
+                const isCanc = o.status === "cancelled";
+                const oCode = foodOrderCode(o);
+                const rdr = o.rider_id ? state.partyMap[o.rider_id] : null;
+                const dFee = Number(o.delivery_fee || 0) + Number(o.pickup_fee || 0);
+                const delPaid = isOrderPaid(o);
+                const isOnline = o.payment_mode === "online_paid";
+                const rating = Number(o.customer_rating || 0);
+                return `
+                <div class="rounded-3xl border ${isCanc ? "border-red-500/40" : "border-emerald-500/35"} bg-slate-900 p-4 text-xs space-y-2">
+                  <div class="flex items-start justify-between gap-2">
+                    <div class="min-w-0">
+                      <div class="flex flex-wrap items-center gap-1.5">
+                        <span class="font-mono text-xs font-black text-amber-300">${esc(oCode)}</span>
+                        <span class="rounded-full px-2 py-0.5 text-[9px] font-black uppercase ${isCanc ? "bg-red-500/20 text-red-300 border border-red-500/35" : "bg-emerald-500/20 text-emerald-300 border border-emerald-500/35"}">${isCanc ? "CANCELLED" : "DELIVERED"}</span>
+                        <span class="rounded-full px-2 py-0.5 text-[9px] font-black ${isOnline ? "bg-sky-500/20 text-sky-300" : "bg-amber-500/20 text-amber-300"}">${isOnline ? "ONLINE PAID" : "COD"}</span>
+                      </div>
+                      <p class="mt-1 text-[10px] text-slate-400">${esc(formatDateTime(o.delivered_at || o.created_at))}</p>
+                    </div>
+                    <span class="shrink-0 font-mono text-base font-black text-white">₹${esc(o.total_amount)}</span>
                   </div>
-                  <p class="text-slate-300">${(o.items_json || []).map((i: any) => `${esc(i.name)} × ${esc(i.qty)}`).join(", ")}</p>
-                  <p class="text-[10px] text-slate-500">#${esc(String(o.id).slice(0, 8))} · ${formatTime(o.created_at)} ${o.customer_rating ? `· ${o.customer_rating}★` : ""}</p>
-                </div>`
-              )
+                  <p class="text-slate-200">${(o.items_json || []).map((i: any) => `${esc(i.name)} × ${esc(i.qty)}`).join(", ")}</p>
+                  <div class="grid grid-cols-2 gap-2 rounded-2xl bg-slate-950 p-2.5 text-[11px]">
+                    <div>
+                      <p class="text-[9px] font-bold uppercase text-slate-400">Rider</p>
+                      <p class="truncate font-bold text-white">${esc(rdr?.full_name || "Not Assigned")}</p>
+                      ${Number(o.transfer_count || 0) > 0 ? `<p class="text-[9px] font-bold text-sky-300">🔄 Transferred (${o.transfer_count}×)</p>` : ""}
+                    </div>
+                    <div class="text-right">
+                      <p class="text-[9px] font-bold uppercase text-slate-400">Delivery Amount</p>
+                      <p class="font-mono font-black text-white">₹${dFee} · <span class="${delPaid ? "text-emerald-400" : "text-amber-300"}">${delPaid ? "PAID" : "NOT PAID"}</span></p>
+                      ${rating >= 1 ? `<p class="text-[10px] font-bold text-amber-400">${"★".repeat(rating)}${"☆".repeat(Math.max(0, 5 - rating))} (${rating}/5)</p>` : `<p class="text-[9px] text-slate-500">No rating yet</p>`}
+                    </div>
+                  </div>
+                  ${
+                    isCanc && o.cancel_reason
+                      ? `<div class="rounded-xl border border-red-500/35 bg-red-950/35 px-3 py-2 text-[11px] text-red-200"><b>Cancellation Reason:</b> ${esc(o.cancel_reason)}${o.cancelled_by ? ` <span class="text-red-300/80">(by ${esc(o.cancelled_by)})</span>` : ""}</div>`
+                      : ""
+                  }
+                </div>`;
+              })
               .join("")
       }
     </div>`;
@@ -1907,6 +1963,12 @@ function bindOnboardingEvents() {
 }
 
 function bindMainEvents() {
+  document.querySelectorAll<HTMLElement>("[data-htab]").forEach((b) => {
+    b.onclick = () => {
+      state.historyTab = b.dataset.htab === "cancelled" ? "cancelled" : "delivered";
+      render();
+    };
+  });
   document.querySelectorAll<HTMLElement>("[data-tab]").forEach((b) => {
     b.onclick = () => {
       unlockSirenAudio();

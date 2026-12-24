@@ -1556,9 +1556,15 @@ function mainTabsHtml(): string {
               ? '<p class="py-8 text-center text-xs text-slate-500">No rides yet.</p>'
               : state.history
                   .map((hr) => {
-                    const isD = hr.status === "completed";
+                    const isD = hr.status === "completed" || hr.status === "delivered";
+                    const isC = hr.status === "cancelled";
+                    const badgeCls = isD
+                      ? "bg-emerald-500/15 text-emerald-300 border border-emerald-500/30"
+                      : isC
+                        ? "bg-red-500/15 text-red-300 border border-red-500/30"
+                        : "bg-amber-500/15 text-amber-300 border border-amber-500/30";
                     return `<div class="surface-base rounded-2xl border border-slate-800 bg-slate-950 p-3.5 space-y-1.5">
-                      <div class="flex items-center justify-between"><span class="rounded-full px-2 py-0.5 text-[10px] font-bold uppercase ${isD ? "bg-emerald-500/15 text-emerald-300" : "bg-red-500/15 text-red-300"}">${esc(hr.status)} · ${esc(hr.vehicle_type)}</span><span class="font-mono text-sm font-black text-emerald-400">₹${esc(hr.fare_amount)}</span></div>
+                      <div class="flex items-center justify-between"><span class="rounded-full px-2 py-0.5 text-[10px] font-bold uppercase ${badgeCls}">${esc(hr.status)} · ${esc(hr.vehicle_type)}</span><span class="font-mono text-sm font-black text-emerald-400">₹${esc(hr.fare_amount)}</span></div>
                       <p class="text-xs text-slate-400 truncate">• ${esc(hr.pickup_address)}</p>
                       <p class="text-xs text-white truncate">• ${esc(hr.drop_address)}</p>
                       ${earlyEndBreakdownHtml(hr)}

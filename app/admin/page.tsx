@@ -96,6 +96,9 @@ export default function AdminPage() {
   const [rateCards, setRateCards] =
     useState<Record<VehicleType, RateCard>>(DEFAULT_RATE_CARDS);
 
+  const [opsTab, setOpsTab] = useState<"bike" | "parcel" | "food" | "grocery" | "others">("bike");
+  const [parcelOrders, setParcelOrders] = useState<Record<string, any>[]>([]);
+  const [groceryOrders, setGroceryOrders] = useState<Record<string, any>[]>([]);
   const [kycTab, setKycTab] = useState<KycStatus>("pending");
   const [rejectingId, setRejectingId] = useState<string | null>(null);
   const [rejectionReason, setRejectionReason] = useState("");
@@ -132,7 +135,7 @@ export default function AdminPage() {
     setError(null);
 
     try {
-      const [ownersRes, kycRes, ridesRes, ratesRes, msgRes, tickerRes, custCountRes] =
+      const [ownersRes, kycRes, ridesRes, ratesRes, msgRes, tickerRes, custCountRes, parcelRes, groceryRes] =
         await Promise.all([
           supabase
             .from("profiles")
@@ -163,10 +166,23 @@ export default function AdminPage() {
             .from("profiles")
             .select("id", { count: "exact", head: true })
             .eq("role", "customer"),
+          supabase
+            .from("parcel_orders")
+            .select("*")
+            .order("created_at", { ascending: false })
+            .limit(100),
+          supabase
+            .from("commerce_orders")
+            .select("*")
+            .eq("order_type", "grocery")
+            .order("created_at", { ascending: false })
+            .limit(100),
         ]);
       if (typeof custCountRes.count === "number") {
         setTotalCustomersCount(custCountRes.count);
       }
+      if (parcelRes.data) setParcelOrders(parcelRes.data as Record<string, any>[]);
+      if (groceryRes.data) setGroceryOrders(groceryRes.data as Record<string, any>[]);
 
       if (ownersRes.error) throw ownersRes.error;
       if (ridesRes.error) throw ridesRes.error;
@@ -809,6 +825,125 @@ export default function AdminPage() {
               })}
             </section>
 
+            {/* Segmented Operations Tabs: Bike | Parcel | Food | Grocery | Others */}
+            <div className="flex flex-wrap gap-2 rounded-2xl border border-slate-800 bg-slate-900/90 p-2">
+              {([
+                ["bike", "🏍️ Bike"],
+                ["parcel", "📦 Parcel"],
+                ["food", "🍔 Food"],
+                ["grocery", "🛒 Grocery"],
+                ["others", "⚙️ Others"],
+              ] as const).map(([key, label]) => (
+                <button
+                  key={key}
+                  type="button"
+                  onClick={() => setOpsTab(key)}
+                  className={`flex-1 min-w-[96px] rounded-xl px-3 py-2.5 text-xs font-black transition ${
+                    opsTab === key
+                      ? key === "food"
+                        ? "bg-amber-400 text-slate-950"
+                        : key === "parcel"
+                          ? "bg-sky-400 text-slate-950"
+                          : "bg-emerald-500 text-slate-950"
+                      : "border border-slate-800 bg-slate-950 text-slate-300 hover:text-white"
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+
+            {opsTab === "parcel" && (
+              <section className="rounded-3xl border border-sky-500/30 bg-slate-900/85 p-5 space-y-4">
+                <h2 className="text-lg font-black text-sky-300">📦 Parcel Operations ({parcelOrders.length})</h2>
+                {parcelOrders.length === 0 ? (
+                  <p className="rounded-2xl border border-dashed border-slate-800 p-8 text-center text-xs text-slate-500">No parcel orders yet.</p>
+                ) : (
+                  <div className="overflow-x-auto">
+                    <table className="w-full min-w-[900px] text-left text-xs">
+                      <thead>
+                        <tr className="border-b border-slate-800 text-[10px] uppercase text-slate-400">
+                          <th className="pb-2 pr-3">ID</th>
+                          <th className="pb-2 pr-3">Sender / Receiver</th>
+                          <th className="pb-2 pr-3">Vehicle</th>
+                          <th className="pb-2 pr-3">Dist / Fare</th>
+                          <th className="pb-2 pr-3">OTPs (P/D)</th>
+                          <th className="pb-2 pr-3">Status</th>
+                          <th className="pb-2 pr-3">Cancel Reason</th>
+                          <th className="pb-2">Time</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-800/70">
+                        {parcelOrders.map((po) => {
+                          const isDone = po.status === "delivered" || po.status === "completed";
+                          const isCanc = po.status === "cancelled";
+                          return (
+                            <tr key={String(po.id)} className="hover:bg-slate-800/30">
+                              <td className="py-2.5 pr-3 font-mono text-sky-300">#{String(po.id).slice(0, 8)}</td>
+                              <td className="py-2.5 pr-3 text-slate-200">{String(po.pickup_name || "Sender")} → {String(po.drop_name || "Receiver")}</td>
+                              <td className="py-2.5 pr-3 uppercase text-slate-300">{String(po.vehicle_type || "")}</td>
+                              <td className="py-2.5 pr-3 font-mono text-white">{String(po.distance_km || 0)} km · ₹{String(po.fare_amount || 0)}</td>
+                              <td className="py-2.5 pr-3 font-mono text-amber-200">{String(po.pickup_otp || "—")} / {String(po.drop_otp || "—")}</td>
+                              <td className="py-2.5 pr-3">
+                                <span className={`rounded-full border px-2 py-0.5 text-[9px] font-black uppercase ${isDone ? "border-emerald-500/40 bg-emerald-500/20 text-emerald-300" : isCanc ? "border-red-500/40 bg-red-500/20 text-red-300" : "border-amber-500/40 bg-amber-500/20 text-amber-300"}`}>
+                                  {String(po.status)}
+                                </span>
+                              </td>
+                              <td className="py-2.5 pr-3 text-red-300">{String(po.cancel_reason || "—")}</td>
+                              <td className="py-2.5 text-slate-400">{formatIndianDate(String(po.created_at || ""))}</td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </section>
+            )}
+
+            {opsTab === "grocery" && (
+              <section className="rounded-3xl border border-emerald-500/30 bg-slate-900/85 p-5 space-y-4">
+                <h2 className="text-lg font-black text-emerald-300">🛒 Grocery Operations ({groceryOrders.length})</h2>
+                {groceryOrders.length === 0 ? (
+                  <p className="rounded-2xl border border-dashed border-slate-800 p-8 text-center text-xs text-slate-500">Grocery operations ready — no grocery orders yet.</p>
+                ) : (
+                  <div className="overflow-x-auto">
+                    <table className="w-full min-w-[700px] text-left text-xs">
+                      <thead>
+                        <tr className="border-b border-slate-800 text-[10px] uppercase text-slate-400">
+                          <th className="pb-2 pr-3">ID</th>
+                          <th className="pb-2 pr-3">Amount</th>
+                          <th className="pb-2 pr-3">Status</th>
+                          <th className="pb-2 pr-3">Cancel Reason</th>
+                          <th className="pb-2">Time</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-800/70">
+                        {groceryOrders.map((go) => {
+                          const isDone = go.status === "delivered" || go.status === "completed";
+                          const isCanc = go.status === "cancelled";
+                          return (
+                            <tr key={String(go.id)}>
+                              <td className="py-2.5 pr-3 font-mono text-emerald-300">#{String(go.id).slice(0, 8)}</td>
+                              <td className="py-2.5 pr-3 font-mono text-white">₹{String(go.total_amount || 0)}</td>
+                              <td className="py-2.5 pr-3">
+                                <span className={`rounded-full border px-2 py-0.5 text-[9px] font-black uppercase ${isDone ? "border-emerald-500/40 bg-emerald-500/20 text-emerald-300" : isCanc ? "border-red-500/40 bg-red-500/20 text-red-300" : "border-amber-500/40 bg-amber-500/20 text-amber-300"}`}>
+                                  {String(go.status)}
+                                </span>
+                              </td>
+                              <td className="py-2.5 pr-3 text-red-300">{String(go.cancel_reason || "—")}</td>
+                              <td className="py-2.5 text-slate-400">{formatIndianDate(String(go.created_at || ""))}</td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </section>
+            )}
+
+            {opsTab === "others" && (<>
             {/* Live Moving Announcement Bar Editor */}
             <section className="rounded-3xl border border-emerald-500/25 bg-slate-900/85 p-5 space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1257,6 +1392,8 @@ export default function AdminPage() {
             </section>
 
             {/* Live Rate Card Editor */}
+            </>)}
+            {opsTab === "bike" && (<>
             <section className="rounded-3xl border border-emerald-500/20 bg-slate-900/80 p-5">
               <div className="mb-4 flex items-center justify-between">
                 <div>
@@ -1574,6 +1711,8 @@ export default function AdminPage() {
             </section>
 
             {/* Read-only Verified Razorpay Payments Ledger */}
+            </>)}
+            {opsTab === "others" && (<>
             <section className="rounded-3xl border border-emerald-500/25 bg-slate-900/80 p-5 space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
@@ -1637,7 +1776,8 @@ export default function AdminPage() {
               )}
             </section>
 
-            {/* Recent & Active Rides Live Monitor */}
+            </>)}
+            {opsTab === "bike" && (
             <section className="rounded-3xl border border-slate-800 bg-slate-900/80 p-5">
               <div className="mb-4 flex items-center justify-between">
                 <h2 className="flex items-center gap-2 text-lg font-bold text-white">
@@ -1724,7 +1864,8 @@ export default function AdminPage() {
                 </div>
               )}
             </section>
-            {/* Support Messages Inbox (crwosupport@gmail.com) */}
+            )}
+            {opsTab === "others" && (<>
             <section className="rounded-3xl border border-slate-800 bg-slate-900/80 p-5">
               <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
                 <h2 className="flex items-center gap-2 text-lg font-bold text-white">
@@ -1810,8 +1951,12 @@ export default function AdminPage() {
               )}
             </section>
 
-            <FoodAdminSection adminId={profile.id} onToast={showToast} />
             <AdminSupportInbox />
+            </>)}
+
+            {opsTab === "food" && (
+              <FoodAdminSection adminId={profile.id} onToast={showToast} />
+            )}
           </>
         )}
       </main>

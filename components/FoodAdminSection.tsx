@@ -47,10 +47,38 @@ function settledLabel(v?: string | null): string {
   return "Unpaid";
 }
 
+interface FoodOrderAdminRow {
+  id: string;
+  order_code?: string | null;
+  food_order_num?: number | null;
+  merchant_id?: string | null;
+  rider_id?: string | null;
+  status: string;
+  total_amount?: number | null;
+  payment_mode?: string | null;
+  pickup_otp?: string | null;
+  drop_otp?: string | null;
+  created_at?: string | null;
+  picked_up_at?: string | null;
+  delivered_at?: string | null;
+  expected_prep_min?: number | null;
+  estimated_delivery_min?: number | null;
+  distance_km?: number | null;
+  cancel_reason?: string | null;
+  cancelled_by?: string | null;
+  rider_issue_type?: string | null;
+  transfer_count?: number | null;
+  accident_lat?: number | null;
+  accident_lng?: number | null;
+}
+
 export default function FoodAdminSection({ adminId, onToast }: Props) {
   const [merchants, setMerchants] = useState<MerchantRow[]>([]);
   const [ledger, setLedger] = useState<FloatingCashLedgerRow[]>([]);
   const [autoscan, setAutoscan] = useState<FoodCodAutoscanRow[]>([]);
+  const [foodOrders, setFoodOrders] = useState<FoodOrderAdminRow[]>([]);
+  const [orderFilter, setOrderFilter] = useState<"all" | "live" | "delivered" | "cancelled">("all");
+  const [orderSearch, setOrderSearch] = useState("");
   const [settings, setSettings] = useState<FoodSettings>(DEFAULT_FOOD_SETTINGS);
   const [ridersList, setRidersList] = useState<RiderAdminRow[]>([]);
 
@@ -80,7 +108,7 @@ export default function FoodAdminSection({ adminId, onToast }: Props) {
   const [savingSettings, setSavingSettings] = useState(false);
 
   const loadAll = useCallback(async () => {
-    const [mRes, lRes, sRes, rRes, scanRes] = await Promise.all([
+    const [mRes, lRes, sRes, rRes, scanRes, ordRes] = await Promise.all([
       supabase.from("merchants").select("*").order("shop_name", { ascending: true }),
       supabase
         .from("food_floating_cash_ledger")
@@ -97,6 +125,12 @@ export default function FoodAdminSection({ adminId, onToast }: Props) {
         p_merchant_id: null,
         p_rider_id: null,
       }),
+      supabase
+        .from("commerce_orders")
+        .select("id, order_code, food_order_num, merchant_id, rider_id, status, total_amount, payment_mode, pickup_otp, drop_otp, created_at, picked_up_at, delivered_at, expected_prep_min, estimated_delivery_min, distance_km, cancel_reason, cancelled_by, rider_issue_type, transfer_count, accident_lat, accident_lng")
+        .eq("order_type", "food")
+        .order("created_at", { ascending: false })
+        .limit(200),
     ]);
     if (mRes.data) setMerchants(mRes.data as MerchantRow[]);
     if (lRes.data) setLedger(lRes.data as FloatingCashLedgerRow[]);
@@ -105,6 +139,7 @@ export default function FoodAdminSection({ adminId, onToast }: Props) {
     if (!scanRes.error && Array.isArray(scanRes.data)) {
       setAutoscan(scanRes.data as FoodCodAutoscanRow[]);
     }
+    if (ordRes.data) setFoodOrders(ordRes.data as FoodOrderAdminRow[]);
   }, []);
 
   useEffect(() => {
@@ -372,12 +407,35 @@ export default function FoodAdminSection({ adminId, onToast }: Props) {
     }
   };
 
+  const filteredFoodOrders = useMemo(() => {
+    const q = orderSearch.trim().toLowerCase();
+    return foodOrders.filter((o) => {
+      const isDel = o.status === "delivered" || o.status === "completed";
+      const isCanc = o.status === "cancelled";
+      if (orderFilter === "delivered" && !isDel) return false;
+      if (orderFilter === "cancelled" && !isCanc) return false;
+      if (orderFilter === "live" && (isDel || isCanc)) return false;
+      if (!q) return true;
+      const mc = o.merchant_id ? merchantMap[o.merchant_id] : null;
+      const rd = o.rider_id ? riderMap[o.rider_id] : null;
+      const code = o.order_code || `CF${String(o.food_order_num || "").padStart(3, "0")}`;
+      return (
+        code.toLowerCase().includes(q) ||
+        String(mc?.shop_name || "").toLowerCase().includes(q) ||
+        String(mc?.phone || "").toLowerCase().includes(q) ||
+        String(rd?.full_name || "").toLowerCase().includes(q) ||
+        String(rd?.phone || "").toLowerCase().includes(q) ||
+        String(o.cancel_reason || "").toLowerCase().includes(q)
+      );
+    });
+  }, [foodOrders, orderFilter, orderSearch, merchantMap, riderMap]);
+
   return (
     <section className="space-y-6 rounded-3xl border border-amber-500/30 bg-slate-900/80 p-5">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
           <h2 className="text-lg font-black text-white">
-            CRWO Food — Floating Cash Control, Autoscan &amp; COD Verification
+            CRWO Food — Live Orders, Floating Cash Control &amp; COD Verification
           </h2>
           <p className="text-xs text-slate-400">
             Order ID Autoscan • 3-Day COD Block • 6-Day Food ID Block • Restaurant &amp; Rider COD Records
@@ -413,6 +471,143 @@ export default function FoodAdminSection({ adminId, onToast }: Props) {
           <p className="text-[10px] font-bold uppercase text-emerald-300">Paid / Settled COD Orders</p>
           <p className="mt-1 font-mono text-2xl font-black text-emerald-400">{kpis.paidCount}</p>
           <p className="text-[11px] text-emerald-200/70">{merchants.length} Restaurants • {ridersList.length} Riders</p>
+        </div>
+      </div>
+
+      {/* Live & All Food Orders Table */}
+      <div className="space-y-3 rounded-2xl border border-emerald-500/30 bg-slate-950/75 p-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h3 className="text-sm font-black text-emerald-300">🍔 Live &amp; All Food Orders ({filteredFoodOrders.length})</h3>
+            <p className="text-[11px] text-slate-400">Order ID • Rider • Status • Amount • Phones • Order/Pickup/Delivered/Est. Time • OTPs • Cancellation Reason</p>
+          </div>
+          <div className="flex flex-wrap items-center gap-1.5">
+            {(["all", "live", "delivered", "cancelled"] as const).map((f) => (
+              <button
+                key={f}
+                type="button"
+                onClick={() => setOrderFilter(f)}
+                className={`rounded-xl px-3 py-1.5 text-[11px] font-black uppercase ${
+                  orderFilter === f
+                    ? f === "cancelled"
+                      ? "bg-red-500 text-white"
+                      : f === "delivered"
+                        ? "bg-emerald-500 text-slate-950"
+                        : "bg-amber-400 text-slate-950"
+                    : "border border-slate-700 bg-slate-900 text-slate-300"
+                }`}
+              >
+                {f}
+              </button>
+            ))}
+          </div>
+        </div>
+        <input
+          value={orderSearch}
+          onChange={(e) => setOrderSearch(e.target.value)}
+          placeholder="Search Order ID, Restaurant, Rider, Phone, Reason..."
+          className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-white"
+        />
+        <div className="overflow-x-auto rounded-xl border border-slate-800">
+          <table className="w-full min-w-[1200px] text-left text-[11px]">
+            <thead className="bg-slate-900 text-[10px] uppercase text-slate-400">
+              <tr>
+                <th className="px-3 py-2.5">Order ID</th>
+                <th className="px-3 py-2.5">Rider Name</th>
+                <th className="px-3 py-2.5">Status</th>
+                <th className="px-3 py-2.5">Amount</th>
+                <th className="px-3 py-2.5">Rest. Phone</th>
+                <th className="px-3 py-2.5">Rider Phone</th>
+                <th className="px-3 py-2.5">Order Time</th>
+                <th className="px-3 py-2.5">Pickup Time</th>
+                <th className="px-3 py-2.5">Delivered Time</th>
+                <th className="px-3 py-2.5">Est. Time</th>
+                <th className="px-3 py-2.5">Pickup OTP</th>
+                <th className="px-3 py-2.5">Drop OTP</th>
+                <th className="px-3 py-2.5">Cancel Reason / Issue</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-800/80">
+              {filteredFoodOrders.length === 0 ? (
+                <tr>
+                  <td colSpan={13} className="px-4 py-8 text-center text-slate-500">No food orders found.</td>
+                </tr>
+              ) : (
+                filteredFoodOrders.map((o) => {
+                  const mc = o.merchant_id ? merchantMap[o.merchant_id] : null;
+                  const rd = o.rider_id ? riderMap[o.rider_id] : null;
+                  const digits = String(mc?.phone || "").replace(/\D/g, "");
+                  const last4 = digits.length >= 4 ? digits.slice(-4) : "0000";
+                  const code = o.order_code || `CF${last4}${String(o.food_order_num || 1).padStart(3, "0")}`;
+                  const isDel = o.status === "delivered" || o.status === "completed";
+                  const isCanc = o.status === "cancelled";
+                  const estMin =
+                    Number(o.estimated_delivery_min || 0) ||
+                    Number(o.expected_prep_min || 25) + Math.max(10, Math.ceil(Number(o.distance_km || 2) * 4));
+                  return (
+                    <tr key={o.id} className="bg-slate-950/60 hover:bg-slate-900/70">
+                      <td className="px-3 py-2.5 font-mono font-black text-amber-300 whitespace-nowrap">{code}</td>
+                      <td className="px-3 py-2.5 text-white whitespace-nowrap">
+                        {rd?.full_name || "Unassigned"}
+                        {Number(o.transfer_count || 0) > 0 && (
+                          <span className="ml-1 rounded bg-sky-500/20 px-1.5 py-0.5 text-[9px] font-bold text-sky-300">
+                            🔄 {o.transfer_count}×
+                          </span>
+                        )}
+                      </td>
+                      <td className="px-3 py-2.5 whitespace-nowrap">
+                        <span
+                          className={`rounded-full border px-2 py-0.5 text-[9px] font-black uppercase ${
+                            isDel
+                              ? "border-emerald-500/40 bg-emerald-500/20 text-emerald-300"
+                              : isCanc
+                                ? "border-red-500/40 bg-red-500/20 text-red-300"
+                                : "border-amber-500/40 bg-amber-500/20 text-amber-300"
+                          }`}
+                        >
+                          {isDel ? "DELIVERED" : isCanc ? "CANCELLED" : o.status.replace(/_/g, " ")}
+                        </span>
+                      </td>
+                      <td className="px-3 py-2.5 whitespace-nowrap">
+                        <span className="font-mono font-black text-white">₹{Number(o.total_amount || 0).toFixed(0)}</span>
+                        <span className="ml-1 text-[9px] text-slate-400">{o.payment_mode === "online_paid" ? "UPI" : "COD"}</span>
+                      </td>
+                      <td className="px-3 py-2.5 font-mono text-slate-300 whitespace-nowrap">{mc?.phone || "—"}</td>
+                      <td className="px-3 py-2.5 font-mono text-slate-300 whitespace-nowrap">{rd?.phone || "—"}</td>
+                      <td className="px-3 py-2.5 text-slate-300 whitespace-nowrap">{fmtDateTime(o.created_at)}</td>
+                      <td className="px-3 py-2.5 text-slate-300 whitespace-nowrap">{fmtDateTime(o.picked_up_at)}</td>
+                      <td className="px-3 py-2.5 text-slate-300 whitespace-nowrap">{fmtDateTime(o.delivered_at)}</td>
+                      <td className="px-3 py-2.5 font-mono text-sky-300 whitespace-nowrap">{estMin} min</td>
+                      <td className="px-3 py-2.5 font-mono font-bold text-amber-200 whitespace-nowrap">{o.pickup_otp || "—"}</td>
+                      <td className="px-3 py-2.5 font-mono font-bold text-emerald-300 whitespace-nowrap">{o.drop_otp || "—"}</td>
+                      <td className="px-3 py-2.5 text-slate-300 max-w-[220px]">
+                        {o.cancel_reason ? (
+                          <span className="text-red-300 font-semibold">
+                            {o.cancel_reason}
+                            {o.cancelled_by ? ` (${o.cancelled_by})` : ""}
+                          </span>
+                        ) : o.rider_issue_type ? (
+                          <span className="text-amber-300">{o.rider_issue_type}</span>
+                        ) : (
+                          "—"
+                        )}
+                        {o.accident_lat && o.accident_lng && (
+                          <a
+                            href={`https://www.google.com/maps?q=${o.accident_lat},${o.accident_lng}`}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="ml-1 inline-block text-[10px] font-bold text-sky-400 underline"
+                          >
+                            GPS ↗
+                          </a>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })
+              )}
+            </tbody>
+          </table>
         </div>
       </div>
 

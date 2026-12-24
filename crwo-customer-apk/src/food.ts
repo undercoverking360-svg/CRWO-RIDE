@@ -38,6 +38,10 @@ export const custFoodApkState = {
   reopenOrderId: "",
   reopenNote: "",
   addrPickerOpen: false,
+  cancellationPenalty: 0,
+  cancelOrderId: "",
+  cancelReason: "Delayed more than 1 hr",
+  cancelBusy: false,
 };
 
 const HOUR_MS = 60 * 60 * 1000;
@@ -204,6 +208,7 @@ export async function refreshCustomerFoodApk(sb: SupabaseClient, customerId?: st
     tasks.push(sb.from("commerce_orders").select("*").eq("order_type", "food").eq("customer_id", customerId).order("created_at", { ascending: false }).limit(25));
     tasks.push(sb.from("customer_addresses").select("*").eq("customer_id", customerId).order("created_at", { ascending: false }));
     tasks.push(sb.from("support_messages").select("*").eq("user_id", customerId).eq("category", "food").order("created_at", { ascending: false }).limit(40));
+    tasks.push(sb.from("profiles").select("food_cancellation_penalty").eq("id", customerId).maybeSingle());
   }
   const res = await Promise.all(tasks);
   custFoodApkState.restaurants = res[0]?.data || [];
@@ -222,6 +227,9 @@ export async function refreshCustomerFoodApk(sb: SupabaseClient, customerId?: st
       if (q?.order_id && !qMap[q.order_id]) qMap[q.order_id] = q;
     });
     custFoodApkState.queryMap = qMap;
+  }
+  if (res[6]?.data) {
+    custFoodApkState.cancellationPenalty = Math.max(0, Number(res[6].data.food_cancellation_penalty || 0));
   }
 
   const rIds = Array.from(new Set(custFoodApkState.orders.map((o) => o.rider_id).filter(Boolean)));
@@ -375,7 +383,8 @@ export function renderCustomerFoodTabHtml(pickup: { lat: number; lng: number; ad
   const dFee = Math.max(15, Math.round(dKm * dropRate));
   const gstInfo = calcFoodGst(sub, cartMerc);
   const gst = gstInfo.amount;
-  const grand = sub + gst;
+  const penaltyDue = Math.max(0, Number(custFoodApkState.cancellationPenalty || 0));
+  const grand = sub + gst + penaltyDue;
 
   if (custFoodApkState.payMode === "online" && cartMerc && cartMerc.upi_id) {
     const uri = `upi://pay?pa=${encodeURIComponent(cartMerc.upi_id)}&pn=${encodeURIComponent(cartMerc.shop_name || "Restaurant")}&am=${grand.toFixed(2)}&cu=INR&tn=CRWO+Food`;
@@ -409,19 +418,30 @@ export function renderCustomerFoodTabHtml(pickup: { lat: number; lng: number; ad
           const q = custFoodApkState.queryMap[o.id] || null;
           const showReply = q && isReplyVisible24h(q);
           const isQueryOpen = q && q.status === "open";
-          return `<div class="surface-card rounded-2xl border ${isAct ? "border-amber-400/50" : "border-slate-800"} bg-slate-900 p-3.5 text-xs space-y-2.5">
+          const isDone = o.status === "delivered" || o.status === "completed";
+          const isCanc = o.status === "cancelled";
+          const statusCls = isDone
+            ? "bg-emerald-500/20 text-emerald-300 border border-emerald-500/35"
+            : isCanc
+              ? "bg-red-500/20 text-red-300 border border-red-500/35"
+              : "bg-amber-500/20 text-amber-300 border border-amber-500/35";
+          return `<div class="surface-card rounded-2xl border ${isAct ? "border-amber-400/50" : isCanc ? "border-red-500/35" : isDone ? "border-emerald-500/30" : "border-slate-800"} bg-slate-900 p-3.5 text-xs space-y-2.5">
             <div class="flex items-start justify-between gap-2">
               <div class="min-w-0">
-                <p class="font-mono font-black text-amber-300">${esc(oCode)} • ${esc(o.status.toUpperCase())}</p>
-                <p class="truncate text-[11px] font-bold text-white">${esc(restO?.shop_name || "Restaurant")}</p>
+                <div class="flex flex-wrap items-center gap-1.5">
+                  <span class="font-mono font-black text-amber-300">${esc(oCode)}</span>
+                  <span class="rounded-full px-2 py-0.5 text-[9px] font-black uppercase ${statusCls}">${esc(o.status.toUpperCase())}</span>
+                </div>
+                <p class="mt-0.5 truncate text-[11px] font-bold text-white">${esc(restO?.shop_name || "Restaurant")}</p>
                 <p class="text-[10px] text-slate-400">🕒 ${esc(dtText)}${o.delivered_at ? " (Delivered)" : ""}</p>
               </div>
               <span class="shrink-0 font-mono text-sm font-black text-emerald-400">₹${esc(o.total_amount)}</span>
             </div>
             <p class="text-slate-200">${(o.items_json || []).map((i: any) => `${esc(i.name)} ×${esc(i.qty)}`).join(", ")}</p>
             <p class="text-[11px] text-slate-400">${o.payment_mode === "online_paid" ? "PAID ALREADY ✓" : "COD"} • Drop OTP: <b class="text-white">${esc(o.drop_otp)}</b></p>
+            ${isCanc && o.cancel_reason ? `<p class="rounded-lg border border-red-500/35 bg-red-950/35 px-2.5 py-1.5 text-[10px] text-red-200"><b>Reason:</b> ${esc(o.cancel_reason)}</p>` : ""}
             ${o.cooking_note ? `<p class="rounded-lg bg-slate-950 px-2.5 py-1 text-[10px] text-amber-200">📝 ${esc(o.cooking_note)}</p>` : ""}
-            ${isAct ? `<button type="button" data-apf-track="${esc(o.id)}" class="w-full rounded-xl bg-gradient-to-r from-amber-400 to-emerald-400 py-2 font-black text-slate-950">Track Live Order</button>` : ""}
+            ${isAct ? `<div class="grid grid-cols-2 gap-2"><button type="button" data-apf-track="${esc(o.id)}" class="rounded-xl bg-gradient-to-r from-amber-400 to-emerald-400 py-2 font-black text-slate-950">Track Live Order</button><button type="button" data-apf-open-cancel="${esc(o.id)}" class="rounded-xl border border-red-500/40 bg-red-950/35 py-2 font-black text-red-300">Cancel Order</button></div>` : ""}
 
             ${
               o.status === "delivered" || o.status === "completed"
@@ -721,6 +741,7 @@ export function renderCustomerFoodTabHtml(pickup: { lat: number; lng: number; ad
                 <div class="flex justify-between text-slate-300"><span>Food Bill</span><span>₹${sub}</span></div>
                 <div class="flex justify-between text-slate-300"><span>GST (${gstInfo.rate}%)${gstInfo.rate === 0 ? " • Non-GST Shop" : ""}</span><span>₹${gst}</span></div>
                 <div class="flex justify-between text-[11px] text-emerald-400"><span>Delivery Charge</span><span>Free for Customer</span></div>
+                ${penaltyDue > 0 ? `<div class="flex justify-between text-[11px] font-bold text-amber-300"><span>⚠️ Previous Cancellation Penalty</span><span>+₹${penaltyDue.toFixed(0)}</span></div>` : ""}
                 <div class="flex justify-between text-sm font-black text-emerald-400"><span>Total</span><span>₹${grand}</span></div>
               </div>
               <div class="space-y-1.5">
@@ -954,8 +975,54 @@ export function renderCustomerFoodTabHtml(pickup: { lat: number; lng: number; ad
                     </div>`
                   : `<div class="rounded-3xl border border-slate-800 bg-slate-900 p-3.5 text-center text-xs text-amber-300 font-bold">⏳ Waiting for restaurant to mark ready &amp; assign nearby rider...</div>`
               }
+              <button type="button" data-apf-open-cancel="${esc(ao.id)}" class="w-full rounded-2xl border border-red-500/45 bg-red-950/35 py-3 text-xs font-black text-red-300">Cancel This Order</button>
             </div>
           </div>`;
+      })()}
+      ${(() => {
+        if (!custFoodApkState.cancelOrderId) return "";
+        const co = custFoodApkState.orders.find((x) => x.id === custFoodApkState.cancelOrderId);
+        if (!co) return "";
+        const expectedMin =
+          Number(co.estimated_delivery_min || 0) ||
+          Number(co.expected_prep_min || 25) + Math.max(10, Math.ceil(Number(co.distance_km || 2) * 4));
+        const elapsedMin = Math.max(0, Math.round((Date.now() - new Date(co.created_at).getTime()) / 60000));
+        const isDelayed = elapsedMin >= expectedMin * 2 || elapsedMin >= 60;
+        const reasons = [
+          "Delayed more than 1 hr",
+          "Delayed more than 2 hr",
+          "Delayed more than 3 hr",
+          "Delayed more than 4 hr",
+          "Delayed more than 5 hr",
+          "Delayed more than 6 hr",
+          "Changed my mind",
+          "Ordered by mistake",
+          "Wrong delivery address",
+        ];
+        return `<div class="fixed inset-0 z-[9999] flex items-center justify-center bg-slate-950/90 p-4 backdrop-blur-sm">
+          <div class="w-full max-w-sm rounded-3xl border border-red-500/40 bg-slate-900 p-5 space-y-3 text-xs shadow-2xl">
+            <div class="flex items-center justify-between">
+              <h3 class="text-sm font-black text-white">Cancel Food Order</h3>
+              <button id="apf-canc-close" type="button" class="text-xs font-bold text-slate-400">Close</button>
+            </div>
+            <div class="rounded-xl border border-slate-800 bg-slate-950 p-2.5 flex justify-between text-[11px]">
+              <span class="text-slate-400">Expected ETA: <b class="text-white">${expectedMin} min</b></span>
+              <span class="text-slate-400">Elapsed: <b class="${isDelayed ? "text-emerald-400" : "text-amber-300"}">${elapsedMin} min</b></span>
+            </div>
+            ${
+              isDelayed
+                ? `<div class="rounded-xl border border-emerald-500/40 bg-emerald-950/35 px-3 py-2 text-[11px] font-bold text-emerald-300">✅ ऑर्डर में देरी हो चुकी है — रद्दीकरण शुल्क ₹0 लगेगा!</div>`
+                : `<div class="rounded-xl border border-amber-500/40 bg-amber-950/35 px-3 py-2 text-[11px] font-bold text-amber-200">⚠️ अभी रद्द करने पर कुल राशि ₹${esc(co.total_amount)} आपके अगले फ़ूड ऑर्डर में रद्दीकरण शुल्क के रूप में जुड़ जाएगी।</div>`
+            }
+            <select id="apf-canc-reason" class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 text-white">
+              ${reasons.map((r) => `<option value="${esc(r)}"${custFoodApkState.cancelReason === r ? " selected" : ""}>${esc(r)}</option>`).join("")}
+            </select>
+            <div class="flex gap-2">
+              <button id="apf-canc-no" type="button" class="flex-1 rounded-xl border border-slate-700 bg-slate-950 py-2.5 font-bold text-slate-300">Keep Order</button>
+              <button id="apf-canc-yes" type="button" ${custFoodApkState.cancelBusy ? "disabled" : ""} class="flex-1 rounded-xl bg-red-500 py-2.5 font-black text-white disabled:opacity-50">${custFoodApkState.cancelBusy ? "Cancelling..." : "Confirm Cancel"}</button>
+            </div>
+          </div>
+        </div>`;
       })()}
       ${
         custFoodApkState.pendingSwitchItemId
@@ -1274,6 +1341,9 @@ export function bindCustomerFoodApkEvents(
       const dFee = Math.max(15, Math.round(dKm * dropRate));
       const sub = custFoodApkState.cart.reduce((s, x) => s + x.price * x.qty, 0);
       const gst = calcFoodGst(sub, mr).amount;
+      const penaltyApplied = Math.max(0, Number(custFoodApkState.cancellationPenalty || 0));
+      const prepMax = Math.max(20, ...custFoodApkState.cart.map((c) => Number(c.prep_time_min || 20)));
+      const estDeliveryMin = prepMax + Math.max(10, Math.ceil(dKm * 4));
       const ins = await sb
         .from("commerce_orders")
         .insert({
@@ -1283,11 +1353,12 @@ export function bindCustomerFoodApkEvents(
           items_json: custFoodApkState.cart,
           items_total: sub,
           gst_amount: gst,
+          cancellation_penalty_applied: penaltyApplied,
           delivery_fee: dFee,
           drop_fee: dFee,
           pickup_fee: 0,
           distance_km: dKm,
-          total_amount: sub + gst,
+          total_amount: sub + gst + penaltyApplied,
           pickup_address: `${mr.shop_name}, ${mr.city_village}`,
           pickup_lat: mr.shop_lat,
           pickup_lng: mr.shop_lng,
@@ -1301,11 +1372,16 @@ export function bindCustomerFoodApkEvents(
           payment_mode: custFoodApkState.payMode === "online" ? "online_paid" : "cod",
           payment_utr: custFoodApkState.payMode === "online" ? custFoodApkState.utr.trim() : null,
           payment_proof_path: proofPath,
-          expected_prep_min: Math.max(20, ...custFoodApkState.cart.map((c) => Number(c.prep_time_min || 20))),
+          expected_prep_min: prepMax,
+          estimated_delivery_min: estDeliveryMin,
         })
         .select("*")
         .maybeSingle();
       if (ins.error) { toast(ins.error.message); return; }
+      if (penaltyApplied > 0) {
+        await sb.from("profiles").update({ food_cancellation_penalty: 0 }).eq("id", profile.id);
+        custFoodApkState.cancellationPenalty = 0;
+      }
       if (ins.data) {
         custFoodApkState.orders = [ins.data, ...custFoodApkState.orders.filter((x) => x.id !== ins.data.id)];
       }
@@ -1319,6 +1395,53 @@ export function bindCustomerFoodApkEvents(
       void refreshCustomerFoodApk(sb, profile.id).then(render);
     } finally {
       custFoodApkState.busy = false;
+      render();
+    }
+  });
+
+  document.querySelectorAll<HTMLElement>("[data-apf-open-cancel]").forEach((b) => {
+    b.onclick = () => {
+      custFoodApkState.cancelOrderId = b.dataset.apfOpenCancel || "";
+      render();
+    };
+  });
+  document.getElementById("apf-canc-close")?.addEventListener("click", () => {
+    custFoodApkState.cancelOrderId = "";
+    render();
+  });
+  document.getElementById("apf-canc-no")?.addEventListener("click", () => {
+    custFoodApkState.cancelOrderId = "";
+    render();
+  });
+  document.getElementById("apf-canc-reason")?.addEventListener("change", (e) => {
+    custFoodApkState.cancelReason = (e.target as HTMLSelectElement).value;
+  });
+  document.getElementById("apf-canc-yes")?.addEventListener("click", async () => {
+    const oid = custFoodApkState.cancelOrderId;
+    if (!oid || !profile || custFoodApkState.cancelBusy) return;
+    custFoodApkState.cancelBusy = true;
+    render();
+    try {
+      const rpc = await sb.rpc("customer_cancel_food_order", {
+        p_order_id: oid,
+        p_reason: custFoodApkState.cancelReason,
+      });
+      if (rpc.error || !rpc.data?.ok) {
+        toast(rpc.error?.message || rpc.data?.error || "रद्द नहीं किया जा सका।");
+        return;
+      }
+      custFoodApkState.cancelOrderId = "";
+      custFoodApkState.overlayDismissedOrderId = "";
+      const waived = Boolean(rpc.data.fee_waived);
+      const pen = Number(rpc.data.penalty_applied || 0);
+      await refreshCustomerFoodApk(sb, profile.id);
+      toast(
+        waived
+          ? "ऑर्डर रद्द हो गया — देरी के कारण ₹0 शुल्क!"
+          : `ऑर्डर रद्द हो गया — ₹${pen.toFixed(0)} अगले ऑर्डर में जुड़ेगा।`
+      );
+    } finally {
+      custFoodApkState.cancelBusy = false;
       render();
     }
   });
