@@ -1532,8 +1532,8 @@
   async function loadFoodAdminData() {
     try {
       var res = await Promise.all([
-        sb.from("merchants").select("*").order("shop_name", { ascending: true }),
-        sb.from("food_floating_cash_ledger").select("*").order("created_at", { ascending: false }).limit(500),
+        sb.from("merchants").select("*").neq("service_type", "grocery").order("shop_name", { ascending: true }),
+        sb.from("food_floating_cash_ledger").select("*").neq("order_type", "grocery").order("created_at", { ascending: false }).limit(500),
         sb.from("food_settings").select("*").eq("id", "default").maybeSingle(),
         sb.rpc("admin_get_food_cod_autoscan", { p_merchant_id: null, p_rider_id: null }),
         sb.from("commerce_orders").select("id,order_code,food_order_num,merchant_id,rider_id,status,total_amount,payment_mode,pickup_otp,drop_otp,created_at,picked_up_at,delivered_at,expected_prep_min,estimated_delivery_min,distance_km,cancel_reason,cancelled_by,transfer_count").eq("order_type", "food").order("created_at", { ascending: false }).limit(150)
@@ -6212,16 +6212,38 @@
     } catch (e) { toast("Print error: " + e.message); }
   }
 
+  state.groceryAdmLedger = state.groceryAdmLedger || [];
+  state.groceryAdmAutoscan = state.groceryAdmAutoscan || [];
+  state.groScanQuery = state.groScanQuery || "";
+  state.groScanFilter = state.groScanFilter || "all";
+  state.groRestDropId = state.groRestDropId || "all";
+  state.groRestSearch = state.groRestSearch || "";
+  state.groRestPendingOnly = Boolean(state.groRestPendingOnly);
+  state.groRiderDropId = state.groRiderDropId || "all";
+  state.groRiderSearch = state.groRiderSearch || "";
+  state.groClearMercId = state.groClearMercId || "";
+  state.groClearRiderId = state.groClearRiderId || "";
+  state.groClearCompany = state.groClearCompany || "CRWO";
+  state.groClearAmt = state.groClearAmt || "";
+  state.groClearUtr = state.groClearUtr || "";
+  state.groClearProofFile = state.groClearProofFile || null;
+  state.groClearProofPreview = state.groClearProofPreview || "";
+  state.groClearBusy = Boolean(state.groClearBusy);
+
   async function loadGroceryAdminData() {
     try {
       var res = await Promise.all([
         sb.from("grocery_settings").select("*").eq("id", "default").maybeSingle(),
-        sb.from("merchants").select("*").eq("service_type", "grocery").order("created_at", { ascending: false }),
-        sb.from("commerce_orders").select("*").eq("order_type", "grocery").order("created_at", { ascending: false }).limit(150)
+        sb.from("merchants").select("*").eq("service_type", "grocery").order("shop_name", { ascending: true }),
+        sb.from("commerce_orders").select("*").eq("order_type", "grocery").order("created_at", { ascending: false }).limit(200),
+        sb.from("food_floating_cash_ledger").select("*").eq("order_type", "grocery").order("created_at", { ascending: false }).limit(500),
+        sb.rpc("admin_get_grocery_cod_autoscan", { p_merchant_id: null, p_rider_id: null })
       ]);
       if (res[0] && res[0].data) state.groceryAdmSettings = res[0].data;
       if (res[1] && res[1].data) state.groceryAdmMerchants = res[1].data;
       if (res[2] && res[2].data) state.groceryAdmOrders = res[2].data;
+      if (res[3] && res[3].data) state.groceryAdmLedger = res[3].data;
+      if (res[4] && !res[4].error && Array.isArray(res[4].data)) state.groceryAdmAutoscan = res[4].data;
     } catch (e) {}
   }
 
@@ -6229,20 +6251,216 @@
     var gs = state.groceryAdmSettings || { pickup_per_km: 5, drop_per_km: 10, base_delivery_fee: 15, min_delivery_fee: 25, floating_cash_limit: 500, cod_deadline_days: 3, max_radius_km: 10 };
     var shops = state.groceryAdmMerchants || [];
     var ords = state.groceryAdmOrders || [];
+    var ledger = state.groceryAdmLedger || [];
+    var autoscan = state.groceryAdmAutoscan || [];
+    var riders = state.adminOwners || [];
+
     var mMap = {}; shops.forEach(function (m) { mMap[m.id] = m; });
-    var rMap = {}; (state.adminOwners || []).forEach(function (r) { rMap[r.id] = r; });
+    var rMap = {}; riders.forEach(function (r) { rMap[r.id] = r; });
+
+    var netByMerc = {}; var netByRider = {};
+    autoscan.forEach(function (r) {
+      if (r.merchant_id) netByMerc[r.merchant_id] = (netByMerc[r.merchant_id] || 0) + Number(r.rest_remaining_due || 0);
+    });
+    ledger.forEach(function (row) {
+      if (row.entry_type === "company_merchant_payout") return;
+      var d = row.entry_type === "cod_collected" ? Number(row.amount || 0) : -Number(row.amount || 0);
+      if (row.rider_id) netByRider[row.rider_id] = (netByRider[row.rider_id] || 0) + d;
+    });
+
+    var totalOut = 0, unpaidCnt = 0, ov3 = 0, ov6 = 0, paidCnt = 0;
+    autoscan.forEach(function (r) {
+      var rem = Number(r.remaining_due || 0);
+      totalOut += rem;
+      var isU = r.payment_status === "unpaid" && rem > 0;
+      if (isU) { unpaidCnt++; if (Number(r.passed_days || 0) >= 3) ov3++; if (Number(r.passed_days || 0) >= 6) ov6++; }
+      if (r.payment_status === "paid") paidCnt++;
+    });
+
     var totalRev = ords.filter(function (x) { return x.status === "delivered" || x.status === "completed"; }).reduce(function (s, x) { return s + Number(x.total_amount || 0); }, 0);
-    return (
-      '<section class="surface-card rounded-3xl border-2 border-red-500/45 bg-gradient-to-br from-red-950/35 via-slate-900 to-slate-950 p-5 space-y-5">' +
-        '<div class="flex flex-wrap items-center justify-between gap-3">' +
-          '<div><h2 class="text-lg font-black text-red-400">🛒 Grocery / Kirana Control Panel</h2><p class="text-xs text-slate-400">Delivery Fare, Pickup Fare &amp; Kirana Rates — live applies to Customer App Kirana &amp; Rider App.</p></div>' +
-          '<div class="flex items-center gap-2">' +
-            '<span class="rounded-full border border-red-500/40 bg-red-500/15 px-3 py-1 text-[10px] font-black text-red-300">Shops: ' + shops.length + ' · Orders: ' + ords.length + ' · GMV ₹' + Math.round(totalRev) + '</span>' +
-            '<button id="btn-ga-refresh" type="button" class="rounded-xl border border-red-500/40 bg-red-500/15 px-3 py-1.5 text-xs font-bold text-red-200">Refresh</button>' +
-          '</div>' +
+
+    // Live & All Kirana Orders Table
+    var kOrdRows = ords.length === 0
+      ? '<tr><td colspan="12" class="px-4 py-6 text-center text-slate-500">No Kirana orders yet.</td></tr>'
+      : ords.map(function (o) {
+          var mc = mMap[o.merchant_id] || {};
+          var rd = rMap[o.rider_id] || {};
+          var isDel = o.status === "delivered" || o.status === "completed";
+          var isCanc = o.status === "cancelled";
+          var code = kOrderCode(o);
+          var est = Number(o.estimated_delivery_min || 0) || (Number(o.expected_prep_min || 15) + Math.max(10, Math.ceil(Number(o.distance_km || 2) * 4)));
+          var stCls = isDel ? "bg-emerald-500/20 text-emerald-300 border-emerald-500/40" : (isCanc ? "bg-red-500/20 text-red-300 border-red-500/40" : "bg-amber-500/20 text-amber-300 border-amber-500/40");
+          return '<tr class="hover:bg-slate-900/70">' +
+            '<td class="px-2.5 py-2 font-mono font-black text-red-300 whitespace-nowrap">' + esc(code) + '</td>' +
+            '<td class="px-2.5 py-2 text-white whitespace-nowrap">' + esc(rd.full_name || "Unassigned") + '</td>' +
+            '<td class="px-2.5 py-2 whitespace-nowrap"><span class="rounded-full border px-2 py-0.5 text-[9px] font-black uppercase ' + stCls + '">' + esc(isDel ? "DELIVERED" : (isCanc ? "CANCELLED" : o.status)) + '</span></td>' +
+            '<td class="px-2.5 py-2 font-mono text-white whitespace-nowrap">₹' + esc(o.total_amount || 0) + '</td>' +
+            '<td class="px-2.5 py-2 font-mono text-slate-300 whitespace-nowrap">' + esc(mc.phone || "—") + '</td>' +
+            '<td class="px-2.5 py-2 font-mono text-slate-300 whitespace-nowrap">' + esc(rd.phone || "—") + '</td>' +
+            '<td class="px-2.5 py-2 text-slate-300 whitespace-nowrap">' + esc(o.created_at ? new Date(o.created_at).toLocaleString("en-IN", { day:"2-digit", month:"short", hour:"2-digit", minute:"2-digit" }) : "—") + '</td>' +
+            '<td class="px-2.5 py-2 text-slate-300 whitespace-nowrap">' + esc(o.picked_up_at ? new Date(o.picked_up_at).toLocaleString("en-IN", { day:"2-digit", month:"short", hour:"2-digit", minute:"2-digit" }) : "—") + '</td>' +
+            '<td class="px-2.5 py-2 text-slate-300 whitespace-nowrap">' + esc(o.delivered_at ? new Date(o.delivered_at).toLocaleString("en-IN", { day:"2-digit", month:"short", hour:"2-digit", minute:"2-digit" }) : "—") + '</td>' +
+            '<td class="px-2.5 py-2 font-mono text-sky-300 whitespace-nowrap">' + est + 'm</td>' +
+            '<td class="px-2.5 py-2 font-mono text-amber-200 whitespace-nowrap">' + esc(o.pickup_otp || "—") + ' / ' + esc(o.drop_otp || "—") + (o.return_otp ? ' / <span class="text-red-300">' + esc(o.return_otp) + '</span>' : '') + '</td>' +
+            '<td class="px-2.5 py-2 text-red-300">' + esc(o.cancel_reason || "—") + '</td></tr>';
+        }).join("");
+
+    // Autoscan filters
+    var sq = (state.groScanQuery || "").trim().toLowerCase();
+    var sf = state.groScanFilter || "all";
+    var gScan = autoscan.filter(function (r) {
+      var rem = Number(r.remaining_due || 0);
+      var isU = r.payment_status === "unpaid" && rem > 0;
+      if (sf === "unpaid" && !isU) return false;
+      if (sf === "paid" && r.payment_status !== "paid") return false;
+      if (sf === "overdue3" && !(isU && Number(r.passed_days || 0) >= 3)) return false;
+      if (sf === "overdue6" && !(isU && Number(r.passed_days || 0) >= 6)) return false;
+      if (!sq) return true;
+      return ((r.order_code || "") + " " + (r.order_id || "") + " " + (r.rider_name || "") + " " + (r.rider_phone || "") + " " + (r.merchant_name || "") + " " + (r.merchant_phone || "") + " " + (r.utr_no || "")).toLowerCase().indexOf(sq) > -1;
+    });
+
+    var rsq = (state.groRestSearch || "").trim().toLowerCase();
+    var matchShops = !rsq ? shops : shops.filter(function (m) {
+      return ((m.shop_name || "") + " " + (m.phone || "") + " " + (m.owner_name || "")).toLowerCase().indexOf(rsq) > -1;
+    });
+    var restRows = autoscan.filter(function (r) {
+      if (state.groRestDropId !== "all" && r.merchant_id !== state.groRestDropId) return false;
+      if (state.groRestPendingOnly && !((r.rest_payment_status || r.payment_status) === "unpaid" && Number(r.rest_remaining_due != null ? r.rest_remaining_due : r.remaining_due || 0) > 0)) return false;
+      if (!rsq) return true;
+      return ((r.merchant_name || "") + " " + (r.merchant_phone || "") + " " + (r.order_code || "") + " " + (r.rider_name || "")).toLowerCase().indexOf(rsq) > -1;
+    });
+
+    var rdsq = (state.groRiderSearch || "").trim().toLowerCase();
+    var matchRiders = !rdsq ? riders : riders.filter(function (r) {
+      return ((r.full_name || "") + " " + (r.phone || "")).toLowerCase().indexOf(rdsq) > -1;
+    });
+    var rdrLedgerRows = ledger.filter(function (row) {
+      if (state.groRiderDropId !== "all" && row.rider_id !== state.groRiderDropId) return false;
+      if (!rdsq) return true;
+      var rd = row.rider_id ? rMap[row.rider_id] : null;
+      var mc = mMap[row.merchant_id];
+      return (((rd && rd.full_name) || "") + " " + ((rd && rd.phone) || "") + " " + ((mc && mc.shop_name) || "") + " " + (row.utr_no || "") + " " + (row.note || "")).toLowerCase().indexOf(rdsq) > -1;
+    });
+    var selRdr = state.groRiderDropId !== "all" ? rMap[state.groRiderDropId] : null;
+
+    var scanFilterBtns = [["all", "All"], ["unpaid", "Not Paid (Red)"], ["paid", "Paid"], ["overdue3", "3+ Days"], ["overdue6", "6+ Days"]].map(function (p) {
+      return '<button type="button" data-gasf="' + p[0] + '" class="rounded-xl px-3 py-2 text-[10px] font-black ' + (sf === p[0] ? 'bg-red-500 text-white' : 'border border-slate-700 bg-slate-900 text-slate-300') + '">' + p[1] + '</button>';
+    }).join("");
+
+    var scanRowsHtml = gScan.length === 0
+      ? '<tr><td colspan="10" class="px-4 py-8 text-center text-slate-500">No matching COD Kirana orders found.</td></tr>'
+      : gScan.map(function (r, idx) {
+          var rem = Number(r.remaining_due || 0);
+          var isU = r.payment_status === "unpaid" && rem > 0;
+          var isP = r.payment_status === "paid";
+          var isDir = r.settled_via === "customer" || r.settled_via === "rider_hand_cash";
+          var pDays = Number(r.passed_days || 0);
+          var dCls = !isU ? "bg-emerald-500/15 text-emerald-300" : pDays >= 6 ? "bg-red-600 text-white" : pDays >= 3 ? "bg-amber-500/25 text-amber-300" : "bg-slate-800 text-slate-300";
+          var blkCod = Boolean(r.rider_food_cod_blocked);
+          var blkId = Boolean(r.rider_food_id_blocked);
+          return '<tr class="' + (isU && pDays >= 6 ? 'bg-red-950/20' : '') + '">' +
+            '<td class="px-3 py-2.5 font-mono text-slate-400">' + (idx + 1) + '</td>' +
+            '<td class="px-3 py-2.5 font-mono font-black text-red-300 whitespace-nowrap">' + esc(r.order_code || String(r.order_id).slice(0, 8)) + '</td>' +
+            '<td class="px-3 py-2.5 whitespace-nowrap text-[11px] text-slate-300">' + esc(faFmtDT(r.cod_collected_at)) + '</td>' +
+            '<td class="px-3 py-2.5"><p class="font-bold text-white whitespace-nowrap">' + esc(r.rider_name) + '</p><p class="text-[10px] text-slate-400">' + esc(r.rider_phone || "—") + '</p>' +
+              (blkCod ? '<span class="mt-0.5 mr-1 inline-block rounded bg-amber-500/20 px-1.5 py-0.5 text-[9px] font-black text-amber-300">COD BLOCKED</span>' : '') +
+              (blkId ? '<span class="mt-0.5 inline-block rounded bg-red-600 px-1.5 py-0.5 text-[9px] font-black text-white">ID BLOCKED</span>' : '') +
+            '</td>' +
+            '<td class="px-3 py-2.5"><p class="font-bold text-white whitespace-nowrap">' + esc(r.merchant_name) + '</p><p class="text-[10px] text-slate-400">' + esc(r.merchant_phone || "—") + '</p></td>' +
+            '<td class="px-3 py-2.5 whitespace-nowrap"><p class="font-mono font-black text-white">₹' + Number(r.cod_net_amount || 0).toFixed(0) + '</p><p class="text-[10px] text-slate-400">Bill ₹' + Number(r.total_amount || 0).toFixed(0) + ' • Fee ₹' + Number(r.delivery_fee || 0).toFixed(0) + '</p>' +
+              (isU && Number(r.company_allocated_amount || 0) > 0 ? '<p class="text-[10px] font-bold text-amber-300">Rem Due: ₹' + rem.toFixed(0) + ' (₹' + Number(r.company_allocated_amount).toFixed(0) + ' paid)</p>' : '') +
+            '</td>' +
+            '<td class="px-3 py-2.5 whitespace-nowrap"><span class="rounded-full px-2.5 py-1 font-mono text-[10px] font-black ' + dCls + '">' + pDays + 'd</span></td>' +
+            '<td class="px-3 py-2.5">' +
+              (isP
+                ? '<span class="inline-block rounded-full bg-emerald-500/20 px-2.5 py-1 text-[10px] font-black text-emerald-300">' + (isDir ? 'PAID TO STORE' : 'PAID BY FLOATING CASH') + '</span><p class="mt-0.5 text-[10px] text-slate-400">' + esc(faSettledLbl(r.settled_via)) + (r.utr_no ? ' • ' + esc(r.utr_no) : '') + '</p>'
+                : isU
+                ? '<span class="inline-block rounded-full bg-red-600/90 px-2.5 py-1 text-[10px] font-black text-white">NOT PAID BY FLOATING CASH</span>'
+                : '<span class="rounded-full bg-sky-500/20 px-2.5 py-1 text-[10px] font-bold text-sky-300">IN PROGRESS</span>') +
+            '</td>' +
+            '<td class="px-3 py-2.5 whitespace-nowrap text-[11px]">' + (r.payment_date ? '<span class="text-slate-300">' + esc(faFmtDT(r.payment_date)) + '</span>' : '<span class="font-bold text-red-400">Pending</span>') + '</td>' +
+            '<td class="px-3 py-2.5"><div class="flex flex-wrap gap-1.5">' +
+              (isU ? '<button type="button" data-gaclr="' + esc(r.order_id) + '" data-gaclrcode="' + esc(r.order_code || "") + '" data-gaclramt="' + rem.toFixed(0) + '" class="rounded-lg bg-emerald-500 px-2.5 py-1 text-[10px] font-black text-slate-950">Clear Paid</button>' : '') +
+              (r.rider_id && (pDays >= 3 || blkCod) ? '<button type="button" data-gablk="' + esc(r.rider_id) + '" data-gacod="' + (blkCod ? '0' : '1') + '" data-gaid="' + (blkId ? '1' : '0') + '" class="rounded-lg px-2.5 py-1 text-[10px] font-black ' + (blkCod ? 'border border-emerald-500/40 bg-emerald-500/15 text-emerald-300' : 'bg-amber-400 text-slate-950') + '">' + (blkCod ? 'Unblock COD' : 'Block COD (3d+)') + '</button>' : '') +
+              (r.rider_id && (pDays >= 6 || blkId) ? '<button type="button" data-gablk="' + esc(r.rider_id) + '" data-gacod="' + (blkCod ? '1' : '0') + '" data-gaid="' + (blkId ? '0' : '1') + '" class="rounded-lg px-2.5 py-1 text-[10px] font-black ' + (blkId ? 'border border-emerald-500/40 bg-emerald-500/15 text-emerald-300' : 'bg-red-600 text-white') + '">' + (blkId ? 'Unblock ID' : 'Block ID (6d+)') + '</button>' : '') +
+            '</div></td>' +
+          '</tr>';
+        }).join("");
+
+    var restRowsHtml = restRows.length === 0
+      ? '<tr><td colspan="9" class="px-4 py-6 text-center text-slate-500">No matching Kirana store COD records.</td></tr>'
+      : restRows.map(function (r, idx) {
+          var isP = (r.rest_payment_status || r.payment_status) === "paid";
+          var rRem = Number(r.rest_remaining_due != null ? r.rest_remaining_due : r.remaining_due || 0);
+          var rUtr = r.rest_utr_no || r.utr_no || "";
+          var rProof = r.rest_proof_url || r.cod_proof_url || "";
+          var rVia = r.rest_settled_via || r.settled_via;
+          var rDt = r.rest_payment_date || r.payment_date;
+          return '<tr>' +
+            '<td class="px-3 py-2 font-mono text-slate-400">' + (idx + 1) + '</td>' +
+            '<td class="px-3 py-2 whitespace-nowrap text-[11px] text-slate-300">' + esc(faFmtDT(r.cod_collected_at)) + '</td>' +
+            '<td class="px-3 py-2 font-mono font-bold text-red-300">' + esc(r.order_code || String(r.order_id).slice(0, 8)) + '</td>' +
+            '<td class="px-3 py-2"><p class="font-bold text-white">' + esc(r.merchant_name) + '</p><p class="text-[10px] text-slate-400">' + esc(r.merchant_phone) + '</p></td>' +
+            '<td class="px-3 py-2 text-slate-300">' + esc(r.rider_name) + ' (' + esc(r.rider_phone || "—") + ')</td>' +
+            '<td class="px-3 py-2 font-mono font-black text-red-300">₹' + Number(isP ? r.cod_net_amount : rRem).toFixed(0) + '</td>' +
+            '<td class="px-3 py-2 font-mono text-slate-300">' + Number(r.passed_days || 0) + 'd</td>' +
+            '<td class="px-3 py-2">' + (isP ? '<span class="rounded-full bg-emerald-500/20 px-2 py-0.5 text-[10px] font-black text-emerald-300">PAID (' + esc(rVia === "company" ? "CRWO Company" : faSettledLbl(rVia)) + ')</span>' + (rUtr ? '<p class="mt-0.5 font-mono text-[10px] text-emerald-300">UTR: ' + esc(rUtr) + (rProof ? ' · <a href="' + esc(rProof) + '" target="_blank" class="text-sky-400 underline">UPI Photo ↗</a>' : '') + '</p>' : '') : '<span class="rounded-full bg-red-600 px-2 py-0.5 text-[10px] font-black text-white">UNPAID</span>') + '</td>' +
+            '<td class="px-3 py-2 text-[11px] text-slate-300">' + esc(faFmtDT(rDt)) + '</td>' +
+          '</tr>';
+        }).join("");
+
+    var rdrLedgerHtml = rdrLedgerRows.length === 0
+      ? '<tr><td colspan="8" class="px-4 py-6 text-center text-slate-500">No Kirana floating cash entries match.</td></tr>'
+      : rdrLedgerRows.map(function (row, idx) {
+          var rd = row.rider_id ? rMap[row.rider_id] : null;
+          var mc = mMap[row.merchant_id];
+          var isAdd = row.entry_type === "cod_collected";
+          var bTxt = row.entry_type === "cod_collected" ? "COD Collected" : row.entry_type === "company_merchant_payout" ? "Company → Kirana" : row.entry_type === "merchant_direct_settle" ? "Direct to Store" : row.entry_type === "delivery_auto_settle" ? "Auto Delivery Settle" : row.entry_type === "overdue_delivery_deduct" ? "Overdue Deduct" : "Rider Clear / Razorpay";
+          var bCls = isAdd ? "bg-red-500/20 text-red-300" : row.entry_type === "company_merchant_payout" ? "bg-purple-500/20 text-purple-300" : row.entry_type === "merchant_direct_settle" ? "bg-sky-500/15 text-sky-300" : "bg-emerald-500/15 text-emerald-300";
+          return '<tr>' +
+            '<td class="px-3 py-2 font-mono text-slate-400">' + (idx + 1) + '</td>' +
+            '<td class="px-3 py-2 whitespace-nowrap text-[11px] text-slate-300">' + esc(faFmtDT(row.created_at)) + '</td>' +
+            '<td class="px-3 py-2"><p class="font-bold text-white">' + esc((rd && rd.full_name) || "Rider") + '</p><p class="text-[10px] text-slate-400">' + esc((rd && rd.phone) || "—") + '</p></td>' +
+            '<td class="px-3 py-2 font-semibold text-white">' + esc((mc && mc.shop_name) || "Kirana Store") + '</td>' +
+            '<td class="px-3 py-2"><span class="rounded-full px-2 py-0.5 text-[10px] font-bold ' + bCls + '">' + bTxt + '</span></td>' +
+            '<td class="px-3 py-2 font-mono font-black ' + (isAdd ? 'text-red-300' : 'text-emerald-400') + '">' + (isAdd ? '+' : '-') + '₹' + Number(row.amount || 0).toFixed(2) + '</td>' +
+            '<td class="px-3 py-2 font-mono text-[11px] text-slate-300">' + esc(row.utr_no || "—") + (row.proof_url ? ' <a href="' + esc(row.proof_url) + '" target="_blank" class="ml-1 font-sans text-[10px] font-bold text-sky-400 underline">Proof ↗</a>' : '') + '</td>' +
+            '<td class="px-3 py-2 text-[11px] text-slate-400 max-w-[220px] truncate">' + esc(row.note || "—") + '</td>' +
+          '</tr>';
+        }).join("");
+
+    var selRdrCard = !selRdr ? '' : (
+      '<div class="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-700 bg-slate-900 p-3.5 text-xs">' +
+        '<div><p class="font-black text-white">' + esc(selRdr.full_name) + ' • <span class="text-sky-400">' + esc(selRdr.phone || "—") + '</span></p>' +
+        '<p class="font-mono font-bold text-red-300">Current Kirana Floating Cash Balance: ₹' + Math.max(0, netByRider[selRdr.id] || 0).toFixed(2) + '</p></div>' +
+        '<div class="flex flex-wrap gap-2">' +
+          '<button type="button" data-gablk="' + esc(selRdr.id) + '" data-gacod="' + (selRdr.food_cod_blocked ? '0' : '1') + '" data-gaid="' + (selRdr.food_id_blocked ? '1' : '0') + '" class="rounded-xl px-3 py-1.5 text-[11px] font-black ' + (selRdr.food_cod_blocked ? 'border border-emerald-500/40 bg-emerald-500/15 text-emerald-300' : 'bg-amber-400 text-slate-950') + '">' + (selRdr.food_cod_blocked ? 'Unblock COD' : 'Block COD (3d+)') + '</button>' +
+          '<button type="button" data-gablk="' + esc(selRdr.id) + '" data-gacod="' + (selRdr.food_cod_blocked ? '1' : '0') + '" data-gaid="' + (selRdr.food_id_blocked ? '0' : '1') + '" class="rounded-xl px-3 py-1.5 text-[11px] font-black ' + (selRdr.food_id_blocked ? 'border border-emerald-500/40 bg-emerald-500/15 text-emerald-300' : 'bg-red-600 text-white') + '">' + (selRdr.food_id_blocked ? 'Unblock ID' : 'Block ID (6d+)') + '</button>' +
         '</div>' +
+      '</div>'
+    );
+
+    return (
+      '<section class="surface-card rounded-3xl border-2 border-red-500/45 bg-slate-900/90 p-5 space-y-5">' +
+        '<div class="flex flex-wrap items-center justify-between gap-3">' +
+          '<div><h2 class="text-lg font-black text-red-400">🛒 CRWO Kirana — Floating Cash Control, Autoscan &amp; COD Verification</h2><p class="text-xs text-slate-400">Order ID Autoscan • 3-Day COD Block • 6-Day ID Block • Kirana Store &amp; Rider COD Records • GMV ₹' + Math.round(totalRev) + '</p></div>' +
+          '<button id="btn-ga-refresh" type="button" class="rounded-xl border border-red-500/45 bg-red-500/15 px-3.5 py-2 text-xs font-bold text-red-200">Refresh Kirana Data</button>' +
+        '</div>' +
+
+        '<div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">' +
+          '<div class="rounded-2xl border border-red-500/35 bg-slate-950/80 p-4"><p class="text-[10px] font-bold uppercase text-red-300">Total Unpaid Floating Cash</p><p class="mt-1 font-mono text-2xl font-black text-white">₹' + totalOut.toFixed(0) + '</p><p class="text-[11px] text-slate-400">' + unpaidCnt + ' unpaid COD orders</p></div>' +
+          '<div class="rounded-2xl border border-orange-500/35 bg-orange-950/20 p-4"><p class="text-[10px] font-bold uppercase text-orange-300">3+ Days Overdue (COD Block)</p><p class="mt-1 font-mono text-2xl font-black text-orange-400">' + ov3 + '</p><p class="text-[11px] text-orange-200/70">Block COD until cleared</p></div>' +
+          '<div class="rounded-2xl border border-red-500/50 bg-red-950/25 p-4"><p class="text-[10px] font-bold uppercase text-red-300">6+ Days Critical (ID Block)</p><p class="mt-1 font-mono text-2xl font-black text-red-400">' + ov6 + '</p><p class="text-[11px] text-red-200/70">Block ID until cleared</p></div>' +
+          '<div class="rounded-2xl border border-emerald-500/35 bg-emerald-950/20 p-4"><p class="text-[10px] font-bold uppercase text-emerald-300">Paid / Settled COD Orders</p><p class="mt-1 font-mono text-2xl font-black text-emerald-400">' + paidCnt + '</p><p class="text-[11px] text-emerald-200/70">' + shops.length + ' Stores • ' + riders.length + ' Riders</p></div>' +
+        '</div>' +
+
+        '<div class="space-y-2 rounded-2xl border border-red-500/35 bg-slate-950/80 p-4">' +
+          '<h3 class="text-sm font-black text-red-300">🛒 Live &amp; All Kirana Orders (' + ords.length + ')</h3>' +
+          '<div class="overflow-x-auto rounded-xl border border-slate-800"><table class="w-full min-w-[1120px] text-left text-[11px]"><thead class="bg-slate-900 text-[10px] uppercase text-slate-400"><tr><th class="px-2.5 py-2">Order ID</th><th class="px-2.5 py-2">Rider</th><th class="px-2.5 py-2">Status</th><th class="px-2.5 py-2">Amount</th><th class="px-2.5 py-2">Store No</th><th class="px-2.5 py-2">Rider No</th><th class="px-2.5 py-2">Order Time</th><th class="px-2.5 py-2">Pickup Time</th><th class="px-2.5 py-2">Delivered Time</th><th class="px-2.5 py-2">Est.</th><th class="px-2.5 py-2">P/D/R OTP</th><th class="px-2.5 py-2">Cancel Reason</th></tr></thead><tbody class="divide-y divide-slate-800/70">' + kOrdRows + '</tbody></table></div>' +
+        '</div>' +
+
         '<div class="rounded-2xl border border-red-500/35 bg-slate-950/85 p-4 space-y-3">' +
-          '<p class="text-xs font-black uppercase tracking-wider text-red-300">Live Grocery Fare Settings (Customer Pays Delivery Fee)</p>' +
+          '<p class="text-xs font-black uppercase tracking-wider text-red-300">Live Kirana Fare &amp; Rules (Customer Pays Delivery Fee)</p>' +
           '<div class="grid gap-2.5 sm:grid-cols-4 text-xs">' +
             '<label class="space-y-1"><span class="text-[10px] font-bold text-slate-400">Pickup Fare (₹/km)</span><input id="ga-set-pk" type="number" step="0.5" value="' + esc(gs.pickup_per_km) + '" class="w-full rounded-xl border border-red-500/35 bg-slate-900 px-3 py-2 font-mono font-bold text-white"/></label>' +
             '<label class="space-y-1"><span class="text-[10px] font-bold text-slate-400">Delivery Fare (₹/km)</span><input id="ga-set-dr" type="number" step="0.5" value="' + esc(gs.drop_per_km) + '" class="w-full rounded-xl border border-red-500/35 bg-slate-900 px-3 py-2 font-mono font-bold text-white"/></label>' +
@@ -6251,41 +6469,86 @@
             '<label class="space-y-1"><span class="text-[10px] font-bold text-slate-400">Floating Cash Limit (₹)</span><input id="ga-set-lim" type="number" step="50" value="' + esc(gs.floating_cash_limit) + '" class="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 font-mono font-bold text-white"/></label>' +
             '<label class="space-y-1"><span class="text-[10px] font-bold text-slate-400">COD Deadline (days)</span><input id="ga-set-dy" type="number" step="1" value="' + esc(gs.cod_deadline_days) + '" class="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 font-mono font-bold text-white"/></label>' +
             '<label class="space-y-1"><span class="text-[10px] font-bold text-slate-400">Max Radius (km)</span><input id="ga-set-rad" type="number" step="1" value="' + esc(gs.max_radius_km || 10) + '" class="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 font-mono font-bold text-white"/></label>' +
-            '<div class="flex items-end"><button id="btn-ga-saveset" type="button" class="w-full rounded-xl bg-red-600 py-2.5 text-xs font-black text-white hover:bg-red-500">Save Grocery Rates</button></div>' +
+            '<div class="flex items-end"><button id="btn-ga-saveset" type="button" class="w-full rounded-xl bg-red-600 py-2.5 text-xs font-black text-white hover:bg-red-500">Save Kirana Rules</button></div>' +
           '</div>' +
         '</div>' +
-        '<div class="space-y-2"><h3 class="text-xs font-black uppercase tracking-wider text-red-300">Registered Kirana Shops (' + shops.length + ')</h3>' +
+
+        '<div class="space-y-3 rounded-2xl border-2 border-red-500/45 bg-slate-950/80 p-4">' +
+          '<div><h3 class="text-sm font-black uppercase tracking-wider text-red-300">Auto-Scan by Order ID — Kirana COD Floating Cash Tracker (' + gScan.length + ')</h3><p class="text-[11px] text-slate-400">Same-row Order ID status: RED = Not Paid by Floating Cash • GREEN = Paid by Floating Cash / Direct to Store • 3+ Days COD Block • 6+ Days ID Block</p></div>' +
+          '<div class="flex flex-wrap items-center gap-2"><input id="ga-scan-q" value="' + esc(state.groScanQuery) + '" placeholder="Auto-scan Order ID (e.g. CRWO5251002), rider name/phone, store name/phone..." class="min-w-[240px] flex-1 rounded-xl border border-red-500/40 bg-slate-900 px-3.5 py-2 text-xs text-white"/><div class="flex flex-wrap gap-1.5">' + scanFilterBtns + '</div></div>' +
+          '<div class="overflow-x-auto rounded-2xl border border-slate-800 bg-slate-900/60"><table class="w-full min-w-[1120px] text-left text-xs"><thead class="border-b border-slate-800 bg-slate-950 text-[10px] font-black uppercase text-slate-400"><tr><th class="px-3 py-2.5">Sl</th><th class="px-3 py-2.5">Order ID</th><th class="px-3 py-2.5">Cash Collected Time</th><th class="px-3 py-2.5">Rider Name</th><th class="px-3 py-2.5">Kirana Store</th><th class="px-3 py-2.5">Amount (Net COD)</th><th class="px-3 py-2.5">Passed Days</th><th class="px-3 py-2.5">Status of Payment</th><th class="px-3 py-2.5">Payment Date</th><th class="px-3 py-2.5">Overdue Controls</th></tr></thead><tbody class="divide-y divide-slate-800/70">' + scanRowsHtml + '</tbody></table></div>' +
+        '</div>' +
+
+        '<div class="space-y-3 rounded-2xl border border-red-500/40 bg-slate-950/75 p-4">' +
+          '<div class="flex flex-wrap items-center justify-between gap-2"><h3 class="text-sm font-black uppercase tracking-wider text-red-300">Kirana Store COD Floating Cash (' + restRows.length + ')</h3><label class="flex items-center gap-2 text-xs font-bold text-slate-300"><input id="ga-rest-pend" type="checkbox"' + (state.groRestPendingOnly ? ' checked="checked"' : '') + ' class="accent-red-500"/><span>Pending COD Only</span></label></div>' +
+          '<div class="grid gap-2 sm:grid-cols-2">' +
+            '<select id="ga-rest-drop" class="rounded-xl border border-red-500/40 bg-slate-900 px-3 py-2.5 text-xs font-bold text-white"><option value="all">All Registered Kirana Stores (' + shops.length + ')</option>' + matchShops.map(function (m) { return '<option value="' + esc(m.id) + '"' + (state.groRestDropId === m.id ? ' selected="selected"' : '') + '>' + esc(m.shop_name) + ' • ' + esc(m.phone) + ' (Due ₹' + Math.max(0, netByMerc[m.id] || 0).toFixed(0) + ')</option>'; }).join("") + '</select>' +
+            '<input id="ga-rest-q" value="' + esc(state.groRestSearch) + '" placeholder="Search Kirana store by name or mobile number..." class="rounded-xl border border-slate-700 bg-slate-900 px-3.5 py-2.5 text-xs text-white"/>' +
+          '</div>' +
+          '<div class="overflow-x-auto rounded-2xl border border-slate-800 bg-slate-900/60"><table class="w-full min-w-[780px] text-left text-xs"><thead class="border-b border-slate-800 bg-slate-950 text-[10px] font-black uppercase text-slate-400"><tr><th class="px-3 py-2.5">Sl</th><th class="px-3 py-2.5">Timestamp</th><th class="px-3 py-2.5">Order ID</th><th class="px-3 py-2.5">Kirana Store</th><th class="px-3 py-2.5">Rider</th><th class="px-3 py-2.5">Pending / Net COD</th><th class="px-3 py-2.5">Days</th><th class="px-3 py-2.5">Status</th><th class="px-3 py-2.5">Payment Date</th></tr></thead><tbody class="divide-y divide-slate-800/70">' + restRowsHtml + '</tbody></table></div>' +
+        '</div>' +
+
+        '<div class="space-y-3 rounded-2xl border border-emerald-500/35 bg-slate-950/75 p-4">' +
+          '<h3 class="text-sm font-black uppercase tracking-wider text-emerald-300">Rider Kirana Floating Cash Record (' + rdrLedgerRows.length + ')</h3>' +
+          '<div class="grid gap-2 sm:grid-cols-2">' +
+            '<select id="ga-rdr-drop" class="rounded-xl border border-emerald-500/40 bg-slate-900 px-3 py-2.5 text-xs font-bold text-white"><option value="all">All Registered Riders (' + riders.length + ')</option>' + matchRiders.map(function (r) { return '<option value="' + esc(r.id) + '"' + (state.groRiderDropId === r.id ? ' selected="selected"' : '') + '>' + esc(r.full_name) + ' • ' + esc(r.phone || "—") + ' (Floating ₹' + Math.max(0, netByRider[r.id] || 0).toFixed(0) + ')</option>'; }).join("") + '</select>' +
+            '<input id="ga-rdr-q" value="' + esc(state.groRiderSearch) + '" placeholder="Search rider by name, mobile number, store, or UTR..." class="rounded-xl border border-slate-700 bg-slate-900 px-3.5 py-2.5 text-xs text-white"/>' +
+          '</div>' +
+          selRdrCard +
+          '<div class="overflow-x-auto rounded-2xl border border-slate-800 bg-slate-900/60"><table class="w-full min-w-[780px] text-left text-xs"><thead class="border-b border-slate-800 bg-slate-950 text-[10px] font-black uppercase text-slate-400"><tr><th class="px-3 py-2.5">Sl</th><th class="px-3 py-2.5">Timestamp</th><th class="px-3 py-2.5">Rider</th><th class="px-3 py-2.5">Kirana Store</th><th class="px-3 py-2.5">Entry Type</th><th class="px-3 py-2.5">Amount</th><th class="px-3 py-2.5">UTR / Ref</th><th class="px-3 py-2.5">Note</th></tr></thead><tbody class="divide-y divide-slate-800/70">' + rdrLedgerHtml + '</tbody></table></div>' +
+        '</div>' +
+
+        (function () {
+          var selDue = state.groClearMercId ? Math.max(0, netByMerc[state.groClearMercId] || 0) : 0;
+          var amtNum = Number(state.groClearAmt || 0);
+          var remAfter = Math.max(0, selDue - (Number.isFinite(amtNum) ? amtNum : 0));
+          return '<form id="ga-clear-form" class="space-y-3 rounded-2xl border-2 border-emerald-500/45 bg-slate-950/80 p-4">' +
+            '<div class="flex flex-wrap items-center justify-between gap-2">' +
+              '<div><p class="text-sm font-black text-emerald-300">Weekly Company → Kirana Store Payout (UTR + UPI Screenshot)</p><p class="text-[11px] text-slate-400">Automatically subtracts from Kirana COD Floating Cash (FIFO oldest orders first). When remaining reaches ₹0, all COD orders auto-mark PAID with your UTR, UPI Photo &amp; Company Name.</p></div>' +
+              (state.groClearMercId ? '<span class="rounded-full bg-red-500/20 px-3 py-1 font-mono text-[11px] font-black text-red-300">Due: ₹' + selDue.toFixed(0) + (amtNum > 0 ? ' → Rem: ₹' + remAfter.toFixed(0) + (remAfter <= 0 ? ' (ALL PAID)' : '') : '') + '</span>' : '') +
+            '</div>' +
+            '<div class="grid gap-2.5 sm:grid-cols-3">' +
+              '<select id="ga-clr-merc" required class="rounded-xl border border-emerald-500/40 bg-slate-900 px-3 py-2.5 text-xs font-bold text-white"><option value="">Select Kirana Store (A–Z) *</option>' + shops.map(function (m) { return '<option value="' + esc(m.id) + '"' + (state.groClearMercId === m.id ? ' selected="selected"' : '') + '>' + esc(m.shop_name) + ' • ' + esc(m.phone) + ' (Due ₹' + Math.max(0, netByMerc[m.id] || 0).toFixed(0) + ')</option>'; }).join("") + '</select>' +
+              '<select id="ga-clr-rdr" class="rounded-xl border border-slate-700 bg-slate-900 px-3 py-2.5 text-xs text-white"><option value="">All Riders (Company → Kirana Only)</option>' + riders.map(function (r) { return '<option value="' + esc(r.id) + '"' + (state.groClearRiderId === r.id ? ' selected="selected"' : '') + '>' + esc(r.full_name) + ' (' + esc(r.phone || "—") + ')</option>'; }).join("") + '</select>' +
+              '<input id="ga-clr-co" value="' + esc(state.groClearCompany || "CRWO") + '" placeholder="Company Name (e.g. CRWO)" class="rounded-xl border border-slate-700 bg-slate-900 px-3 py-2.5 text-xs font-bold text-white"/>' +
+            '</div>' +
+            '<div class="grid gap-2.5 sm:grid-cols-4">' +
+              '<input id="ga-clr-amt" type="number" min="1" step="0.01" required value="' + esc(state.groClearAmt) + '" placeholder="Paid Amount (₹) *" class="rounded-xl border border-emerald-500/40 bg-slate-900 px-3 py-2.5 font-mono text-xs font-bold text-white"/>' +
+              '<input id="ga-clr-utr" required value="' + esc(state.groClearUtr) + '" placeholder="UTR No (Auto / 12-digit) *" class="rounded-xl border border-emerald-500/40 bg-slate-900 px-3 py-2.5 font-mono text-xs font-bold text-white"/>' +
+              '<label class="flex cursor-pointer items-center justify-between gap-2 rounded-xl border border-sky-500/40 bg-sky-500/10 px-3 py-2 text-[11px] font-bold text-sky-300">' +
+                (state.groClearProofPreview ? '<img src="' + esc(state.groClearProofPreview) + '" class="h-6 w-6 rounded object-cover"/>' : '') +
+                '<span class="truncate">' + (state.groClearProofFile ? '✓ ' + esc(state.groClearProofFile.name) : 'Upload UPI Photo') + '</span>' +
+                '<input id="ga-clr-file" type="file" accept="image/*" class="hidden"/>' +
+              '</label>' +
+              '<button type="submit"' + (state.groClearBusy ? ' disabled="disabled"' : '') + ' class="rounded-xl bg-emerald-500 py-2.5 text-xs font-black text-slate-950 disabled:opacity-50">' + (state.groClearBusy ? 'Uploading &amp; Saving...' : 'Record Company Payment') + '</button>' +
+            '</div>' +
+          '</form>';
+        })() +
+
+        '<div class="space-y-2"><h3 class="text-xs font-black uppercase tracking-wider text-red-300">Registered Kirana Stores (' + shops.length + ')</h3>' +
           (shops.length === 0 ? '<p class="rounded-2xl border border-dashed border-red-500/30 p-4 text-center text-xs text-slate-400">No Kirana stores registered yet. Owners sign up at #/kirana.</p>' :
             '<div class="grid gap-2.5 sm:grid-cols-2">' + shops.map(function (m) {
               return '<div class="rounded-2xl border border-red-500/30 bg-slate-950 p-3.5 text-xs space-y-2">' +
                 '<div class="flex items-start justify-between gap-2">' +
                   '<div class="flex items-center gap-2.5 min-w-0">' +
                     (m.shop_image_url ? '<img src="' + esc(m.shop_image_url) + '" class="h-10 w-10 rounded-xl object-cover border border-red-500/35 shrink-0"/>' : '<div class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-red-600/20 text-lg">🛒</div>') +
-                    '<div class="min-w-0"><p class="truncate font-black text-white">' + esc(m.shop_name || "Kirana Shop") + '</p><p class="truncate text-[10px] text-slate-400">' + esc(m.owner_name || "") + ' · ' + esc(m.phone || "") + '</p><p class="truncate text-[10px] text-red-300">' + esc([m.city_village, m.district, m.state, m.pin_code].filter(Boolean).join(", ")) + '</p></div>' +
+                    '<div class="min-w-0"><p class="truncate font-black text-white">' + esc(m.shop_name || "Kirana Store") + ' <span class="' + (m.is_online ? 'text-emerald-400' : 'text-slate-500') + '">● ' + (m.is_online ? 'ONLINE' : 'OFFLINE') + '</span></p><p class="truncate text-[10px] text-slate-400">' + esc(m.owner_name || "") + ' · ' + esc(m.phone || "") + '</p><p class="truncate text-[10px] text-red-300">' + esc([m.city_village, m.district, m.state, m.pin_code].filter(Boolean).join(", ")) + '</p></div>' +
                   '</div>' +
                   '<span class="shrink-0 rounded-full px-2 py-0.5 text-[9px] font-black ' + (m.is_approved ? 'bg-emerald-500/20 text-emerald-300' : 'bg-amber-500/20 text-amber-300') + '">' + (m.is_approved ? 'APPROVED' : 'PENDING') + '</span>' +
                 '</div>' +
                 '<div class="flex items-center justify-between gap-2 border-t border-slate-800 pt-2">' +
-                  '<span class="font-mono text-[10px] text-slate-400">UPI: ' + esc(m.upi_id || "—") + (m.is_online ? ' · <b class="text-emerald-400">● Online</b>' : ' · Offline') + '</span>' +
-                  '<button type="button" data-gatog="' + esc(m.id) + '" data-gacur="' + (m.is_approved ? '1' : '0') + '" class="rounded-lg px-3 py-1 text-[10px] font-black ' + (m.is_approved ? 'border border-red-500/40 bg-red-500/15 text-red-300' : 'bg-emerald-500 text-slate-950') + '">' + (m.is_approved ? 'Block' : 'Approve') + '</button>' +
+                  '<span class="font-mono text-[10px] text-slate-400">UPI: ' + esc(m.upi_id || "—") + ' • COD Due: ₹' + Math.max(0, netByMerc[m.id] || 0).toFixed(0) + '</span>' +
+                  '<button type="button" data-gatog="' + esc(m.id) + '" data-gacur="' + (m.is_approved ? '1' : '0') + '" class="rounded-lg px-3 py-1 text-[10px] font-black ' + (m.is_approved ? 'border border-red-500/40 bg-red-500/15 text-red-300' : 'bg-emerald-500 text-slate-950') + '">' + (m.is_approved ? 'Approved ✓' : 'Approve') + '</button>' +
                 '</div>' +
               '</div>';
             }).join("") + '</div>') +
-        '</div>' +
-        '<div class="space-y-2"><h3 class="text-xs font-black uppercase tracking-wider text-red-300">Recent Kirana Orders (' + ords.length + ')</h3>' +
-          (ords.length === 0 ? '<p class="rounded-2xl border border-dashed border-slate-800 p-4 text-center text-xs text-slate-500">No Kirana orders yet.</p>' :
-            '<div class="overflow-x-auto"><table class="w-full min-w-[680px] text-left text-xs"><thead><tr class="border-b border-slate-800 text-[10px] uppercase text-slate-400"><th class="pb-2 pr-2">Order ID</th><th class="pb-2 pr-2">Shop</th><th class="pb-2 pr-2">Rider</th><th class="pb-2 pr-2">Mode</th><th class="pb-2 pr-2">Items</th><th class="pb-2 pr-2">Cust. Deliv</th><th class="pb-2 pr-2">Total</th><th class="pb-2">Status</th></tr></thead><tbody class="divide-y divide-slate-800/70">' +
-              ords.slice(0, 40).map(function (o) {
-                var sh = mMap[o.merchant_id], rr = rMap[o.rider_id];
-                return '<tr><td class="py-2 pr-2 font-mono font-bold text-red-300">' + esc(kOrderCode(o)) + '</td><td class="py-2 pr-2 text-white">' + esc(sh ? sh.shop_name : "—") + '</td><td class="py-2 pr-2 text-slate-300">' + esc(rr ? rr.full_name : "—") + '</td><td class="py-2 pr-2 uppercase text-[10px]">' + esc(o.payment_mode || "cod") + '</td><td class="py-2 pr-2 font-mono">₹' + Number(o.items_total || 0).toFixed(0) + '</td><td class="py-2 pr-2 font-mono text-amber-300">₹' + Number(o.customer_delivery_fee || o.delivery_fee || 0).toFixed(0) + '</td><td class="py-2 pr-2 font-mono font-bold text-emerald-400">₹' + Number(o.total_amount || 0).toFixed(0) + '</td><td class="py-2"><span class="rounded-full border border-red-500/35 bg-red-500/10 px-2 py-0.5 text-[10px] font-bold uppercase text-red-200">' + esc(o.status) + '</span></td></tr>';
-              }).join("") +
-            '</tbody></table></div>') +
         '</div>' +
       '</section>'
     );
   }
 
   function bindGroceryAdminEvents() {
+    function keepFocus(id) { var el = document.getElementById(id); if (el) { el.focus(); try { el.setSelectionRange(el.value.length, el.value.length); } catch (e) {} } }
     var bRef = document.getElementById("btn-ga-refresh");
     if (bRef) bRef.onclick = function () { loadGroceryAdminData().then(render); };
     var bSave = document.getElementById("btn-ga-saveset");
@@ -6302,15 +6565,116 @@
         updated_at: new Date().toISOString()
       });
       if (up.error) { toast(up.error.message); return; }
-      toast("Grocery / Kirana fare settings saved ✓");
+      toast("Kirana Floating Cash & Rate settings saved ✓");
       await loadGroceryAdminData(); render();
+    };
+    var sq = document.getElementById("ga-scan-q");
+    if (sq) sq.oninput = function () { state.groScanQuery = sq.value; render(); keepFocus("ga-scan-q"); };
+    document.querySelectorAll("[data-gasf]").forEach(function (b) {
+      b.onclick = function () { state.groScanFilter = b.getAttribute("data-gasf"); render(); };
+    });
+    var rd = document.getElementById("ga-rest-drop");
+    if (rd) rd.onchange = function () { state.groRestDropId = rd.value; render(); };
+    var rq = document.getElementById("ga-rest-q");
+    if (rq) rq.oninput = function () { state.groRestSearch = rq.value; render(); keepFocus("ga-rest-q"); };
+    var rp = document.getElementById("ga-rest-pend");
+    if (rp) rp.onchange = function () { state.groRestPendingOnly = rp.checked; render(); };
+    var rdr = document.getElementById("ga-rdr-drop");
+    if (rdr) rdr.onchange = function () { state.groRiderDropId = rdr.value; render(); };
+    var rdq = document.getElementById("ga-rdr-q");
+    if (rdq) rdq.oninput = function () { state.groRiderSearch = rdq.value; render(); keepFocus("ga-rdr-q"); };
+    document.querySelectorAll("[data-gaclr]").forEach(function (b) {
+      b.onclick = async function () {
+        var oid = b.getAttribute("data-gaclr");
+        var code = b.getAttribute("data-gaclrcode") || "order";
+        var amt = b.getAttribute("data-gaclramt") || "0";
+        if (!window.confirm("Mark Kirana order " + code + " PAID via Company (₹" + amt + ")?")) return;
+        var res = await sb.rpc("merchant_confirm_cod_settlement", { p_order_id: oid, p_collected_by: "company", p_utr_no: "ADMIN COMPANY CLEAR" });
+        if (res.error) { toast(res.error.message); return; }
+        toast(code + " marked PAID BY FLOATING CASH!");
+        await loadGroceryAdminData(); render();
+      };
+    });
+    document.querySelectorAll("[data-gablk]").forEach(function (b) {
+      b.onclick = async function () {
+        var rid = b.getAttribute("data-gablk");
+        var codB = b.getAttribute("data-gacod") === "1";
+        var idB = b.getAttribute("data-gaid") === "1";
+        var res = await sb.rpc("admin_set_rider_food_block", {
+          p_rider_id: rid,
+          p_cod_blocked: codB,
+          p_id_blocked: idB,
+          p_reason: idB ? "ID blocked due to unpaid COD floating cash (6+ days overdue)" : codB ? "COD orders blocked until overdue floating cash (3+ days) is cleared" : null
+        });
+        if (res.error) { toast(res.error.message); return; }
+        toast(idB ? "Rider ID BLOCKED" : codB ? "COD BLOCKED until cleared" : "Rider blocks cleared — active!");
+        await loadAdminData(); await loadGroceryAdminData(); render();
+      };
+    });
+    var cm = document.getElementById("ga-clr-merc");
+    if (cm) cm.onchange = function () { state.groClearMercId = cm.value; render(); };
+    var cr = document.getElementById("ga-clr-rdr");
+    if (cr) cr.onchange = function () { state.groClearRiderId = cr.value; };
+    var cc = document.getElementById("ga-clr-co");
+    if (cc) cc.oninput = function () { state.groClearCompany = cc.value; };
+    var ca = document.getElementById("ga-clr-amt");
+    if (ca) ca.oninput = function () { state.groClearAmt = ca.value; };
+    var cu = document.getElementById("ga-clr-utr");
+    if (cu) cu.oninput = function () { state.groClearUtr = cu.value; };
+    var cfile = document.getElementById("ga-clr-file");
+    if (cfile) cfile.onchange = function () {
+      var f = cfile.files && cfile.files[0];
+      if (!f) return;
+      state.groClearProofFile = f;
+      try { if (state.groClearProofPreview) URL.revokeObjectURL(state.groClearProofPreview); state.groClearProofPreview = URL.createObjectURL(f); } catch (e) {}
+      render();
+    };
+    var cf = document.getElementById("ga-clear-form");
+    if (cf) cf.onsubmit = async function (e) {
+      e.preventDefault();
+      if (state.groClearBusy) return;
+      var mid = (document.getElementById("ga-clr-merc").value || "").trim();
+      var rid = (document.getElementById("ga-clr-rdr").value || "").trim() || null;
+      var co = (document.getElementById("ga-clr-co").value || "").trim() || "CRWO";
+      var amt = Number(document.getElementById("ga-clr-amt").value);
+      var utr = (document.getElementById("ga-clr-utr").value || "").trim();
+      if (!mid || !Number.isFinite(amt) || amt <= 0) { toast("Select Kirana store and valid amount."); return; }
+      if (!utr) { toast("UTR number is mandatory!"); return; }
+      state.groClearBusy = true; render();
+      try {
+        var proofUrl = null;
+        if (state.groClearProofFile) {
+          var pth = "admin-payouts/kirana-" + mid + "-" + Date.now() + ".jpg";
+          var up = await sb.storage.from("food-images").upload(pth, state.groClearProofFile, { contentType: state.groClearProofFile.type || "image/jpeg", upsert: true });
+          if (up.error) throw up.error;
+          proofUrl = sb.storage.from("food-images").getPublicUrl(pth).data.publicUrl;
+        }
+        var res = await sb.rpc("admin_record_company_merchant_payment", {
+          p_merchant_id: mid,
+          p_amount: amt,
+          p_utr_no: utr,
+          p_proof_url: proofUrl,
+          p_rider_id: rid,
+          p_company_name: co
+        });
+        if (res.error) throw res.error;
+        var remDue = Number((res.data && res.data.remaining_restaurant_due) || 0);
+        state.groClearAmt = ""; state.groClearUtr = ""; state.groClearProofFile = null;
+        if (state.groClearProofPreview) { try { URL.revokeObjectURL(state.groClearProofPreview); } catch (e2) {} state.groClearProofPreview = ""; }
+        toast("Paid ₹" + amt + " to Kirana store (UTR: " + utr + ")! Remaining due: ₹" + remDue.toFixed(0));
+        await loadGroceryAdminData();
+      } catch (err) {
+        toast((err && err.message) || "Failed to record company payout.");
+      } finally {
+        state.groClearBusy = false; render();
+      }
     };
     document.querySelectorAll("[data-gatog]").forEach(function (b) {
       b.onclick = async function () {
         var id = b.getAttribute("data-gatog"), next = b.getAttribute("data-gacur") !== "1";
         var up = await sb.from("merchants").update({ is_approved: next, is_online: next ? undefined : false }).eq("id", id);
         if (up.error) { toast(up.error.message); return; }
-        toast(next ? "Kirana shop approved ✓" : "Kirana shop blocked.");
+        toast(next ? "Kirana store approved ✓" : "Kirana store blocked.");
         await loadGroceryAdminData(); render();
       };
     });
