@@ -2837,6 +2837,7 @@
     panFile: null,
     aadhaarFile: null,
     histFilter: "all",
+    histRange: "all",
     histSearch: "",
     delivFilter: "all",
     walletPeriod: "today",
@@ -3091,23 +3092,45 @@
       }).join(""));
     } else if (foodState.tab === "history") {
       var hq = (foodState.histSearch || "").trim().toLowerCase();
-      var hList = foodState.orders.filter(function (o) {
-        if (foodState.histFilter === "pending" && (o.status === "delivered" || o.status === "cancelled")) return false;
-        if (foodState.histFilter === "delivered" && o.status !== "delivered") return false;
+      var hNow = Date.now();
+      var hStart = 0;
+      if (foodState.histRange === "day") {
+        var hd = new Date();
+        hd.setHours(0, 0, 0, 0);
+        hStart = hd.getTime();
+      } else if (foodState.histRange === "week") {
+        hStart = hNow - 7 * 86400000;
+      } else if (foodState.histRange === "month") {
+        hStart = hNow - 30 * 86400000;
+      } else if (foodState.histRange === "year") {
+        hStart = hNow - 365 * 86400000;
+      }
+      var hScoped = foodState.orders.filter(function (o) {
+        if (!hStart) return true;
+        var ht = new Date(o.delivered_at || o.created_at).getTime();
+        return isFinite(ht) && ht >= hStart;
+      });
+      var hList = hScoped.filter(function (o) {
+        if (foodState.histFilter === "pending" && (o.status === "delivered" || o.status === "completed" || o.status === "cancelled")) return false;
+        if (foodState.histFilter === "delivered" && o.status !== "delivered" && o.status !== "completed") return false;
         if (foodState.histFilter === "cancelled" && o.status !== "cancelled") return false;
         if (!hq) return true;
         var custN = String((foodState.partyMap[o.customer_id] || {}).full_name || "").toLowerCase();
         var itemHit = (o.items_json || []).some(function (i) { return String(i.name || "").toLowerCase().indexOf(hq) !== -1; });
         return custN.indexOf(hq) !== -1 || itemHit || String(o.id).toLowerCase().indexOf(hq) !== -1;
       });
-      var hDelCnt = foodState.orders.filter(function (x) { return x.status === "delivered" || x.status === "completed"; }).length;
-      var hCancCnt = foodState.orders.filter(function (x) { return x.status === "cancelled"; }).length;
-      var hRiderFare = foodState.orders.filter(function (x) { return x.status === "delivered" || x.status === "completed"; }).reduce(function (s, x) { return s + Number(x.delivery_fee || 0) + Number(x.pickup_fee || 0); }, 0);
-      content = '<div class="grid grid-cols-2 sm:grid-cols-4 gap-2 text-center text-xs">' +
-        '<button type="button" data-fhist="delivered" class="rounded-2xl border p-2.5 ' + (foodState.histFilter === "delivered" ? 'border-emerald-400 bg-emerald-500/20' : 'border-slate-800 bg-slate-900') + '"><p class="text-[10px] font-bold uppercase text-emerald-300">Delivered</p><p class="font-mono text-lg font-black text-emerald-400">' + hDelCnt + '</p></button>' +
-        '<button type="button" data-fhist="cancelled" class="rounded-2xl border p-2.5 ' + (foodState.histFilter === "cancelled" ? 'border-red-400 bg-red-500/20' : 'border-slate-800 bg-slate-900') + '"><p class="text-[10px] font-bold uppercase text-red-300">Cancelled</p><p class="font-mono text-lg font-black text-red-400">' + hCancCnt + '</p></button>' +
-        '<div class="rounded-2xl border border-sky-500/30 bg-slate-900 p-2.5"><p class="text-[10px] font-bold uppercase text-sky-300">Rider Fare</p><p class="font-mono text-lg font-black text-sky-400">₹' + hRiderFare.toFixed(0) + '</p></div>' +
-        '<div class="rounded-2xl border border-amber-500/30 bg-slate-900 p-2.5"><p class="text-[10px] font-bold uppercase text-amber-300">Total Delivered</p><p class="font-mono text-lg font-black text-amber-300">' + hDelCnt + '</p></div></div>' +
+      var hTotCnt = hScoped.length;
+      var hDelCnt = hScoped.filter(function (x) { return x.status === "delivered" || x.status === "completed"; }).length;
+      var hCancCnt = hScoped.filter(function (x) { return x.status === "cancelled"; }).length;
+      var hRangeTabs = [["all","All"],["day","Day"],["week","Week"],["month","Month"],["year","Year"]];
+      content = '<div class="grid grid-cols-3 gap-2 text-center text-xs">' +
+        '<button type="button" data-fhist="all" class="rounded-2xl border p-2.5 transition ' + (foodState.histFilter === "all" ? 'border-sky-400 bg-sky-500/20 shadow-lg shadow-sky-500/10' : 'border-slate-800 bg-slate-900') + '"><p class="text-[10px] font-black uppercase tracking-wide text-sky-300">Total Order</p><p class="mt-0.5 font-mono text-xl font-black text-white">' + hTotCnt + '</p></button>' +
+        '<button type="button" data-fhist="delivered" class="rounded-2xl border p-2.5 transition ' + (foodState.histFilter === "delivered" ? 'border-emerald-400 bg-emerald-500/20 shadow-lg shadow-emerald-500/10' : 'border-slate-800 bg-slate-900') + '"><p class="text-[10px] font-black uppercase tracking-wide text-emerald-300">Delivered</p><p class="mt-0.5 font-mono text-xl font-black text-emerald-400">' + hDelCnt + '</p></button>' +
+        '<button type="button" data-fhist="cancelled" class="rounded-2xl border p-2.5 transition ' + (foodState.histFilter === "cancelled" ? 'border-red-400 bg-red-500/20 shadow-lg shadow-red-500/10' : 'border-slate-800 bg-slate-900') + '"><p class="text-[10px] font-black uppercase tracking-wide text-red-300">Cancelled</p><p class="mt-0.5 font-mono text-xl font-black text-red-400">' + hCancCnt + '</p></button></div>' +
+        '<div class="grid grid-cols-5 gap-1 rounded-2xl border border-amber-500/25 bg-slate-900/95 p-1.5 shadow-inner">' +
+        hRangeTabs.map(function (rt) {
+          return '<button type="button" data-fhrange="' + rt[0] + '" class="rounded-xl py-2 text-[11px] font-black transition ' + (foodState.histRange === rt[0] ? 'bg-gradient-to-r from-amber-400 to-emerald-400 text-slate-950 shadow' : 'text-slate-400') + '">' + rt[1] + '</button>';
+        }).join("") + '</div>' +
         '<div class="flex flex-wrap gap-2"><input id="f-hist-q" value="' + esc(foodState.histSearch) + '" placeholder="Search customer, item or ID..." class="flex-1 rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-white"/>' +
         ["all","pending","delivered","cancelled"].map(function (hf) {
           return '<button type="button" data-fhist="' + hf + '" class="rounded-xl px-3 py-1.5 text-xs font-bold uppercase ' + (foodState.histFilter === hf ? 'bg-amber-400 text-slate-950' : 'border border-slate-800 bg-slate-900 text-slate-400') + '">' + hf + '</button>';
@@ -3116,10 +3139,11 @@
         var custN = (foodState.partyMap[o.customer_id] || {}).full_name || "Customer";
         var rdrN = (foodState.partyMap[o.rider_id] || {}).full_name || "Unassigned";
         var isCanc = o.status === "cancelled";
+        var isCod = o.payment_mode !== "online_paid";
         var dFee = Number(o.delivery_fee || 0) + Number(o.pickup_fee || 0);
-        var dPaid = o.payment_mode === "cod" || o.rider_pay_status === "paid";
+        var dPaid = isCod || o.rider_pay_status === "paid" || !!o.delivery_fee_paid;
         var stCls = isCanc ? "bg-red-500/20 text-red-300" : "bg-emerald-500/20 text-emerald-300";
-        return '<div class="rounded-2xl border ' + (isCanc ? 'border-red-500/40' : 'border-emerald-500/35') + ' bg-slate-900 p-3 text-xs space-y-1.5"><div class="flex justify-between items-center gap-2 font-bold"><div class="flex flex-wrap items-center gap-1.5"><span class="font-mono text-amber-300">' + esc(o.order_code || ("CF" + String(o.id).slice(0,5))) + '</span><span class="rounded-full px-2 py-0.5 text-[9px] font-black uppercase ' + stCls + '">' + esc(String(o.status).toUpperCase()) + '</span><span class="text-slate-300">' + esc(custN) + '</span></div><span class="font-mono text-emerald-400">₹' + esc(o.total_amount || o.items_total) + '</span></div><p class="text-slate-300">' + (o.items_json || []).map(function (i) { return esc(i.name) + ' ×' + esc(i.qty); }).join(", ") + ' · ' + esc(o.distance_km || 0) + ' km · ' + (o.payment_mode === "online_paid" ? "ONLINE PAID" : "COD") + '</p><p class="text-[11px] text-slate-400">Rider: <b class="text-white">' + esc(rdrN) + '</b> · Delivery: ₹' + dFee + ' (<span class="' + (dPaid ? 'text-emerald-400' : 'text-amber-300') + '">' + (dPaid ? 'PAID' : 'NOT PAID') + '</span>)' + (o.customer_rating ? ' · <span class="text-amber-400">' + o.customer_rating + '★</span>' : '') + '</p>' + (o.cancel_reason ? '<p class="text-[11px] text-red-300"><b>Reason:</b> ' + esc(o.cancel_reason) + '</p>' : '') + '</div>';
+        return '<div class="rounded-2xl border ' + (isCanc ? 'border-red-500/40' : 'border-emerald-500/35') + ' bg-slate-900 p-3 text-xs space-y-1.5"><div class="flex justify-between items-center gap-2 font-bold"><div class="flex flex-wrap items-center gap-1.5"><span class="font-mono text-amber-300">' + esc(o.order_code || ("CF" + String(o.id).slice(0,5))) + '</span><span class="rounded-full px-2 py-0.5 text-[9px] font-black uppercase ' + stCls + '">' + esc(String(o.status).toUpperCase()) + '</span><span class="text-slate-300">' + esc(custN) + '</span></div><span class="font-mono text-emerald-400">₹' + esc(o.total_amount || o.items_total) + '</span></div><p class="text-slate-300">' + (o.items_json || []).map(function (i) { return esc(i.name) + ' ×' + esc(i.qty); }).join(", ") + ' · ' + esc(o.distance_km || 0) + ' km · ' + (isCod ? "COD" : "ONLINE PAID") + '</p><p class="text-[11px] text-slate-400">Rider: <b class="text-white">' + esc(rdrN) + '</b> · Delivery: ₹' + dFee + ' (<span class="' + (dPaid ? 'text-emerald-400' : 'text-amber-300') + '">' + (isCod ? 'PAID (COD)' : (dPaid ? 'PAID' : 'NOT PAID')) + '</span>)' + (o.customer_rating ? ' · <span class="text-amber-400">' + o.customer_rating + '★</span>' : '') + '</p>' + (o.cancel_reason ? '<p class="text-[11px] text-red-300"><b>Reason:</b> ' + esc(o.cancel_reason) + '</p>' : '') + '</div>';
       }).join("") || '<p class="rounded-2xl border border-slate-800 bg-slate-900 p-6 text-center text-xs text-slate-400">No orders in history.</p>');
     } else if (foodState.tab === "support" || foodState.tab === "payments") {
       var prevCapTab = state.capTab;
@@ -3331,6 +3355,9 @@
     });
     document.querySelectorAll("[data-fhist]").forEach(function (b) {
       b.onclick = function () { foodState.histFilter = b.getAttribute("data-fhist") || "all"; render(); };
+    });
+    document.querySelectorAll("[data-fhrange]").forEach(function (b) {
+      b.onclick = function () { foodState.histRange = b.getAttribute("data-fhrange") || "all"; render(); };
     });
     var hqEl = document.getElementById("f-hist-q");
     if (hqEl) hqEl.oninput = function () { foodState.histSearch = hqEl.value; render(); };

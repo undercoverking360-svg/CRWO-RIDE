@@ -53,7 +53,8 @@ const state = {
   proofZoomUtr: "",
   ledgerSearch: "",
   ledgerShowCancelled: false,
-  historyTab: "delivered" as "delivered" | "cancelled",
+  historyTab: "all" as "all" | "delivered" | "cancelled",
+  historyRange: "all" as "all" | "day" | "week" | "month" | "year",
   codCollectedByDraft: {} as Record<string, string>,
   codBusyId: "",
   verifyBusyId: "",
@@ -1083,46 +1084,84 @@ function renderWalletTab(): string {
 }
 
 function renderHistoryTab(): string {
-  const deliveredAll = state.orders.filter((o) => o.status === "delivered" || o.status === "completed");
-  const cancelledAll = state.orders.filter((o) => o.status === "cancelled");
-  const totalRiderFare = deliveredAll.reduce((s, o) => s + Number(o.delivery_fee || 0) + Number(o.pickup_fee || 0), 0);
-  const showing = state.historyTab === "cancelled" ? cancelledAll : deliveredAll;
-  const isOrderPaid = (o: any) => o.payment_mode === "cod" || o.rider_pay_status === "paid";
+  const nowMs = Date.now();
+  const rangeStart = (() => {
+    if (state.historyRange === "day") {
+      const d = new Date();
+      d.setHours(0, 0, 0, 0);
+      return d.getTime();
+    }
+    if (state.historyRange === "week") return nowMs - 7 * 86400000;
+    if (state.historyRange === "month") return nowMs - 30 * 86400000;
+    if (state.historyRange === "year") return nowMs - 365 * 86400000;
+    return 0;
+  })();
+
+  const allClosed = state.orders.filter((o) => {
+    if (!["delivered", "completed", "cancelled"].includes(o.status)) return false;
+    if (!rangeStart) return true;
+    const t = new Date(o.delivered_at || o.created_at).getTime();
+    return Number.isFinite(t) && t >= rangeStart;
+  });
+  const deliveredAll = allClosed.filter((o) => o.status === "delivered" || o.status === "completed");
+  const cancelledAll = allClosed.filter((o) => o.status === "cancelled");
+  const showing =
+    state.historyTab === "delivered"
+      ? deliveredAll
+      : state.historyTab === "cancelled"
+        ? cancelledAll
+        : allClosed;
+  const isOrderPaid = (o: any) => o.payment_mode !== "online_paid" || o.rider_pay_status === "paid" || !!o.delivery_fee_paid;
 
   return `
     <div class="space-y-3">
-      <!-- Top 4 Tab / Summary Buttons: Delivered | Cancelled | Rider Fare | Total Delivered -->
-      <div class="grid grid-cols-2 gap-2 text-center sm:grid-cols-4">
-        <button type="button" data-htab="delivered" class="rounded-2xl border p-3 transition ${state.historyTab === "delivered" ? "border-emerald-400 bg-emerald-500/20" : "border-slate-800 bg-slate-900"}">
-          <p class="text-[10px] font-bold uppercase text-emerald-300">Delivered</p>
+      <!-- Top Row: Total Order (Left) | Delivered | Cancelled -->
+      <div class="grid grid-cols-3 gap-2 text-center">
+        <button type="button" data-htab="all" class="rounded-2xl border p-2.5 transition ${state.historyTab === "all" ? "border-sky-400 bg-sky-500/20 shadow-lg shadow-sky-500/10" : "border-slate-800 bg-slate-900"}">
+          <p class="text-[9px] font-black uppercase tracking-wide text-sky-300">Total Order</p>
+          <p class="mt-0.5 font-mono text-xl font-black text-white">${allClosed.length}</p>
+        </button>
+        <button type="button" data-htab="delivered" class="rounded-2xl border p-2.5 transition ${state.historyTab === "delivered" ? "border-emerald-400 bg-emerald-500/20 shadow-lg shadow-emerald-500/10" : "border-slate-800 bg-slate-900"}">
+          <p class="text-[9px] font-black uppercase tracking-wide text-emerald-300">Delivered</p>
           <p class="mt-0.5 font-mono text-xl font-black text-emerald-400">${deliveredAll.length}</p>
         </button>
-        <button type="button" data-htab="cancelled" class="rounded-2xl border p-3 transition ${state.historyTab === "cancelled" ? "border-red-400 bg-red-500/20" : "border-slate-800 bg-slate-900"}">
-          <p class="text-[10px] font-bold uppercase text-red-300">Cancelled</p>
+        <button type="button" data-htab="cancelled" class="rounded-2xl border p-2.5 transition ${state.historyTab === "cancelled" ? "border-red-400 bg-red-500/20 shadow-lg shadow-red-500/10" : "border-slate-800 bg-slate-900"}">
+          <p class="text-[9px] font-black uppercase tracking-wide text-red-300">Cancelled</p>
           <p class="mt-0.5 font-mono text-xl font-black text-red-400">${cancelledAll.length}</p>
         </button>
-        <div class="rounded-2xl border border-sky-500/30 bg-slate-900 p-3">
-          <p class="text-[10px] font-bold uppercase text-sky-300">Rider Fare</p>
-          <p class="mt-0.5 font-mono text-xl font-black text-sky-400">₹${totalRiderFare.toFixed(0)}</p>
-        </div>
-        <div class="rounded-2xl border border-amber-500/30 bg-slate-900 p-3">
-          <p class="text-[10px] font-bold uppercase text-amber-300">Total Delivered</p>
-          <p class="mt-0.5 font-mono text-xl font-black text-amber-300">${deliveredAll.length}</p>
-          <p class="text-[9px] text-slate-400">Cancelled: ${cancelledAll.length}</p>
-        </div>
+      </div>
+
+      <!-- Premium Segmented Date Filter: All | Day | Week | Month | Year -->
+      <div class="grid grid-cols-5 gap-1 rounded-2xl border border-amber-500/25 bg-slate-900/95 p-1.5 shadow-inner">
+        ${([
+          ["all", "All"],
+          ["day", "Day"],
+          ["week", "Week"],
+          ["month", "Month"],
+          ["year", "Year"],
+        ] as const)
+          .map(
+            ([key, lbl]) =>
+              `<button type="button" data-hrange="${key}" class="rounded-xl py-2 text-[11px] font-black transition ${
+                state.historyRange === key
+                  ? "bg-gradient-to-r from-amber-400 to-emerald-400 text-slate-950 shadow"
+                  : "text-slate-400"
+              }">${lbl}</button>`
+          )
+          .join("")}
       </div>
 
       ${
         showing.length === 0
-          ? `<div class="rounded-3xl border border-slate-800 bg-slate-900 p-8 text-center text-xs text-slate-400">No ${state.historyTab === "cancelled" ? "cancelled" : "delivered"} orders yet.</div>`
+          ? `<div class="rounded-3xl border border-slate-800 bg-slate-900 p-8 text-center text-xs text-slate-400">No orders found for this filter.</div>`
           : showing
               .map((o) => {
                 const isCanc = o.status === "cancelled";
                 const oCode = foodOrderCode(o);
                 const rdr = o.rider_id ? state.partyMap[o.rider_id] : null;
                 const dFee = Number(o.delivery_fee || 0) + Number(o.pickup_fee || 0);
+                const isCod = o.payment_mode !== "online_paid";
                 const delPaid = isOrderPaid(o);
-                const isOnline = o.payment_mode === "online_paid";
                 const rating = Number(o.customer_rating || 0);
                 return `
                 <div class="rounded-3xl border ${isCanc ? "border-red-500/40" : "border-emerald-500/35"} bg-slate-900 p-4 text-xs space-y-2">
@@ -1131,7 +1170,7 @@ function renderHistoryTab(): string {
                       <div class="flex flex-wrap items-center gap-1.5">
                         <span class="font-mono text-xs font-black text-amber-300">${esc(oCode)}</span>
                         <span class="rounded-full px-2 py-0.5 text-[9px] font-black uppercase ${isCanc ? "bg-red-500/20 text-red-300 border border-red-500/35" : "bg-emerald-500/20 text-emerald-300 border border-emerald-500/35"}">${isCanc ? "CANCELLED" : "DELIVERED"}</span>
-                        <span class="rounded-full px-2 py-0.5 text-[9px] font-black ${isOnline ? "bg-sky-500/20 text-sky-300" : "bg-amber-500/20 text-amber-300"}">${isOnline ? "ONLINE PAID" : "COD"}</span>
+                        <span class="rounded-full px-2 py-0.5 text-[9px] font-black ${!isCod ? "bg-sky-500/20 text-sky-300" : "bg-amber-500/20 text-amber-300"}">${!isCod ? "ONLINE PAID" : "COD"}</span>
                       </div>
                       <p class="mt-1 text-[10px] text-slate-400">${esc(formatDateTime(o.delivered_at || o.created_at))}</p>
                     </div>
@@ -1146,7 +1185,7 @@ function renderHistoryTab(): string {
                     </div>
                     <div class="text-right">
                       <p class="text-[9px] font-bold uppercase text-slate-400">Delivery Amount</p>
-                      <p class="font-mono font-black text-white">₹${dFee} · <span class="${delPaid ? "text-emerald-400" : "text-amber-300"}">${delPaid ? "PAID" : "NOT PAID"}</span></p>
+                      <p class="font-mono font-black text-white">₹${dFee} · <span class="${delPaid ? "text-emerald-400" : "text-amber-300"}">${isCod ? "PAID (COD)" : delPaid ? "PAID" : "NOT PAID"}</span></p>
                       ${rating >= 1 ? `<p class="text-[10px] font-bold text-amber-400">${"★".repeat(rating)}${"☆".repeat(Math.max(0, 5 - rating))} (${rating}/5)</p>` : `<p class="text-[9px] text-slate-500">No rating yet</p>`}
                     </div>
                   </div>
@@ -1177,7 +1216,7 @@ function renderDeliveryTab(): string {
     .filter((o) => o.status === "delivered" || o.status === "completed")
     .sort((a, b) => new Date(b.delivered_at || b.created_at).getTime() - new Date(a.delivered_at || a.created_at).getTime());
 
-  const isOrderPaid = (o: any) => o.payment_mode === "cod" || o.rider_pay_status === "paid";
+  const isOrderPaid = (o: any) => o.payment_mode !== "online_paid" || o.rider_pay_status === "paid" || !!o.delivery_fee_paid;
   const totalCount = deliveredAll.length;
   const paidCount = deliveredAll.filter(isOrderPaid).length;
   const pendingCount = deliveredAll.filter((o) => !isOrderPaid(o)).length;
@@ -1965,7 +2004,15 @@ function bindOnboardingEvents() {
 function bindMainEvents() {
   document.querySelectorAll<HTMLElement>("[data-htab]").forEach((b) => {
     b.onclick = () => {
-      state.historyTab = b.dataset.htab === "cancelled" ? "cancelled" : "delivered";
+      const k = b.dataset.htab;
+      state.historyTab = k === "cancelled" ? "cancelled" : k === "delivered" ? "delivered" : "all";
+      render();
+    };
+  });
+  document.querySelectorAll<HTMLElement>("[data-hrange]").forEach((b) => {
+    b.onclick = () => {
+      const r = b.dataset.hrange;
+      state.historyRange = r === "day" || r === "week" || r === "month" || r === "year" ? r : "all";
       render();
     };
   });
