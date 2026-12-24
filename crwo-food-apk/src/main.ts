@@ -1591,9 +1591,14 @@ function render() {
       const oCode = foodOrderCode(o);
       return `<div class="fixed inset-0 z-[10002] flex items-center justify-center bg-slate-950/90 p-5 backdrop-blur-sm">
         <div class="w-full max-w-xs rounded-2xl bg-white p-5 text-slate-900 shadow-2xl space-y-2.5 font-mono text-[11px]">
+          <div class="rounded-xl bg-slate-950 px-3 py-2 text-center text-white font-sans">
+            <p class="text-xs font-black tracking-widest">⚡ CRWO <span class="text-amber-400">FOOD</span></p>
+            <p class="text-[9px] font-bold tracking-wider text-emerald-400">0% COMMISSION DELIVERY</p>
+          </div>
           <div class="text-center border-b border-dashed border-slate-400 pb-2">
             <p class="text-sm font-black uppercase">${esc(state.merchant?.shop_name || "CRWO FOOD")}</p>
-            <p class="text-[10px] text-slate-600">KOT / ORDER BILL • ${esc(oCode)}</p>
+            ${state.merchant?.gstin ? `<p class="text-[9px] font-bold text-slate-600">GSTIN: ${esc(state.merchant.gstin)}</p>` : ""}
+            <p class="text-[10px] text-slate-600">KOT / TAX BILL • ${esc(oCode)}</p>
             <p class="text-[10px] text-slate-600">${esc(formatDateTime(o.created_at))}</p>
           </div>
           <div class="space-y-1 border-b border-dashed border-slate-400 pb-2">
@@ -1601,18 +1606,16 @@ function render() {
           </div>
           <div class="space-y-0.5 border-b border-dashed border-slate-400 pb-2">
             <div class="flex justify-between"><span>Subtotal</span><span>₹${esc(o.items_total || 0)}</span></div>
-            <div class="flex justify-between"><span>GST</span><span>₹${esc(o.gst_amount ?? 0)}</span></div>
-            <div class="flex justify-between text-sm font-black"><span>TOTAL (${o.payment_mode === "online_paid" ? "PAID" : "COD"})</span><span>₹${esc(o.total_amount)}</span></div>
+            <div class="flex justify-between"><span>GST ${Number(o.gst_amount ?? 0) > 0 ? "(5%)" : "(0%)"}</span><span>₹${esc(o.gst_amount ?? 0)}</span></div>
+            <div class="flex justify-between text-emerald-700 font-bold"><span>Delivery</span><span>FREE</span></div>
+            <div class="flex justify-between text-sm font-black pt-1"><span>TOTAL (${o.payment_mode === "online_paid" ? "PAID" : "COD"})</span><span>₹${esc(o.total_amount)}</span></div>
           </div>
           ${o.cooking_note ? `<p class="rounded bg-amber-100 px-2 py-1 text-[10px] font-bold">NOTE: ${esc(o.cooking_note)}</p>` : ""}
           <p class="text-[10px] text-slate-700">Customer: ${esc(cust?.full_name || "Guest")} ${cust?.phone ? "• " + esc(cust.phone) : ""}</p>
           <p class="text-[10px] text-slate-700">Pickup OTP: <b>${esc(o.pickup_otp || "-")}</b></p>
+          <p class="text-center text-[9px] font-sans text-slate-500 border-t border-dashed border-slate-300 pt-1.5">Powered by <b>CRWO</b> • ride.crwo.in</p>
           <div class="flex flex-col gap-2 pt-1 font-sans">
-            ${
-              state.kotPdfUrl
-                ? `<a href="${esc(state.kotPdfUrl)}" target="_blank" rel="noopener noreferrer" class="w-full rounded-xl bg-emerald-600 py-2.5 text-center text-xs font-black text-white">📄 Open / Download PDF Bill ↗</a>`
-                : `<button id="kot-print" type="button" ${state.kotPdfBusy ? "disabled" : ""} class="w-full rounded-xl bg-slate-900 py-2.5 text-xs font-black text-white disabled:opacity-60">${state.kotPdfBusy ? "Generating PDF..." : "📄 Generate & Open PDF Bill"}</button>`
-            }
+            <button id="kot-print" type="button" class="w-full rounded-xl bg-slate-900 py-2.5 text-xs font-black text-white">🖨️ Print Bill (Printer / Save PDF)</button>
             <button id="kot-x" type="button" class="w-full rounded-xl border border-slate-300 py-2 text-xs font-bold text-slate-700">Close</button>
           </div>
         </div>
@@ -2185,56 +2188,86 @@ function bindMainEvents() {
     state.kotPdfBusy = false;
     render();
   });
-  document.getElementById("kot-print")?.addEventListener("click", async () => {
+  document.getElementById("kot-print")?.addEventListener("click", () => {
     const o = state.orders.find((x) => x.id === state.kotOrderId);
-    if (!o || state.kotPdfBusy) return;
-    state.kotPdfBusy = true;
-    render();
-    try {
-      const cust = o.customer_id ? state.partyMap[o.customer_id] : null;
-      const oCode = foodOrderCode(o);
-      const { pdfBlob, filename } = await generateKotPdfBlob({
-        shopName: state.merchant?.shop_name || "CRWO FOOD",
-        shopPhone: state.merchant?.phone || null,
-        shopAddress: state.merchant?.area_locality || state.merchant?.city_village || null,
-        gstin: state.merchant?.gstin || null,
-        orderCode: oCode,
-        dateTime: formatDateTime(o.created_at),
-        items: (o.items_json || []).map((i: any) => ({ name: String(i.name || "Item"), qty: Number(i.qty || 1), price: Number(i.price || 0) })),
-        subtotal: Number(o.items_total || 0),
-        gstAmount: Number(o.gst_amount ?? 0),
-        totalAmount: Number(o.total_amount || 0),
-        paymentMode: String(o.payment_mode || "cod"),
-        cookingNote: o.cooking_note || null,
-        customerName: cust?.full_name || "Guest",
-        customerPhone: cust?.phone || null,
-        dropAddress: o.drop_address || null,
-        pickupOtp: o.pickup_otp || null,
-      });
-      const filePath = `bills/${state.merchant?.id || "shop"}/${filename}`;
-      const up = await sb.storage.from("food-images").upload(filePath, pdfBlob, {
-        upsert: true,
-        contentType: "application/pdf",
-      });
-      if (up.error) {
-        const blobUrl = URL.createObjectURL(pdfBlob);
-        state.kotPdfUrl = blobUrl;
-        toast("PDF ready — tap Open / Download PDF Bill.");
-        window.open(blobUrl, "_blank");
+    if (!o) return;
+    const cust = o.customer_id ? state.partyMap[o.customer_id] : null;
+    const oCode = foodOrderCode(o);
+    const itemsRows = (o.items_json || [])
+      .map((i: any) => {
+        const qty = Number(i.qty || 1);
+        const amt = Math.round(Number(i.price || 0) * qty);
+        return `<tr><td style="padding:5px 0;font-weight:700;">${qty}x ${esc(i.name || "Item")}</td><td style="padding:5px 0;text-align:right;font-weight:700;">&#8377;${amt}</td></tr>`;
+      })
+      .join("");
+    const gstAmt = Number(o.gst_amount ?? 0);
+    const paidLabel = o.payment_mode === "online_paid" ? "PAID ONLINE" : "CASH ON DELIVERY (COD)";
+    const html = `<!doctype html><html><head><meta charset="utf-8"><title>CRWO-Bill-${esc(oCode)}</title>
+      <style>
+        @page { margin: 8mm; }
+        body { font-family: Arial, Helvetica, sans-serif; color: #0f172a; margin: 0; padding: 12px; background: #fff; }
+        .sheet { max-width: 340px; margin: 0 auto; border: 2px solid #0f172a; border-radius: 12px; overflow: hidden; }
+        .brand { background: #0f172a; color: #fff; text-align: center; padding: 12px 10px; }
+        .brand h1 { margin: 0; font-size: 20px; letter-spacing: 2px; font-weight: 900; }
+        .brand h1 span { color: #fbbf24; }
+        .brand p { margin: 3px 0 0; font-size: 10px; font-weight: 700; color: #34d399; letter-spacing: 1px; }
+        .body { padding: 12px 14px; font-size: 12px; }
+        .center { text-align: center; }
+        .dash { border-top: 1px dashed #64748b; margin: 10px 0; }
+        table { width: 100%; border-collapse: collapse; font-size: 12px; }
+        .tot { font-size: 16px; font-weight: 900; }
+        .note { background: #fef3c7; border: 1px solid #f59e0b; padding: 7px 9px; border-radius: 6px; font-size: 11px; font-weight: 700; margin: 8px 0; }
+        .otp { background: #f1f5f9; border: 1px solid #0f172a; padding: 6px 10px; border-radius: 6px; text-align: center; font-weight: 900; letter-spacing: 2px; margin-top: 8px; }
+        .foot { text-align: center; font-size: 10px; color: #475569; padding: 8px 10px 12px; border-top: 1px dashed #94a3b8; }
+      </style></head><body>
+      <div class="sheet">
+        <div class="brand"><h1>CRWO <span>FOOD</span></h1><p>0% COMMISSION DELIVERY</p></div>
+        <div class="body">
+          <div class="center">
+            <div style="font-size:15px;font-weight:900;text-transform:uppercase;">${esc(state.merchant?.shop_name || "CRWO Restaurant")}</div>
+            ${state.merchant?.area_locality || state.merchant?.city_village ? `<div style="font-size:10px;color:#334155;margin-top:2px;">${esc(state.merchant.area_locality || state.merchant.city_village)}</div>` : ""}
+            ${state.merchant?.phone ? `<div style="font-size:10px;color:#334155;">Ph: ${esc(state.merchant.phone)}</div>` : ""}
+            ${state.merchant?.gstin ? `<div style="font-size:10px;font-weight:700;">GSTIN: ${esc(state.merchant.gstin)}</div>` : ""}
+          </div>
+          <div class="dash"></div>
+          <div class="center" style="font-family:monospace;">
+            <div style="font-weight:900;font-size:13px;">KOT / BILL &bull; ${esc(oCode)}</div>
+            <div style="font-size:10px;color:#475569;">${esc(formatDateTime(o.created_at))}</div>
+          </div>
+          <div class="dash"></div>
+          <table><thead><tr><th style="text-align:left;padding-bottom:4px;border-bottom:1px solid #cbd5e1;">ITEM</th><th style="text-align:right;padding-bottom:4px;border-bottom:1px solid #cbd5e1;">AMT</th></tr></thead><tbody>${itemsRows}</tbody></table>
+          <div class="dash"></div>
+          <table>
+            <tr><td>Subtotal</td><td style="text-align:right;">&#8377;${esc(o.items_total || 0)}</td></tr>
+            <tr><td>GST ${gstAmt > 0 ? "(5%)" : "(0%)"}</td><td style="text-align:right;">&#8377;${gstAmt}</td></tr>
+            <tr style="color:#047857;font-weight:700;"><td>Delivery Charge</td><td style="text-align:right;">FREE</td></tr>
+          </table>
+          <div class="dash"></div>
+          <table><tr class="tot"><td>TOTAL</td><td style="text-align:right;">&#8377;${esc(o.total_amount || 0)}</td></tr></table>
+          <div class="center" style="margin-top:4px;font-size:10px;font-weight:900;padding:3px 8px;border-radius:99px;background:${o.payment_mode === "online_paid" ? "#d1fae5" : "#fef3c7"};">${paidLabel}</div>
+          ${o.cooking_note ? `<div class="note">NOTE: ${esc(o.cooking_note)}</div>` : ""}
+          <div class="dash"></div>
+          <div style="font-size:11px;"><strong>Customer:</strong> ${esc(cust?.full_name || "Guest")}${cust?.phone ? " (" + esc(cust.phone) + ")" : ""}</div>
+          ${o.drop_address ? `<div style="font-size:10px;color:#334155;margin-top:2px;"><strong>Drop:</strong> ${esc(o.drop_address)}</div>` : ""}
+          <div class="otp">PICKUP OTP: ${esc(o.pickup_otp || "----")}</div>
+        </div>
+        <div class="foot"><strong>Powered by CRWO &bull; ride.crwo.in</strong><br/>Thank you for ordering fresh with CRWO Food!</div>
+      </div></body></html>`;
+
+    const bridge = (window as unknown as { CrwoFoodNative?: { printHtml?: (h: string, j: string) => void } }).CrwoFoodNative;
+    if (bridge?.printHtml) {
+      bridge.printHtml(html, `CRWO-Bill-${oCode}`);
+      toast("Opening printer / PDF dialog...");
+    } else {
+      const pw = window.open("", "_blank", "width=420,height=680");
+      if (pw) {
+        pw.document.open();
+        pw.document.write(html);
+        pw.document.close();
+        setTimeout(() => { try { pw.focus(); pw.print(); } catch {} }, 250);
       } else {
-        const pub = sb.storage.from("food-images").getPublicUrl(filePath);
-        const url = `${pub.data.publicUrl}?t=${Date.now()}`;
-        state.kotPdfUrl = url;
-        toast("PDF Bill ready! Opening...");
-        try {
-          window.open(url, "_blank", "noopener,noreferrer");
-        } catch {}
+        try { window.print(); } catch {}
       }
-    } catch (err: any) {
-      toast(err?.message || "Could not generate PDF bill.");
-    } finally {
-      state.kotPdfBusy = false;
-      render();
     }
   });
 

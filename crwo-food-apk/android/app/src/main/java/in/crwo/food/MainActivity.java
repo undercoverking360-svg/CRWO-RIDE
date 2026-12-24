@@ -10,11 +10,15 @@ import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.PowerManager;
+import android.print.PrintAttributes;
+import android.print.PrintDocumentAdapter;
+import android.print.PrintManager;
 import android.provider.Settings;
 import android.webkit.GeolocationPermissions;
 import android.webkit.JavascriptInterface;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebView;
+import android.webkit.WebViewClient;
 import androidx.core.app.NotificationCompat;
 import com.getcapacitor.BridgeActivity;
 import com.getcapacitor.BridgeWebChromeClient;
@@ -22,6 +26,7 @@ import com.getcapacitor.BridgeWebViewClient;
 
 public class MainActivity extends BridgeActivity {
     private static final String CHANNEL_ID = "crwo_food_silent_v4";
+    private WebView activePrintWebView = null;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -131,6 +136,39 @@ public class MainActivity extends BridgeActivity {
         @JavascriptInterface
         public void stopSiren() {
             // Custom siren runs in WebAudio — no native system ringtone to stop
+        }
+
+        @JavascriptInterface
+        public void printHtml(String html, String jobName) {
+            runOnUiThread(() -> {
+                try {
+                    WebView printWv = new WebView(MainActivity.this);
+                    activePrintWebView = printWv;
+                    printWv.getSettings().setJavaScriptEnabled(false);
+                    printWv.setWebViewClient(new WebViewClient() {
+                        @Override
+                        public void onPageFinished(WebView view, String url) {
+                            try {
+                                PrintManager pm = (PrintManager) getSystemService(Context.PRINT_SERVICE);
+                                if (pm != null) {
+                                    String safeName = (jobName != null && !jobName.trim().isEmpty())
+                                        ? jobName.trim()
+                                        : "CRWO-Food-Bill";
+                                    PrintDocumentAdapter adapter = view.createPrintDocumentAdapter(safeName);
+                                    PrintAttributes attrs = new PrintAttributes.Builder()
+                                        .setMediaSize(PrintAttributes.MediaSize.ISO_A4)
+                                        .setMinMargins(PrintAttributes.Margins.NO_MARGINS)
+                                        .build();
+                                    pm.print(safeName, adapter, attrs);
+                                }
+                            } catch (Throwable ignored) {
+                            }
+                        }
+                    });
+                    printWv.loadDataWithBaseURL(null, html != null ? html : "", "text/html", "UTF-8", null);
+                } catch (Throwable ignored) {
+                }
+            });
         }
 
         @JavascriptInterface

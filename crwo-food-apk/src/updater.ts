@@ -1,3 +1,4 @@
+import { App as CapApp } from "@capacitor/app";
 import { Capacitor } from "@capacitor/core";
 import { CapacitorUpdater } from "@capgo/capacitor-updater";
 import type { RealtimeChannel, SupabaseClient } from "@supabase/supabase-js";
@@ -261,17 +262,25 @@ export async function checkAppUpdate(opts: UpdaterOptions): Promise<void> {
     }
 
     if (!info?.latest_version || (!info?.apk_url && !info?.bundle_url)) return;
-    const effectiveVer = getEffectiveVersion(opts.appKey, opts.nativeVersion);
+    let realNativeVer = opts.nativeVersion;
+    if (Capacitor.isNativePlatform()) {
+      try {
+        const appInfo = await CapApp.getInfo();
+        if (appInfo?.version) realNativeVer = appInfo.version;
+      } catch {}
+    }
+    const resolvedOpts: UpdaterOptions = { ...opts, nativeVersion: realNativeVer };
+    const effectiveVer = getEffectiveVersion(resolvedOpts.appKey, resolvedOpts.nativeVersion);
     const needsUpgrade = compareSemver(effectiveVer, info.latest_version) < 0;
     const nativeTooOld = info.min_supported_version
-      ? compareSemver(opts.nativeVersion, info.min_supported_version) < 0
+      ? compareSemver(resolvedOpts.nativeVersion, info.min_supported_version) < 0
       : false;
 
     if (!needsUpgrade && !nativeTooOld) {
       document.getElementById("crwo-force-update")?.remove();
       return;
     }
-    showUpdateOverlay(opts, info, effectiveVer);
+    showUpdateOverlay(resolvedOpts, info, effectiveVer);
   } catch {}
 }
 
