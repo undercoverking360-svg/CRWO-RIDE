@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">CRWO Kirana</string>
+    <string name="title_activity_main">CRWO Kirana</string>
+    <string name="package_name">in.crwo.kirana</string>
+    <string name="custom_url_scheme">in.crwo.kirana</string>
+</resources>

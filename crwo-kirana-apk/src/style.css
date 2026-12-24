@@ -1,0 +1,158 @@
+:root {
+  --sat: env(safe-area-inset-top, 0px);
+  --sab: env(safe-area-inset-bottom, 0px);
+}
+
+html {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  overflow-x: clip;
+  background: #020617;
+  color: #f1f5f9;
+  color-scheme: dark;
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  -webkit-tap-highlight-color: transparent;
+}
+
+body {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  min-height: 100vh;
+  overflow-x: clip;
+  background: #020617;
+  color: #f1f5f9;
+  color-scheme: dark;
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  -webkit-tap-highlight-color: transparent;
+  -webkit-overflow-scrolling: touch;
+}
+
+#app {
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+}
+
+main.crwo-main {
+  flex: 1 0 auto;
+  padding-bottom: calc(96px + var(--sab));
+}
+
+.safe-top {
+  padding-top: var(--sat);
+}
+
+.safe-bottom {
+  padding-bottom: var(--sab);
+}
+
+button,
+a[href],
+[role="button"],
+select {
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+  transition: transform 60ms ease-out, opacity 60ms ease-out, background-color 80ms ease-out;
+}
+
+button:active:not(:disabled),
+a[href]:active {
+  transform: scale(0.98);
+  opacity: 0.92;
+}
+
+@keyframes crwo-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+input:-webkit-autofill {
+  -webkit-box-shadow: 0 0 0 1000px #020617 inset !important;
+  -webkit-text-fill-color: #f8fafc !important;
+}
+
+/* Light Mode Contrast */
+html.light,
+html.light body {
+  background: #f8fafc !important;
+  color: #0f172a !important;
+  color-scheme: light;
+}
+html.light .surface-base {
+  background: #ffffff !important;
+  border-color: #cbd5e1 !important;
+}
+html.light .surface-card {
+  background: #f8fafc !important;
+  border-color: #cbd5e1 !important;
+}
+html.light .text-white,
+html.light .text-slate-100,
+html.light .text-slate-200 {
+  color: #0f172a !important;
+}
+html.light .text-slate-300,
+html.light .text-slate-400 {
+  color: #334155 !important;
+}
+html.light .text-slate-500 {
+  color: #64748b !important;
+}
+html.light .text-emerald-200,
+html.light .text-emerald-300,
+html.light .text-emerald-400 {
+  color: #047857 !important;
+}
+html.light .text-amber-200,
+html.light .text-amber-300,
+html.light .text-amber-400 {
+  color: #b45309 !important;
+}
+html.light .text-sky-300,
+html.light .text-sky-400 {
+  color: #0369a1 !important;
+}
+html.light .text-red-300,
+html.light .text-red-400 {
+  color: #b91c1c !important;
+}
+html.light .bg-slate-950,
+html.light .bg-slate-950\/95,
+html.light .bg-slate-950\/90 {
+  background-color: #ffffff !important;
+}
+html.light .bg-slate-900,
+html.light .bg-slate-900\/90,
+html.light .bg-slate-900\/80 {
+  background-color: #f8fafc !important;
+}
+html.light .bg-slate-800 {
+  background-color: #e2e8f0 !important;
+}
+html.light .border-slate-800,
+html.light .border-slate-700 {
+  border-color: #cbd5e1 !important;
+}
+html.light .bg-emerald-500,
+html.light .bg-emerald-500 * {
+  color: #020617 !important;
+}
+html.light .bg-red-500,
+html.light .bg-red-500 * {
+  color: #ffffff !important;
+}
+html.light input,
+html.light select,
+html.light textarea {
+  background: #ffffff !important;
+  color: #0f172a !important;
+  border-color: #cbd5e1 !important;
+}
+
+.hidden {
+  display: none !important;
+}
