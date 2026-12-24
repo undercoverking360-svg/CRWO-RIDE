@@ -252,6 +252,10 @@ async function initNative(): Promise<void> {
       }
     }).catch(() => {});
     await Geolocation.requestPermissions().catch(() => {});
+    window.addEventListener("crwo-incoming-order", () => {
+      state.tab = "home";
+      void loadIncomingRides().then(render);
+    });
     CapApp.addListener("backButton", () => {
       const m = document.getElementById("modal");
       if (m && !m.classList.contains("hidden")) {
@@ -1902,7 +1906,8 @@ async function onLoggedIn() {
 
   if (state.profile) {
     void cleanupOldIdCardPdfs(state.profile.id);
-    void registerFcmPush(sb, state.profile.id, () => {
+    void registerFcmPush(sb, state.profile.id, (_rideId, _serviceType) => {
+      state.tab = "home";
       void loadIncomingRides().then(render);
     });
     const act = await sb

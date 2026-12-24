@@ -8,7 +8,7 @@ let lastSavedToken: string | null = null;
 export async function registerFcmPush(
   sb: SupabaseClient,
   userId: string,
-  onIncomingRide?: (rideId?: string) => void
+  onIncomingRide?: (rideId?: string, serviceType?: string) => void
 ): Promise<void> {
   if (!Capacitor.isNativePlatform() || !userId) return;
 
@@ -55,14 +55,16 @@ export async function registerFcmPush(
       await PushNotifications.addListener("pushNotificationReceived", (notification) => {
         const data = notification?.data as Record<string, string> | undefined;
         if ((data?.type === "incoming_ride" || data?.type === "incoming_parcel") && onIncomingRide) {
-          onIncomingRide(data.ride_id);
+          const svc = data.service_type || (data.type === "incoming_parcel" ? "parcel" : "ride");
+          onIncomingRide(data.ride_id, svc);
         }
       });
 
       await PushNotifications.addListener("pushNotificationActionPerformed", (action) => {
         const data = action?.notification?.data as Record<string, string> | undefined;
         if ((data?.type === "incoming_ride" || data?.type === "incoming_parcel") && onIncomingRide) {
-          onIncomingRide(data.ride_id);
+          const svc = data.service_type || (data.type === "incoming_parcel" ? "parcel" : "ride");
+          onIncomingRide(data.ride_id, svc);
         }
       });
     }

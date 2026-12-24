@@ -7,6 +7,7 @@ import android.os.Build;
 import android.os.Bundle;
 import android.provider.Settings;
 import android.webkit.GeolocationPermissions;
+import android.webkit.JavascriptInterface;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebView;
 import com.getcapacitor.BridgeActivity;
@@ -14,6 +15,58 @@ import com.getcapacitor.BridgeWebChromeClient;
 import com.getcapacitor.BridgeWebViewClient;
 
 public class MainActivity extends BridgeActivity {
+    private class CrwoNativeBridge {
+        @JavascriptInterface
+        public boolean canDrawOverlays() {
+            return Build.VERSION.SDK_INT < Build.VERSION_CODES.M || Settings.canDrawOverlays(MainActivity.this);
+        }
+
+        @JavascriptInterface
+        public void bringToFront() {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && !Settings.canDrawOverlays(MainActivity.this)) {
+                return;
+            }
+            runOnUiThread(() -> {
+                try {
+                    Intent bringIntent = new Intent(MainActivity.this, MainActivity.class);
+                    bringIntent.addFlags(
+                        Intent.FLAG_ACTIVITY_NEW_TASK |
+                        Intent.FLAG_ACTIVITY_SINGLE_TOP |
+                        Intent.FLAG_ACTIVITY_REORDER_TO_FRONT |
+                        Intent.FLAG_ACTIVITY_CLEAR_TOP
+                    );
+                    startActivity(bringIntent);
+                } catch (Exception ignored) {
+                }
+            });
+        }
+    }
+
+    private void dispatchIncomingOrderEvent(Intent intent) {
+        if (intent == null || this.bridge == null || this.bridge.getWebView() == null) return;
+        String rideId = intent.getStringExtra("ride_id");
+        String serviceType = intent.getStringExtra("service_type");
+        if (rideId == null && serviceType == null) return;
+        final String safeId = rideId != null ? rideId.replace("'", "\\'") : "";
+        final String safeSvc = serviceType != null ? serviceType.replace("'", "\\'") : "ride";
+        this.bridge.getWebView().post(() -> {
+            try {
+                this.bridge.getWebView().evaluateJavascript(
+                    "window.dispatchEvent(new CustomEvent('crwo-incoming-order',{detail:{ride_id:'" + safeId + "',service_type:'" + safeSvc + "'}}));",
+                    null
+                );
+            } catch (Exception ignored) {
+            }
+        });
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        dispatchIncomingOrderEvent(intent);
+    }
+
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
@@ -41,6 +94,7 @@ public class MainActivity extends BridgeActivity {
         }
 
         if (this.bridge != null && this.bridge.getWebView() != null) {
+            this.bridge.getWebView().addJavascriptInterface(new CrwoNativeBridge(), "CrwoNative");
             this.bridge.getWebView().setWebChromeClient(new BridgeWebChromeClient(this.bridge) {
                 @Override
                 public void onGeolocationPermissionsShowPrompt(String origin, GeolocationPermissions.Callback callback) {

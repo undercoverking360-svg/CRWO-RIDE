@@ -24,31 +24,48 @@ public class CrwoMessagingService extends MessagingService {
         super.onMessageReceived(remoteMessage);
 
         Map<String, String> data = remoteMessage.getData();
-        if (data == null || !"incoming_ride".equals(data.get("type"))) {
+        String msgType = data != null ? data.get("type") : null;
+        if (data == null || (!"incoming_ride".equals(msgType) && !"incoming_parcel".equals(msgType))) {
             return;
         }
 
+        String serviceType = data.get("service_type");
+        boolean isParcel = "parcel".equalsIgnoreCase(serviceType) || "incoming_parcel".equals(msgType);
+        boolean isFood = "food".equalsIgnoreCase(serviceType);
+
         String title = data.get("title");
         if (title == null || title.isEmpty()) {
-            title = "New CRWO Ride Request!";
+            title = isParcel ? "📦 New CRWO Parcel Request!" : isFood ? "🚨 URGENT HOT FOOD ORDER!" : "New CRWO Ride Request!";
         }
         String body = data.get("body");
         if (body == null || body.isEmpty()) {
-            body = "Tap to view and accept ride now";
+            body = isParcel ? "Tap to view and accept parcel now" : "Tap to view and accept ride now";
         }
         String rideId = data.get("ride_id");
 
-        // Wake screen briefly so incoming ride popup turns the display on
+        // Wake screen reliably so incoming ride/parcel popup turns the display on
         try {
             PowerManager pm = (PowerManager) getSystemService(Context.POWER_SERVICE);
             if (pm != null) {
+                @SuppressWarnings("deprecation")
                 PowerManager.WakeLock wl = pm.newWakeLock(
-                    PowerManager.PARTIAL_WAKE_LOCK | PowerManager.ACQUIRE_CAUSES_WAKEUP,
+                    PowerManager.SCREEN_BRIGHT_WAKE_LOCK | PowerManager.ACQUIRE_CAUSES_WAKEUP | PowerManager.ON_AFTER_RELEASE,
                     "crwo:incoming_ride_wakelock"
                 );
                 wl.acquire(10_000L);
             }
         } catch (Exception ignored) {
+            try {
+                PowerManager pm = (PowerManager) getSystemService(Context.POWER_SERVICE);
+                if (pm != null) {
+                    PowerManager.WakeLock wl = pm.newWakeLock(
+                        PowerManager.PARTIAL_WAKE_LOCK,
+                        "crwo:incoming_ride_wakelock_fallback"
+                    );
+                    wl.acquire(10_000L);
+                }
+            } catch (Exception ignored2) {
+            }
         }
 
         Intent launchIntent = new Intent(this, MainActivity.class);
@@ -61,6 +78,7 @@ public class CrwoMessagingService extends MessagingService {
         if (rideId != null) {
             launchIntent.putExtra("ride_id", rideId);
         }
+        launchIntent.putExtra("service_type", isParcel ? "parcel" : isFood ? "food" : "ride");
 
         int pendingFlags = PendingIntent.FLAG_UPDATE_CURRENT;
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
@@ -109,7 +127,7 @@ public class CrwoMessagingService extends MessagingService {
                 .setCategory(NotificationCompat.CATEGORY_CALL)
                 .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
                 .setSound(soundUri)
-                .setVibrate(new long[]{0, 600, 300, 600, 300, 600})
+                .setVibrate(isParcel ? new long[]{0, 220, 120, 220, 120, 380} : new long[]{0, 600, 300, 600, 300, 600})
                 .setAutoCancel(true)
                 .setOngoing(false)
                 .setContentIntent(fullScreenPendingIntent)
