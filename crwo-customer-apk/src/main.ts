@@ -22,7 +22,7 @@ import {
   notifyUpdaterReady,
 } from "./updater";
 import { startNetworkGuard, verifyInternetNow } from "./networkGuard";
-import { bindCustomerFoodApkEvents, refreshCustomerFoodApk, renderCustomerFoodTabHtml } from "./food";
+import { bindCustomerFoodApkEvents, custFoodApkState, refreshCustomerFoodApk, renderCustomerFoodTabHtml } from "./food";
 
 const CONFIG = {
   SUPABASE_URL: "https://fkwncejhcahnqfmvbban.supabase.co",
@@ -149,6 +149,23 @@ const state = {
   isFavorite: false,
   history: [] as any[],
   favs: [] as any[],
+  savedAddresses: [] as any[],
+  addrModalOpen: false,
+  addrBusy: false,
+  addrEditingId: "",
+  addrDraft: {
+    lat: 0,
+    lng: 0,
+    location_type: "Home",
+    title_tag: "Self",
+    recipient_name: "",
+    phone: "",
+    state: "",
+    city: "",
+    road_colony: "",
+    full_address: "",
+  },
+  deleteAddrId: "",
   histLoaded: false,
   map: null as maplibregl.Map | null,
   pickupMarker: null as maplibregl.Marker | null,
@@ -298,6 +315,102 @@ async function reverseAddr(lat: number, lng: number): Promise<string> {
     if (nd?.display_name) return String(nd.display_name).split(",").slice(0, 4).join(",").trim();
   } catch {}
   return `${lat.toFixed(5)}, ${lng.toFixed(5)}`;
+}
+
+async function reverseAddrParts(lat: number, lng: number): Promise<{ full_address: string; state: string; city: string; road_colony: string }> {
+  try {
+    const nr = await fetch(`https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${lat}&lon=${lng}`);
+    const nd = await nr.json();
+    const ad = nd?.address || {};
+    const road_colony = [ad.road, ad.neighbourhood, ad.suburb, ad.residential, ad.hamlet, ad.locality].filter(Boolean).slice(0, 2).join(", ");
+    const city = String(ad.city || ad.town || ad.village || ad.county || ad.state_district || "").trim();
+    const st = String(ad.state || "").trim();
+    const full = nd?.display_name ? String(nd.display_name).split(",").slice(0, 5).join(",").trim() : `${lat.toFixed(5)}, ${lng.toFixed(5)}`;
+    return { full_address: full, state: st, city, road_colony };
+  } catch {}
+  const fallback = await reverseAddr(lat, lng);
+  return { full_address: fallback, state: "", city: "", road_colony: "" };
+}
+
+async function loadSavedAddresses() {
+  if (!state.profile?.id) return;
+  const r = await sb.from("customer_addresses").select("*").eq("customer_id", state.profile.id).order("created_at", { ascending: false });
+  if (r.data) {
+    state.savedAddresses = r.data;
+    custFoodApkState.savedAddresses = r.data;
+  }
+}
+
+async function openSaveGpsModal(lat: number, lng: number, knownAddress?: string, existing?: any) {
+  if (!Number.isFinite(lat) || !Number.isFinite(lng)) {
+    toast("No valid GPS location yet — tap Refresh GPS first!");
+    return;
+  }
+  if (existing) {
+    state.addrEditingId = existing.id;
+    state.addrDraft = {
+      lat: Number(existing.lat),
+      lng: Number(existing.lng),
+      location_type: existing.location_type || existing.label || "Home",
+      title_tag: existing.title_tag || "Self",
+      recipient_name: existing.recipient_name || state.profile?.full_name || "",
+      phone: existing.phone || state.profile?.phone || "",
+      state: existing.state || "",
+      city: existing.city || "",
+      road_colony: existing.road_colony || "",
+      full_address: existing.full_address || "",
+    };
+    state.addrModalOpen = true;
+    render();
+    return;
+  }
+  state.addrEditingId = "";
+  state.addrDraft = {
+    lat,
+    lng,
+    location_type: "Home",
+    title_tag: "Self",
+    recipient_name: state.profile?.full_name || "",
+    phone: state.profile?.phone || "",
+    state: "",
+    city: "",
+    road_colony: "",
+    full_address: knownAddress || `${lat.toFixed(5)}, ${lng.toFixed(5)}`,
+  };
+  state.addrModalOpen = true;
+  render();
+  const parts = await reverseAddrParts(lat, lng);
+  if (state.addrModalOpen && !state.addrEditingId && Math.abs(state.addrDraft.lat - lat) < 0.0001) {
+    if (!state.addrDraft.state) state.addrDraft.state = parts.state;
+    if (!state.addrDraft.city) state.addrDraft.city = parts.city;
+    if (!state.addrDraft.road_colony) state.addrDraft.road_colony = parts.road_colony;
+    if (!knownAddress || knownAddress.includes(",") === false || /^-?\d/.test(knownAddress.trim())) {
+      state.addrDraft.full_address = parts.full_address;
+    }
+    render();
+  }
+}
+
+async function handleSharedLocationPayload(detail: any) {
+  if (!detail) return;
+  const lat = Number(detail.lat);
+  const lng = Number(detail.lng);
+  if (!Number.isFinite(lat) || !Number.isFinite(lng)) {
+    toast("Shared location received — pin exact spot on map or search address.");
+    state.tab = "book";
+    state.editPickup = true;
+    render();
+    return;
+  }
+  const addr = await reverseAddr(lat, lng);
+  lastPickupAccuracy = 0;
+  state.pickup = { lat, lng, address: addr };
+  state.gpsStatus = "ready";
+  state.editPickup = false;
+  state.tab = "book";
+  if (state.drop) await calcRoute();
+  toast("Shared GPS loaded! Fill details to save address.");
+  await openSaveGpsModal(lat, lng, addr);
 }
 
 async function searchPlaces(q: string): Promise<PlaceResult[]> {
@@ -1201,6 +1314,41 @@ function mainTabsHtml(): string {
           </label>
           <button type="submit" class="rounded-xl bg-emerald-500 px-4 py-2 text-xs font-black text-slate-950">Save Profile</button>
         </form>
+        <div class="surface-card rounded-3xl border border-emerald-500/25 bg-slate-900 p-5 space-y-3">
+          <div class="flex items-center justify-between gap-2">
+            <h3 class="text-sm font-bold text-white">📍 Saved Addresses (${state.savedAddresses.length})</h3>
+            <button id="btn-prof-save-cur" type="button" class="rounded-lg border border-emerald-500/40 bg-emerald-500/15 px-2.5 py-1 text-[10px] font-black text-emerald-300">+ Save GPS</button>
+          </div>
+          ${
+            state.savedAddresses.length === 0
+              ? '<p class="text-xs text-slate-500">No saved addresses yet. Use "Save GPS" on Book page or share a Google Maps / WhatsApp location into CRWO.</p>'
+              : `<div class="grid grid-cols-1 gap-2.5 sm:grid-cols-2">${state.savedAddresses
+                  .map((a) => {
+                    const typ = a.location_type || a.label || "Home";
+                    const tag = a.title_tag || "Self";
+                    return `<div class="surface-base rounded-2xl border border-slate-800 bg-slate-950 p-3 text-xs space-y-2">
+                      <div class="flex flex-wrap items-center justify-between gap-1">
+                        <div class="flex flex-wrap items-center gap-1">
+                          <span class="rounded-full bg-emerald-500/20 px-2 py-0.5 text-[9px] font-black uppercase text-emerald-300">${esc(typ)}</span>
+                          <span class="rounded-full bg-amber-500/20 px-2 py-0.5 text-[9px] font-black text-amber-300">${esc(tag)}</span>
+                        </div>
+                        <span class="font-mono text-[9px] text-slate-500">🔒 ${Number(a.lat).toFixed(4)}, ${Number(a.lng).toFixed(4)}</span>
+                      </div>
+                      <div class="space-y-0.5">
+                        <p class="font-bold text-white truncate">${esc(a.recipient_name || state.profile.full_name || "Customer")}${a.phone ? ` · ${esc(a.phone)}` : ""}</p>
+                        <p class="text-[11px] text-slate-300 line-clamp-2">${esc(a.full_address || "")}</p>
+                        <p class="text-[10px] text-slate-400 truncate">${[a.road_colony, a.city, a.state].filter(Boolean).map(esc).join(", ")}</p>
+                      </div>
+                      <div class="flex gap-1.5 pt-1">
+                        <button type="button" data-useaddr="${esc(a.id)}" class="flex-1 rounded-lg bg-emerald-500/15 py-1.5 text-[10px] font-black text-emerald-300">Use Pickup</button>
+                        <button type="button" data-editaddr="${esc(a.id)}" class="rounded-lg bg-sky-500/15 px-2.5 py-1.5 text-[10px] font-black text-sky-300">Edit</button>
+                        <button type="button" data-deladdr="${esc(a.id)}" class="rounded-lg bg-red-500/15 px-2.5 py-1.5 text-[10px] font-black text-red-300">Delete</button>
+                      </div>
+                    </div>`;
+                  })
+                  .join("")}</div>`
+          }
+        </div>
         <div class="surface-card rounded-3xl border border-slate-800 bg-slate-900 p-5 space-y-2">
           <h3 class="text-sm font-bold text-white">Favorite Owners (${state.favs.length})</h3>
           ${
@@ -1232,8 +1380,9 @@ function mainTabsHtml(): string {
         <div>
           <div class="mb-1 flex items-center justify-between">
             <span class="inline-flex items-center gap-1 text-[11px] font-bold uppercase text-emerald-400">${ICONS.gps} ${esc(t.pickup)}</span>
-            <div class="flex gap-2">
+            <div class="flex items-center gap-1.5">
               <button id="btn-edit-pick" type="button" class="text-[11px] font-semibold text-slate-400">${state.editPickup ? "Done" : "Edit"}</button>
+              <button id="btn-save-gps" type="button" class="rounded-lg border border-amber-400/40 bg-amber-500/15 px-2 py-0.5 text-[10px] font-black text-amber-300">💾 Save GPS</button>
               <button id="btn-gps" type="button" class="rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 text-[10px] font-bold text-emerald-400">${esc(t.refreshGps)}</button>
             </div>
           </div>
@@ -1303,6 +1452,122 @@ function render() {
       bindCustomerFoodApkEvents(sb, state.profile, state.pickup, toast, render);
     }
   }
+  const existingAddrOv = document.getElementById("crwo-addr-modal-ov");
+  existingAddrOv?.remove();
+  if (state.addrModalOpen) {
+    const d = state.addrDraft;
+    const ov = document.createElement("div");
+    ov.id = "crwo-addr-modal-ov";
+    ov.className = "fixed inset-0 z-[9998] flex items-center justify-center bg-slate-950/90 p-4 backdrop-blur-sm overflow-y-auto";
+    ov.innerHTML = `<form id="save-addr-form" class="w-full max-w-sm rounded-3xl border border-emerald-500/40 bg-slate-900 p-5 space-y-2.5 text-xs shadow-2xl my-auto">
+      <div class="flex items-center justify-between">
+        <div>
+          <p class="text-[10px] font-black uppercase text-emerald-400">📍 ${state.addrEditingId ? "Update Saved Address" : "Save GPS Address"}</p>
+          <h3 class="text-sm font-black text-white">Address Details</h3>
+        </div>
+        <button id="addr-mod-x" type="button" class="text-xs font-bold text-slate-400">Close</button>
+      </div>
+      <div class="rounded-xl border border-slate-800 bg-slate-950 px-3 py-2 flex items-center justify-between">
+        <span class="text-[10px] font-bold text-slate-400">🔒 Locked GPS (Non-editable)</span>
+        <span class="font-mono text-[10px] font-black text-emerald-300">${Number(d.lat).toFixed(5)}, ${Number(d.lng).toFixed(5)}</span>
+      </div>
+      <div>
+        <label class="mb-1 block text-[10px] font-bold uppercase text-slate-400">Type of Location</label>
+        <div class="grid grid-cols-3 gap-1.5">
+          ${["Home", "Office", "Others"].map((tp) => `<button type="button" data-addr-type="${tp}" class="rounded-xl py-2 font-black ${d.location_type === tp ? "bg-emerald-500 text-slate-950" : "border border-slate-700 bg-slate-950 text-slate-300"}">${tp}</button>`).join("")}
+        </div>
+      </div>
+      <div>
+        <label class="mb-1 block text-[10px] font-bold uppercase text-slate-400">Title (For Whom)</label>
+        <select id="addr-title-tag" class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 font-bold text-white">
+          ${["Self", "Mother", "Father", "Sister", "Brother", "Friend"].map((tg) => `<option value="${tg}"${d.title_tag === tg ? " selected" : ""}>${tg}</option>`).join("")}
+        </select>
+      </div>
+      <div class="grid grid-cols-2 gap-2">
+        <input id="addr-name" required value="${esc(d.recipient_name)}" placeholder="Name *" class="rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-white"/>
+        <input id="addr-phone" required value="${esc(d.phone)}" placeholder="Phone *" class="rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-white"/>
+      </div>
+      <div class="grid grid-cols-2 gap-2">
+        <input id="addr-state" value="${esc(d.state)}" placeholder="State" class="rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-white"/>
+        <input id="addr-city" value="${esc(d.city)}" placeholder="City" class="rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-white"/>
+      </div>
+      <input id="addr-colony" value="${esc(d.road_colony)}" placeholder="Colony / Road / Area" class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-white"/>
+      <textarea id="addr-full" rows="2" required placeholder="Full Address *" class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-white">${esc(d.full_address)}</textarea>
+      <button type="submit" ${state.addrBusy ? "disabled" : ""} class="w-full rounded-xl bg-emerald-500 py-3 text-sm font-black text-slate-950 disabled:opacity-50">${state.addrBusy ? "Saving..." : state.addrEditingId ? "Update Address" : "Save Address"}</button>
+    </form>`;
+    document.body.appendChild(ov);
+    document.getElementById("addr-mod-x")?.addEventListener("click", () => { state.addrModalOpen = false; render(); });
+    ov.querySelectorAll<HTMLElement>("[data-addr-type]").forEach((btn) => {
+      btn.onclick = () => { state.addrDraft.location_type = btn.dataset.addrType || "Home"; render(); };
+    });
+    document.getElementById("addr-title-tag")?.addEventListener("change", (e) => { state.addrDraft.title_tag = (e.target as HTMLSelectElement).value; });
+    document.getElementById("addr-name")?.addEventListener("input", (e) => { state.addrDraft.recipient_name = (e.target as HTMLInputElement).value; });
+    document.getElementById("addr-phone")?.addEventListener("input", (e) => { state.addrDraft.phone = (e.target as HTMLInputElement).value; });
+    document.getElementById("addr-state")?.addEventListener("input", (e) => { state.addrDraft.state = (e.target as HTMLInputElement).value; });
+    document.getElementById("addr-city")?.addEventListener("input", (e) => { state.addrDraft.city = (e.target as HTMLInputElement).value; });
+    document.getElementById("addr-colony")?.addEventListener("input", (e) => { state.addrDraft.road_colony = (e.target as HTMLInputElement).value; });
+    document.getElementById("addr-full")?.addEventListener("input", (e) => { state.addrDraft.full_address = (e.target as HTMLTextAreaElement).value; });
+    document.getElementById("save-addr-form")?.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      if (!state.profile?.id) return;
+      state.addrBusy = true;
+      render();
+      try {
+        const payload = {
+          customer_id: state.profile.id,
+          label: state.addrDraft.location_type,
+          location_type: state.addrDraft.location_type,
+          title_tag: state.addrDraft.title_tag,
+          recipient_name: state.addrDraft.recipient_name.trim(),
+          phone: state.addrDraft.phone.trim(),
+          state: state.addrDraft.state.trim() || null,
+          city: state.addrDraft.city.trim() || null,
+          road_colony: state.addrDraft.road_colony.trim() || null,
+          full_address: state.addrDraft.full_address.trim(),
+          lat: Number(state.addrDraft.lat),
+          lng: Number(state.addrDraft.lng),
+        };
+        const res = state.addrEditingId
+          ? await sb.from("customer_addresses").update(payload).eq("id", state.addrEditingId).eq("customer_id", state.profile.id)
+          : await sb.from("customer_addresses").insert(payload);
+        if (res.error) { toast(res.error.message); return; }
+        state.addrModalOpen = false;
+        state.addrEditingId = "";
+        await loadSavedAddresses();
+        toast("Address saved successfully! 📍");
+      } finally {
+        state.addrBusy = false;
+        render();
+      }
+    });
+  }
+  const existingDelOv = document.getElementById("crwo-deladdr-ov");
+  existingDelOv?.remove();
+  if (state.deleteAddrId) {
+    const dov = document.createElement("div");
+    dov.id = "crwo-deladdr-ov";
+    dov.className = "fixed inset-0 z-[9999] flex items-center justify-center bg-slate-950/85 p-5 backdrop-blur-sm";
+    dov.innerHTML = `<div class="w-full max-w-xs rounded-3xl border border-red-500/45 bg-slate-900 p-5 text-center space-y-3 shadow-2xl">
+      <p class="text-sm font-black text-white">Delete Address?</p>
+      <p class="text-xs text-slate-300">Remove this saved GPS address permanently?</p>
+      <div class="flex gap-2">
+        <button id="deladdr-no" type="button" class="flex-1 rounded-xl border border-slate-700 bg-slate-950 py-2.5 text-xs font-bold text-slate-300">Cancel</button>
+        <button id="deladdr-yes" type="button" class="flex-1 rounded-xl bg-red-500 py-2.5 text-xs font-black text-white">Delete</button>
+      </div>
+    </div>`;
+    document.body.appendChild(dov);
+    document.getElementById("deladdr-no")?.addEventListener("click", () => { state.deleteAddrId = ""; render(); });
+    document.getElementById("deladdr-yes")?.addEventListener("click", async () => {
+      const id = state.deleteAddrId;
+      state.deleteAddrId = "";
+      if (id && state.profile?.id) {
+        await sb.from("customer_addresses").delete().eq("id", id).eq("customer_id", state.profile.id);
+        await loadSavedAddresses();
+        toast("Address deleted.");
+      }
+      render();
+    });
+  }
   if (state.profile && !parcelState.activeParcel && (state.activeRide || state.tab === "book")) {
     setTimeout(mountMap, 30);
   }
@@ -1364,6 +1629,47 @@ function bindEvents() {
 
   const bg = document.getElementById("btn-gps");
   if (bg) bg.onclick = () => void detectGps(true);
+
+  const bsg = document.getElementById("btn-save-gps");
+  if (bsg) {
+    bsg.onclick = () => {
+      if (!state.pickup) { toast("Detect GPS or pick a location first!"); void detectGps(true); return; }
+      void openSaveGpsModal(state.pickup.lat, state.pickup.lng, state.pickup.address);
+    };
+  }
+  const bpsc = document.getElementById("btn-prof-save-cur");
+  if (bpsc) {
+    bpsc.onclick = () => {
+      if (!state.pickup) { toast("Go to Book tab & detect GPS first!"); return; }
+      void openSaveGpsModal(state.pickup.lat, state.pickup.lng, state.pickup.address);
+    };
+  }
+  document.querySelectorAll<HTMLElement>("[data-useaddr]").forEach((b) => {
+    b.onclick = async () => {
+      const a = state.savedAddresses.find((x) => x.id === b.dataset.useaddr);
+      if (!a) return;
+      lastPickupAccuracy = 0;
+      state.pickup = { lat: Number(a.lat), lng: Number(a.lng), address: a.full_address };
+      state.gpsStatus = "ready";
+      state.editPickup = false;
+      state.tab = "book";
+      if (state.drop) await calcRoute();
+      toast(`Pickup set to ${a.location_type || a.label} (${a.title_tag || "Self"})`);
+      render();
+    };
+  });
+  document.querySelectorAll<HTMLElement>("[data-editaddr]").forEach((b) => {
+    b.onclick = () => {
+      const a = state.savedAddresses.find((x) => x.id === b.dataset.editaddr);
+      if (a) void openSaveGpsModal(Number(a.lat), Number(a.lng), a.full_address, a);
+    };
+  });
+  document.querySelectorAll<HTMLElement>("[data-deladdr]").forEach((b) => {
+    b.onclick = () => {
+      state.deleteAddrId = b.dataset.deladdr || "";
+      render();
+    };
+  });
 
   const be = document.getElementById("btn-edit-pick");
   if (be) {
@@ -2083,6 +2389,7 @@ async function onLoggedIn() {
   if (state.profile?.id) {
     await loadActiveParcelCustomer(sb, state.profile.id);
     if (parcelState.activeParcel) startCustomerParcelPoll(sb, state.profile.id, render);
+    void loadSavedAddresses().then(render);
     sb.channel(`cust-food-orders-${state.profile.id}`)
       .on(
         "postgres_changes",
@@ -2173,6 +2480,17 @@ async function boot() {
   } catch {}
   state.authLoaded = true;
   if (state.profile) await onLoggedIn();
+  window.addEventListener("crwo-shared-location", (ev: any) => {
+    void handleSharedLocationPayload(ev?.detail);
+  });
+  try {
+    const bridge = (window as unknown as { CrwoSharedLocation?: { consume?: () => string } }).CrwoSharedLocation;
+    const raw = bridge?.consume?.();
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      void handleSharedLocationPayload(parsed);
+    }
+  } catch {}
   render();
 }
 

@@ -37,6 +37,7 @@ export const custFoodApkState = {
   reportBusy: false,
   reopenOrderId: "",
   reopenNote: "",
+  addrPickerOpen: false,
 };
 
 const HOUR_MS = 60 * 60 * 1000;
@@ -680,8 +681,57 @@ export function renderCustomerFoodTabHtml(pickup: { lat: number; lng: number; ad
                 <div class="flex justify-between text-[11px] text-emerald-400"><span>Delivery Charge</span><span>Free for Customer</span></div>
                 <div class="flex justify-between text-sm font-black text-emerald-400"><span>Total</span><span>₹${grand}</span></div>
               </div>
-              ${custFoodApkState.savedAddresses.length > 0 ? `<select id="apf-saddr" class="w-full rounded-xl border border-emerald-500/40 bg-slate-950 px-3 py-2 text-xs font-bold text-emerald-300"><option value="">Use Current GPS / Custom Address</option>${custFoodApkState.savedAddresses.map((a) => `<option value="${esc(a.id)}"${custFoodApkState.selectedAddrId === a.id ? " selected" : ""}>${esc(a.label)} — ${esc(a.full_address)}</option>`).join("")}</select>` : ""}
-              <input id="apf-drop" value="${esc(selAddr ? selAddr.full_address : custFoodApkState.dropAddr || pickup?.address || "")}" placeholder="Delivery Address *" class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 text-white"/>
+              <div class="space-y-1.5">
+                <div class="flex items-center justify-between">
+                  <span class="text-[10px] font-black uppercase text-emerald-300">📍 Delivery Address</span>
+                  <button id="apf-open-addr-picker" type="button" class="rounded-lg border border-emerald-500/40 bg-emerald-500/15 px-2.5 py-1 text-[10px] font-black text-emerald-300">Saved (${custFoodApkState.savedAddresses.length}) ▾</button>
+                </div>
+                <button id="apf-addr-bar" type="button" class="w-full rounded-xl border border-emerald-500/35 bg-slate-950 px-3 py-2.5 text-left text-xs text-white flex items-center justify-between gap-2">
+                  <span class="min-w-0 truncate">${
+                    selAddr
+                      ? `<b class="text-emerald-300">${esc(selAddr.location_type || selAddr.label || "Home")} (${esc(selAddr.title_tag || "Self")}):</b> ${esc(selAddr.full_address)}`
+                      : esc(custFoodApkState.dropAddr || pickup?.address || "Tap to choose saved address or type below")
+                  }</span>
+                  <span class="shrink-0 text-emerald-400 font-black">▾</span>
+                </button>
+                <input id="apf-drop" value="${esc(selAddr ? selAddr.full_address : custFoodApkState.dropAddr || pickup?.address || "")}" placeholder="Or edit delivery address..." class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-white"/>
+              </div>
+              ${
+                custFoodApkState.addrPickerOpen
+                  ? `<div class="fixed inset-0 z-[9999] flex items-end sm:items-center justify-center bg-slate-950/85 p-3 backdrop-blur-sm">
+                      <div class="w-full max-w-md max-h-[80vh] overflow-y-auto rounded-3xl border border-emerald-500/40 bg-slate-900 p-4 space-y-2.5 shadow-2xl">
+                        <div class="flex items-center justify-between">
+                          <h3 class="text-sm font-black text-white">📍 Choose Saved Address</h3>
+                          <button id="apf-addr-x" type="button" class="rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1 text-[10px] font-bold text-slate-300">Close</button>
+                        </div>
+                        <button id="apf-addr-use-gps" type="button" class="w-full rounded-2xl border border-sky-500/40 bg-sky-500/15 p-3 text-left text-xs font-bold text-sky-300">
+                          📡 Use Current Live GPS ${pickup ? `(${Number(pickup.lat).toFixed(4)}, ${Number(pickup.lng).toFixed(4)})` : ""}
+                        </button>
+                        ${
+                          custFoodApkState.savedAddresses.length === 0
+                            ? `<p class="rounded-2xl border border-slate-800 bg-slate-950 p-4 text-center text-xs text-slate-400">No saved addresses yet. Save one from Profile or Book tab!</p>`
+                            : custFoodApkState.savedAddresses
+                                .map((a) => {
+                                  const active = custFoodApkState.selectedAddrId === a.id;
+                                  return `<button type="button" data-apf-pickaddr="${esc(a.id)}" class="w-full rounded-2xl border ${active ? "border-emerald-400 bg-emerald-500/15" : "border-slate-800 bg-slate-950"} p-3 text-left text-xs space-y-1">
+                                    <div class="flex items-center justify-between gap-2">
+                                      <div class="flex items-center gap-1.5">
+                                        <span class="rounded-full bg-emerald-500/20 px-2 py-0.5 text-[9px] font-black uppercase text-emerald-300">${esc(a.location_type || a.label || "Home")}</span>
+                                        <span class="rounded-full bg-amber-500/20 px-2 py-0.5 text-[9px] font-black text-amber-300">${esc(a.title_tag || "Self")}</span>
+                                      </div>
+                                      <span class="font-mono text-[9px] text-slate-500">🔒 ${Number(a.lat).toFixed(4)}, ${Number(a.lng).toFixed(4)}</span>
+                                    </div>
+                                    <p class="font-bold text-white">${esc(a.recipient_name || "")}${a.phone ? ` · ${esc(a.phone)}` : ""}</p>
+                                    <p class="text-[11px] text-slate-300">${esc(a.full_address || "")}</p>
+                                    ${[a.road_colony, a.city, a.state].filter(Boolean).length > 0 ? `<p class="text-[10px] text-slate-400">${[a.road_colony, a.city, a.state].filter(Boolean).map(esc).join(", ")}</p>` : ""}
+                                  </button>`;
+                                })
+                                .join("")
+                        }
+                      </div>
+                    </div>`
+                  : ""
+              }
               <input id="apf-note" value="${esc(custFoodApkState.cookingNote)}" placeholder="Cooking / Delivery Note (e.g. Less spicy, extra chutney)" class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-white"/>
               ${over30 ? `<p class="rounded-xl bg-red-950/40 px-3 py-2 text-red-300 font-bold">⚠️ Exceeds 30 km max range!</p>` : ""}
               <div class="grid grid-cols-2 gap-2 font-bold">
@@ -1021,11 +1071,39 @@ export function bindCustomerFoodApkEvents(
     custFoodApkState.cartMerchantId = "";
     render();
   });
-  document.getElementById("apf-saddr")?.addEventListener("change", (e) => {
-    custFoodApkState.selectedAddrId = (e.target as HTMLSelectElement).value;
-    const f = custFoodApkState.savedAddresses.find((a) => a.id === custFoodApkState.selectedAddrId);
-    if (f) custFoodApkState.dropAddr = f.full_address;
+  document.getElementById("apf-open-addr-picker")?.addEventListener("click", () => {
+    custFoodApkState.addrPickerOpen = true;
     render();
+  });
+  document.getElementById("apf-addr-bar")?.addEventListener("click", () => {
+    custFoodApkState.addrPickerOpen = true;
+    render();
+  });
+  document.getElementById("apf-addr-x")?.addEventListener("click", () => {
+    custFoodApkState.addrPickerOpen = false;
+    render();
+  });
+  document.getElementById("apf-addr-use-gps")?.addEventListener("click", () => {
+    custFoodApkState.selectedAddrId = "";
+    custFoodApkState.dropAddr = pickup?.address || "";
+    custFoodApkState.addrPickerOpen = false;
+    toast("Using current live GPS.");
+    render();
+  });
+  document.querySelectorAll<HTMLElement>("[data-apf-pickaddr]").forEach((b) => {
+    b.onclick = () => {
+      const id = b.dataset.apfPickaddr || "";
+      const f = custFoodApkState.savedAddresses.find((a) => a.id === id);
+      if (f && Number.isFinite(Number(f.lat)) && Number.isFinite(Number(f.lng))) {
+        custFoodApkState.selectedAddrId = f.id;
+        custFoodApkState.dropAddr = String(f.full_address || "");
+        custFoodApkState.addrPickerOpen = false;
+        toast(`Selected ${f.location_type || f.label || "Address"} (${f.title_tag || "Self"})`);
+      } else {
+        toast("Saved address GPS invalid — pick another.");
+      }
+      render();
+    };
   });
   document.getElementById("apf-drop")?.addEventListener("input", (e) => {
     custFoodApkState.dropAddr = (e.target as HTMLInputElement).value;
@@ -1080,8 +1158,10 @@ export function bindCustomerFoodApkEvents(
         const up = await sb.storage.from("payment-proofs").upload(proofPath, custFoodApkState.proofFile, { upsert: true });
         if (up.error) { toast(up.error.message); return; }
       }
-      const dLat = selA ? Number(selA.lat) : pickup ? pickup.lat : mr.shop_lat;
-      const dLng = selA ? Number(selA.lng) : pickup ? pickup.lng : mr.shop_lng;
+      const dLatRaw = selA ? Number(selA.lat) : pickup ? Number(pickup.lat) : Number(mr.shop_lat);
+      const dLngRaw = selA ? Number(selA.lng) : pickup ? Number(pickup.lng) : Number(mr.shop_lng);
+      const dLat = Number.isFinite(dLatRaw) ? dLatRaw : Number(mr.shop_lat);
+      const dLng = Number.isFinite(dLngRaw) ? dLngRaw : Number(mr.shop_lng);
       const dKm = Math.max(0.5, hKm(dLat, dLng, mr.shop_lat, mr.shop_lng));
       const dropRate = Number(custFoodApkState.foodSettings?.drop_per_km || 10);
       const dFee = Math.max(15, Math.round(dKm * dropRate));
