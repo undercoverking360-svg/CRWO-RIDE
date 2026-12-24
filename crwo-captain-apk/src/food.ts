@@ -103,6 +103,14 @@ export const riderFoodState = {
   kiranaDepositMerchantId: "",
   kiranaDepositAmount: "",
   kiranaDepositBusy: false,
+  rtLive: false,
+  rtPanelOpen: { food: false, grocery: false } as Record<"food" | "grocery", boolean>,
+  rtSyncing: { food: false, grocery: false } as Record<"food" | "grocery", boolean>,
+  rtLastUpdatedAt: null as number | null,
+  rtPrevBalance: { food: null, grocery: null } as Record<"food" | "grocery", number | null>,
+  rtDisplayBalance: { food: null, grocery: null } as Record<"food" | "grocery", number | null>,
+  rtSettledFlash: { food: null, grocery: null } as Record<"food" | "grocery", { diff: number; until: number } | null>,
+  rtAnimTimers: { food: null, grocery: null } as Record<"food" | "grocery", number | null>,
   issueModalOpen: false,
   issueType: "customer_no_call" as "customer_no_call" | "customer_no_chat" | "accident" | "vehicle_transfer",
   issueBusy: false,
@@ -172,7 +180,7 @@ export async function refreshRiderFood(sb: SupabaseClient, profile: any) {
       .select("*")
       .eq("rider_id", profile.id)
       .order("created_at", { ascending: false })
-      .limit(40),
+      .limit(500),
     sb
       .from("commerce_orders")
       .select("*")
@@ -209,7 +217,24 @@ export async function refreshRiderFood(sb: SupabaseClient, profile: any) {
   } else {
     riderFoodState.transferNewRider = null;
   }
+  const _prevFoodBal = riderFoodState.rtPrevBalance.food;
+  const _prevKiranaBal = riderFoodState.rtPrevBalance.grocery;
   riderFoodState.ledgerRows = legRes.data || [];
+  riderFoodState.rtLastUpdatedAt = Date.now();
+  const _nextFoodBal = computeFloatingBucket("food").balance;
+  const _nextKiranaBal = computeFloatingBucket("grocery").balance;
+  if (_prevFoodBal !== null && _nextFoodBal < _prevFoodBal) {
+    animateFloatingCountdown("food", _prevFoodBal, _nextFoodBal);
+  } else if (riderFoodState.rtAnimTimers.food === null) {
+    riderFoodState.rtDisplayBalance.food = _nextFoodBal;
+  }
+  if (_prevKiranaBal !== null && _nextKiranaBal < _prevKiranaBal) {
+    animateFloatingCountdown("grocery", _prevKiranaBal, _nextKiranaBal);
+  } else if (riderFoodState.rtAnimTimers.grocery === null) {
+    riderFoodState.rtDisplayBalance.grocery = _nextKiranaBal;
+  }
+  riderFoodState.rtPrevBalance.food = _nextFoodBal;
+  riderFoodState.rtPrevBalance.grocery = _nextKiranaBal;
   riderFoodState.history = (histRes.data || [])
     .filter((o: any) => o.transferred_from_rider_id !== profile.id)
     .sort(
@@ -273,6 +298,142 @@ export async function refreshRiderFood(sb: SupabaseClient, profile: any) {
   );
 }
 
+let _floatingRtCh: any = null;
+let _floatingRtUserId: string | null = null;
+let _floatingRtBusy = false;
+let _floatingRtQueued = false;
+
+function animateFloatingCountdown(kind: "food" | "grocery", fromVal: number, toVal: number) {
+  const diff = Math.max(0, fromVal - toVal);
+  if (diff <= 0) {
+    riderFoodState.rtDisplayBalance[kind] = toVal;
+    return;
+  }
+  const prevTimer = riderFoodState.rtAnimTimers[kind];
+  if (prevTimer !== null) {
+    window.clearInterval(prevTimer);
+    riderFoodState.rtAnimTimers[kind] = null;
+  }
+  riderFoodState.rtSettledFlash[kind] = { diff, until: Date.now() + 6500 };
+  const pfx = kind === "grocery" ? "kf" : "rf";
+  const steps = 20;
+  let step = 0;
+  riderFoodState.rtDisplayBalance[kind] = fromVal;
+  const timer = window.setInterval(() => {
+    step += 1;
+    const t = Math.min(1, step / steps);
+    // Ease-out cubic countdown so numbers visibly roll down smoothly to ₹0
+    const eased = 1 - (1 - t) ** 3;
+    const cur = Math.max(toVal, fromVal - diff * eased);
+    riderFoodState.rtDisplayBalance[kind] = cur;
+    const txt = `₹${cur.toFixed(0)}`;
+    const btnBalEl = document.getElementById(`${pfx}-rt-btn-bal`);
+    if (btnBalEl) btnBalEl.textContent = cur <= 0.5 ? "₹0 Pending" : `${txt} Pending`;
+    const panelBalEl = document.getElementById(`${pfx}-rt-panel-bal`);
+    if (panelBalEl) panelBalEl.textContent = cur <= 0.5 ? "₹0" : txt;
+    const hdrBalEl = document.getElementById(`${pfx}-hdr-bal`);
+    if (hdrBalEl) hdrBalEl.textContent = cur <= 0.5 ? "₹0" : txt;
+    if (t >= 1) {
+      window.clearInterval(timer);
+      riderFoodState.rtAnimTimers[kind] = null;
+      riderFoodState.rtDisplayBalance[kind] = toVal;
+    }
+  }, 45);
+  riderFoodState.rtAnimTimers[kind] = timer;
+}
+
+export function stopFloatingCashRealtime(sb: SupabaseClient) {
+  if (_floatingRtCh) {
+    try {
+      sb.removeChannel(_floatingRtCh);
+    } catch {}
+    _floatingRtCh = null;
+  }
+  _floatingRtUserId = null;
+  riderFoodState.rtLive = false;
+  (["food", "grocery"] as const).forEach((k) => {
+    const t = riderFoodState.rtAnimTimers[k];
+    if (t !== null) {
+      window.clearInterval(t);
+      riderFoodState.rtAnimTimers[k] = null;
+    }
+  });
+}
+
+export function syncFloatingCashRealtime(
+  sb: SupabaseClient,
+  profile: any,
+  toast: (m: string) => void,
+  render: () => void
+) {
+  if (!profile?.id) return;
+  if (_floatingRtCh && _floatingRtUserId === profile.id) return;
+  stopFloatingCashRealtime(sb);
+  _floatingRtUserId = profile.id;
+
+  const triggerRefresh = async (sourceLabel?: string) => {
+    if (_floatingRtBusy) {
+      _floatingRtQueued = true;
+      return;
+    }
+    _floatingRtBusy = true;
+    try {
+      const beforeF = riderFoodState.rtPrevBalance.food;
+      const beforeK = riderFoodState.rtPrevBalance.grocery;
+      await refreshRiderFood(sb, profile);
+      const afterF = riderFoodState.rtPrevBalance.food ?? 0;
+      const afterK = riderFoodState.rtPrevBalance.grocery ?? 0;
+      if (beforeF !== null && afterF < beforeF) {
+        const d = beforeF - afterF;
+        toast(`✓ Food Floating Cash settled -₹${d.toFixed(0)} (${afterF <= 0 ? "₹0 Pending" : `₹${afterF.toFixed(0)} left`})`);
+      } else if (beforeK !== null && afterK < beforeK) {
+        const d = beforeK - afterK;
+        toast(`✓ Kirana Floating Cash settled -₹${d.toFixed(0)} (${afterK <= 0 ? "₹0 Pending" : `₹${afterK.toFixed(0)} left`})`);
+      } else if (sourceLabel) {
+        toast(sourceLabel);
+      }
+      render();
+    } finally {
+      _floatingRtBusy = false;
+      if (_floatingRtQueued) {
+        _floatingRtQueued = false;
+        void triggerRefresh();
+      }
+    }
+  };
+
+  _floatingRtCh = sb
+    .channel(`rider-floating-rt-${profile.id}`)
+    .on(
+      "postgres_changes",
+      {
+        event: "*",
+        schema: "public",
+        table: "food_floating_cash_ledger",
+        filter: `rider_id=eq.${profile.id}`,
+      },
+      () => {
+        void triggerRefresh();
+      }
+    )
+    .on(
+      "postgres_changes",
+      {
+        event: "UPDATE",
+        schema: "public",
+        table: "commerce_orders",
+        filter: `rider_id=eq.${profile.id}`,
+      },
+      () => {
+        void triggerRefresh();
+      }
+    )
+    .subscribe((status: string) => {
+      riderFoodState.rtLive = status === "SUBSCRIBED";
+      render();
+    });
+}
+
 function computeFloatingBucket(kind: "food" | "grocery") {
   const isG = kind === "grocery";
   const rows = riderFoodState.ledgerRows.filter((r) =>
@@ -283,11 +444,31 @@ function computeFloatingBucket(kind: "food" | "grocery") {
   );
   const byMap: Record<string, { merchant_id: string; shop_name: string; due_amount: number }> = {};
   let balance = 0;
+  let totalCollected = 0;
+  let totalSettled = 0;
+  const byMedium = { razorpay: 0, direct: 0, company: 0, auto: 0 };
   for (const r of rows) {
     if (r.entry_type === "company_merchant_payout") continue;
     const amt = Number(r.amount || 0);
-    const delta = r.entry_type === "cod_collected" ? amt : -amt;
+    const isAdd = r.entry_type === "cod_collected";
+    const delta = isAdd ? amt : -amt;
     balance += delta;
+    if (isAdd) {
+      totalCollected += amt;
+    } else {
+      totalSettled += amt;
+      const utrStr = String(r.utr_no || "").toLowerCase();
+      const noteStr = String(r.note || "").toLowerCase();
+      if (utrStr.startsWith("pay_") || noteStr.includes("razorpay") || r.entry_type === "razorpay_deposit") {
+        byMedium.razorpay += amt;
+      } else if (r.entry_type === "merchant_direct_settle") {
+        byMedium.direct += amt;
+      } else if (r.entry_type === "delivery_auto_settle" || r.entry_type === "overdue_delivery_deduct") {
+        byMedium.auto += amt;
+      } else {
+        byMedium.company += amt;
+      }
+    }
     const mid = r.merchant_id || "";
     if (!mid) continue;
     if (!byMap[mid]) {
@@ -307,11 +488,17 @@ function computeFloatingBucket(kind: "food" | "grocery") {
       ? riderFoodState.grocerySettings.floating_cash_limit || 500
       : riderFoodState.floatingSummary.limit || riderFoodState.settings.floating_cash_limit || 500
   );
+  const safeBalance = Math.max(0, balance);
+  const clearedPct = totalCollected > 0 ? Math.min(100, Math.round(((totalCollected - safeBalance) / totalCollected) * 100)) : 100;
   return {
     rows,
     hist,
     by_merchant,
-    balance: Math.max(0, balance),
+    balance: safeBalance,
+    totalCollected,
+    totalSettled,
+    clearedPct,
+    byMedium,
     limit,
   };
 }
@@ -350,7 +537,7 @@ function renderSingleFloatingWalletCard(kind: "food" | "grocery"): string {
       <div class="flex items-center justify-between">
         <div>
           <p class="text-[10px] font-black uppercase tracking-wider ${accentText}">${icon} ${label} Floating Cash Wallet</p>
-          <p class="text-xl font-black text-white">₹${bucket.balance.toFixed(0)} <span class="text-xs font-semibold text-slate-400">/ ₹${bucket.limit.toFixed(0)} limit</span></p>
+          <p class="text-xl font-black text-white"><span id="${pfx}-hdr-bal">₹${(riderFoodState.rtDisplayBalance[kind] ?? bucket.balance).toFixed(0)}</span> <span class="text-xs font-semibold text-slate-400">/ ₹${bucket.limit.toFixed(0)} limit</span></p>
         </div>
         ${
           idBlk
@@ -372,6 +559,106 @@ function renderSingleFloatingWalletCard(kind: "food" | "grocery"): string {
       <div class="h-2 w-full overflow-hidden rounded-full bg-slate-950">
         <div class="h-full rounded-full ${overdueFlag || pct >= 100 ? "bg-red-500" : barCol}" style="width:${pct}%"></div>
       </div>
+
+      <!-- Realtime Floating Cash Settlement Button & Live Tracker (${label}) -->
+      ${(() => {
+        const displayBal = Math.max(0, riderFoodState.rtDisplayBalance[kind] ?? bucket.balance);
+        const isPending = displayBal > 0;
+        const flash = riderFoodState.rtSettledFlash[kind];
+        const showFlash = Boolean(flash && flash.until > Date.now());
+        const isOpen = Boolean(riderFoodState.rtPanelOpen[kind]);
+        const isSyncing = Boolean(riderFoodState.rtSyncing[kind]);
+        const btnCls = isPending
+          ? isG
+            ? "border-red-400/70 bg-gradient-to-r from-red-600/25 via-rose-500/20 to-slate-950 hover:from-red-600/35"
+            : "border-amber-400/70 bg-gradient-to-r from-amber-500/25 via-orange-500/20 to-slate-950 hover:from-amber-500/35"
+          : "border-emerald-500/55 bg-gradient-to-r from-emerald-600/20 via-emerald-500/10 to-slate-950";
+        const pillCls = isPending
+          ? isG
+            ? "bg-red-500 text-white"
+            : "bg-amber-400 text-slate-950"
+          : "bg-emerald-500 text-slate-950";
+        const lastTime = riderFoodState.rtLastUpdatedAt
+          ? new Date(riderFoodState.rtLastUpdatedAt).toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit", second: "2-digit" })
+          : "—";
+        return `
+          <div class="space-y-2">
+            <button id="${pfx}-rt-settle-btn" type="button" class="w-full flex items-center justify-between gap-2 rounded-2xl border px-3.5 py-2.5 text-left transition-all active:scale-[0.99] ${btnCls}">
+              <div class="min-w-0 flex items-center gap-2">
+                <span class="relative flex h-2.5 w-2.5 shrink-0">
+                  <span class="absolute inline-flex h-full w-full animate-ping rounded-full ${riderFoodState.rtLive ? (isPending ? (isG ? "bg-red-400" : "bg-amber-400") : "bg-emerald-400") : "bg-slate-400"} opacity-75"></span>
+                  <span class="relative inline-flex h-2.5 w-2.5 rounded-full ${riderFoodState.rtLive ? (isPending ? (isG ? "bg-red-500" : "bg-amber-400") : "bg-emerald-400") : "bg-slate-500"}"></span>
+                </span>
+                <div class="min-w-0">
+                  <p class="truncate text-[11px] font-black text-white">${isPending ? "⚡" : "✅"} ${label} Realtime Settlement</p>
+                  <p class="text-[9px] font-semibold text-slate-300">${riderFoodState.rtLive ? "LIVE · Auto-drains to ₹0" : "Syncing realtime..."} · ${isOpen ? "Hide details ▲" : "Tap to view ▼"}</p>
+                </div>
+              </div>
+              <span id="${pfx}-rt-btn-bal" class="shrink-0 whitespace-nowrap rounded-xl px-2.5 py-1 font-mono text-[11px] font-black ${pillCls}">${isPending ? `₹${displayBal.toFixed(0)} Pending` : "₹0 Pending"}</span>
+            </button>
+
+            ${showFlash ? `<div class="flex items-center justify-center gap-1.5 rounded-xl border border-emerald-500/50 bg-emerald-950/60 px-3 py-1.5 text-[10px] font-black text-emerald-300 animate-pulse">✓ Live Settlement Applied: -₹${flash!.diff.toFixed(0)} · ${bucket.balance <= 0 ? "Cleared to ₹0!" : `₹${bucket.balance.toFixed(0)} remaining`}</div>` : ""}
+
+            ${
+              isOpen
+                ? `<div class="rounded-2xl border ${isG ? "border-red-500/35" : "border-amber-500/35"} bg-slate-950/95 p-3 space-y-2.5 text-[11px]">
+                    <div class="flex items-center justify-between gap-2">
+                      <div>
+                        <p class="text-[9px] font-bold uppercase tracking-wider text-slate-400">Live Pending COD (${label})</p>
+                        <p id="${pfx}-rt-panel-bal" class="font-mono text-2xl font-black ${isPending ? accentText : "text-emerald-400"}">₹${displayBal.toFixed(0)}</p>
+                      </div>
+                      <div class="text-right">
+                        <span class="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 px-2 py-0.5 text-[9px] font-black text-emerald-300">${bucket.clearedPct}% Cleared</span>
+                        <p class="mt-0.5 text-[9px] text-slate-400">Updated ${esc(lastTime)}</p>
+                      </div>
+                    </div>
+
+                    <div class="h-2 w-full overflow-hidden rounded-full bg-slate-800">
+                      <div class="h-full rounded-full transition-all duration-500 ${bucket.clearedPct >= 100 ? "bg-emerald-500" : isG ? "bg-red-500" : "bg-amber-400"}" style="width:${bucket.clearedPct}%"></div>
+                    </div>
+
+                    <div class="grid grid-cols-2 gap-1.5 text-[10px]">
+                      <div class="rounded-xl bg-slate-900 px-2.5 py-1.5">
+                        <p class="text-slate-400">Total COD Collected</p>
+                        <p class="font-mono font-black text-white">₹${bucket.totalCollected.toFixed(0)}</p>
+                      </div>
+                      <div class="rounded-xl bg-slate-900 px-2.5 py-1.5">
+                        <p class="text-slate-400">Total Settled</p>
+                        <p class="font-mono font-black text-emerald-400">-₹${bucket.totalSettled.toFixed(0)}</p>
+                      </div>
+                      <div class="rounded-xl bg-slate-900 px-2.5 py-1.5">
+                        <p class="text-slate-400">Razorpay Online</p>
+                        <p class="font-mono font-bold text-sky-300">₹${bucket.byMedium.razorpay.toFixed(0)}</p>
+                      </div>
+                      <div class="rounded-xl bg-slate-900 px-2.5 py-1.5">
+                        <p class="text-slate-400">Direct / Hand Cash</p>
+                        <p class="font-mono font-bold text-amber-300">₹${bucket.byMedium.direct.toFixed(0)}</p>
+                      </div>
+                      <div class="rounded-xl bg-slate-900 px-2.5 py-1.5">
+                        <p class="text-slate-400">Company / Admin</p>
+                        <p class="font-mono font-bold text-purple-300">₹${bucket.byMedium.company.toFixed(0)}</p>
+                      </div>
+                      <div class="rounded-xl bg-slate-900 px-2.5 py-1.5">
+                        <p class="text-slate-400">Auto-Settle / Deduct</p>
+                        <p class="font-mono font-bold text-emerald-300">₹${bucket.byMedium.auto.toFixed(0)}</p>
+                      </div>
+                    </div>
+
+                    <p class="text-[9px] leading-relaxed text-slate-400">Auto-updates in realtime whenever pending COD is settled via Company, Admin, Store, or Razorpay — automatically counting down to ₹0.</p>
+
+                    <div class="flex items-center gap-2">
+                      <button id="${pfx}-rt-sync" type="button" ${isSyncing ? "disabled" : ""} class="rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-[10px] font-black text-slate-200 disabled:opacity-50">${isSyncing ? "Syncing..." : "↻ Sync Now"}</button>
+                      ${
+                        bucket.balance > 0
+                          ? `<button id="${pfx}-rt-payfull" type="button" ${busy ? "disabled" : ""} class="flex-1 rounded-xl bg-emerald-500 px-3 py-2 text-[10px] font-black text-slate-950 disabled:opacity-50">${busy ? "Opening..." : `⚡ Settle Full Pending (₹${Math.ceil(bucket.balance)}) `}</button>`
+                          : `<div class="flex-1 rounded-xl bg-emerald-500/15 px-3 py-2 text-center text-[10px] font-black text-emerald-300">✓ All ${label} COD Cleared (₹0)</div>`
+                      }
+                    </div>
+                  </div>`
+                : ""
+            }
+          </div>`;
+      })()}
 
       ${
         dueMerchants.length > 0
@@ -905,6 +1192,56 @@ export function bindRiderFoodEvents(
   });
   document.getElementById("rf-dep-ref")?.addEventListener("click", () => {
     void refreshRiderFood(sb, profile).then(render);
+  });
+  (["food", "grocery"] as const).forEach((kind) => {
+    const pfx = kind === "grocery" ? "kf" : "rf";
+    document.getElementById(`${pfx}-rt-settle-btn`)?.addEventListener("click", () => {
+      riderFoodState.rtPanelOpen[kind] = !riderFoodState.rtPanelOpen[kind];
+      if (riderFoodState.rtPanelOpen[kind]) {
+        const b = computeFloatingBucket(kind);
+        if (b.balance > 0) {
+          if (kind === "grocery") {
+            riderFoodState.kiranaDepositAmount = String(Math.ceil(b.balance));
+            if (b.by_merchant[0]) riderFoodState.kiranaDepositMerchantId = b.by_merchant[0].merchant_id;
+          } else {
+            riderFoodState.depositAmount = String(Math.ceil(b.balance));
+            if (b.by_merchant[0]) riderFoodState.depositMerchantId = b.by_merchant[0].merchant_id;
+          }
+        }
+        render();
+        void refreshRiderFood(sb, profile).then(render);
+      } else {
+        render();
+      }
+    });
+    document.getElementById(`${pfx}-rt-sync`)?.addEventListener("click", async () => {
+      riderFoodState.rtSyncing[kind] = true;
+      render();
+      try {
+        await refreshRiderFood(sb, profile);
+        const cur = computeFloatingBucket(kind).balance;
+        toast(`${kind === "grocery" ? "Kirana" : "Food"} synced live — Pending: ₹${cur.toFixed(0)}`);
+      } finally {
+        riderFoodState.rtSyncing[kind] = false;
+        render();
+      }
+    });
+    document.getElementById(`${pfx}-rt-payfull`)?.addEventListener("click", () => {
+      const b = computeFloatingBucket(kind);
+      if (b.balance < 1) {
+        toast("All pending COD is already settled (₹0).");
+        return;
+      }
+      if (kind === "grocery") {
+        riderFoodState.kiranaDepositAmount = String(Math.ceil(b.balance));
+        if (b.by_merchant[0]) riderFoodState.kiranaDepositMerchantId = b.by_merchant[0].merchant_id;
+      } else {
+        riderFoodState.depositAmount = String(Math.ceil(b.balance));
+        if (b.by_merchant[0]) riderFoodState.depositMerchantId = b.by_merchant[0].merchant_id;
+      }
+      const payBtn = document.getElementById(`${pfx}-dep-pay`) as HTMLButtonElement | null;
+      payBtn?.click();
+    });
   });
   document.getElementById("kf-dep-merc")?.addEventListener("change", (e) => {
     riderFoodState.kiranaDepositMerchantId = (e.target as HTMLSelectElement).value;

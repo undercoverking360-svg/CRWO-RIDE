@@ -33,6 +33,8 @@ import {
   renderRiderFoodFloatingWalletHtml,
   renderRiderFoodSectionHtml,
   riderFoodState,
+  stopFloatingCashRealtime,
+  syncFloatingCashRealtime,
 } from "./food";
 
 import {
@@ -2098,6 +2100,9 @@ async function onLoggedIn() {
       },
       render
     );
+    if (state.profile) {
+      syncFloatingCashRealtime(sb, state.profile, toast, render);
+    }
   }
 
   if (state.pollTimer) clearInterval(state.pollTimer);
@@ -2147,6 +2152,7 @@ function bindEvents() {
 
   document.getElementById("btn-logout")?.addEventListener("click", async () => {
     stopIncomingBellRingtone();
+    stopFloatingCashRealtime(sb);
     await clearFcmToken(sb, state.profile?.id);
     await sb.auth.signOut();
     state.user = null;
