@@ -19,6 +19,7 @@ import {
   renderBillingTabHtml,
   startBillingRealtimeSync,
 } from "./billingTabs";
+import { generateKotPdfBlob } from "./kotPdf";
 
 const APP_VERSION = "1.0.11";
 const VERSION_MANIFEST_URL = "https://undercoverking360-svg.github.io/CRWO-RIDE/version.json";
@@ -79,6 +80,8 @@ const state = {
   deleteDishId: "",
   editDishId: "",
   kotOrderId: "",
+  kotPdfUrl: "",
+  kotPdfBusy: false,
   pendingCodConfirmId: "",
 };
 
@@ -1604,9 +1607,13 @@ function render() {
           ${o.cooking_note ? `<p class="rounded bg-amber-100 px-2 py-1 text-[10px] font-bold">NOTE: ${esc(o.cooking_note)}</p>` : ""}
           <p class="text-[10px] text-slate-700">Customer: ${esc(cust?.full_name || "Guest")} ${cust?.phone ? "• " + esc(cust.phone) : ""}</p>
           <p class="text-[10px] text-slate-700">Pickup OTP: <b>${esc(o.pickup_otp || "-")}</b></p>
-          <div class="flex gap-2 pt-1 font-sans">
-            <button id="kot-x" type="button" class="flex-1 rounded-xl border border-slate-300 py-2 text-xs font-bold text-slate-700">Close</button>
-            <button id="kot-print" type="button" class="flex-1 rounded-xl bg-slate-900 py-2 text-xs font-black text-white">🖨️ Print</button>
+          <div class="flex flex-col gap-2 pt-1 font-sans">
+            ${
+              state.kotPdfUrl
+                ? `<a href="${esc(state.kotPdfUrl)}" target="_blank" rel="noopener noreferrer" class="w-full rounded-xl bg-emerald-600 py-2.5 text-center text-xs font-black text-white">📄 Open / Download PDF Bill ↗</a>`
+                : `<button id="kot-print" type="button" ${state.kotPdfBusy ? "disabled" : ""} class="w-full rounded-xl bg-slate-900 py-2.5 text-xs font-black text-white disabled:opacity-60">${state.kotPdfBusy ? "Generating PDF..." : "📄 Generate & Open PDF Bill"}</button>`
+            }
+            <button id="kot-x" type="button" class="w-full rounded-xl border border-slate-300 py-2 text-xs font-bold text-slate-700">Close</button>
           </div>
         </div>
       </div>`;
@@ -2167,11 +2174,69 @@ function bindMainEvents() {
   document.querySelectorAll<HTMLElement>("[data-kot]").forEach((b) => {
     b.onclick = () => {
       state.kotOrderId = b.dataset.kot || "";
+      state.kotPdfUrl = "";
+      state.kotPdfBusy = false;
       render();
     };
   });
-  document.getElementById("kot-x")?.addEventListener("click", () => { state.kotOrderId = ""; render(); });
-  document.getElementById("kot-print")?.addEventListener("click", () => { try { window.print(); } catch {} });
+  document.getElementById("kot-x")?.addEventListener("click", () => {
+    state.kotOrderId = "";
+    state.kotPdfUrl = "";
+    state.kotPdfBusy = false;
+    render();
+  });
+  document.getElementById("kot-print")?.addEventListener("click", async () => {
+    const o = state.orders.find((x) => x.id === state.kotOrderId);
+    if (!o || state.kotPdfBusy) return;
+    state.kotPdfBusy = true;
+    render();
+    try {
+      const cust = o.customer_id ? state.partyMap[o.customer_id] : null;
+      const oCode = foodOrderCode(o);
+      const { pdfBlob, filename } = await generateKotPdfBlob({
+        shopName: state.merchant?.shop_name || "CRWO FOOD",
+        shopPhone: state.merchant?.phone || null,
+        shopAddress: state.merchant?.area_locality || state.merchant?.city_village || null,
+        gstin: state.merchant?.gstin || null,
+        orderCode: oCode,
+        dateTime: formatDateTime(o.created_at),
+        items: (o.items_json || []).map((i: any) => ({ name: String(i.name || "Item"), qty: Number(i.qty || 1), price: Number(i.price || 0) })),
+        subtotal: Number(o.items_total || 0),
+        gstAmount: Number(o.gst_amount ?? 0),
+        totalAmount: Number(o.total_amount || 0),
+        paymentMode: String(o.payment_mode || "cod"),
+        cookingNote: o.cooking_note || null,
+        customerName: cust?.full_name || "Guest",
+        customerPhone: cust?.phone || null,
+        dropAddress: o.drop_address || null,
+        pickupOtp: o.pickup_otp || null,
+      });
+      const filePath = `bills/${state.merchant?.id || "shop"}/${filename}`;
+      const up = await sb.storage.from("food-images").upload(filePath, pdfBlob, {
+        upsert: true,
+        contentType: "application/pdf",
+      });
+      if (up.error) {
+        const blobUrl = URL.createObjectURL(pdfBlob);
+        state.kotPdfUrl = blobUrl;
+        toast("PDF ready — tap Open / Download PDF Bill.");
+        window.open(blobUrl, "_blank");
+      } else {
+        const pub = sb.storage.from("food-images").getPublicUrl(filePath);
+        const url = `${pub.data.publicUrl}?t=${Date.now()}`;
+        state.kotPdfUrl = url;
+        toast("PDF Bill ready! Opening...");
+        try {
+          window.open(url, "_blank", "noopener,noreferrer");
+        } catch {}
+      }
+    } catch (err: any) {
+      toast(err?.message || "Could not generate PDF bill.");
+    } finally {
+      state.kotPdfBusy = false;
+      render();
+    }
+  });
 
   // Menu CRUD
   document.getElementById("dish-file")?.addEventListener("change", (e) => {
