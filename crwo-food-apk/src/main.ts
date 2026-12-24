@@ -2084,8 +2084,6 @@ function bindMainEvents() {
       render();
     }
   });
-    };
-  });
 
   // Verify online payment (from Paid Grid or Zoom Modal)
   const runVerifyPayment = async (oid: string, startPrep: boolean) => {
