@@ -418,8 +418,13 @@ export function bindRiderParcelEvents(
       return;
     }
     const url = `https://www.google.com/maps?q=${lat.toFixed(6)},${lng.toFixed(6)}`;
-    const r = await sb.from("parcel_messages").insert({ parcel_id: riderParcelState.active.id, sender_id: profile.id, message: `📍 Rider Live Location: ${url}` }).select("*").single();
-    if (r.data) { riderParcelState.msgs.push(r.data); toast("Location link sent! 📍"); render(); }
+    const text = `📍 Rider Live Location: ${url}`;
+    const tmp = { id: `tmp-${Date.now()}`, parcel_id: riderParcelState.active.id, sender_id: profile.id, message: text, created_at: new Date().toISOString() };
+    riderParcelState.msgs.push(tmp);
+    render();
+    const r = await sb.from("parcel_messages").insert({ parcel_id: riderParcelState.active.id, sender_id: profile.id, message: text }).select("*").single();
+    if (r.data) riderParcelState.msgs = riderParcelState.msgs.map((m) => (m.id === tmp.id ? r.data : m));
+    toast("लोकेशन लिंक भेज दिया गया! 📍");
   });
 
   document.getElementById("rp-chat-form")?.addEventListener("submit", async (e) => {
@@ -428,8 +433,11 @@ export function bindRiderParcelEvents(
     const txt = inp?.value.trim() || "";
     if (!txt || !riderParcelState.active || !profile) return;
     if (inp) inp.value = "";
+    const tmp = { id: `tmp-${Date.now()}`, parcel_id: riderParcelState.active.id, sender_id: profile.id, message: txt, created_at: new Date().toISOString() };
+    riderParcelState.msgs.push(tmp);
+    render();
     const r = await sb.from("parcel_messages").insert({ parcel_id: riderParcelState.active.id, sender_id: profile.id, message: txt }).select("*").single();
-    if (r.data) { riderParcelState.msgs.push(r.data); render(); }
+    if (r.data) riderParcelState.msgs = riderParcelState.msgs.map((m) => (m.id === tmp.id ? r.data : m));
   });
 
   if (riderParcelState.active) {

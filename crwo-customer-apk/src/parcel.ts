@@ -478,12 +478,19 @@ export function bindCustomerParcelEvents(
       }
     } catch {}
     if (!Number.isFinite(lat) || !Number.isFinite(lng) || (Math.abs(lat) < 0.001 && Math.abs(lng) < 0.001)) {
-      toast("Location nahi mili — GPS ON karke try karein.");
+      toast("लोकेशन नहीं मिली — कृपया जीपीएस चालू करके दोबारा प्रयास करें।");
       return;
     }
     const url = `https://www.google.com/maps?q=${lat.toFixed(6)},${lng.toFixed(6)}`;
-    const r = await sb.from("parcel_messages").insert({ parcel_id: parcelState.activeParcel.id, sender_id: profile.id, message: `📍 My Live Location: ${url}` }).select("*").single();
-    if (r.data) { parcelState.msgs.push(r.data); toast("Location link sent! 📍"); render(); }
+    const text = `📍 My Live Location: ${url}`;
+    const tmp = { id: `tmp-${Date.now()}`, parcel_id: parcelState.activeParcel.id, sender_id: profile.id, message: text, created_at: new Date().toISOString() };
+    parcelState.msgs.push(tmp);
+    render();
+    const r = await sb.from("parcel_messages").insert({ parcel_id: parcelState.activeParcel.id, sender_id: profile.id, message: text }).select("*").single();
+    if (r.data) {
+      parcelState.msgs = parcelState.msgs.map((m) => (m.id === tmp.id ? r.data : m));
+    }
+    toast("लोकेशन लिंक भेज दिया गया! 📍");
   });
 
   document.getElementById("apk-pchat-form")?.addEventListener("submit", async (e) => {
@@ -492,8 +499,13 @@ export function bindCustomerParcelEvents(
     const txt = inp?.value.trim() || "";
     if (!txt || !parcelState.activeParcel || !profile) return;
     if (inp) inp.value = "";
+    const tmp = { id: `tmp-${Date.now()}`, parcel_id: parcelState.activeParcel.id, sender_id: profile.id, message: txt, created_at: new Date().toISOString() };
+    parcelState.msgs.push(tmp);
+    render();
     const r = await sb.from("parcel_messages").insert({ parcel_id: parcelState.activeParcel.id, sender_id: profile.id, message: txt }).select("*").single();
-    if (r.data) { parcelState.msgs.push(r.data); render(); }
+    if (r.data) {
+      parcelState.msgs = parcelState.msgs.map((m) => (m.id === tmp.id ? r.data : m));
+    }
   });
 
   if (profile?.id && parcelState.activeParcel) {

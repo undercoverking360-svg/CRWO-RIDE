@@ -1805,6 +1805,21 @@ function openRateCustomerModal(rideId: string) {
   });
 }
 
+function appendCaptainChatBubble(msg: any) {
+  if (!msg || String(msg.message || "").startsWith("__CRWO_RATING__:")) return;
+  const box = document.getElementById("chat-box");
+  if (!box) return;
+  if (box.querySelector("p.text-slate-500")) box.innerHTML = "";
+  const me = msg.sender_id === state.profile?.id;
+  const div = document.createElement("div");
+  div.className = me ? "text-right" : "text-left";
+  div.innerHTML = `<span class="inline-block max-w-[85%] break-words rounded-xl px-3 py-1.5 text-left ${
+    me ? "bg-emerald-500 text-slate-950 font-semibold" : "bg-slate-800 text-slate-100"
+  }">${renderChatMessageHtml(msg.message)}</span>`;
+  box.appendChild(div);
+  box.scrollTop = box.scrollHeight;
+}
+
 function subscribeChat(rideId: string) {
   if (state.chatCh) sb.removeChannel(state.chatCh);
   state.chatCh = sb
@@ -1814,13 +1829,19 @@ function subscribeChat(rideId: string) {
       { event: "INSERT", schema: "public", table: "ride_messages", filter: `ride_id=eq.${rideId}` },
       (payload) => {
         const msg = payload.new as any;
-        if (!state.messages.some((m) => m.id === msg.id)) {
-          state.messages.push(msg);
-          if (msg.sender_id !== state.profile?.id) {
-            void notifyNative("Customer Message", msg.message);
-          }
-          render();
+        if (!msg?.id || state.messages.some((m) => m.id === msg.id)) return;
+        const dupIdx = state.messages.findIndex(
+          (m) => String(m.id).startsWith("tmp-") && m.sender_id === msg.sender_id && m.message === msg.message
+        );
+        if (dupIdx >= 0) {
+          state.messages[dupIdx] = msg;
+          return;
         }
+        state.messages.push(msg);
+        if (msg.sender_id !== state.profile?.id) {
+          void notifyNative("ग्राहक का संदेश", msg.message);
+        }
+        appendCaptainChatBubble(msg);
       }
     )
     .subscribe();
@@ -2758,8 +2779,8 @@ function bindEvents() {
           void notifyNative(
             "⚠️ Account Temporarily Offline",
             gate.blockedDue
-              ? `Maintenance Wallet ₹${gate.due.toFixed(2)} (> ₹99 limit). Pay karke Online aayein!`
-              : "Monthly Subscription (₹99) expired. Renew karke Online aayein!"
+              ? `मेंटेनेंस वॉलेट ₹${gate.due.toFixed(2)} (₹99 सीमा से अधिक)। भुगतान करके ऑनलाइन आएं।`
+              : "मासिक सदस्यता (₹99) समाप्त हो गई है। नवीनीकरण करके ऑनलाइन आएं।"
           );
           openBillingLimitPopup(gate);
         } else {
@@ -2778,16 +2799,23 @@ function bindEvents() {
     const lat = Number(state.gps?.lat ?? state.profile?.current_lat);
     const lng = Number(state.gps?.lng ?? state.profile?.current_lng);
     if (!Number.isFinite(lat) || !Number.isFinite(lng) || (Math.abs(lat) < 0.001 && Math.abs(lng) < 0.001)) {
-      toast("GPS location unavailable — turn ON Location.");
+      toast("जीपीएस लोकेशन उपलब्ध नहीं है — लोकेशन चालू करें।");
       return;
     }
     const url = `https://www.google.com/maps?q=${lat.toFixed(6)},${lng.toFixed(6)}`;
-    await sb.from("ride_messages").insert({
+    const text = `📍 Rider Live Location: ${url}`;
+    const tmp = { id: `tmp-${Date.now()}`, ride_id: state.activeRide.id, sender_id: state.profile.id, message: text, created_at: new Date().toISOString() };
+    state.messages.push(tmp);
+    appendCaptainChatBubble(tmp);
+    const ins = await sb.from("ride_messages").insert({
       ride_id: state.activeRide.id,
       sender_id: state.profile.id,
-      message: `📍 Rider Live Location: ${url}`,
-    });
-    toast("Location link sent! 📍");
+      message: text,
+    }).select("*").single();
+    if (ins.data) {
+      state.messages = state.messages.map((m) => (m.id === tmp.id ? ins.data : m));
+    }
+    toast("लोकेशन लिंक भेज दिया गया! 📍");
   });
 
   document.getElementById("chat-form")?.addEventListener("submit", async (e) => {
@@ -2796,11 +2824,18 @@ function bindEvents() {
     const text = inp?.value.trim() || "";
     if (!text || !state.activeRide || !state.profile) return;
     if (inp) inp.value = "";
-    await sb.from("ride_messages").insert({
+    const tmpId = `tmp-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+    const tmp = { id: tmpId, ride_id: state.activeRide.id, sender_id: state.profile.id, message: text, created_at: new Date().toISOString() };
+    state.messages.push(tmp);
+    appendCaptainChatBubble(tmp);
+    const ins = await sb.from("ride_messages").insert({
       ride_id: state.activeRide.id,
       sender_id: state.profile.id,
       message: text,
-    });
+    }).select("*").single();
+    if (ins.data) {
+      state.messages = state.messages.filter((m) => m.id !== ins.data.id || m.id === tmpId).map((m) => (m.id === tmpId ? ins.data : m));
+    }
   });
 
   document.getElementById("btn-hist-ref")?.addEventListener("click", async () => {

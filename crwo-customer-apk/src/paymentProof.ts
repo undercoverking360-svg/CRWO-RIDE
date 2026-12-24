@@ -225,7 +225,7 @@ export function renderCustomerProofPaySectionHtml(opts: {
         <a href="${esc(upiManualUri)}" class="rounded-xl border border-sky-500/40 bg-sky-500/15 py-2.5 text-center text-[11px] font-bold text-sky-300">Open UPI (Enter Amt)</a>
       </div>
       <div class="rounded-xl border border-amber-500/30 bg-amber-950/25 px-3 py-2 text-[10px] leading-relaxed text-amber-200">
-        <b>Payment Proof Upload:</b> UPI App se payment karne ke baad back aake neeche payment screenshot upload karein — Owner ke screen par screenshot dikhte hi confirm ho jayega.
+        <b>भुगतान प्रमाण अपलोड:</b> UPI ऐप से भुगतान करने के बाद वापस आकर नीचे भुगतान का स्क्रीनशॉट अपलोड करें — ओनर के स्क्रीन पर दिखते ही पुष्टि हो जाएगी।
       </div>
       <label class="flex cursor-pointer items-center justify-between gap-2 rounded-xl border border-dashed border-emerald-500/45 bg-slate-900 px-3 py-2.5 text-xs">
         <span class="truncate ${ui.file ? "font-bold text-emerald-300" : "text-slate-300"}">${ui.file ? `✓ ${esc(ui.file.name)}` : ui.scanning ? "Scanning screenshot..." : "📸 Select Payment Screenshot *"}</span>
@@ -382,7 +382,7 @@ export function bindCustomerProofEvents(
       }
       ensureCustomerProofSignedUrl(sb, storagePath, render);
       if (upd.data) onUpdated(upd.data);
-      toast("Payment screenshot uploaded! Owner ko dikh gaya hai ✓");
+      toast("भुगतान स्क्रीनशॉट अपलोड हो गया! ओनर को दिख रहा है ✓");
       render();
     } finally {
       ui.uploading = false;

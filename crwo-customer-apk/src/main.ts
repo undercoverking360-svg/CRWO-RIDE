@@ -360,6 +360,19 @@ function renderChatMessageHtml(raw: unknown): string {
   return `${safeText}<a href="${esc(url)}" target="_blank" rel="noopener" class="mt-1 inline-flex items-center gap-1 rounded-lg bg-sky-500 px-2.5 py-1 text-[10px] font-black text-slate-950 no-underline">🧭 Open in Google Maps</a>`;
 }
 
+function appendCustomerChatBubble(msg: any) {
+  if (!msg || String(msg.message || "").startsWith("__CRWO_RATING__:")) return;
+  const box = document.getElementById("chat-box");
+  if (!box) return;
+  if (box.querySelector("p.text-slate-500")) box.innerHTML = "";
+  const me = state.profile && msg.sender_id === state.profile.id;
+  const div = document.createElement("div");
+  div.className = me ? "text-right" : "text-left";
+  div.innerHTML = `<span class="inline-block max-w-[85%] break-words rounded-xl px-3 py-1.5 text-left ${me ? "bg-emerald-500 text-slate-950 font-semibold" : "surface-base bg-slate-950 text-white"}">${renderChatMessageHtml(msg.message)}</span>`;
+  box.appendChild(div);
+  box.scrollTop = box.scrollHeight;
+}
+
 async function fetchJsonWithTimeout(url: string, timeoutMs = 4500): Promise<any> {
   const ac = typeof AbortController !== "undefined" ? new AbortController() : null;
   const tid = ac ? window.setTimeout(() => ac.abort(), timeoutMs) : 0;
@@ -542,7 +555,7 @@ async function handleSharedLocationPayload(detail: any) {
     } catch {}
   }
   if (!isValidLatLng(lat, lng)) {
-    toast("Location nahi mili — Link button ya map pin use karein.");
+    toast("लोकेशन नहीं मिली — मैप पिन या सर्च से चुनें।");
     state.tab = "book";
     state.editPickup = true;
     render();
@@ -983,7 +996,7 @@ async function detectGps(forceFresh = false) {
         toast(
           m <= 80
             ? `Current GPS updated! (±${m}m)`
-            : `GPS refreshed (±${m}m) — khuli jagah par aur accurate lock milega.`
+            : `जीपीएस अपडेट हो गया — खुली जगह पर और सटीक लोकेशन मिलेगी।`
         );
       }
       return;
@@ -1002,7 +1015,7 @@ async function detectGps(forceFresh = false) {
       state.gpsError = "";
       render();
       if (forceFresh) {
-        toast("GPS signal nahi mila — Phone Location/GPS ON karke dobara Refresh dabayein.");
+        toast("जीपीएस सिग्नल नहीं मिला — फ़ोन का लोकेशन (GPS) चालू करके दोबारा रिफ़्रेश दबाएं।");
       }
       return;
     }
@@ -1012,7 +1025,7 @@ async function detectGps(forceFresh = false) {
     if (isCancelled()) return;
     state.gpsStatus = "error";
     state.gpsError = "Enable GPS or tap Edit Pickup";
-    if (forceFresh) toast("GPS unavailable — Phone Location/GPS ON karein.");
+    if (forceFresh) toast("जीपीएस उपलब्ध नहीं है — फ़ोन का लोकेशन (GPS) चालू करें।");
     render();
   }
 }
@@ -2233,16 +2246,23 @@ function bindEvents() {
         const lat = fresh?.lat ?? state.pickup?.lat;
         const lng = fresh?.lng ?? state.pickup?.lng;
         if (!isValidLatLng(lat, lng)) {
-          toast("Location nahi mili — GPS ON karke try karein.");
+          toast("लोकेशन नहीं मिली — कृपया जीपीएस चालू करके दोबारा प्रयास करें।");
           return;
         }
         const mapsLink = `https://www.google.com/maps?q=${Number(lat).toFixed(6)},${Number(lng).toFixed(6)}`;
-        await sb.from("ride_messages").insert({
+        const text = `📍 My Live Location: ${mapsLink}`;
+        const tmpMsg = { id: `tmp-${Date.now()}`, ride_id: state.activeRide.id, sender_id: state.profile.id, message: text, created_at: new Date().toISOString() };
+        state.chatMsgs.push(tmpMsg);
+        appendCustomerChatBubble(tmpMsg);
+        const ins = await sb.from("ride_messages").insert({
           ride_id: state.activeRide.id,
           sender_id: state.profile.id,
-          message: `📍 My Live Location: ${mapsLink}`,
-        });
-        toast("Location link sent in chat! 📍");
+          message: text,
+        }).select("*").single();
+        if (ins.data) {
+          state.chatMsgs = state.chatMsgs.map((m) => (m.id === tmpMsg.id ? ins.data : m));
+        }
+        toast("लोकेशन लिंक चैट में भेज दिया गया! 📍");
       } finally {
         bsl.disabled = false;
         bsl.textContent = "📍 Share Location";
@@ -2258,11 +2278,18 @@ function bindEvents() {
       const txt = inp?.value.trim() || "";
       if (!txt || !state.activeRide || !state.profile) return;
       if (inp) inp.value = "";
-      await sb.from("ride_messages").insert({
+      const tmpId = `tmp-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+      const tmpMsg = { id: tmpId, ride_id: state.activeRide.id, sender_id: state.profile.id, message: txt, created_at: new Date().toISOString() };
+      state.chatMsgs.push(tmpMsg);
+      appendCustomerChatBubble(tmpMsg);
+      const ins = await sb.from("ride_messages").insert({
         ride_id: state.activeRide.id,
         sender_id: state.profile.id,
         message: txt,
-      });
+      }).select("*").single();
+      if (ins.data) {
+        state.chatMsgs = state.chatMsgs.filter((m) => m.id !== ins.data.id || m.id === tmpId).map((m) => (m.id === tmpId ? ins.data : m));
+      }
     };
   }
 
@@ -2616,6 +2643,26 @@ function subscribeRide(rideId: string) {
     .on("postgres_changes", { event: "UPDATE", schema: "public", table: "rides", filter: `id=eq.${rideId}` }, (pl) => {
       if (mySeq !== state.rideSessionSeq) return;
       void handleRideUpdate(pl.new, mySeq);
+    })
+    .on("postgres_changes", { event: "INSERT", schema: "public", table: "ride_messages", filter: `ride_id=eq.${rideId}` }, (pl) => {
+      if (mySeq !== state.rideSessionSeq) return;
+      const msg = pl.new as any;
+      if (!msg?.id) return;
+      // Dedupe against existing real rows or optimistic temp rows sent by this device
+      if (state.chatMsgs.some((m) => m.id === msg.id)) return;
+      const dupIdx = state.chatMsgs.findIndex(
+        (m) => String(m.id).startsWith("tmp-") && m.sender_id === msg.sender_id && m.message === msg.message
+      );
+      if (dupIdx >= 0) {
+        state.chatMsgs[dupIdx] = msg;
+        return;
+      }
+      state.chatMsgs.push(msg);
+      if (state.profile && msg.sender_id !== state.profile.id && msg.id !== state.lastNotifiedMsgId) {
+        state.lastNotifiedMsgId = msg.id;
+        void notifyNative("राइडर का संदेश", String(msg.message || ""));
+      }
+      appendCustomerChatBubble(msg);
     })
     .subscribe();
   state.channels.push(ch);

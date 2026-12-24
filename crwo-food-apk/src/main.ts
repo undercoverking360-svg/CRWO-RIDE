@@ -459,7 +459,7 @@ function renderOnboarding(): string {
           <input name="upi_id" required placeholder="UPI ID for Direct Payments (e.g. shop@upi) *" class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-3 text-white"/>
           <div class="space-y-2.5 rounded-2xl border border-amber-500/30 bg-slate-950 p-3.5">
             <p class="text-[11px] font-black text-amber-300">Documents (Optional — 12-Month Grace Period)</p>
-            <p class="text-[10px] text-slate-400">Abhi skip kar sakte ho — baad mein Shop Profile tab se upload ho jayenge.</p>
+            <p class="text-[10px] text-slate-400">अभी छोड़ सकते हैं — बाद में शॉप प्रोफ़ाइल टैब से अपलोड किए जा सकते हैं।</p>
             <div class="space-y-1.5">
               <input name="fssai_fci_cert" placeholder="FSSAI Certificate No (Optional)" class="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-white"/>
               <label class="flex cursor-pointer items-center justify-between gap-2 rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-[11px]">
@@ -1334,7 +1334,7 @@ function renderShopTab(): string {
         pendingDocs.length > 0
           ? `<div class="rounded-2xl border border-amber-500/40 bg-amber-500/10 p-3.5 text-xs space-y-1">
               <p class="font-black text-amber-300">⏳ 12-Month Grace Docs Pending: ${pendingDocs.join(", ")}</p>
-              <p class="text-[11px] text-amber-100/80">${esc(formatGraceDue(m.optional_docs_due_at))} — neeche documents upload karke Save dabayein.</p>
+              <p class="text-[11px] text-amber-100/80">${esc(formatGraceDue(m.optional_docs_due_at))} — नीचे दस्तावेज़ अपलोड करके सेव करें।</p>
             </div>`
           : `<div class="rounded-2xl border border-emerald-500/35 bg-emerald-500/10 p-3 text-xs font-bold text-emerald-300">✅ All KYC documents uploaded (FSSAI, PAN, Aadhaar)</div>`
       }
