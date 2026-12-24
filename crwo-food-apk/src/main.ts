@@ -71,6 +71,9 @@ const state = {
   busy: false,
   dishFile: null as File | null,
   shopImgFile: null as File | null,
+  fssaiDocFile: null as File | null,
+  panDocFile: null as File | null,
+  aadhaarDocFile: null as File | null,
   riderPayProofFile: null as File | null,
   gpsStatus: "",
   toastMsg: "",
@@ -454,6 +457,35 @@ function renderOnboarding(): string {
           <input name="city_village" required placeholder="City / Area (e.g. Manesar) *" class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-3 text-white"/>
           <textarea name="area_locality" required rows="2" placeholder="Full Kitchen Address *" class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-3 text-white"></textarea>
           <input name="upi_id" required placeholder="UPI ID for Direct Payments (e.g. shop@upi) *" class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-3 text-white"/>
+          <div class="space-y-2.5 rounded-2xl border border-amber-500/30 bg-slate-950 p-3.5">
+            <p class="text-[11px] font-black text-amber-300">Documents (Optional — 12-Month Grace Period)</p>
+            <p class="text-[10px] text-slate-400">Abhi skip kar sakte ho — baad mein Shop Profile tab se upload ho jayenge.</p>
+            <div class="space-y-1.5">
+              <input name="fssai_fci_cert" placeholder="FSSAI Certificate No (Optional)" class="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-white"/>
+              <label class="flex cursor-pointer items-center justify-between gap-2 rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-[11px]">
+                <span class="truncate ${state.fssaiDocFile ? "font-bold text-emerald-300" : "text-slate-400"}">${state.fssaiDocFile ? `✓ ${esc(state.fssaiDocFile.name)}` : "Upload FSSAI (Image / PDF)"}</span>
+                <span class="shrink-0 rounded-lg bg-slate-800 px-2.5 py-1 text-[10px] font-black text-amber-300">Browse</span>
+                <input id="ob-fssai-file" type="file" accept="image/*,.pdf" class="hidden"/>
+              </label>
+            </div>
+            <div class="space-y-1.5">
+              <input name="pan_number" placeholder="PAN Card No (Optional · 12m)" class="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 uppercase text-white"/>
+              <label class="flex cursor-pointer items-center justify-between gap-2 rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-[11px]">
+                <span class="truncate ${state.panDocFile ? "font-bold text-emerald-300" : "text-slate-400"}">${state.panDocFile ? `✓ ${esc(state.panDocFile.name)}` : "Upload PAN (Image / PDF)"}</span>
+                <span class="shrink-0 rounded-lg bg-slate-800 px-2.5 py-1 text-[10px] font-black text-amber-300">Browse</span>
+                <input id="ob-pan-file" type="file" accept="image/*,.pdf" class="hidden"/>
+              </label>
+            </div>
+            <div class="space-y-1.5">
+              <input name="aadhaar_number" placeholder="Aadhaar Card No (Optional · 12m)" class="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-white"/>
+              <label class="flex cursor-pointer items-center justify-between gap-2 rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-[11px]">
+                <span class="truncate ${state.aadhaarDocFile ? "font-bold text-emerald-300" : "text-slate-400"}">${state.aadhaarDocFile ? `✓ ${esc(state.aadhaarDocFile.name)}` : "Upload Aadhaar (Image / PDF)"}</span>
+                <span class="shrink-0 rounded-lg bg-slate-800 px-2.5 py-1 text-[10px] font-black text-amber-300">Browse</span>
+                <input id="ob-aadhaar-file" type="file" accept="image/*,.pdf" class="hidden"/>
+              </label>
+            </div>
+            <input name="gstin" placeholder="GSTIN No (Optional)" class="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 font-mono uppercase text-white"/>
+          </div>
           <button type="submit" ${state.busy ? "disabled" : ""} class="w-full rounded-2xl bg-gradient-to-r from-amber-400 to-emerald-400 py-3.5 text-sm font-black text-slate-950">
             ${state.busy ? "Saving & Locking GPS..." : "Submit Restaurant Profile"}
           </button>
@@ -1273,10 +1305,39 @@ function renderDeliveryTab(): string {
     </div>`;
 }
 
+async function uploadMerchantDoc(uid: string, file: File, docKind: "fssai" | "pan" | "aadhaar"): Promise<string> {
+  const ext = (file.name.split(".").pop() || "jpg").toLowerCase().replace(/[^a-z0-9]/g, "") || "jpg";
+  // Must start with auth.uid() to satisfy storage kyc_docs_insert_own_folder RLS policy
+  const path = `${uid}/${docKind}-${Date.now()}.${ext}`;
+  const up = await sb.storage.from("kyc-docs").upload(path, file, { upsert: true });
+  if (up.error) throw new Error(`${docKind.toUpperCase()} upload failed: ${up.error.message}`);
+  return path;
+}
+
+function formatGraceDue(dueIso?: string | null): string {
+  if (!dueIso) return "12-Month Grace Period";
+  const ms = new Date(dueIso).getTime() - Date.now();
+  const days = Math.ceil(ms / 86400000);
+  const dt = new Date(dueIso).toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" });
+  return days > 0 ? `Due by ${dt} (${days} days left)` : `Overdue since ${dt}`;
+}
+
 function renderShopTab(): string {
   const m = state.merchant;
+  const fssaiDone = Boolean(m.fssai_doc_path);
+  const panDone = Boolean(m.pan_doc_path);
+  const aadhaarDone = Boolean(m.aadhaar_doc_path);
+  const pendingDocs = [!fssaiDone ? "FSSAI" : "", !panDone ? "PAN" : "", !aadhaarDone ? "Aadhaar" : ""].filter(Boolean);
   return `
     <div class="space-y-4">
+      ${
+        pendingDocs.length > 0
+          ? `<div class="rounded-2xl border border-amber-500/40 bg-amber-500/10 p-3.5 text-xs space-y-1">
+              <p class="font-black text-amber-300">⏳ 12-Month Grace Docs Pending: ${pendingDocs.join(", ")}</p>
+              <p class="text-[11px] text-amber-100/80">${esc(formatGraceDue(m.optional_docs_due_at))} — neeche documents upload karke Save dabayein.</p>
+            </div>`
+          : `<div class="rounded-2xl border border-emerald-500/35 bg-emerald-500/10 p-3 text-xs font-bold text-emerald-300">✅ All KYC documents uploaded (FSSAI, PAN, Aadhaar)</div>`
+      }
       <form id="shop-form" class="rounded-3xl border border-slate-800 bg-slate-900 p-4 space-y-3 text-xs">
         <p class="text-xs font-black uppercase text-amber-300">Restaurant Profile</p>
         ${m.shop_image_url ? `<img src="${esc(m.shop_image_url)}" class="h-36 w-full rounded-2xl object-cover"/>` : ""}
@@ -1289,12 +1350,67 @@ function renderShopTab(): string {
         <input name="city_village" value="${esc(m.city_village || "")}" placeholder="City / Area" class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 text-white"/>
         <input name="phone" value="${esc(m.phone || "")}" placeholder="Phone" class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 text-white"/>
         <input name="upi_id" value="${esc(m.upi_id || "")}" placeholder="UPI ID" class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 text-white"/>
+        <div class="grid grid-cols-2 gap-2">
+          <input name="bank_account_no" value="${esc(m.bank_account_no || "")}" placeholder="Bank A/C (Optional)" class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 text-white"/>
+          <input name="bank_ifsc" value="${esc(m.bank_ifsc || "")}" placeholder="IFSC (Optional)" class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 font-mono uppercase text-white"/>
+        </div>
         <div class="space-y-1">
           <div class="flex items-center justify-between">
             <label class="text-[10px] font-bold uppercase text-slate-400">GSTIN (Optional)</label>
             <span class="rounded-full px-2 py-0.5 text-[9px] font-black ${m.gstin && String(m.gstin).trim().length >= 5 ? "bg-amber-500/20 text-amber-300" : "bg-emerald-500/20 text-emerald-300"}">${m.gstin && String(m.gstin).trim().length >= 5 ? "5% GST Active" : "0% GST (Non-GST Shop)"}</span>
           </div>
           <input name="gstin" value="${esc(m.gstin || "")}" placeholder="Leave blank if non-GST shop" class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 font-mono uppercase text-white"/>
+        </div>
+        <div class="space-y-2.5 rounded-2xl border border-amber-500/30 bg-slate-950 p-3.5">
+          <div class="flex items-center justify-between">
+            <p class="text-[11px] font-black uppercase text-amber-300">Shop Documents (12m Grace)</p>
+            <span class="text-[10px] text-slate-400">${esc(formatGraceDue(m.optional_docs_due_at))}</span>
+          </div>
+          <div class="space-y-1.5 rounded-xl border border-slate-800 bg-slate-900 p-2.5">
+            <div class="flex items-center justify-between">
+              <span class="text-[10px] font-bold text-slate-300">FSSAI Certificate</span>
+              <div class="flex items-center gap-1.5">
+                ${fssaiDone ? `<button type="button" data-view-doc="${esc(m.fssai_doc_path)}" class="rounded-md bg-sky-500/20 px-2 py-0.5 text-[9px] font-black text-sky-300">View</button>` : ""}
+                <span class="rounded-full px-2 py-0.5 text-[9px] font-black ${fssaiDone ? "bg-emerald-500/20 text-emerald-300" : "bg-amber-500/20 text-amber-300"}">${fssaiDone ? "✓ Uploaded" : "Pending"}</span>
+              </div>
+            </div>
+            <input name="fssai_fci_cert" value="${esc(m.fssai_fci_cert || "")}" placeholder="FSSAI Certificate No (Optional)" class="w-full rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-2 text-white"/>
+            <label class="flex cursor-pointer items-center justify-between gap-2 rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-2 text-[11px]">
+              <span class="truncate ${state.fssaiDocFile ? "font-bold text-emerald-300" : "text-slate-400"}">${state.fssaiDocFile ? `✓ ${esc(state.fssaiDocFile.name)}` : fssaiDone ? "Replace FSSAI (Image / PDF)" : "Upload FSSAI (Image / PDF)"}</span>
+              <span class="shrink-0 rounded-md bg-amber-400 px-2 py-0.5 text-[10px] font-black text-slate-950">Browse</span>
+              <input id="shop-fssai-file" type="file" accept="image/*,.pdf" class="hidden"/>
+            </label>
+          </div>
+          <div class="space-y-1.5 rounded-xl border border-slate-800 bg-slate-900 p-2.5">
+            <div class="flex items-center justify-between">
+              <span class="text-[10px] font-bold text-slate-300">PAN Card</span>
+              <div class="flex items-center gap-1.5">
+                ${panDone ? `<button type="button" data-view-doc="${esc(m.pan_doc_path)}" class="rounded-md bg-sky-500/20 px-2 py-0.5 text-[9px] font-black text-sky-300">View</button>` : ""}
+                <span class="rounded-full px-2 py-0.5 text-[9px] font-black ${panDone ? "bg-emerald-500/20 text-emerald-300" : "bg-amber-500/20 text-amber-300"}">${panDone ? "✓ Uploaded" : "Pending"}</span>
+              </div>
+            </div>
+            <input name="pan_number" value="${esc(m.pan_number || "")}" placeholder="PAN Card No (Optional)" class="w-full rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-2 font-mono uppercase text-white"/>
+            <label class="flex cursor-pointer items-center justify-between gap-2 rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-2 text-[11px]">
+              <span class="truncate ${state.panDocFile ? "font-bold text-emerald-300" : "text-slate-400"}">${state.panDocFile ? `✓ ${esc(state.panDocFile.name)}` : panDone ? "Replace PAN (Image / PDF)" : "Upload PAN (Image / PDF)"}</span>
+              <span class="shrink-0 rounded-md bg-amber-400 px-2 py-0.5 text-[10px] font-black text-slate-950">Browse</span>
+              <input id="shop-pan-file" type="file" accept="image/*,.pdf" class="hidden"/>
+            </label>
+          </div>
+          <div class="space-y-1.5 rounded-xl border border-slate-800 bg-slate-900 p-2.5">
+            <div class="flex items-center justify-between">
+              <span class="text-[10px] font-bold text-slate-300">Aadhaar Card</span>
+              <div class="flex items-center gap-1.5">
+                ${aadhaarDone ? `<button type="button" data-view-doc="${esc(m.aadhaar_doc_path)}" class="rounded-md bg-sky-500/20 px-2 py-0.5 text-[9px] font-black text-sky-300">View</button>` : ""}
+                <span class="rounded-full px-2 py-0.5 text-[9px] font-black ${aadhaarDone ? "bg-emerald-500/20 text-emerald-300" : "bg-amber-500/20 text-amber-300"}">${aadhaarDone ? "✓ Uploaded" : "Pending"}</span>
+              </div>
+            </div>
+            <input name="aadhaar_number" value="${esc(m.aadhaar_number || "")}" placeholder="Aadhaar Card No (Optional)" class="w-full rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-2 font-mono text-white"/>
+            <label class="flex cursor-pointer items-center justify-between gap-2 rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-2 text-[11px]">
+              <span class="truncate ${state.aadhaarDocFile ? "font-bold text-emerald-300" : "text-slate-400"}">${state.aadhaarDocFile ? `✓ ${esc(state.aadhaarDocFile.name)}` : aadhaarDone ? "Replace Aadhaar (Image / PDF)" : "Upload Aadhaar (Image / PDF)"}</span>
+              <span class="shrink-0 rounded-md bg-amber-400 px-2 py-0.5 text-[10px] font-black text-slate-950">Browse</span>
+              <input id="shop-aadhaar-file" type="file" accept="image/*,.pdf" class="hidden"/>
+            </label>
+          </div>
         </div>
         <div class="grid grid-cols-2 gap-2">
           <div>
@@ -1308,7 +1424,7 @@ function renderShopTab(): string {
         </div>
         <textarea name="area_locality" rows="2" placeholder="Address" class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 text-white">${esc(m.area_locality || "")}</textarea>
         <button id="btn-gps-lock" type="button" class="w-full rounded-xl border border-sky-500/40 bg-sky-500/15 py-2.5 font-bold text-sky-300">📍 Update Kitchen GPS ${m.shop_lat ? `(${Number(m.shop_lat).toFixed(3)}, ${Number(m.shop_lng).toFixed(3)})` : ""}</button>
-        <button type="submit" class="w-full rounded-xl bg-amber-400 py-3 font-black text-slate-950">Save Restaurant Details</button>
+        <button type="submit" ${state.busy ? "disabled" : ""} class="w-full rounded-xl bg-amber-400 py-3 font-black text-slate-950 disabled:opacity-60">${state.busy ? "Uploading & Saving..." : "Save Restaurant Details"}</button>
       </form>
       <p class="text-center text-[10px] text-slate-500">CRWO Food Partner App v${APP_VERSION}</p>
     </div>`;
@@ -1727,6 +1843,18 @@ function bindOnboardingEvents() {
     state.merchant = null;
     render();
   });
+  document.getElementById("ob-fssai-file")?.addEventListener("change", (e) => {
+    state.fssaiDocFile = (e.target as HTMLInputElement).files?.[0] || null;
+    render();
+  });
+  document.getElementById("ob-pan-file")?.addEventListener("change", (e) => {
+    state.panDocFile = (e.target as HTMLInputElement).files?.[0] || null;
+    render();
+  });
+  document.getElementById("ob-aadhaar-file")?.addEventListener("change", (e) => {
+    state.aadhaarDocFile = (e.target as HTMLInputElement).files?.[0] || null;
+    render();
+  });
   document.getElementById("onboard-form")?.addEventListener("submit", async (e) => {
     e.preventDefault();
     const fd = new FormData(e.target as HTMLFormElement);
@@ -1734,14 +1862,28 @@ function bindOnboardingEvents() {
     render();
     try {
       const gps = await lockCurrentGps();
+      const uid = state.profile.id;
+      const [fssai_doc_path, pan_doc_path, aadhaar_doc_path] = await Promise.all([
+        state.fssaiDocFile ? uploadMerchantDoc(uid, state.fssaiDocFile, "fssai") : Promise.resolve(null),
+        state.panDocFile ? uploadMerchantDoc(uid, state.panDocFile, "pan") : Promise.resolve(null),
+        state.aadhaarDocFile ? uploadMerchantDoc(uid, state.aadhaarDocFile, "aadhaar") : Promise.resolve(null),
+      ]);
       const payload = {
-        id: state.profile.id,
+        id: uid,
         service_type: "food",
         shop_name: String(fd.get("shop_name") || "").trim(),
         phone: String(fd.get("phone") || "").trim(),
         city_village: String(fd.get("city_village") || "").trim(),
         area_locality: String(fd.get("area_locality") || "").trim(),
         upi_id: String(fd.get("upi_id") || "").trim(),
+        gstin: String(fd.get("gstin") || "").trim().toUpperCase() || null,
+        fssai_fci_cert: String(fd.get("fssai_fci_cert") || "").trim() || null,
+        fssai_doc_path,
+        pan_number: String(fd.get("pan_number") || "").trim().toUpperCase() || null,
+        pan_doc_path,
+        aadhaar_number: String(fd.get("aadhaar_number") || "").trim() || null,
+        aadhaar_doc_path,
+        optional_docs_due_at: new Date(Date.now() + 365 * 86400000).toISOString(),
         shop_lat: gps?.lat || null,
         shop_lng: gps?.lng || null,
         is_online: false,
@@ -1749,6 +1891,9 @@ function bindOnboardingEvents() {
       };
       const ins = await sb.from("merchants").upsert(payload).select("*").single();
       if (ins.error) throw ins.error;
+      state.fssaiDocFile = null;
+      state.panDocFile = null;
+      state.aadhaarDocFile = null;
       state.merchant = ins.data;
       subscribeMerchantOrders();
       toast("Restaurant profile submitted!");
@@ -2386,6 +2531,30 @@ function bindMainEvents() {
     state.shopImgFile = (e.target as HTMLInputElement).files?.[0] || null;
     render();
   });
+  document.getElementById("shop-fssai-file")?.addEventListener("change", (e) => {
+    state.fssaiDocFile = (e.target as HTMLInputElement).files?.[0] || null;
+    render();
+  });
+  document.getElementById("shop-pan-file")?.addEventListener("change", (e) => {
+    state.panDocFile = (e.target as HTMLInputElement).files?.[0] || null;
+    render();
+  });
+  document.getElementById("shop-aadhaar-file")?.addEventListener("change", (e) => {
+    state.aadhaarDocFile = (e.target as HTMLInputElement).files?.[0] || null;
+    render();
+  });
+  document.querySelectorAll<HTMLElement>("[data-view-doc]").forEach((btn) => {
+    btn.onclick = async () => {
+      const path = btn.dataset.viewDoc || "";
+      if (!path) return;
+      const sg = await sb.storage.from("kyc-docs").createSignedUrl(path, 300);
+      if (sg.error || !sg.data?.signedUrl) {
+        toast("Could not open document.");
+        return;
+      }
+      window.open(sg.data.signedUrl, "_blank");
+    };
+  });
   document.getElementById("btn-gps-lock")?.addEventListener("click", async () => {
     const gps = await lockCurrentGps();
     if (gps) {
@@ -2401,31 +2570,59 @@ function bindMainEvents() {
   document.getElementById("shop-form")?.addEventListener("submit", async (e) => {
     e.preventDefault();
     const fd = new FormData(e.target as HTMLFormElement);
-    let shop_image_url = state.merchant.shop_image_url || null;
-    if (state.shopImgFile) {
-      const u = await uploadFoodImage(state.shopImgFile, "shops");
-      if (u) shop_image_url = u;
-    }
-    const patch = {
-      shop_name: String(fd.get("shop_name") || "").trim(),
-      city_village: String(fd.get("city_village") || "").trim(),
-      phone: String(fd.get("phone") || "").trim(),
-      upi_id: String(fd.get("upi_id") || "").trim(),
-      gstin: String(fd.get("gstin") || "").trim().toUpperCase() || null,
-      open_time: String(fd.get("open_time") || "").trim() || null,
-      close_time: String(fd.get("close_time") || "").trim() || null,
-      area_locality: String(fd.get("area_locality") || "").trim(),
-      shop_image_url,
-    };
-    const up = await sb.from("merchants").update(patch).eq("id", state.merchant.id).select("*").maybeSingle();
-    if (up.error) toast("Save failed: " + up.error.message);
-    else if (!up.data) toast("Save blocked — check login account permissions.");
-    else {
-      state.shopImgFile = null;
-      state.merchant = up.data;
-      toast("Restaurant profile & UPI ID saved! ✓");
-    }
+    state.busy = true;
     render();
+    try {
+      const uid = state.profile?.id || state.merchant.id;
+      let shop_image_url = state.merchant.shop_image_url || null;
+      if (state.shopImgFile) {
+        const u = await uploadFoodImage(state.shopImgFile, "shops");
+        if (u) shop_image_url = u;
+      }
+      let fssai_doc_path = state.merchant.fssai_doc_path || null;
+      let pan_doc_path = state.merchant.pan_doc_path || null;
+      let aadhaar_doc_path = state.merchant.aadhaar_doc_path || null;
+      if (state.fssaiDocFile) fssai_doc_path = await uploadMerchantDoc(uid, state.fssaiDocFile, "fssai");
+      if (state.panDocFile) pan_doc_path = await uploadMerchantDoc(uid, state.panDocFile, "pan");
+      if (state.aadhaarDocFile) aadhaar_doc_path = await uploadMerchantDoc(uid, state.aadhaarDocFile, "aadhaar");
+
+      const patch = {
+        shop_name: String(fd.get("shop_name") || "").trim(),
+        city_village: String(fd.get("city_village") || "").trim(),
+        phone: String(fd.get("phone") || "").trim(),
+        upi_id: String(fd.get("upi_id") || "").trim(),
+        bank_account_no: String(fd.get("bank_account_no") || "").trim() || null,
+        bank_ifsc: String(fd.get("bank_ifsc") || "").trim().toUpperCase() || null,
+        gstin: String(fd.get("gstin") || "").trim().toUpperCase() || null,
+        fssai_fci_cert: String(fd.get("fssai_fci_cert") || "").trim() || null,
+        fssai_doc_path,
+        pan_number: String(fd.get("pan_number") || "").trim().toUpperCase() || null,
+        pan_doc_path,
+        aadhaar_number: String(fd.get("aadhaar_number") || "").trim() || null,
+        aadhaar_doc_path,
+        open_time: String(fd.get("open_time") || "").trim() || null,
+        close_time: String(fd.get("close_time") || "").trim() || null,
+        area_locality: String(fd.get("area_locality") || "").trim(),
+        shop_image_url,
+        ...(state.merchant.optional_docs_due_at ? {} : { optional_docs_due_at: new Date(Date.now() + 365 * 86400000).toISOString() }),
+      };
+      const up = await sb.from("merchants").update(patch).eq("id", state.merchant.id).select("*").maybeSingle();
+      if (up.error) toast("Save failed: " + up.error.message);
+      else if (!up.data) toast("Save blocked — check login account permissions.");
+      else {
+        state.shopImgFile = null;
+        state.fssaiDocFile = null;
+        state.panDocFile = null;
+        state.aadhaarDocFile = null;
+        state.merchant = up.data;
+        toast("Restaurant profile & documents saved! ✓");
+      }
+    } catch (err: any) {
+      toast(err?.message || "Document upload failed.");
+    } finally {
+      state.busy = false;
+      render();
+    }
   });
 }
 

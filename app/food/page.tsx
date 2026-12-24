@@ -180,9 +180,12 @@ export default function FoodRestaurantPortalPage() {
   const uploadOptionalDoc = async (uid: string, file: File | null, label: string): Promise<string | null> => {
     if (!file) return null;
     const ext = file.name.split(".").pop() || "jpg";
-    const path = `merchants/${uid}/${label}-${Date.now()}.${ext}`;
+    // Folder MUST start with auth.uid() to match storage kyc_docs_insert_own_folder RLS policy
+    const path = `${uid}/${label}-${Date.now()}.${ext}`;
     const up = await supabase.storage.from("kyc-docs").upload(path, file, { upsert: true });
-    if (up.error) return null;
+    if (up.error) {
+      throw new Error(`${label.toUpperCase()} upload failed: ${up.error.message}`);
+    }
     return path;
   };
 
