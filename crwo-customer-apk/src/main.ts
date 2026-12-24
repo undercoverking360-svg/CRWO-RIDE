@@ -436,7 +436,8 @@ async function applyResolvedMapPin(
   }
   const addr = safeAddrText(pin.address, "Pinned Location");
   if (target === "pickup") {
-    lastPickupAccuracy = 0;
+    gpsRunSeq++;
+    lastPickupAccuracy = null;
     state.pickup = { lat: pin.lat, lng: pin.lng, address: addr };
     state.gpsStatus = "ready";
     state.gpsError = "";
@@ -760,7 +761,8 @@ async function handleSharedLocationPayload(detail: any) {
     return;
   }
   const addr = safeAddrText(resolvedAddress || await reverseAddr(lat, lng), String(detail.query || "Pinned Location"));
-  lastPickupAccuracy = 0;
+  gpsRunSeq++;
+  lastPickupAccuracy = null;
   state.pickup = { lat, lng, address: addr };
   state.gpsStatus = "ready";
   state.gpsError = "";
@@ -950,8 +952,47 @@ async function getInstantGpsFix(): Promise<{ lat: number; lng: number; accuracy:
   });
 }
 
+async function getFreshGpsFallbackFix(highAccuracy: boolean): Promise<{ lat: number; lng: number; accuracy: number } | null> {
+  if (isNative) {
+    try {
+      const res = await Geolocation.getCurrentPosition({
+        enableHighAccuracy: highAccuracy,
+        timeout: highAccuracy ? 4500 : 3500,
+        maximumAge: 0,
+      });
+      if (res?.coords && isValidLatLng(res.coords.latitude, res.coords.longitude)) {
+        return {
+          lat: res.coords.latitude,
+          lng: res.coords.longitude,
+          accuracy: Number(res.coords.accuracy || 999),
+        };
+      }
+    } catch {}
+  }
+  if (!navigator.geolocation) return null;
+  return new Promise((resolve) => {
+    try {
+      navigator.geolocation.getCurrentPosition(
+        (pos) =>
+          isValidLatLng(pos.coords.latitude, pos.coords.longitude)
+            ? resolve({
+                lat: pos.coords.latitude,
+                lng: pos.coords.longitude,
+                accuracy: Number(pos.coords.accuracy || 999),
+              })
+            : resolve(null),
+        () => resolve(null),
+        { enableHighAccuracy: highAccuracy, timeout: highAccuracy ? 4500 : 3500, maximumAge: 0 }
+      );
+    } catch {
+      resolve(null);
+    }
+  });
+}
+
 async function streamConvergedGpsFix(
   maxWaitMs: number,
+  isCancelled: () => boolean,
   onBetter: (fix: { lat: number; lng: number; accuracy: number }) => void
 ): Promise<{ lat: number; lng: number; accuracy: number } | null> {
   if (isNative) {
@@ -962,15 +1003,27 @@ async function streamConvergedGpsFix(
       const finish = () => {
         if (settled) return;
         settled = true;
+        window.clearInterval(cancelCheck);
         if (capWatchId !== null) {
           void Geolocation.clearWatch({ id: capWatchId }).catch(() => {});
         }
         resolve(best);
       };
       const timer = window.setTimeout(finish, maxWaitMs);
+      const cancelCheck = window.setInterval(() => {
+        if (isCancelled()) {
+          window.clearTimeout(timer);
+          finish();
+        }
+      }, 250);
       void Geolocation.watchPosition(
         { enableHighAccuracy: true, timeout: maxWaitMs, maximumAge: 0 },
         (pos, err) => {
+          if (isCancelled()) {
+            window.clearTimeout(timer);
+            finish();
+            return;
+          }
           if (err || !pos?.coords || settled) return;
           if (!isValidLatLng(pos.coords.latitude, pos.coords.longitude)) return;
           const acc = Number(pos.coords.accuracy || 999);
@@ -986,7 +1039,7 @@ async function streamConvergedGpsFix(
         }
       )
         .then((id) => {
-          if (settled) {
+          if (settled || isCancelled()) {
             void Geolocation.clearWatch({ id }).catch(() => {});
           } else {
             capWatchId = id;
@@ -1006,15 +1059,27 @@ async function streamConvergedGpsFix(
     const finish = () => {
       if (settled) return;
       settled = true;
+      window.clearInterval(cancelCheck);
       if (watchId !== null) {
         try { navigator.geolocation.clearWatch(watchId); } catch {}
       }
       resolve(best);
     };
     const timer = window.setTimeout(finish, maxWaitMs);
+    const cancelCheck = window.setInterval(() => {
+      if (isCancelled()) {
+        window.clearTimeout(timer);
+        finish();
+      }
+    }, 250);
     try {
       watchId = navigator.geolocation.watchPosition(
         (pos) => {
+          if (isCancelled()) {
+            window.clearTimeout(timer);
+            finish();
+            return;
+          }
           if (!isValidLatLng(pos.coords.latitude, pos.coords.longitude)) return;
           const acc = Number(pos.coords.accuracy || 999);
           const candidate = { lat: pos.coords.latitude, lng: pos.coords.longitude, accuracy: acc };
@@ -1039,11 +1104,16 @@ async function streamConvergedGpsFix(
 
 async function detectGps(forceFresh = false) {
   const mySeq = ++gpsRunSeq;
+  const isCancelled = () => mySeq !== gpsRunSeq;
+  const prevPickup = state.pickup ? { ...state.pickup } : null;
+
   if (forceFresh) {
+    // Always exit manual Edit mode so Refresh GPS actually updates the pickup field!
+    state.editPickup = false;
     lastPickupAccuracy = null;
     state.gpsStatus = "detecting";
     state.gpsError = "";
-    renderPickupHeaderOnly();
+    render();
   } else {
     state.gpsStatus = "detecting";
     state.gpsError = "";
@@ -1051,25 +1121,35 @@ async function detectGps(forceFresh = false) {
   }
 
   let appliedAcc = forceFresh ? Infinity : lastPickupAccuracy ?? Infinity;
+  let gotFreshFix = false;
 
   const applyCoords = async (lat: number, lng: number, accuracy: number, showPinFirst = false) => {
-    if (mySeq !== gpsRunSeq || state.editPickup || !isValidLatLng(lat, lng)) return;
+    if (isCancelled() || (!forceFresh && state.editPickup) || !isValidLatLng(lat, lng)) return;
     // Strict accuracy gate: never overwrite a sharp fix with a coarser cell-tower jump
     if (accuracy > appliedAcc && appliedAcc <= 150) return;
     appliedAcc = accuracy;
     lastPickupAccuracy = accuracy;
+    gotFreshFix = true;
+
+    const movedFar =
+      !state.pickup ||
+      haversineKm(state.pickup.lat, state.pickup.lng, lat, lng) > 0.04;
+
     if (showPinFirst) {
+      // NEVER copy the old manual far pickup address when GPS moves to a new location!
       state.pickup = {
         lat,
         lng,
-        address: safeAddrText(state.pickup?.address, "Current Location"),
+        address: movedFar
+          ? "Resolving current address..."
+          : safeAddrText(state.pickup?.address, "Current Location"),
       };
       state.gpsStatus = "ready";
       state.gpsError = "";
       render();
     }
     const addr = safeAddrText(await reverseAddr(lat, lng), "Current Location");
-    if (mySeq !== gpsRunSeq || state.editPickup) return;
+    if (isCancelled() || (!forceFresh && state.editPickup)) return;
     // Only apply resolved address if this fix is still the best one
     if (accuracy > appliedAcc) return;
     state.pickup = { lat, lng, address: addr };
@@ -1089,35 +1169,68 @@ async function detectGps(forceFresh = false) {
     if (!forceFresh) {
       // Quick initial preview ONLY if reasonably accurate (<= 120m — skip wild 1km cell-tower jumps)
       const fast = await getInstantGpsFix();
-      if (fast && fast.accuracy <= 120) {
+      if (fast && fast.accuracy <= 120 && !isCancelled()) {
         void applyCoords(fast.lat, fast.lng, fast.accuracy, true);
       }
     }
 
     // Converge on real hardware satellite GPS (stops early at <= 18m accuracy)
-    const best = await streamConvergedGpsFix(forceFresh ? 7500 : 6500, (better) => {
-      if (mySeq !== gpsRunSeq || state.editPickup) return;
+    let best = await streamConvergedGpsFix(forceFresh ? 6500 : 6000, isCancelled, (better) => {
+      if (isCancelled() || (!forceFresh && state.editPickup)) return;
       if (better.accuracy < appliedAcc) {
-        void applyCoords(better.lat, better.lng, better.accuracy, !state.pickup || better.accuracy <= 50);
+        void applyCoords(better.lat, better.lng, better.accuracy, forceFresh || !state.pickup || better.accuracy <= 50);
       }
     });
 
+    if (isCancelled()) return;
+
+    // Indoors fallback: if watchPosition gave no fix, force a fresh getCurrentPosition (high-acc then network)
+    if (!best) {
+      best = await getFreshGpsFallbackFix(true);
+    }
+    if (isCancelled()) return;
+    if (!best) {
+      best = await getFreshGpsFallbackFix(false);
+    }
+    if (isCancelled()) return;
+
     if (best) {
       await applyCoords(best.lat, best.lng, best.accuracy, true);
+      if (forceFresh && !isCancelled()) {
+        const m = Math.round(best.accuracy);
+        toast(
+          m <= 80
+            ? `Current GPS updated! (±${m}m)`
+            : `GPS refreshed (±${m}m) — khuli jagah par aur accurate lock milega.`
+        );
+      }
       return;
     }
 
-    if (state.pickup) {
+    if (gotFreshFix && state.pickup) {
       state.gpsStatus = "ready";
       render();
       return;
     }
 
+    // No fresh GPS fix at all: restore previous pickup if any, and tell the user clearly!
+    if (prevPickup) {
+      state.pickup = prevPickup;
+      state.gpsStatus = "ready";
+      state.gpsError = "";
+      render();
+      if (forceFresh) {
+        toast("GPS signal nahi mila — Phone Location/GPS ON karke dobara Refresh dabayein.");
+      }
+      return;
+    }
+
     throw new Error("GPS unavailable");
   } catch {
-    if (mySeq !== gpsRunSeq) return;
+    if (isCancelled()) return;
     state.gpsStatus = "error";
     state.gpsError = "Enable GPS or tap Edit Pickup";
+    if (forceFresh) toast("GPS unavailable — Phone Location/GPS ON karein.");
     render();
   }
 }
@@ -1753,7 +1866,7 @@ function mainTabsHtml(): string {
             <span class="inline-flex items-center gap-1 text-[11px] font-bold uppercase text-emerald-400">${ICONS.gps} ${esc(t.pickup)}</span>
             <div class="flex items-center gap-1.5">
               <button id="btn-edit-pick" type="button" class="text-[11px] font-semibold text-slate-400">${state.editPickup ? "Done" : "Edit"}</button>
-              <button id="btn-gps" type="button" class="rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 text-[10px] font-bold text-emerald-400">${esc(t.refreshGps)}</button>
+              <button id="btn-gps" type="button" ${state.gpsStatus === "detecting" ? "disabled" : ""} class="rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 text-[10px] font-bold text-emerald-400 disabled:opacity-60">${state.gpsStatus === "detecting" ? "Locating..." : esc(t.refreshGps)}</button>
             </div>
           </div>
           ${
@@ -1761,6 +1874,7 @@ function mainTabsHtml(): string {
               ? `<div id="pickup-display" class="surface-base rounded-xl border border-slate-800 bg-slate-950 px-3 py-2 text-xs text-white truncate">${esc(pickupText)}</div>`
               : `<input id="inp-pick" value="${esc(state.pickup ? state.pickup.address : "")}" placeholder="Search area or paste Google Maps link..." class="w-full rounded-xl border border-emerald-500/40 bg-slate-950 px-3 py-2 text-sm text-white"/><div id="pick-res" class="mt-1 space-y-1"></div>`
           }
+          ${formatGpsBadge() ? `<div class="mt-1 px-0.5">${formatGpsBadge()}</div>` : ""}
           <div class="mt-1.5 flex items-center gap-1.5">
             <button id="btn-map-link" type="button" class="flex-1 rounded-lg border border-sky-400/40 bg-sky-500/10 px-2 py-1 text-[10px] font-bold text-sky-300">🔗 Paste Map Link</button>
             <button id="btn-save-gps" type="button" class="flex-1 rounded-lg border border-amber-400/40 bg-amber-500/15 px-2 py-1 text-[10px] font-black text-amber-300">💾 Save GPS</button>
@@ -2041,7 +2155,8 @@ function bindEvents() {
         toast("Invalid GPS on this saved address — delete and re-save with live GPS.");
         return;
       }
-      lastPickupAccuracy = 0;
+      gpsRunSeq++;
+      lastPickupAccuracy = null;
       state.pickup = { lat: Number(a.lat), lng: Number(a.lng), address: safeAddrText(a.full_address, "Saved Location") };
       state.gpsStatus = "ready";
       state.editPickup = false;
@@ -2120,7 +2235,8 @@ function bindEvents() {
           .join("");
         box.querySelectorAll<HTMLElement>("[data-plat]").forEach((b) => {
           b.onclick = async () => {
-            lastPickupAccuracy = 0;
+            gpsRunSeq++;
+            lastPickupAccuracy = null;
             state.pickup = {
               lat: Number(b.getAttribute("data-plat")),
               lng: Number(b.getAttribute("data-plng")),
@@ -2412,7 +2528,8 @@ function bindEvents() {
         toast("Old ride GPS missing — select pickup & drop manually.");
         return;
       }
-      lastPickupAccuracy = 0;
+      gpsRunSeq++;
+      lastPickupAccuracy = null;
       state.pickup = { lat: hr.pickup_lat, lng: hr.pickup_lng, address: safeAddrText(hr.pickup_address, "Pickup Location") };
       state.drop = { lat: hr.drop_lat, lng: hr.drop_lng, address: safeAddrText(hr.drop_address, "Drop Location") };
       state.vehicle = hr.vehicle_type;
