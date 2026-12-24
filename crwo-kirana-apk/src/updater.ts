@@ -4,7 +4,7 @@ import { CapacitorUpdater } from "@capgo/capacitor-updater";
 import type { RealtimeChannel, SupabaseClient } from "@supabase/supabase-js";
 
 export interface AppConfigRow {
-  app_key: "customer" | "rider" | "food";
+  app_key: "customer" | "rider" | "food" | "kirana";
   latest_version: string;
   min_supported_version: string;
   force_update: boolean;
@@ -53,17 +53,17 @@ function formatMb(mb?: number | null, bytes?: number | null): string {
 
 interface UpdaterOptions {
   sb: SupabaseClient;
-  appKey: "customer" | "rider" | "food";
+  appKey: "customer" | "rider" | "food" | "kirana";
   appLabel: string;
   nativeVersion: string;
   fallbackManifestUrl: string;
-  accentClass: "emerald" | "amber";
+  accentClass: "emerald" | "amber" | "red";
 }
 
 let updateChannel: RealtimeChannel | null = null;
 let otaBusy = false;
 
-export function getEffectiveVersion(appKey: "customer" | "rider" | "food", nativeVersion: string): string {
+export function getEffectiveVersion(appKey: "customer" | "rider" | "food" | "kirana", nativeVersion: string): string {
   try {
     const otaVer = localStorage.getItem(`crwo_ota_version_${appKey}`);
     if (otaVer && compareSemver(otaVer, nativeVersion) > 0) {
@@ -96,15 +96,21 @@ function showUpdateOverlay(opts: UpdaterOptions, info: AppConfigRow, effectiveVe
     : formatMb(info.bundle_size_mb, info.bundle_size_bytes);
 
   const btnBg =
-    opts.accentClass === "amber"
+    opts.accentClass === "red"
+      ? "bg-red-600 text-white"
+      : opts.accentClass === "amber"
       ? "bg-amber-400 text-slate-950"
       : "bg-emerald-500 text-slate-950";
   const borderCol =
-    opts.accentClass === "amber"
+    opts.accentClass === "red"
+      ? "border-red-500/45"
+      : opts.accentClass === "amber"
       ? "border-amber-500/40"
       : "border-emerald-500/40";
   const badgeCol =
-    opts.accentClass === "amber"
+    opts.accentClass === "red"
+      ? "border-red-500/45 bg-red-600/20 text-red-300"
+      : opts.accentClass === "amber"
       ? "border-amber-500/40 bg-amber-500/15 text-amber-300"
       : "border-emerald-500/40 bg-emerald-500/15 text-emerald-300";
 

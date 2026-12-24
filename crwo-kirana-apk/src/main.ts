@@ -78,6 +78,7 @@ const state = {
   aadhaarDocFile: null as File | null,
   obShopFile: null as File | null,
   obShopPreview: "",
+  obAutoGpsDone: false,
   obLat: "",
   obLng: "",
   obDraft: {
@@ -416,6 +417,32 @@ async function lockCurrentGps(): Promise<{ lat: number; lng: number } | null> {
   }
 }
 
+
+async function reverseGeocodeToDraft(lat: number, lng: number): Promise<void> {
+  try {
+    const res = await fetch(`https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${lat}&lon=${lng}`, {
+      headers: { "Accept-Language": "en" },
+    });
+    if (!res.ok) return;
+    const data = await res.json();
+    const a = data?.address || {};
+    const stateVal = String(a.state || "").trim();
+    const distVal = String(a.state_district || a.county || a.city || "").trim();
+    const cityVal = String(a.city || a.town || a.village || a.suburb || a.municipality || "").trim();
+    const pinVal = String(a.postcode || "").trim();
+    const areaVal = String(
+      [a.road, a.neighbourhood, a.suburb, a.residential, a.quarter].filter(Boolean).join(", ") ||
+        data?.display_name ||
+        ""
+    ).trim();
+    if (stateVal && !state.obDraft.state.trim()) state.obDraft.state = stateVal;
+    if (distVal && !state.obDraft.district.trim()) state.obDraft.district = distVal;
+    if (cityVal && !state.obDraft.city_village.trim()) state.obDraft.city_village = cityVal;
+    if (pinVal && !state.obDraft.pin_code.trim()) state.obDraft.pin_code = pinVal;
+    if (areaVal && !state.obDraft.area_locality.trim()) state.obDraft.area_locality = areaVal;
+  } catch {}
+}
+
 function renderAuthScreen(): string {
   return `
     <div class="min-h-screen flex flex-col justify-center bg-gradient-to-b from-slate-950 via-slate-900 to-slate-950 px-5 py-10">
@@ -425,8 +452,8 @@ function renderAuthScreen(): string {
             <img src="/crwo-kirana-logo.png" alt="CRWO Kirana" class="h-full w-full object-cover"/>
           </div>
           <div>
-            <span class="inline-block rounded-full border border-red-500/40 bg-red-600/20 px-3 py-0.5 text-[10px] font-black uppercase tracking-widest text-red-300">Restaurant Partner App</span>
-            <h1 class="mt-2 text-2xl font-black text-white">CRWO <span class="text-red-400">Food</span></h1>
+            <span class="inline-block rounded-full border border-red-500/40 bg-red-600/20 px-3 py-0.5 text-[10px] font-black uppercase tracking-widest text-red-300">Kirana Store Partner App</span>
+            <h1 class="mt-2 text-2xl font-black text-white">CRWO <span class="text-red-400">Kirana</span></h1>
             <p class="mt-1 text-xs text-slate-400">0% Commission • Instant Siren Alerts • Live Rider Dispatch</p>
           </div>
         </div>
@@ -446,7 +473,7 @@ function renderAuthScreen(): string {
             }
             <input name="email" type="email" required placeholder="Kirana Store Email" class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-3 text-white placeholder-slate-500"/>
             <input name="password" type="password" required minlength="6" placeholder="Password" class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-3 text-white placeholder-slate-500"/>
-            <button type="submit" ${state.authBusy ? "disabled" : ""} class="w-full rounded-2xl bg-gradient-to-r from-red-600 to-emerald-400 py-3.5 text-sm font-black text-slate-950 shadow-lg disabled:opacity-60">
+            <button type="submit" ${state.authBusy ? "disabled" : ""} class="w-full rounded-2xl bg-gradient-to-r from-red-600 to-rose-500 py-3.5 text-sm font-black text-white shadow-lg disabled:opacity-60">
               ${state.authBusy ? "Please wait..." : state.authMode === "signin" ? "Sign In to Kirana Store" : "Create Partner Account"}
             </button>
           </form>
@@ -478,7 +505,7 @@ function renderOnboarding(): string {
           <div class="flex items-center gap-3 rounded-2xl border-2 border-dashed border-red-500/45 bg-slate-950 p-3">
             ${state.obShopPreview ? `<img src="${state.obShopPreview}" alt="Shop" class="h-16 w-16 shrink-0 rounded-2xl object-cover border border-red-500/45"/>` : `<div class="flex h-16 w-16 shrink-0 items-center justify-center rounded-2xl bg-slate-900 text-2xl">🛒</div>`}
             <div class="min-w-0 flex-1">
-              <p class="font-black text-white">Kirana Shop Photo / Image</p>
+              <p class="font-black text-white">Kirana Shop Photo / Nameplate</p>
               <p class="truncate text-[10px] text-slate-400">${state.obShopFile ? "✓ " + esc(state.obShopFile.name) : "Shown to customers in Kirana tab"}</p>
             </div>
             <label class="shrink-0 cursor-pointer rounded-xl bg-red-600 text-white px-3 py-2 text-[11px] font-black">
@@ -713,7 +740,7 @@ function renderOrdersTab(): string {
                         <p class="mt-0.5 text-[11px] font-bold text-amber-200">${o.payment_mode === "online_paid" ? "PAID ONLINE ✓" : "CASH ON DELIVERY (COD)"}</p>
                       </div>
                       <button type="button" data-odetail="${esc(o.id)}" class="block w-full rounded-2xl border border-slate-700 bg-slate-950/90 p-3 text-left text-xs space-y-1">
-                        <p class="font-black text-white">${items || "Food Items"}</p>
+                        <p class="font-black text-white">${items || "Kirana Items"}</p>
                         ${cust ? `<p class="text-slate-300">Customer: <b>${esc(cust.full_name || "Guest")}</b></p>` : ""}
                         <p class="truncate text-slate-400">📍 ${esc(o.drop_address || "Delivery Address")}</p>
                         ${o.cooking_note ? `<p class="rounded-lg bg-red-950/50 px-2 py-1 text-[11px] font-bold text-amber-200">📝 ${esc(o.cooking_note)}</p>` : ""}
@@ -752,12 +779,12 @@ function renderOrdersTab(): string {
             </div>`
           : ""
       }
-      ${!state.merchant.is_approved ? `<div class="rounded-2xl border border-red-500/40 bg-red-950/30 p-3.5 text-xs font-bold text-amber-200">Pending admin approval. Once approved, customers can see your restaurant live.</div>` : ""}
+      ${!state.merchant.is_approved ? `<div class="rounded-2xl border border-red-500/40 bg-red-950/30 p-3.5 text-xs font-bold text-amber-200">Pending admin approval. Once approved, customers can see your kirana store live.</div>` : ""}
 
       ${
         newOrds.length + prepOrds.length + readyOrds.length === 0
           ? `<div class="rounded-3xl border border-slate-800 bg-slate-900 p-10 text-center space-y-2">
-              <div class="text-4xl">🍳</div>
+              <div class="text-4xl">🛒</div>
               <p class="text-sm font-black text-white">No Live Orders Right Now</p>
               <p class="text-xs text-slate-400">Keep your Kirana store ONLINE. New orders ring loudly with full-screen popup.</p>
             </div>`
@@ -784,8 +811,8 @@ function renderMenuTab(): string {
           </select>
         </div>
         <div class="grid grid-cols-2 gap-2">
-          <input name="category" placeholder="Category (e.g. Biryani, Thali)" class="rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 text-white"/>
-          <input name="unit" value="1 plate" placeholder="Unit (e.g. 1 plate)" class="rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 text-white"/>
+          <input name="category" placeholder="Category (e.g. Atta & Rice, Oil, Dairy)" class="rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 text-white"/>
+          <input name="unit" value="1 pack" placeholder="Unit (e.g. 1 kg, 1 pack)" class="rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 text-white"/>
         </div>
         <div class="grid grid-cols-2 gap-2">
           <input name="description" placeholder="Short description (optional)" class="rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 text-white"/>
@@ -800,7 +827,7 @@ function renderMenuTab(): string {
       </form>
 
       <div class="space-y-2.5">
-        <p class="px-1 text-[11px] font-black uppercase text-slate-400">Your Menu (${state.menu.length})</p>
+        <p class="px-1 text-[11px] font-black uppercase text-slate-400">Your Products (${state.menu.length})</p>
         ${
           state.menu.length === 0
             ? `<div class="rounded-3xl border border-slate-800 bg-slate-900 p-8 text-center text-xs text-slate-400">No products yet. Add your first Kirana product above.</div>`
@@ -808,7 +835,7 @@ function renderMenuTab(): string {
                 .map(
                   (it) => `
                   <div class="flex items-center gap-3 rounded-3xl border ${it.is_out_of_stock ? "border-red-500/35" : "border-slate-800"} bg-slate-900 p-3">
-                    ${it.image_url ? `<img src="${esc(it.image_url)}" class="h-16 w-16 shrink-0 rounded-2xl object-cover ${it.is_out_of_stock ? "grayscale opacity-60" : ""}"/>` : `<div class="flex h-16 w-16 shrink-0 items-center justify-center rounded-2xl bg-slate-800 text-2xl">🍛</div>`}
+                    ${it.image_url ? `<img src="${esc(it.image_url)}" class="h-16 w-16 shrink-0 rounded-2xl object-cover ${it.is_out_of_stock ? "grayscale opacity-60" : ""}"/>` : `<div class="flex h-16 w-16 shrink-0 items-center justify-center rounded-2xl bg-slate-800 text-2xl">🛒</div>`}
                     <div class="min-w-0 flex-1 space-y-0.5">
                       <p class="truncate text-sm font-black text-white">${esc(it.name)}</p>
                       <p class="text-[11px] font-bold ${it.is_veg ? "text-emerald-400" : "text-red-400"}">● ${it.is_veg ? "VEG" : "NON-VEG"} · ₹${esc(it.price)} · ${esc(it.prep_time_min || 20)}m${it.category ? ` · ${esc(it.category)}` : ""}</p>
@@ -948,7 +975,7 @@ function renderWalletTab(): string {
                           </td>
                           <td class="px-3 py-2.5 whitespace-nowrap">
                             <p class="font-mono text-xs font-black text-white">₹${esc(o.total_amount)}</p>
-                            <p class="text-[9px] text-slate-400">Food ₹${foodBill} + GST ₹${gstAmt}</p>
+                            <p class="text-[9px] text-slate-400">Items ₹${foodBill} + GST ₹${gstAmt}</p>
                           </td>
                           <td class="px-3 py-2.5 whitespace-nowrap">
                             ${
@@ -1053,7 +1080,7 @@ function renderWalletTab(): string {
                           </td>
                           <td class="px-3 py-2.5 whitespace-nowrap">
                             <p class="font-mono text-xs font-black text-emerald-400">₹${esc(o.total_amount)}</p>
-                            <p class="text-[9px] text-slate-400">Food ₹${foodBill} + GST ₹${gstAmt}</p>
+                            <p class="text-[9px] text-slate-400">Items ₹${foodBill} + GST ₹${gstAmt}</p>
                           </td>
                           <td class="px-3 py-2.5 whitespace-nowrap">
                             <span class="rounded-full bg-emerald-500/20 px-2.5 py-0.5 text-[9px] font-black text-emerald-300">PAID</span>
@@ -1089,7 +1116,7 @@ function renderWalletTab(): string {
   return `
     <div class="space-y-4">
       <div class="rounded-3xl border border-red-500/30 bg-gradient-to-br from-amber-500/15 via-slate-900 to-emerald-500/10 p-4 text-center space-y-1">
-        <p class="text-[10px] font-bold uppercase tracking-wider text-slate-300">Total Food Revenue (COD + Online Paid)</p>
+        <p class="text-[10px] font-bold uppercase tracking-wider text-slate-300">Total Kirana Revenue (COD + Online Paid)</p>
         <p class="font-mono text-3xl font-black text-emerald-400">₹${totalSales.toFixed(0)}</p>
         <p class="text-[11px] text-red-300">${pool.length} Orders · 0% Commission</p>
       </div>
@@ -1499,7 +1526,7 @@ function renderShopTab(): string {
         ${m.shop_image_url ? `<img src="${esc(m.shop_image_url)}" class="h-36 w-full rounded-2xl object-cover"/>` : ""}
         <label class="flex cursor-pointer items-center justify-between rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5">
           <span class="truncate text-slate-300">${state.shopImgFile ? `✓ ${esc(state.shopImgFile.name)}` : "Update Shop Banner Photo"}</span>
-          <span class="rounded-lg bg-amber-400 px-2.5 py-1 text-[10px] font-black text-slate-950">Upload</span>
+          <span class="rounded-lg bg-red-600 px-2.5 py-1 text-[10px] font-black text-white">Upload</span>
           <input id="shop-img" type="file" accept="image/*" class="hidden"/>
         </label>
         <input name="shop_name" value="${esc(m.shop_name || "")}" placeholder="Shop Name" class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 text-white"/>
@@ -1533,7 +1560,7 @@ function renderShopTab(): string {
             <input name="fssai_fci_cert" value="${esc(m.fssai_fci_cert || "")}" placeholder="FSSAI Certificate No (Optional)" class="w-full rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-2 text-white"/>
             <label class="flex cursor-pointer items-center justify-between gap-2 rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-2 text-[11px]">
               <span class="truncate ${state.fssaiDocFile ? "font-bold text-emerald-300" : "text-slate-400"}">${state.fssaiDocFile ? `✓ ${esc(state.fssaiDocFile.name)}` : fssaiDone ? "Replace FSSAI (Image / PDF)" : "Upload FSSAI (Image / PDF)"}</span>
-              <span class="shrink-0 rounded-md bg-amber-400 px-2 py-0.5 text-[10px] font-black text-slate-950">Browse</span>
+              <span class="shrink-0 rounded-md bg-red-600 px-2 py-0.5 text-[10px] font-black text-white">Browse</span>
               <input id="shop-fssai-file" type="file" accept="image/*,.pdf" class="hidden"/>
             </label>
           </div>
@@ -1548,7 +1575,7 @@ function renderShopTab(): string {
             <input name="pan_number" value="${esc(m.pan_number || "")}" placeholder="PAN Card No (Optional)" class="w-full rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-2 font-mono uppercase text-white"/>
             <label class="flex cursor-pointer items-center justify-between gap-2 rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-2 text-[11px]">
               <span class="truncate ${state.panDocFile ? "font-bold text-emerald-300" : "text-slate-400"}">${state.panDocFile ? `✓ ${esc(state.panDocFile.name)}` : panDone ? "Replace PAN (Image / PDF)" : "Upload PAN (Image / PDF)"}</span>
-              <span class="shrink-0 rounded-md bg-amber-400 px-2 py-0.5 text-[10px] font-black text-slate-950">Browse</span>
+              <span class="shrink-0 rounded-md bg-red-600 px-2 py-0.5 text-[10px] font-black text-white">Browse</span>
               <input id="shop-pan-file" type="file" accept="image/*,.pdf" class="hidden"/>
             </label>
           </div>
@@ -1563,7 +1590,7 @@ function renderShopTab(): string {
             <input name="aadhaar_number" value="${esc(m.aadhaar_number || "")}" placeholder="Aadhaar Card No (Optional)" class="w-full rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-2 font-mono text-white"/>
             <label class="flex cursor-pointer items-center justify-between gap-2 rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-2 text-[11px]">
               <span class="truncate ${state.aadhaarDocFile ? "font-bold text-emerald-300" : "text-slate-400"}">${state.aadhaarDocFile ? `✓ ${esc(state.aadhaarDocFile.name)}` : aadhaarDone ? "Replace Aadhaar (Image / PDF)" : "Upload Aadhaar (Image / PDF)"}</span>
-              <span class="shrink-0 rounded-md bg-amber-400 px-2 py-0.5 text-[10px] font-black text-slate-950">Browse</span>
+              <span class="shrink-0 rounded-md bg-red-600 px-2 py-0.5 text-[10px] font-black text-white">Browse</span>
               <input id="shop-aadhaar-file" type="file" accept="image/*,.pdf" class="hidden"/>
             </label>
           </div>
@@ -1579,8 +1606,8 @@ function renderShopTab(): string {
           </div>
         </div>
         <textarea name="area_locality" rows="2" placeholder="Address" class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 text-white">${esc(m.area_locality || "")}</textarea>
-        <button id="btn-gps-lock" type="button" class="w-full rounded-xl border border-sky-500/40 bg-sky-500/15 py-2.5 font-bold text-sky-300">📍 Update Kitchen GPS ${m.shop_lat ? `(${Number(m.shop_lat).toFixed(3)}, ${Number(m.shop_lng).toFixed(3)})` : ""}</button>
-        <button type="submit" ${state.busy ? "disabled" : ""} class="w-full rounded-xl bg-red-600 py-3 font-black text-white disabled:opacity-60">${state.busy ? "Uploading & Saving..." : "Save Restaurant Details"}</button>
+        <button id="btn-gps-lock" type="button" class="w-full rounded-xl border border-sky-500/40 bg-sky-500/15 py-2.5 font-bold text-sky-300">📍 Update Store GPS ${m.shop_lat ? `(${Number(m.shop_lat).toFixed(3)}, ${Number(m.shop_lng).toFixed(3)})` : ""}</button>
+        <button type="submit" ${state.busy ? "disabled" : ""} class="w-full rounded-xl bg-red-600 py-3 font-black text-white disabled:opacity-60">${state.busy ? "Uploading & Saving..." : "Save Kirana Store Details"}</button>
       </form>
       <p class="text-center text-[10px] text-slate-500">CRWO Kirana Partner App v${APP_VERSION}</p>
     </div>`;
@@ -1604,6 +1631,20 @@ function render() {
   if (!state.merchant) {
     app.innerHTML = renderOnboarding() + toastHtml();
     bindOnboardingEvents();
+    if (!state.obAutoGpsDone && !state.obLat) {
+      state.obAutoGpsDone = true;
+      void (async () => {
+        state.gpsStatus = "Auto-detecting exact GPS & address...";
+        const gps = await lockCurrentGps();
+        if (gps?.lat && gps?.lng) {
+          state.obLat = gps.lat.toFixed(6);
+          state.obLng = gps.lng.toFixed(6);
+          await reverseGeocodeToDraft(gps.lat, gps.lng);
+          state.gpsStatus = `Auto-locked GPS & address: ${state.obLat}, ${state.obLng} ✓`;
+          if (!state.merchant) render();
+        }
+      })();
+    }
     return;
   }
 
@@ -1630,7 +1671,7 @@ function render() {
           <div class="flex min-w-0 items-center gap-1.5">
             <img src="/crwo-kirana-logo.png" class="h-8 w-8 shrink-0 rounded-xl border border-red-500/40 object-cover"/>
             <div class="min-w-0">
-              <p class="truncate text-[11px] font-black ${state.theme === "light" ? "text-slate-900" : "text-white"}">CRWO <span class="text-red-400">Food</span></p>
+              <p class="truncate text-[11px] font-black ${state.theme === "light" ? "text-slate-900" : "text-white"}">CRWO <span class="text-red-400">Kirana</span></p>
               <p class="truncate text-[9px] font-bold text-emerald-400">${esc(m.shop_name)}</p>
             </div>
           </div>
@@ -1648,7 +1689,7 @@ function render() {
           ${(
             [
               ["orders", "🔔", "Orders"],
-              ["menu", "🍽️", "Menu"],
+              ["menu", "🛒", "Products"],
               ["wallet", "💰", "Wallet"],
               ["history", "🕒", "History"],
               ["shop", "🏪", "Shop"],
@@ -1706,7 +1747,7 @@ function render() {
             <div class="rounded-3xl border border-slate-800 bg-slate-900 p-4 space-y-2 text-xs">
               <p class="font-black uppercase text-emerald-300 text-[10px]">Billing Details</p>
               <p class="font-bold text-white">${(o.items_json || []).map((i: any) => `${esc(i.name)} × ${esc(i.qty)}`).join(" • ")}</p>
-              <div class="flex justify-between text-slate-300"><span>Food Bill</span><span>₹${esc(o.items_total || 0)}</span></div>
+              <div class="flex justify-between text-slate-300"><span>Items Bill</span><span>₹${esc(o.items_total || 0)}</span></div>
               <div class="flex justify-between text-slate-300"><span>GST ${Number(o.gst_amount ?? 0) > 0 ? "(5%)" : "(0%)"}</span><span>₹${esc(o.gst_amount ?? 0)}</span></div>
               <div class="flex justify-between text-base font-black text-emerald-400 border-t border-slate-800 pt-2"><span>Customer Total (${o.payment_mode === "online_paid" ? "PAID" : "COD"})</span><span>₹${esc(o.total_amount)}</span></div>
             </div>
@@ -1772,7 +1813,7 @@ function render() {
                                 <input id="inp-rpay-utr" placeholder="Enter UPI UTR Number *" class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-white"/>
                                 <label class="flex cursor-pointer items-center justify-between rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-[11px]">
                                   <span id="rpay-file-lbl" class="truncate text-slate-300">${state.riderPayProofFile ? `✓ ${esc(state.riderPayProofFile.name)}` : "Upload UPI Payment Screenshot"}</span>
-                                  <span class="rounded-lg bg-amber-400 px-2 py-0.5 text-[10px] font-black text-slate-950">Browse</span>
+                                  <span class="rounded-lg bg-red-600 px-2 py-0.5 text-[10px] font-black text-white">Browse</span>
                                   <input id="inp-rpay-proof" type="file" accept="image/*" class="hidden"/>
                                 </label>
                                 <button id="btn-rpay-mark" data-oid="${esc(o.id)}" type="button" class="w-full rounded-xl bg-emerald-500 py-2.5 text-xs font-black text-slate-950">Mark Rider Fee Paid (₹${rFee})</button>
@@ -1830,7 +1871,7 @@ function render() {
       return `<div class="fixed inset-0 z-[10002] flex items-center justify-center bg-slate-950/90 p-5 backdrop-blur-sm">
         <div class="w-full max-w-xs rounded-3xl border border-red-500/45 bg-slate-900 p-5 text-center space-y-3 shadow-2xl">
           <p class="text-sm font-black text-white">Delete Product?</p>
-          <p class="text-xs text-slate-300">Remove <b>${esc(dish?.name || "this product")}</b> from your menu?</p>
+          <p class="text-xs text-slate-300">Remove <b>${esc(dish?.name || "this product")}</b> from your catalog?</p>
           <div class="flex gap-2">
             <button id="ddel-no" type="button" class="flex-1 rounded-xl border border-slate-700 bg-slate-950 py-2.5 text-xs font-bold text-slate-300">Cancel</button>
             <button id="ddel-yes" type="button" class="flex-1 rounded-xl bg-red-500 py-2.5 text-xs font-black text-white">Delete</button>
@@ -1859,7 +1900,7 @@ function render() {
           </div>
           <div class="grid grid-cols-2 gap-2">
             <input name="category" value="${esc(it.category || "")}" placeholder="Category" class="rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-white"/>
-            <input name="unit" value="${esc(it.unit || "1 plate")}" placeholder="Unit" class="rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-white"/>
+            <input name="unit" value="${esc(it.unit || "1 pack")}" placeholder="Unit" class="rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-white"/>
           </div>
           <input name="description" value="${esc(it.description || "")}" placeholder="Short description" class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-white"/>
           <button type="submit" class="w-full rounded-xl bg-sky-400 py-2.5 font-black text-slate-950">Save Changes</button>
@@ -1875,7 +1916,7 @@ function render() {
       return `<div class="fixed inset-0 z-[10002] flex items-center justify-center bg-slate-950/90 p-5 backdrop-blur-sm">
         <div class="w-full max-w-xs rounded-2xl bg-white p-5 text-slate-900 shadow-2xl space-y-2.5 font-mono text-[11px]">
           <div class="rounded-xl bg-slate-950 px-3 py-2 text-center text-white font-sans">
-            <p class="text-xs font-black tracking-widest">⚡ CRWO <span class="text-red-400">FOOD</span></p>
+            <p class="text-xs font-black tracking-widest">⚡ CRWO <span class="text-red-400">KIRANA</span></p>
             <p class="text-[9px] font-bold tracking-wider text-emerald-400">0% COMMISSION DELIVERY</p>
           </div>
           <div class="text-center border-b border-dashed border-slate-400 pb-2">
@@ -2025,7 +2066,10 @@ function bindOnboardingEvents() {
     if (gps?.lat && gps?.lng) {
       state.obLat = gps.lat.toFixed(6);
       state.obLng = gps.lng.toFixed(6);
-      state.gpsStatus = `Exact GPS locked: ${state.obLat}, ${state.obLng} ✓`;
+      state.gpsStatus = "GPS locked! Fetching address details...";
+      render();
+      await reverseGeocodeToDraft(gps.lat, gps.lng);
+      state.gpsStatus = `Exact GPS & address locked: ${state.obLat}, ${state.obLng} ✓`;
     } else {
       state.gpsStatus = "Could not detect GPS — enable location permission or type Lat/Lng.";
     }
@@ -2591,7 +2635,7 @@ function bindMainEvents() {
         .sheet { max-width: 340px; margin: 0 auto; border: 2px solid #0f172a; border-radius: 12px; overflow: hidden; }
         .brand { background: #0f172a; color: #fff; text-align: center; padding: 12px 10px; }
         .brand h1 { margin: 0; font-size: 20px; letter-spacing: 2px; font-weight: 900; }
-        .brand h1 span { color: #fbbf24; }
+        .brand h1 span { color: #f87171; }
         .brand p { margin: 3px 0 0; font-size: 10px; font-weight: 700; color: #34d399; letter-spacing: 1px; }
         .body { padding: 12px 14px; font-size: 12px; }
         .center { text-align: center; }
@@ -2603,7 +2647,7 @@ function bindMainEvents() {
         .foot { text-align: center; font-size: 10px; color: #475569; padding: 8px 10px 12px; border-top: 1px dashed #94a3b8; }
       </style></head><body>
       <div class="sheet">
-        <div class="brand"><h1>CRWO <span>FOOD</span></h1><p>0% COMMISSION DELIVERY</p></div>
+        <div class="brand"><h1>CRWO <span>KIRANA</span></h1><p>0% COMMISSION DELIVERY</p></div>
         <div class="body">
           <div class="center">
             <div style="font-size:15px;font-weight:900;text-transform:uppercase;">${esc(state.merchant?.shop_name || "CRWO Kirana Store")}</div>
@@ -2676,7 +2720,7 @@ function bindMainEvents() {
         is_veg: String(fd.get("is_veg")) === "true",
         category: String(fd.get("category") || "").trim() || null,
         description: String(fd.get("description") || "").trim() || null,
-        unit: String(fd.get("unit") || "1 plate").trim(),
+        unit: String(fd.get("unit") || "1 pack").trim(),
         is_published: true,
         is_out_of_stock: false,
         image_url,
@@ -2727,7 +2771,7 @@ function bindMainEvents() {
       prep_time_min: Number(fd.get("prep_time_min") || 20),
       is_veg: String(fd.get("is_veg")) === "true",
       category: String(fd.get("category") || "").trim() || null,
-      unit: String(fd.get("unit") || "1 plate").trim(),
+      unit: String(fd.get("unit") || "1 pack").trim(),
       description: String(fd.get("description") || "").trim() || null,
     }).eq("id", id);
     state.editDishId = "";
@@ -2859,7 +2903,7 @@ async function checkAppUpdate() {
     appLabel: "CRWO Kirana",
     nativeVersion: APP_VERSION,
     fallbackManifestUrl: VERSION_MANIFEST_URL,
-    accentClass: "amber",
+    accentClass: "red",
   });
 }
 

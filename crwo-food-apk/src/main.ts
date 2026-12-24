@@ -78,6 +78,7 @@ const state = {
   aadhaarDocFile: null as File | null,
   obShopFile: null as File | null,
   obShopPreview: "",
+  obAutoGpsDone: false,
   obLat: "",
   obLng: "",
   obDraft: {
@@ -416,6 +417,32 @@ async function lockCurrentGps(): Promise<{ lat: number; lng: number } | null> {
   }
 }
 
+
+async function reverseGeocodeToDraft(lat: number, lng: number): Promise<void> {
+  try {
+    const res = await fetch(`https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${lat}&lon=${lng}`, {
+      headers: { "Accept-Language": "en" },
+    });
+    if (!res.ok) return;
+    const data = await res.json();
+    const a = data?.address || {};
+    const stateVal = String(a.state || "").trim();
+    const distVal = String(a.state_district || a.county || a.city || "").trim();
+    const cityVal = String(a.city || a.town || a.village || a.suburb || a.municipality || "").trim();
+    const pinVal = String(a.postcode || "").trim();
+    const areaVal = String(
+      [a.road, a.neighbourhood, a.suburb, a.residential, a.quarter].filter(Boolean).join(", ") ||
+        data?.display_name ||
+        ""
+    ).trim();
+    if (stateVal && !state.obDraft.state.trim()) state.obDraft.state = stateVal;
+    if (distVal && !state.obDraft.district.trim()) state.obDraft.district = distVal;
+    if (cityVal && !state.obDraft.city_village.trim()) state.obDraft.city_village = cityVal;
+    if (pinVal && !state.obDraft.pin_code.trim()) state.obDraft.pin_code = pinVal;
+    if (areaVal && !state.obDraft.area_locality.trim()) state.obDraft.area_locality = areaVal;
+  } catch {}
+}
+
 function renderAuthScreen(): string {
   return `
     <div class="min-h-screen flex flex-col justify-center bg-gradient-to-b from-slate-950 via-slate-900 to-slate-950 px-5 py-10">
@@ -478,7 +505,7 @@ function renderOnboarding(): string {
           <div class="flex items-center gap-3 rounded-2xl border-2 border-dashed border-amber-400/50 bg-slate-950 p-3">
             ${state.obShopPreview ? `<img src="${state.obShopPreview}" alt="Shop" class="h-16 w-16 shrink-0 rounded-2xl object-cover border border-amber-400/50"/>` : `<div class="flex h-16 w-16 shrink-0 items-center justify-center rounded-2xl bg-slate-900 text-2xl">🏪</div>`}
             <div class="min-w-0 flex-1">
-              <p class="font-black text-white">Restaurant / Kitchen Photo</p>
+              <p class="font-black text-white">Restaurant / Kitchen Photo & Nameplate</p>
               <p class="truncate text-[10px] text-slate-400">${state.obShopFile ? "✓ " + esc(state.obShopFile.name) : "Shown to customers in Food menu"}</p>
             </div>
             <label class="shrink-0 cursor-pointer rounded-xl bg-amber-400 text-slate-950 px-3 py-2 text-[11px] font-black">
@@ -1604,6 +1631,20 @@ function render() {
   if (!state.merchant) {
     app.innerHTML = renderOnboarding() + toastHtml();
     bindOnboardingEvents();
+    if (!state.obAutoGpsDone && !state.obLat) {
+      state.obAutoGpsDone = true;
+      void (async () => {
+        state.gpsStatus = "Auto-detecting exact GPS & address...";
+        const gps = await lockCurrentGps();
+        if (gps?.lat && gps?.lng) {
+          state.obLat = gps.lat.toFixed(6);
+          state.obLng = gps.lng.toFixed(6);
+          await reverseGeocodeToDraft(gps.lat, gps.lng);
+          state.gpsStatus = `Auto-locked GPS & address: ${state.obLat}, ${state.obLng} ✓`;
+          if (!state.merchant) render();
+        }
+      })();
+    }
     return;
   }
 
@@ -2025,7 +2066,10 @@ function bindOnboardingEvents() {
     if (gps?.lat && gps?.lng) {
       state.obLat = gps.lat.toFixed(6);
       state.obLng = gps.lng.toFixed(6);
-      state.gpsStatus = `Exact GPS locked: ${state.obLat}, ${state.obLng} ✓`;
+      state.gpsStatus = "GPS locked! Fetching address details...";
+      render();
+      await reverseGeocodeToDraft(gps.lat, gps.lng);
+      state.gpsStatus = `Exact GPS & address locked: ${state.obLat}, ${state.obLng} ✓`;
     } else {
       state.gpsStatus = "Could not detect GPS — enable location permission or type Lat/Lng.";
     }
