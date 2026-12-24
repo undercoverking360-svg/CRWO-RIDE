@@ -321,7 +321,7 @@ async function loadAllData(triggerSirenForNew = false) {
         state.sirenOrder = o;
         const itemsText = (o.items_json || []).map((i: any) => `${i.name} x${i.qty}`).join(", ");
         startOrderSiren(
-          `NEW FOOD ORDER • ₹${o.total_amount}`,
+          `NEW KIRANA ORDER • ₹${o.total_amount}`,
           `${itemsText || "Customer order"} (${o.payment_mode === "online_paid" ? "PAID" : "COD"})`,
           o.id
         );
@@ -422,7 +422,7 @@ function renderAuthScreen(): string {
       <div class="mx-auto w-full max-w-sm space-y-6">
         <div class="text-center space-y-3">
           <div class="mx-auto h-24 w-24 overflow-hidden rounded-3xl border border-red-500/40 bg-slate-900 shadow-2xl shadow-amber-500/15">
-            <img src="/crwo-food-logo.png" alt="CRWO Kirana" class="h-full w-full object-cover"/>
+            <img src="/crwo-kirana-logo.png" alt="CRWO Kirana" class="h-full w-full object-cover"/>
           </div>
           <div>
             <span class="inline-block rounded-full border border-red-500/40 bg-red-600/20 px-3 py-0.5 text-[10px] font-black uppercase tracking-widest text-red-300">Restaurant Partner App</span>
@@ -447,7 +447,7 @@ function renderAuthScreen(): string {
             <input name="email" type="email" required placeholder="Kirana Store Email" class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-3 text-white placeholder-slate-500"/>
             <input name="password" type="password" required minlength="6" placeholder="Password" class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-3 text-white placeholder-slate-500"/>
             <button type="submit" ${state.authBusy ? "disabled" : ""} class="w-full rounded-2xl bg-gradient-to-r from-red-600 to-emerald-400 py-3.5 text-sm font-black text-slate-950 shadow-lg disabled:opacity-60">
-              ${state.authBusy ? "Please wait..." : state.authMode === "signin" ? "Sign In to Kitchen" : "Create Partner Account"}
+              ${state.authBusy ? "Please wait..." : state.authMode === "signin" ? "Sign In to Kirana Store" : "Create Partner Account"}
             </button>
           </form>
         </div>
@@ -464,7 +464,7 @@ function renderOnboarding(): string {
       <div class="mx-auto max-w-md space-y-4">
         <div class="flex items-center justify-between gap-2">
           <div class="flex items-center gap-3">
-            <img src="/crwo-food-logo.png" class="h-11 w-11 rounded-2xl border border-red-500/45"/>
+            <img src="/crwo-kirana-logo.png" class="h-11 w-11 rounded-2xl border border-red-500/45"/>
             <div>
               <h1 class="text-lg font-black text-white">Setup Your Kirana Store</h1>
               <p class="text-[11px] text-slate-400">One-time registration for CRWO Kirana</p>
@@ -659,7 +659,7 @@ function renderOrdersTab(): string {
     <div class="space-y-4">
       <div class="rounded-3xl border border-red-500/30 bg-gradient-to-br from-amber-950/30 via-slate-900 to-emerald-950/25 p-3.5 shadow-lg">
         <div class="flex items-center justify-between mb-2">
-          <p class="text-[10px] font-black uppercase tracking-wider text-red-300">📊 Today's Kitchen</p>
+          <p class="text-[10px] font-black uppercase tracking-wider text-red-300">📊 Today's Kirana Store</p>
           <span class="rounded-full bg-slate-950/80 px-2.5 py-0.5 text-[10px] font-black text-red-300 border border-red-500/30">★ ${avgRating}</span>
         </div>
         <div class="grid grid-cols-3 gap-2 text-center">
@@ -759,7 +759,7 @@ function renderOrdersTab(): string {
           ? `<div class="rounded-3xl border border-slate-800 bg-slate-900 p-10 text-center space-y-2">
               <div class="text-4xl">🍳</div>
               <p class="text-sm font-black text-white">No Live Orders Right Now</p>
-              <p class="text-xs text-slate-400">Keep your kitchen ONLINE. New orders ring loudly with full-screen popup.</p>
+              <p class="text-xs text-slate-400">Keep your Kirana store ONLINE. New orders ring loudly with full-screen popup.</p>
             </div>`
           : `
             ${prepOrds.map((o) => card(o, "PREPARING", "bg-sky-500/20 text-sky-300")).join("")}
@@ -773,8 +773,8 @@ function renderMenuTab(): string {
   return `
     <div class="space-y-4">
       <form id="dish-form" class="rounded-3xl border border-slate-800 bg-slate-900 p-4 space-y-3 text-xs">
-        <p class="text-xs font-black uppercase tracking-wider text-red-300">+ Add New Dish</p>
-        <input name="name" required placeholder="Dish Name (e.g. Paneer Butter Masala) *" class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 text-white"/>
+        <p class="text-xs font-black uppercase tracking-wider text-red-300">+ Add New Product</p>
+        <input name="name" required placeholder="Product Name (e.g. Aashirvaad Atta 5kg) *" class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 text-white"/>
         <div class="grid grid-cols-3 gap-2">
           <input name="price" type="number" required min="1" placeholder="Price ₹ *" class="rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 text-white"/>
           <input name="prep_time_min" type="number" value="20" placeholder="Min" class="rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 text-white"/>
@@ -790,12 +790,12 @@ function renderMenuTab(): string {
         <div class="grid grid-cols-2 gap-2">
           <input name="description" placeholder="Short description (optional)" class="rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 text-white"/>
           <label class="flex cursor-pointer items-center justify-center rounded-xl border border-red-500/40 bg-amber-500/10 px-2 py-2 text-[11px] font-bold text-red-300">
-            <span id="dish-file-lbl" class="truncate">${state.dishFile ? `✓ ${esc(state.dishFile.name)}` : "📷 Dish Photo"}</span>
+            <span id="dish-file-lbl" class="truncate">${state.dishFile ? `✓ ${esc(state.dishFile.name)}` : "📷 Product Photo"}</span>
             <input id="dish-file" type="file" accept="image/*" class="hidden"/>
           </label>
         </div>
         <button type="submit" ${state.busy ? "disabled" : ""} class="w-full rounded-xl bg-emerald-500 py-3 text-xs font-black text-slate-950">
-          ${state.busy ? "Adding..." : "Publish Dish"}
+          ${state.busy ? "Adding..." : "Publish Product"}
         </button>
       </form>
 
@@ -803,7 +803,7 @@ function renderMenuTab(): string {
         <p class="px-1 text-[11px] font-black uppercase text-slate-400">Your Menu (${state.menu.length})</p>
         ${
           state.menu.length === 0
-            ? `<div class="rounded-3xl border border-slate-800 bg-slate-900 p-8 text-center text-xs text-slate-400">No dishes yet. Add your first dish above.</div>`
+            ? `<div class="rounded-3xl border border-slate-800 bg-slate-900 p-8 text-center text-xs text-slate-400">No products yet. Add your first Kirana product above.</div>`
             : state.menu
                 .map(
                   (it) => `
@@ -934,7 +934,7 @@ function renderWalletTab(): string {
                       const proofUrl = resolveProofUrl(cs?.rest_proof_url || o.cod_proof_url || o.doorstep_proof_path);
                       const draft = state.codCollectedByDraft[o.id] || "";
                       const busy = state.codBusyId === o.id;
-                      const particulars = (o.items_json || []).map((i: any) => `${esc(i.name)} ×${esc(i.qty)}`).join(", ") || "Food Order";
+                      const particulars = (o.items_json || []).map((i: any) => `${esc(i.name)} ×${esc(i.qty)}`).join(", ") || "Kirana Order";
                       return `
                         <tr class="hover:bg-slate-900/70">
                           <td class="px-3 py-2.5 font-mono font-bold text-slate-400">${idx + 1}</td>
@@ -1039,7 +1039,7 @@ function renderWalletTab(): string {
                       const gstAmt = Number(o.gst_amount ?? 0);
                       const pUrl = resolveProofUrl(o.payment_proof_path);
                       const verified = Boolean(o.payment_verified_by_merchant);
-                      const particulars = (o.items_json || []).map((i: any) => `${esc(i.name)} ×${esc(i.qty)}`).join(", ") || "Food Order";
+                      const particulars = (o.items_json || []).map((i: any) => `${esc(i.name)} ×${esc(i.qty)}`).join(", ") || "Kirana Order";
                       return `
                         <tr class="hover:bg-slate-900/70">
                           <td class="px-3 py-2.5 font-mono font-bold text-slate-400">${idx + 1}</td>
@@ -1580,7 +1580,7 @@ function renderShopTab(): string {
         </div>
         <textarea name="area_locality" rows="2" placeholder="Address" class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 text-white">${esc(m.area_locality || "")}</textarea>
         <button id="btn-gps-lock" type="button" class="w-full rounded-xl border border-sky-500/40 bg-sky-500/15 py-2.5 font-bold text-sky-300">📍 Update Kitchen GPS ${m.shop_lat ? `(${Number(m.shop_lat).toFixed(3)}, ${Number(m.shop_lng).toFixed(3)})` : ""}</button>
-        <button type="submit" ${state.busy ? "disabled" : ""} class="w-full rounded-xl bg-amber-400 py-3 font-black text-slate-950 disabled:opacity-60">${state.busy ? "Uploading & Saving..." : "Save Restaurant Details"}</button>
+        <button type="submit" ${state.busy ? "disabled" : ""} class="w-full rounded-xl bg-red-600 py-3 font-black text-white disabled:opacity-60">${state.busy ? "Uploading & Saving..." : "Save Restaurant Details"}</button>
       </form>
       <p class="text-center text-[10px] text-slate-500">CRWO Kirana Partner App v${APP_VERSION}</p>
     </div>`;
@@ -1591,7 +1591,7 @@ function render() {
   if (!app) return;
 
   if (!state.authLoaded) {
-    app.innerHTML = `<div class="min-h-screen flex flex-col items-center justify-center bg-slate-950 gap-3"><img src="/crwo-food-logo.png" class="h-16 w-16 rounded-2xl"/><p class="text-xs font-bold text-red-300">Loading CRWO Kirana...</p></div>`;
+    app.innerHTML = `<div class="min-h-screen flex flex-col items-center justify-center bg-slate-950 gap-3"><img src="/crwo-kirana-logo.png" class="h-16 w-16 rounded-2xl"/><p class="text-xs font-bold text-red-300">Loading CRWO Kirana...</p></div>`;
     return;
   }
 
@@ -1628,7 +1628,7 @@ function render() {
       <header class="safe-top sticky top-0 z-30 border-b ${state.theme === "light" ? "border-slate-200 bg-white/95" : "border-slate-800/80 bg-slate-950/95"} px-2.5 py-2 backdrop-blur-md">
         <div class="mx-auto flex max-w-xl items-center justify-between gap-1.5">
           <div class="flex min-w-0 items-center gap-1.5">
-            <img src="/crwo-food-logo.png" class="h-8 w-8 shrink-0 rounded-xl border border-red-500/40 object-cover"/>
+            <img src="/crwo-kirana-logo.png" class="h-8 w-8 shrink-0 rounded-xl border border-red-500/40 object-cover"/>
             <div class="min-w-0">
               <p class="truncate text-[11px] font-black ${state.theme === "light" ? "text-slate-900" : "text-white"}">CRWO <span class="text-red-400">Food</span></p>
               <p class="truncate text-[9px] font-bold text-emerald-400">${esc(m.shop_name)}</p>
@@ -1743,7 +1743,7 @@ function render() {
                         ${
                           isOnline
                             ? verified
-                              ? `<p class="rounded-xl bg-emerald-500/15 py-2 text-center text-[11px] font-black text-emerald-300">✓ Payment verified by restaurant${o.payment_verified_at ? ` • ${esc(formatDateTime(o.payment_verified_at))}` : ""}</p>`
+                              ? `<p class="rounded-xl bg-emerald-500/15 py-2 text-center text-[11px] font-black text-emerald-300">✓ Payment verified by store${o.payment_verified_at ? ` • ${esc(formatDateTime(o.payment_verified_at))}` : ""}</p>`
                               : `<button type="button" data-verifycook="${esc(o.id)}" ${state.verifyBusyId === o.id ? "disabled" : ""} class="w-full rounded-2xl bg-gradient-to-r from-emerald-400 to-rose-500 py-3 text-xs font-black text-slate-950 shadow-lg disabled:opacity-50">${state.verifyBusyId === o.id ? "Verifying..." : o.status === "received" ? "✓ Confirm Payment & Start Preparing" : "✓ Mark Payment Verified"}</button>`
                             : ""
                         }
@@ -1760,7 +1760,7 @@ function render() {
                       <div class="rounded-3xl border ${isPaid ? "border-emerald-500/40" : "border-red-500/40"} bg-slate-900 p-4 space-y-2.5 text-xs">
                         <div class="flex items-center justify-between">
                           <p class="font-black uppercase text-red-300 text-[10px]">🛵 Rider Delivery Fee Payout</p>
-                          <span class="rounded-full px-2 py-0.5 text-[9px] font-black ${isPaid ? "bg-emerald-500/20 text-emerald-300" : "bg-red-600/25 text-red-300"}">${isPaid ? "PAID BY RESTAURANT" : "PENDING BY RESTAURANT"}</span>
+                          <span class="rounded-full px-2 py-0.5 text-[9px] font-black ${isPaid ? "bg-emerald-500/20 text-emerald-300" : "bg-red-600/25 text-red-300"}">${isPaid ? "PAID BY STORE" : "PENDING BY STOREAURANT"}</span>
                         </div>
                         <div class="flex justify-between text-slate-300"><span>Total Distance</span><span class="font-bold text-white">${Number(o.distance_km || 0) + Number(o.pickup_distance_km || 0)} km</span></div>
                         <div class="flex justify-between font-black text-sm text-emerald-400"><span>Delivery Fee to Rider</span><span>₹${rFee}</span></div>
@@ -1806,7 +1806,7 @@ function render() {
     })()}
     ${(() => {
       if (!state.rejectOrderId) return "";
-      const presets = ["Item out of stock", "Kitchen too busy", "Closing soon", "Unable to serve area"];
+      const presets = ["Item out of stock", "Store too busy", "Closing soon", "Unable to serve area"];
       return `<div class="fixed inset-0 z-[10002] flex items-center justify-center bg-slate-950/90 p-5 backdrop-blur-sm">
         <div class="w-full max-w-xs rounded-3xl border border-red-500/45 bg-slate-900 p-5 space-y-3 shadow-2xl">
           <div class="flex items-center justify-between">
@@ -1829,8 +1829,8 @@ function render() {
       const dish = state.menu.find((x) => x.id === state.deleteDishId);
       return `<div class="fixed inset-0 z-[10002] flex items-center justify-center bg-slate-950/90 p-5 backdrop-blur-sm">
         <div class="w-full max-w-xs rounded-3xl border border-red-500/45 bg-slate-900 p-5 text-center space-y-3 shadow-2xl">
-          <p class="text-sm font-black text-white">Delete Dish?</p>
-          <p class="text-xs text-slate-300">Remove <b>${esc(dish?.name || "this dish")}</b> from your menu?</p>
+          <p class="text-sm font-black text-white">Delete Product?</p>
+          <p class="text-xs text-slate-300">Remove <b>${esc(dish?.name || "this product")}</b> from your menu?</p>
           <div class="flex gap-2">
             <button id="ddel-no" type="button" class="flex-1 rounded-xl border border-slate-700 bg-slate-950 py-2.5 text-xs font-bold text-slate-300">Cancel</button>
             <button id="ddel-yes" type="button" class="flex-1 rounded-xl bg-red-500 py-2.5 text-xs font-black text-white">Delete</button>
@@ -1845,10 +1845,10 @@ function render() {
       return `<div class="fixed inset-0 z-[10002] flex items-center justify-center bg-slate-950/90 p-5 backdrop-blur-sm">
         <form id="edit-dish-form" class="w-full max-w-sm rounded-3xl border border-sky-500/45 bg-slate-900 p-5 space-y-2.5 text-xs shadow-2xl">
           <div class="flex items-center justify-between">
-            <h3 class="text-sm font-black text-white">Edit Dish</h3>
+            <h3 class="text-sm font-black text-white">Edit Product</h3>
             <button id="edit-dish-x" type="button" class="text-xs font-bold text-slate-400">Close</button>
           </div>
-          <input name="name" required value="${esc(it.name || "")}" placeholder="Dish Name" class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-white"/>
+          <input name="name" required value="${esc(it.name || "")}" placeholder="Product Name" class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-white"/>
           <div class="grid grid-cols-3 gap-2">
             <input name="price" type="number" required min="1" value="${esc(it.price || 0)}" placeholder="₹" class="rounded-xl border border-slate-700 bg-slate-950 px-2.5 py-2 text-white"/>
             <input name="prep_time_min" type="number" value="${esc(it.prep_time_min || 20)}" placeholder="Min" class="rounded-xl border border-slate-700 bg-slate-950 px-2.5 py-2 text-white"/>
@@ -2301,7 +2301,7 @@ function bindMainEvents() {
       state.merchant.is_online = !next;
       toast("Status update failed.");
     } else {
-      toast(next ? "Kitchen is now ONLINE!" : "Kitchen is now OFFLINE.");
+      toast(next ? "Kirana Store is now ONLINE!" : "Kirana Store is now OFFLINE.");
     }
     render();
   });
@@ -2683,10 +2683,10 @@ function bindMainEvents() {
       });
       if (ins.error) throw ins.error;
       state.dishFile = null;
-      toast("Dish published live!");
+      toast("Product published live!");
       await loadAllData(false);
     } catch (err: any) {
-      toast(err?.message || "Failed to add dish.");
+      toast(err?.message || "Failed to add product.");
     } finally {
       state.busy = false;
       render();
@@ -2732,7 +2732,7 @@ function bindMainEvents() {
     }).eq("id", id);
     state.editDishId = "";
     if (up.error) toast("Edit failed: " + up.error.message);
-    else toast("Dish updated!");
+    else toast("Product updated!");
     await loadAllData(false);
     render();
   });
@@ -2747,7 +2747,7 @@ function bindMainEvents() {
     const id = state.deleteDishId;
     state.deleteDishId = "";
     if (id) await sb.from("merchant_items").delete().eq("id", id);
-    toast("Dish deleted.");
+    toast("Product deleted.");
     await loadAllData(false);
     render();
   });
@@ -2787,7 +2787,7 @@ function bindMainEvents() {
       await sb.from("merchants").update({ shop_lat: gps.lat, shop_lng: gps.lng }).eq("id", state.merchant.id);
       state.merchant.shop_lat = gps.lat;
       state.merchant.shop_lng = gps.lng;
-      toast("Kitchen GPS locked!");
+      toast("Kirana Store GPS locked!");
     } else {
       toast("Could not detect GPS.");
     }
