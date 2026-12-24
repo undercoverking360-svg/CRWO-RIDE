@@ -780,8 +780,13 @@ export function renderCustomerFoodTabHtml(pickup: { lat: number; lng: number; ad
         const mapSrc = `https://www.openstreetmap.org/export/embed.html?bbox=${encodeURIComponent(bbox)}&layer=mapnik&marker=${mLat},${mLng}`;
         const gMapsUrl = `https://www.google.com/maps/dir/?api=1&origin=${mLat},${mLng}&destination=${dLat},${dLng}`;
         const isCod = ao.payment_mode !== "online_paid";
-        const upiPayUri = rest?.upi_id
-          ? `upi://pay?pa=${encodeURIComponent(rest.upi_id)}&pn=${encodeURIComponent(rest.shop_name || "Restaurant")}&am=${Number(ao.total_amount || 0).toFixed(2)}&cu=INR&tn=${encodeURIComponent("CRWO Food Order")}`
+        const cleanUpi = String(rest?.upi_id || "").trim();
+        const cleanPn = String(rest?.shop_name || "Restaurant").replace(/[^a-zA-Z0-9 ]/g, "").trim() || "Restaurant";
+        const upiPayUri = cleanUpi
+          ? `upi://pay?pa=${encodeURIComponent(cleanUpi)}&pn=${encodeURIComponent(cleanPn)}&am=${Number(ao.total_amount || 0).toFixed(2)}&cu=INR`
+          : "";
+        const upiNoAmtUri = cleanUpi
+          ? `upi://pay?pa=${encodeURIComponent(cleanUpi)}&pn=${encodeURIComponent(cleanPn)}&cu=INR`
           : "";
         return `
           <div class="fixed inset-0 z-[9995] overflow-y-auto bg-slate-950/98 px-3 pb-10 backdrop-blur-md" style="padding-top:max(env(safe-area-inset-top,0px),36px)">
@@ -829,7 +834,14 @@ export function renderCustomerFoodTabHtml(pickup: { lat: number; lng: number; ad
                 </div>
                 ${
                   isCod && upiPayUri
-                    ? `<a href="${upiPayUri}" class="mt-2 block w-full rounded-xl bg-gradient-to-r from-sky-400 to-emerald-400 py-2.5 text-center text-xs font-black text-slate-950 shadow">💳 Pay ₹${esc(ao.total_amount)} via UPI Now</a>`
+                    ? `<div class="mt-2 space-y-1.5">
+                        <a href="${upiPayUri}" class="block w-full rounded-xl bg-gradient-to-r from-sky-400 to-emerald-400 py-2.5 text-center text-xs font-black text-slate-950 shadow">💳 Pay ₹${esc(ao.total_amount)} via UPI Now</a>
+                        <div class="flex items-center gap-1.5">
+                          <a href="${upiNoAmtUri}" class="flex-1 rounded-xl border border-sky-500/35 bg-sky-500/10 py-1.5 text-center text-[10px] font-bold text-sky-300">Open UPI (Enter Amt)</a>
+                          <button type="button" data-apf-copyupi="${esc(cleanUpi)}" class="rounded-xl border border-emerald-500/35 bg-emerald-500/10 px-3 py-1.5 text-[10px] font-bold text-emerald-300">Copy UPI</button>
+                        </div>
+                        <p class="text-center font-mono text-[9.5px] text-slate-400">UPI ID: ${esc(cleanUpi)}</p>
+                      </div>`
                     : ""
                 }
               </div>
@@ -1050,6 +1062,18 @@ export function bindCustomerFoodApkEvents(
     b.onclick = () => {
       custFoodApkState.overlayDismissedOrderId = "";
       render();
+    };
+  });
+  document.querySelectorAll<HTMLElement>("[data-apf-copyupi]").forEach((b) => {
+    b.onclick = async () => {
+      const upi = b.dataset.apfCopyupi || "";
+      if (!upi) return;
+      try {
+        await navigator.clipboard.writeText(upi);
+        toast(`Copied UPI: ${upi} ✓`);
+      } catch {
+        toast(`UPI ID: ${upi}`);
+      }
     };
   });
   document.querySelectorAll<HTMLFormElement>("[data-apf-chat]").forEach((f) => {

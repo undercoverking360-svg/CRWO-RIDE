@@ -362,7 +362,18 @@ function subscribeMerchantOrders() {
   if (fallbackTimer) window.clearInterval(fallbackTimer);
   fallbackTimer = window.setInterval(async () => {
     if (!state.merchant?.id) return;
+    const activeEl = document.activeElement as HTMLElement | null;
+    const isTypingInForm = Boolean(
+      activeEl &&
+        (activeEl.tagName === "INPUT" || activeEl.tagName === "TEXTAREA" || activeEl.tagName === "SELECT") &&
+        (state.tab === "shop" || state.tab === "menu" || state.editDishId || state.rejectOrderId)
+    );
     await loadAllData(true);
+    // Never wipe user's typed form inputs (UPI ID, Shop Profile, Dish Editor) during background refresh!
+    if (state.tab === "shop" || isTypingInForm || state.editDishId || state.rejectOrderId) {
+      if (state.sirenOrder) render();
+      return;
+    }
     render();
   }, 15000);
 }
@@ -2406,12 +2417,13 @@ function bindMainEvents() {
       area_locality: String(fd.get("area_locality") || "").trim(),
       shop_image_url,
     };
-    const up = await sb.from("merchants").update(patch).eq("id", state.merchant.id);
-    if (up.error) toast("Save failed.");
+    const up = await sb.from("merchants").update(patch).eq("id", state.merchant.id).select("*").maybeSingle();
+    if (up.error) toast("Save failed: " + up.error.message);
+    else if (!up.data) toast("Save blocked — check login account permissions.");
     else {
       state.shopImgFile = null;
-      Object.assign(state.merchant, patch);
-      toast("Restaurant profile saved!");
+      state.merchant = up.data;
+      toast("Restaurant profile & UPI ID saved! ✓");
     }
     render();
   });
