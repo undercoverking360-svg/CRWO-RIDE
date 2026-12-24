@@ -217,6 +217,16 @@ function navUrl(lat: number, lng: number): string {
   return `https://www.google.com/maps/dir/?api=1&destination=${lat},${lng}&travelmode=driving`;
 }
 
+function renderChatMessageHtml(raw: unknown): string {
+  const text = String(raw ?? "");
+  const rx = /https?:\/\/[^\s<>"')\]]*(?:google\.[a-z.]+\/maps|maps\.google\.|maps\.app\.goo\.gl|goo\.gl\/maps|share\.google)[^\s<>"')\]]*/gi;
+  const m = text.match(rx);
+  if (!m) return esc(text);
+  const url = m[0].replace(/[.,;!?]+$/, "");
+  const cleanText = text.replace(url, "").trim();
+  return `${cleanText ? `<span class="block">${esc(cleanText)}</span>` : ""}<a href="${esc(url)}" target="_blank" rel="noopener" class="mt-1 inline-flex items-center gap-1 rounded-lg bg-sky-500 px-2.5 py-1 text-[10px] font-black text-slate-950 no-underline">🧭 Open in Google Maps</a>`;
+}
+
 function applyTheme() {
   document.documentElement.classList.toggle("light", state.theme === "light");
   document.documentElement.classList.toggle("dark", state.theme !== "light");
@@ -700,9 +710,9 @@ function activeRideHtml(): string {
         </div>
 
         <div class="surface-base rounded-2xl border border-slate-800 bg-slate-950 p-3 space-y-1.5 text-xs">
-          <p class="text-emerald-300 font-bold">Pickup ${pickKm ? `(${pickKm} km away)` : ""} ${r.pickup_map_url ? `<span class="ml-1 rounded-full bg-sky-500/20 px-1.5 py-0.5 text-[9px] text-sky-300">🔗 Direct Link</span>` : ""}</p>
+          <p class="text-emerald-300 font-bold">Pickup ${pickKm ? `(${pickKm} km away)` : ""}</p>
           <p class="text-white">${esc(r.pickup_address)}</p>
-          <p class="pt-1 text-red-300 font-bold">Drop (${Number(r.distance_km || 0).toFixed(2)} km trip) ${r.drop_map_url ? `<span class="ml-1 rounded-full bg-sky-500/20 px-1.5 py-0.5 text-[9px] text-sky-300">🔗 Direct Link</span>` : ""}</p>
+          <p class="pt-1 text-red-300 font-bold">Drop (${Number(r.distance_km || 0).toFixed(2)} km trip)</p>
           <p class="text-white">${esc(r.drop_address)}</p>
         </div>
 
@@ -719,8 +729,8 @@ function activeRideHtml(): string {
         </div>
 
         <div class="grid grid-cols-2 gap-2">
-          <a href="${r.pickup_map_url && /^https?:\/\//i.test(String(r.pickup_map_url)) ? esc(r.pickup_map_url) : navUrl(Number(r.pickup_lat), Number(r.pickup_lng))}" target="_blank" rel="noopener" class="flex items-center justify-center gap-1.5 rounded-xl border border-sky-500/40 bg-sky-500/15 py-2.5 text-xs font-bold text-sky-300">${ICONS.nav} Nav Pickup</a>
-          <a href="${r.drop_map_url && /^https?:\/\//i.test(String(r.drop_map_url)) ? esc(r.drop_map_url) : navUrl(Number(r.drop_lat), Number(r.drop_lng))}" target="_blank" rel="noopener" class="flex items-center justify-center gap-1.5 rounded-xl border border-emerald-500/40 bg-emerald-500/15 py-2.5 text-xs font-bold text-emerald-300">${ICONS.nav} Nav Drop</a>
+          <a href="${navUrl(Number(r.pickup_lat), Number(r.pickup_lng))}" target="_blank" rel="noopener" class="flex items-center justify-center gap-1.5 rounded-xl border border-sky-500/40 bg-sky-500/15 py-2.5 text-xs font-bold text-sky-300">${ICONS.nav} Nav Pickup</a>
+          <a href="${navUrl(Number(r.drop_lat), Number(r.drop_lng))}" target="_blank" rel="noopener" class="flex items-center justify-center gap-1.5 rounded-xl border border-emerald-500/40 bg-emerald-500/15 py-2.5 text-xs font-bold text-emerald-300">${ICONS.nav} Nav Drop</a>
         </div>
 
         ${
@@ -792,7 +802,10 @@ function activeRideHtml(): string {
         }
 
         <div class="surface-base rounded-2xl border border-slate-800 bg-slate-950 p-3 space-y-2">
-          <p class="text-[11px] font-bold text-slate-400">IN-APP PRIVACY CHAT</p>
+          <div class="flex items-center justify-between gap-2">
+            <p class="text-[11px] font-bold text-slate-400">IN-APP PRIVACY CHAT</p>
+            <button id="btn-cap-share-loc" type="button" class="whitespace-nowrap rounded-lg border border-sky-400/40 bg-sky-500/15 px-2 py-0.5 text-[10px] font-black text-sky-300">📍 Share Location</button>
+          </div>
           <div id="chat-box" class="max-h-32 overflow-y-auto space-y-1 text-xs">
             ${
               state.messages.filter((m) => !String(m.message || "").startsWith("__CRWO_RATING__:")).length
@@ -800,9 +813,9 @@ function activeRideHtml(): string {
                     .filter((m) => !String(m.message || "").startsWith("__CRWO_RATING__:"))
                     .map((m) => {
                       const me = m.sender_id === state.profile?.id;
-                      return `<div class="${me ? "text-right" : "text-left"}"><span class="inline-block rounded-xl px-3 py-1.5 ${
+                      return `<div class="${me ? "text-right" : "text-left"}"><span class="inline-block max-w-[85%] break-words rounded-xl px-3 py-1.5 text-left ${
                         me ? "bg-emerald-500 text-slate-950 font-semibold" : "bg-slate-800 text-slate-100"
-                      }">${esc(m.message)}</span></div>`;
+                      }">${renderChatMessageHtml(m.message)}</span></div>`;
                     })
                     .join("")
                 : `<p class="text-slate-500">No messages yet.</p>`
@@ -2758,6 +2771,23 @@ function bindEvents() {
     } finally {
       state.completing = false;
     }
+  });
+
+  document.getElementById("btn-cap-share-loc")?.addEventListener("click", async () => {
+    if (!state.activeRide || !state.profile) return;
+    const lat = Number(state.gps?.lat ?? state.profile?.current_lat);
+    const lng = Number(state.gps?.lng ?? state.profile?.current_lng);
+    if (!Number.isFinite(lat) || !Number.isFinite(lng) || (Math.abs(lat) < 0.001 && Math.abs(lng) < 0.001)) {
+      toast("GPS location unavailable — turn ON Location.");
+      return;
+    }
+    const url = `https://www.google.com/maps?q=${lat.toFixed(6)},${lng.toFixed(6)}`;
+    await sb.from("ride_messages").insert({
+      ride_id: state.activeRide.id,
+      sender_id: state.profile.id,
+      message: `📍 Rider Live Location: ${url}`,
+    });
+    toast("Location link sent! 📍");
   });
 
   document.getElementById("chat-form")?.addEventListener("submit", async (e) => {

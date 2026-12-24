@@ -181,6 +181,16 @@ export function renderParcelFormSectionHtml(km: number | null): string {
   `;
 }
 
+function renderChatMsg(raw: unknown): string {
+  const text = String(raw ?? "");
+  const rx = /https?:\/\/[^\s<>"')\]]*(?:google\.[a-z.]+\/maps|maps\.google\.|maps\.app\.goo\.gl|goo\.gl\/maps|share\.google)[^\s<>"')\]]*/gi;
+  const m = text.match(rx);
+  if (!m) return esc(text);
+  const url = m[0].replace(/[.,;!?]+$/, "");
+  const cleanText = text.replace(url, "").trim();
+  return `${cleanText ? `<span class="block">${esc(cleanText)}</span>` : ""}<a href="${esc(url)}" target="_blank" rel="noopener" class="mt-1 inline-flex items-center gap-1 rounded-lg bg-sky-500 px-2.5 py-1 text-[10px] font-black text-slate-950 no-underline">🧭 Open in Google Maps</a>`;
+}
+
 export function renderActiveParcelCustomerHtml(profileId: string): string {
   const p = parcelState.activeParcel;
   if (!p) return "";
@@ -250,11 +260,14 @@ export function renderActiveParcelCustomerHtml(profileId: string): string {
         </div>
         ${!isDelivered ? `
           <div class="surface-card rounded-2xl border border-slate-800 bg-slate-900 p-3 space-y-2">
-            <p class="text-[11px] font-bold text-emerald-400">💬 In-App Privacy Chat</p>
+            <div class="flex items-center justify-between gap-2">
+              <p class="text-[11px] font-bold text-emerald-400">💬 In-App Privacy Chat</p>
+              <button id="btn-apk-pshare-loc" type="button" class="whitespace-nowrap rounded-lg border border-sky-400/40 bg-sky-500/15 px-2 py-0.5 text-[10px] font-black text-sky-300">📍 Share Location</button>
+            </div>
             <div class="max-h-32 overflow-y-auto space-y-1 rounded-xl bg-slate-950 p-2">
               ${parcelState.msgs.length === 0 ? `<p class="text-center text-[10px] text-slate-500">Send parcel landmark here.</p>` : parcelState.msgs.map((m) => {
                 const mine = m.sender_id === profileId;
-                return `<div class="flex ${mine ? "justify-end" : "justify-start"}"><span class="rounded-xl px-2.5 py-1 text-[11px] ${mine ? "bg-emerald-500 text-slate-950 font-semibold" : "bg-slate-800 text-white"}">${esc(m.message)}</span></div>`;
+                return `<div class="flex ${mine ? "justify-end" : "justify-start"}"><span class="max-w-[85%] break-words rounded-xl px-2.5 py-1 text-[11px] ${mine ? "bg-emerald-500 text-slate-950 font-semibold" : "bg-slate-800 text-white"}">${renderChatMsg(m.message)}</span></div>`;
               }).join("")}
             </div>
             <form id="apk-pchat-form" class="flex gap-1.5"><input id="apk-pchat-inp" placeholder="Message..." class="flex-1 rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white"/><button type="submit" class="rounded-xl bg-emerald-500 px-3.5 text-xs font-black text-slate-950">Send</button></form>
@@ -340,11 +353,9 @@ export function bindCustomerParcelEvents(
           pickup_address: pickup.address,
           pickup_lat: pickup.lat,
           pickup_lng: pickup.lng,
-          pickup_map_url: pickup.mapUrl || null,
           drop_address: drop.address,
           drop_lat: drop.lat,
           drop_lng: drop.lng,
-          drop_map_url: drop.mapUrl || null,
           pickup_name: profile.full_name || "Sender",
           pickup_phone: profile.phone || "",
           drop_name: parcelState.dropName.trim(),
@@ -449,6 +460,30 @@ export function bindCustomerParcelEvents(
       closeModal();
       void runCancel(reason);
     });
+  });
+
+  document.getElementById("btn-apk-pshare-loc")?.addEventListener("click", async () => {
+    if (!parcelState.activeParcel || !profile) return;
+    let lat = Number(pickup?.lat);
+    let lng = Number(pickup?.lng);
+    try {
+      const pos = await new Promise<GeolocationPosition | null>((res) =>
+        navigator.geolocation
+          ? navigator.geolocation.getCurrentPosition((p) => res(p), () => res(null), { enableHighAccuracy: true, timeout: 4500 })
+          : res(null)
+      );
+      if (pos && Math.abs(pos.coords.latitude) > 0.001) {
+        lat = pos.coords.latitude;
+        lng = pos.coords.longitude;
+      }
+    } catch {}
+    if (!Number.isFinite(lat) || !Number.isFinite(lng) || (Math.abs(lat) < 0.001 && Math.abs(lng) < 0.001)) {
+      toast("Location nahi mili — GPS ON karke try karein.");
+      return;
+    }
+    const url = `https://www.google.com/maps?q=${lat.toFixed(6)},${lng.toFixed(6)}`;
+    const r = await sb.from("parcel_messages").insert({ parcel_id: parcelState.activeParcel.id, sender_id: profile.id, message: `📍 My Live Location: ${url}` }).select("*").single();
+    if (r.data) { parcelState.msgs.push(r.data); toast("Location link sent! 📍"); render(); }
   });
 
   document.getElementById("apk-pchat-form")?.addEventListener("submit", async (e) => {

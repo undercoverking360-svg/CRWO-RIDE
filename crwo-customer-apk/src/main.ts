@@ -33,7 +33,6 @@ const CONFIG = {
   SUPABASE_URL: "https://fkwncejhcahnqfmvbban.supabase.co",
   SUPABASE_KEY: "sb_publishable_ougFJF3b3r8NXwn3b53LxQ_jcjZwPpW",
   OLA_MAPS_KEY: "BUR5fftIqYf1j9squRHhoXTOpL0BKR2BJlRZFrKb",
-  RESOLVE_MAP_API: "https://crwo-ride.vercel.app/api/resolve-map-link",
   GMAIL_WEBHOOK:
     "https://script.google.com/macros/s/AKfycbw26uFd59r5B3mRNv1ijWOq3DLptCBXCAWsS_r9XdYFKoASr6me0upGT-IjtTXjXoZ3/exec",
   SUPPORT_EMAIL: "crwosupport@gmail.com",
@@ -112,7 +111,6 @@ interface PlacePoint {
   lat: number;
   lng: number;
   address: string;
-  mapUrl?: string;
 }
 
 interface PlaceResult {
@@ -146,8 +144,6 @@ const state = {
   gpsError: "",
   editPickup: false,
   drop: null as PlacePoint | null,
-  pendingPickupMapUrl: "",
-  pendingDropMapUrl: "",
   routeInfo: null as { km: number; min: number; src: string } | null,
   vehicle: "bike" as VehicleType,
   activeRide: null as any,
@@ -173,7 +169,6 @@ const state = {
     city: "",
     road_colony: "",
     full_address: "",
-    map_url: "",
   },
   deleteAddrId: "",
   histLoaded: false,
@@ -258,16 +253,6 @@ async function initNative() {
   } catch {}
   try {
     CapApp.addListener("backButton", () => {
-      const al = document.getElementById("crwo-addlink-ov");
-      if (al) {
-        al.remove();
-        return;
-      }
-      const ml = document.getElementById("crwo-maplink-ov");
-      if (ml) {
-        ml.remove();
-        return;
-      }
       const m = document.getElementById("modal");
       if (m && !m.classList.contains("hidden")) {
         m.classList.add("hidden");
@@ -333,22 +318,10 @@ function stripPlusCodes(s: unknown): string {
     .trim();
 }
 
-function isIndiaLatLng(lat: unknown, lng: unknown): boolean {
-  if (!isValidLatLng(lat, lng)) return false;
-  const la = Number(lat);
-  const ln = Number(lng);
-  return la >= 6.0 && la <= 38.0 && ln >= 68.0 && ln <= 98.0;
-}
-
 function safeAddrText(s: unknown, fallback = "Pinned Location"): string {
   const t = stripPlusCodes(s);
   if (!t || isCoordLikeText(t)) return fallback;
   return t;
-}
-
-function extractFirstHttpUrl(raw: string): string | null {
-  const m = String(raw || "").match(/https?:\/\/[^\s<>"')\]]+/i);
-  return m ? m[0].replace(/[.,;!?]+$/, "") : null;
 }
 
 function parseSharedCoordsJs(raw: unknown): { lat: number; lng: number } | null {
@@ -376,419 +349,15 @@ function parseSharedCoordsJs(raw: unknown): { lat: number; lng: number } | null 
   return null;
 }
 
-function looksLikeMapLinkOrCoords(raw: unknown): boolean {
-  const s = String(raw || "").trim();
-  if (!s) return false;
-  if (/^-?\d{1,2}\.\d{3,}\s*,\s*-?\d{1,3}\.\d{3,}$/.test(s)) return true;
-  if (/^geo:/i.test(s)) return true;
-  if (/https?:\/\/[^\s]*(?:maps\.app\.goo\.gl|goo\.gl\/maps|goo\.gl\/|share\.google|g\.co\/|google\.[a-z.]+\/maps|maps\.google\.|openstreetmap\.org|osm\.org)/i.test(s)) {
-    return true;
-  }
-  return false;
-}
-
-interface ResolvedMapPin {
-  lat: number;
-  lng: number;
-  address: string;
-  mapUrl?: string;
-  state?: string;
-  city?: string;
-  road_colony?: string;
-  source?: string;
-}
-
-async function resolveMapLink(rawText: string): Promise<ResolvedMapPin | null> {
-  const raw = String(rawText || "").trim();
-  if (!raw) return null;
-  const httpUrl = extractFirstHttpUrl(raw);
-
-  // If no HTTP URL (e.g., WhatsApp geo: URI or raw "lat, lng"), parse locally for instant response
-  if (!httpUrl) {
-    const local = parseSharedCoordsJs(raw);
-    if (local && isValidLatLng(local.lat, local.lng)) {
-      const addr = safeAddrText(await reverseAddr(local.lat, local.lng), "Pinned Location");
-      return { lat: local.lat, lng: local.lng, address: addr, source: "local" };
-    }
-    return null;
-  }
-
-  // First check direct India coordinates already inside URL (!3d!4d, ?q=, etc.) — instant & zero wrong conversion!
-  const directInUrl = parseSharedCoordsJs(httpUrl);
-  if (directInUrl && isIndiaLatLng(directInUrl.lat, directInUrl.lng)) {
-    const addr = safeAddrText(await reverseAddr(directInUrl.lat, directInUrl.lng), "Google Maps Link");
-    return { lat: directInUrl.lat, lng: directInUrl.lng, address: addr, mapUrl: httpUrl, source: "direct-url" };
-  }
-
-  // Server-side resolver (India bounds strictly enforced — never returns London!)
-  try {
-    const ac = typeof AbortController !== "undefined" ? new AbortController() : null;
-    const tid = ac ? window.setTimeout(() => ac.abort(), 14000) : 0;
-    try {
-      const res = await fetch(CONFIG.RESOLVE_MAP_API, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ url: httpUrl }),
-        signal: ac ? ac.signal : undefined,
-      });
-      const data = await res.json().catch(() => null);
-      if (data?.ok && isIndiaLatLng(data.lat, data.lng)) {
-        const lat = Number(data.lat);
-        const lng = Number(data.lng);
-        let address = safeAddrText(data.address || data.label || data.placeLabel, "");
-        if (!address) {
-          address = safeAddrText(await reverseAddr(lat, lng), "Google Maps Link");
-        }
-        return {
-          lat,
-          lng,
-          address,
-          mapUrl: httpUrl,
-          state: data.state || "",
-          city: data.city || "",
-          road_colony: data.road_colony || "",
-          source: data.source || "server",
-        };
-      }
-    } finally {
-      if (tid) window.clearTimeout(tid);
-    }
-  } catch {}
-
-  return null;
-}
-
-async function applyResolvedMapPin(
-  target: "pickup" | "drop",
-  pin: ResolvedMapPin,
-  openSaveAfter = false
-) {
-  if (!isValidLatLng(pin.lat, pin.lng)) {
-    toast("Direct link saved — approximate pin ke liye area/GPS select karein.");
-    return;
-  }
-  const addr = safeAddrText(pin.address, pin.mapUrl ? "Google Maps Link" : "Pinned Location");
-  if (target === "pickup") {
-    gpsRunSeq++;
-    lastPickupAccuracy = null;
-    state.pendingPickupMapUrl = "";
-    state.pickup = { lat: pin.lat, lng: pin.lng, address: addr, mapUrl: pin.mapUrl };
-    state.gpsStatus = "ready";
-    state.gpsError = "";
-    state.editPickup = false;
-  } else {
-    state.pendingDropMapUrl = "";
-    state.drop = { lat: pin.lat, lng: pin.lng, address: addr, mapUrl: pin.mapUrl };
-  }
-  state.tab = "book";
-  if (state.pickup && state.drop) await calcRoute();
-  toast(pin.mapUrl ? "Direct Google Maps link attached! 🔗" : (target === "pickup" ? "Pickup pin set! 📍" : "Drop pin set! 📍"));
-  if (openSaveAfter) {
-    await openSaveGpsModal(pin.lat, pin.lng, addr, undefined, {
-      state: pin.state,
-      city: pin.city,
-      road_colony: pin.road_colony,
-      map_url: pin.mapUrl,
-    });
-  } else {
-    render();
-  }
-}
-
-function getSavedGpsAddresses() {
-  return state.savedAddresses.filter(
-    (a) => a.location_type !== "MapLink" && a.label !== "MapLink"
-  );
-}
-
-function getSavedMapLinks() {
-  return state.savedAddresses.filter(
-    (a) => (a.location_type === "MapLink" || a.label === "MapLink") && a.map_url
-  );
-}
-
-async function saveQuickMapLink(name: string, rawUrl: string): Promise<{ ok: boolean; lat?: number; lng?: number; address?: string; error?: string }> {
-  const directUrl = extractFirstHttpUrl(rawUrl);
-  if (!directUrl) return { ok: false, error: "Valid Google Maps link paste karein." };
-  if (!state.profile?.id) return { ok: false, error: "Please sign in first." };
-  const cleanName = stripPlusCodes(name) || "Google Maps Link";
-  const resolved = await resolveMapLink(directUrl);
-  const lat = resolved && isIndiaLatLng(resolved.lat, resolved.lng) ? Number(resolved.lat) : 0;
-  const lng = resolved && isIndiaLatLng(resolved.lat, resolved.lng) ? Number(resolved.lng) : 0;
-  const res = await sb.from("customer_addresses").insert({
-    customer_id: state.profile.id,
-    label: "MapLink",
-    location_type: "MapLink",
-    title_tag: "Map Link",
-    recipient_name: cleanName,
-    phone: state.profile.phone || "",
-    state: resolved?.state || null,
-    city: resolved?.city || null,
-    road_colony: resolved?.road_colony || null,
-    full_address: cleanName,
-    map_url: directUrl,
-    lat,
-    lng,
-  });
-  if (res.error) return { ok: false, error: res.error.message };
-  await loadSavedAddresses();
-  return { ok: true, lat, lng, address: cleanName };
-}
-
-function openAddSavedLinkModal() {
-  document.getElementById("crwo-addlink-ov")?.remove();
-  const ov = document.createElement("div");
-  ov.id = "crwo-addlink-ov";
-  ov.className = "fixed inset-0 z-[9998] flex items-center justify-center bg-slate-950/90 p-4 backdrop-blur-sm";
-  ov.innerHTML = `<form id="addlink-form" class="w-full max-w-sm rounded-3xl border border-sky-500/40 bg-slate-900 p-5 space-y-3 text-xs shadow-2xl">
-    <div class="flex items-center justify-between">
-      <div>
-        <p class="text-[10px] font-black uppercase text-sky-400">🔗 Saved Google Maps Link</p>
-        <h3 class="text-sm font-black text-white">Add Map Link</h3>
-      </div>
-      <button id="al-close" type="button" class="text-xs font-bold text-slate-400">Close</button>
-    </div>
-    <input id="al-name" required placeholder="Name (e.g. Home Gate, Shop, Office)" class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 text-xs text-white focus:border-sky-400 focus:outline-none"/>
-    <textarea id="al-url" required rows="2" placeholder="https://maps.app.goo.gl/..." class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white focus:border-sky-400 focus:outline-none"></textarea>
-    <button id="al-paste" type="button" class="w-full rounded-xl border border-slate-700 bg-slate-800 py-1.5 text-[11px] font-bold text-sky-300">📋 Paste Link from Clipboard</button>
-    <p id="al-err" class="hidden rounded-xl border border-red-500/30 bg-red-500/10 px-3 py-2 text-[11px] text-red-300"></p>
-    <button id="al-save" type="submit" class="w-full rounded-xl bg-sky-500 py-3 text-sm font-black text-slate-950 disabled:opacity-50">Save Map Link</button>
-  </form>`;
-  document.body.appendChild(ov);
-  const nameEl = ov.querySelector("#al-name") as HTMLInputElement;
-  const urlEl = ov.querySelector("#al-url") as HTMLTextAreaElement;
-  const errEl = ov.querySelector("#al-err") as HTMLElement;
-  const saveBtn = ov.querySelector("#al-save") as HTMLButtonElement;
-  ov.querySelector("#al-close")?.addEventListener("click", () => ov.remove());
-  ov.addEventListener("click", (e) => { if (e.target === ov) ov.remove(); });
-  ov.querySelector("#al-paste")?.addEventListener("click", async () => {
-    try {
-      const txt = await navigator.clipboard.readText();
-      if (txt?.trim()) urlEl.value = txt.trim();
-      else toast("Clipboard empty hai — box mein long-press karke paste karein.");
-    } catch {
-      toast("Box mein long-press karke Paste karein.");
-      urlEl.focus();
-    }
-  });
-  ov.querySelector("#addlink-form")?.addEventListener("submit", async (e) => {
-    e.preventDefault();
-    errEl.classList.add("hidden");
-    saveBtn.disabled = true;
-    saveBtn.textContent = "Saving...";
-    try {
-      const out = await saveQuickMapLink(nameEl.value.trim(), urlEl.value.trim());
-      if (!out.ok) {
-        errEl.textContent = out.error || "Could not save link.";
-        errEl.classList.remove("hidden");
-        return;
-      }
-      ov.remove();
-      toast("Google Maps link saved! 🔗");
-      render();
-    } finally {
-      saveBtn.disabled = false;
-      saveBtn.textContent = "Save Map Link";
-    }
-  });
-  setTimeout(() => nameEl.focus(), 60);
-}
-
-function openPasteMapLinkModal(defaultTarget: "pickup" | "drop" = "pickup") {
-  document.getElementById("crwo-maplink-ov")?.remove();
-  let target: "pickup" | "drop" = defaultTarget;
-  const savedLinks = getSavedMapLinks();
-  const ov = document.createElement("div");
-  ov.id = "crwo-maplink-ov";
-  ov.className = "fixed inset-0 z-[9998] flex items-center justify-center bg-slate-950/90 p-4 backdrop-blur-sm overflow-y-auto";
-  ov.innerHTML = `<div class="w-full max-w-sm rounded-3xl border border-sky-500/40 bg-slate-900 p-5 space-y-3 text-xs shadow-2xl my-auto">
-    <div class="flex items-center justify-between">
-      <div>
-        <p class="text-[10px] font-black uppercase text-sky-400">🔗 Direct Map Link</p>
-        <h3 class="text-sm font-black text-white">Google Maps Link</h3>
-      </div>
-      <button id="ml-close" type="button" class="text-xs font-bold text-slate-400">Close</button>
-    </div>
-    <p class="text-[11px] leading-relaxed text-slate-400">Google Maps ka share link paste karein — <span class="text-slate-200 font-semibold">direct wahi link Rider ke Nav Pickup / Drop par khulega.</span></p>
-    <div class="grid grid-cols-2 gap-1.5">
-      <button type="button" data-ml-target="pickup" class="rounded-xl py-2 font-black ${target === "pickup" ? "bg-emerald-500 text-slate-950" : "border border-slate-700 bg-slate-950 text-slate-300"}">Set as Pickup</button>
-      <button type="button" data-ml-target="drop" class="rounded-xl py-2 font-black ${target === "drop" ? "bg-red-500 text-white" : "border border-slate-700 bg-slate-950 text-slate-300"}">Set as Drop</button>
-    </div>
-    <div class="space-y-1.5">
-      <textarea id="ml-input" rows="2" placeholder="https://maps.app.goo.gl/..." class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white focus:border-sky-400 focus:outline-none"></textarea>
-      <input id="ml-label" placeholder="Name (e.g. Home Gate, Shop)" class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white focus:border-sky-400 focus:outline-none"/>
-      <button id="ml-paste" type="button" class="w-full rounded-xl border border-slate-700 bg-slate-800 py-1.5 text-[11px] font-bold text-sky-300">📋 Paste from Clipboard</button>
-    </div>
-    <label class="flex items-center gap-2 text-[11px] text-slate-300">
-      <input id="ml-save-chk" type="checkbox" checked class="rounded border-slate-600 bg-slate-950"/>
-      <span>Save in Saved Google Maps Links</span>
-    </label>
-    <p id="ml-err" class="hidden rounded-xl border border-red-500/30 bg-red-500/10 px-3 py-2 text-[11px] text-red-300"></p>
-    <button id="ml-go" type="button" class="w-full rounded-xl bg-sky-500 py-3 text-sm font-black text-slate-950 disabled:opacity-50">Save &amp; Use Link</button>
-    ${savedLinks.length > 0 ? `<div class="border-t border-slate-800 pt-2.5 space-y-1.5">
-      <p class="text-[10px] font-bold uppercase text-slate-400">Saved Links (${savedLinks.length})</p>
-      <div class="max-h-32 overflow-y-auto space-y-1.5">
-        ${savedLinks.map((lk) => `<button type="button" data-ml-saved="${esc(lk.id)}" class="w-full rounded-xl border border-slate-800 bg-slate-950 px-3 py-2 text-left">
-          <p class="font-bold text-white truncate">${esc(lk.recipient_name || lk.full_address || "Map Link")}</p>
-          <p class="text-[10px] text-sky-400 truncate">${esc(lk.map_url)}</p>
-        </button>`).join("")}
-      </div>
-    </div>` : ""}
-  </div>`;
-  document.body.appendChild(ov);
-
-  const inp = ov.querySelector("#ml-input") as HTMLTextAreaElement;
-  const lblInp = ov.querySelector("#ml-label") as HTMLInputElement;
-  const errEl = ov.querySelector("#ml-err") as HTMLElement;
-  const goBtn = ov.querySelector("#ml-go") as HTMLButtonElement;
-  const saveChk = ov.querySelector("#ml-save-chk") as HTMLInputElement;
-  const showErr = (msg: string) => {
-    errEl.textContent = msg;
-    errEl.classList.remove("hidden");
-  };
-
-  ov.querySelector("#ml-close")?.addEventListener("click", () => ov.remove());
-  ov.addEventListener("click", (e) => { if (e.target === ov) ov.remove(); });
-  ov.querySelectorAll<HTMLButtonElement>("[data-ml-target]").forEach((btn) => {
-    btn.onclick = () => {
-      target = btn.dataset.mlTarget === "drop" ? "drop" : "pickup";
-      ov.querySelectorAll<HTMLButtonElement>("[data-ml-target]").forEach((b) => {
-        const isPick = b.dataset.mlTarget === "pickup";
-        const active = b.dataset.mlTarget === target;
-        b.className = active
-          ? `rounded-xl py-2 font-black ${isPick ? "bg-emerald-500 text-slate-950" : "bg-red-500 text-white"}`
-          : "rounded-xl py-2 font-black border border-slate-700 bg-slate-950 text-slate-300";
-      });
-    };
-  });
-  ov.querySelectorAll<HTMLButtonElement>("[data-ml-saved]").forEach((sbBtn) => {
-    sbBtn.onclick = async () => {
-      const lk = savedLinks.find((x) => x.id === sbBtn.dataset.mlSaved);
-      if (!lk) return;
-      ov.remove();
-      await useSavedMapLink(target, lk);
-    };
-  });
-  ov.querySelector("#ml-paste")?.addEventListener("click", async () => {
-    try {
-      const txt = await navigator.clipboard.readText();
-      if (txt?.trim()) {
-        inp.value = txt.trim();
-        errEl.classList.add("hidden");
-      } else {
-        toast("Clipboard empty hai — box mein long-press karke paste karein.");
-      }
-    } catch {
-      toast("Box mein long-press karke Paste karein.");
-      inp.focus();
-    }
-  });
-  goBtn.onclick = async () => {
-    const val = inp.value.trim();
-    const customLabel = stripPlusCodes(lblInp.value.trim());
-    if (!val) {
-      showErr("Pehle Google Maps share link paste karein.");
-      return;
-    }
-    const directUrl = extractFirstHttpUrl(val);
-    errEl.classList.add("hidden");
-    goBtn.disabled = true;
-    goBtn.textContent = "Saving link...";
-    try {
-      if (directUrl) {
-        const resolved = await resolveMapLink(directUrl);
-        const displayAddr = customLabel || resolved?.address || "Google Maps Link";
-        if (saveChk.checked && state.profile?.id) {
-          const latSave = resolved && isIndiaLatLng(resolved.lat, resolved.lng) ? Number(resolved.lat) : 0;
-          const lngSave = resolved && isIndiaLatLng(resolved.lat, resolved.lng) ? Number(resolved.lng) : 0;
-          await sb.from("customer_addresses").insert({
-            customer_id: state.profile.id,
-            label: "MapLink",
-            location_type: "MapLink",
-            title_tag: "Map Link",
-            recipient_name: displayAddr,
-            phone: state.profile.phone || "",
-            state: resolved?.state || null,
-            city: resolved?.city || null,
-            road_colony: resolved?.road_colony || null,
-            full_address: displayAddr,
-            map_url: directUrl,
-            lat: latSave,
-            lng: lngSave,
-          });
-          await loadSavedAddresses();
-        }
-        ov.remove();
-        if (resolved && isIndiaLatLng(resolved.lat, resolved.lng)) {
-          await applyResolvedMapPin(
-            target,
-            {
-              lat: Number(resolved.lat),
-              lng: Number(resolved.lng),
-              address: displayAddr,
-              mapUrl: directUrl,
-              state: resolved.state,
-              city: resolved.city,
-              road_colony: resolved.road_colony,
-            },
-            false
-          );
-          return;
-        }
-        // Fallback: save link directly even if short link didn't return coordinates (no blocking area popup!)
-        if (target === "pickup") state.pendingPickupMapUrl = directUrl;
-        else state.pendingDropMapUrl = directUrl;
-        toast(saveChk.checked ? "Google Maps link Saved Links mein save ho gaya! 🔗" : "Google Maps link save ho gaya! 🔗");
-        render();
-        return;
-      }
-
-      // Non-HTTP input (e.g. direct lat,lng / geo:) — normal pin mode
-      const pin = await resolveMapLink(val);
-      if (!pin) {
-        showErr("Valid Google Maps share link paste karein.");
-        return;
-      }
-      if (customLabel) pin.address = customLabel;
-      ov.remove();
-      await applyResolvedMapPin(target, pin, false);
-    } finally {
-      goBtn.disabled = false;
-      goBtn.textContent = "Save & Use Link";
-    }
-  };
-  setTimeout(() => inp.focus(), 60);
-}
-
-async function useSavedMapLink(target: "pickup" | "drop", lk: any) {
-  const url = String(lk?.map_url || "").trim();
-  const label = stripPlusCodes(lk?.recipient_name || lk?.full_address || "Google Maps Link") || "Google Maps Link";
-  if (!url) return;
-  let lat = Number(lk.lat);
-  let lng = Number(lk.lng);
-  if (!isIndiaLatLng(lat, lng)) {
-    toast("Loading Google Maps link...");
-    const resolved = await resolveMapLink(url);
-    if (resolved && isIndiaLatLng(resolved.lat, resolved.lng)) {
-      lat = resolved.lat;
-      lng = resolved.lng;
-      // Cache resolved coordinates back on the saved link for instant reuse next time!
-      if (lk.id && state.profile?.id) {
-        void sb.from("customer_addresses").update({ lat, lng }).eq("id", lk.id).eq("customer_id", state.profile.id);
-        lk.lat = lat;
-        lk.lng = lng;
-      }
-    }
-  }
-  if (isIndiaLatLng(lat, lng)) {
-    await applyResolvedMapPin(target, { lat, lng, address: label, mapUrl: url }, false);
-  } else {
-    if (target === "pickup") state.pendingPickupMapUrl = url;
-    else state.pendingDropMapUrl = url;
-    state.tab = "book";
-    toast(`"${label}" link attached! 🔗`);
-    render();
-  }
+function renderChatMessageHtml(raw: unknown): string {
+  const text = String(raw ?? "");
+  const rx = /https?:\/\/[^\s<>"')\]]*(?:google\.[a-z.]+\/maps|maps\.google\.|maps\.app\.goo\.gl|goo\.gl\/maps|share\.google)[^\s<>"')\]]*/gi;
+  const m = text.match(rx);
+  if (!m) return esc(text);
+  const url = m[0].replace(/[.,;!?]+$/, "");
+  const cleanText = text.replace(url, "").trim();
+  const safeText = cleanText ? `<span class="block">${esc(cleanText)}</span>` : "";
+  return `${safeText}<a href="${esc(url)}" target="_blank" rel="noopener" class="mt-1 inline-flex items-center gap-1 rounded-lg bg-sky-500 px-2.5 py-1 text-[10px] font-black text-slate-950 no-underline">🧭 Open in Google Maps</a>`;
 }
 
 async function fetchJsonWithTimeout(url: string, timeoutMs = 4500): Promise<any> {
@@ -887,7 +456,7 @@ async function openSaveGpsModal(
   lng: number,
   knownAddress?: string,
   existing?: any,
-  prefill?: { state?: string; city?: string; road_colony?: string; map_url?: string }
+  prefill?: { state?: string; city?: string; road_colony?: string }
 ) {
   if (!isValidLatLng(lat, lng)) {
     toast("No valid GPS location yet — tap ↻ GPS or select area!");
@@ -910,7 +479,6 @@ async function openSaveGpsModal(
       city: existing.city || "",
       road_colony: existing.road_colony || "",
       full_address: safeAddrText(existing.full_address, ""),
-      map_url: existing.map_url || "",
     };
     state.addrModalOpen = true;
     render();
@@ -928,7 +496,6 @@ async function openSaveGpsModal(
     city: prefill?.city || "",
     road_colony: prefill?.road_colony || "",
     full_address: isCoordLikeText(knownAddress) ? "" : stripPlusCodes(String(knownAddress || "")),
-    map_url: prefill?.map_url || "",
   };
   state.addrModalOpen = true;
   render();
@@ -962,24 +529,6 @@ async function handleSharedLocationPayload(detail: any) {
     if (parsed) {
       lat = parsed.lat;
       lng = parsed.lng;
-    }
-  }
-  // Server-side resolver for maps.app.goo.gl, goo.gl/maps, share.google, ?cid= & WhatsApp links
-  if (!isValidLatLng(lat, lng)) {
-    const rawCandidate = String(detail.raw || detail.query || "").trim();
-    if (rawCandidate && (looksLikeMapLinkOrCoords(rawCandidate) || /https?:\/\//i.test(rawCandidate))) {
-      toast("Converting shared Google Maps link...");
-      const resolved = await resolveMapLink(rawCandidate);
-      if (resolved && isValidLatLng(resolved.lat, resolved.lng)) {
-        lat = resolved.lat;
-        lng = resolved.lng;
-        resolvedAddress = safeAddrText(resolved.address, "");
-        resolvedPrefill = {
-          state: resolved.state,
-          city: resolved.city,
-          road_colony: resolved.road_colony,
-        };
-      }
     }
   }
   if (!isValidLatLng(lat, lng) && detail.query && String(detail.query).trim().length >= 2 && !/^https?:\/\//i.test(String(detail.query).trim())) {
@@ -1141,9 +690,6 @@ let gpsRunSeq = 0;
 function formatGpsBadge(): string {
   if (state.gpsStatus === "detecting") {
     return `<span class="text-[10px] font-semibold text-sky-400">Locating GPS...</span>`;
-  }
-  if (state.pickup?.mapUrl) {
-    return `<span class="text-[10px] font-bold text-sky-300">🔗 Direct Google Maps Link attached</span>`;
   }
   if (lastPickupAccuracy == null || !state.pickup) return "";
   // Hide GPS accuracy labels from customer for a clean experience
@@ -1675,13 +1221,7 @@ function mountMap() {
       const { lat, lng } = ev.lngLat;
       toast("Setting Drop...");
       const lbl = await reverseAddr(lat, lng);
-      state.drop = {
-        lat,
-        lng,
-        address: lbl,
-        mapUrl: state.pendingDropMapUrl || state.drop?.mapUrl,
-      };
-      state.pendingDropMapUrl = "";
+      state.drop = { lat, lng, address: lbl };
       if (state.pickup) await calcRoute();
       render();
     });
@@ -1929,7 +1469,10 @@ function activeRideHtml(): string {
       ${
         own && r.status !== "completed"
           ? `<div class="surface-card rounded-3xl border border-slate-800 bg-slate-900 p-4 space-y-2">
-              <p class="text-xs font-bold text-white">In-App Privacy Chat</p>
+              <div class="flex items-center justify-between gap-2">
+                <p class="text-xs font-bold text-white">In-App Privacy Chat</p>
+                <button id="btn-chat-share-loc" type="button" class="whitespace-nowrap rounded-lg border border-sky-400/40 bg-sky-500/15 px-2 py-1 text-[10px] font-black text-sky-300">📍 Share Location</button>
+              </div>
               <div id="chat-box" class="max-h-36 overflow-y-auto space-y-1.5 text-xs">
                 ${
                   state.chatMsgs.filter((m) => !String(m.message || "").startsWith("__CRWO_RATING__:")).length === 0
@@ -1938,7 +1481,7 @@ function activeRideHtml(): string {
                         .filter((m) => !String(m.message || "").startsWith("__CRWO_RATING__:"))
                         .map((m) => {
                           const me = state.profile && m.sender_id === state.profile.id;
-                          return `<div class="${me ? "text-right" : "text-left"}"><span class="inline-block rounded-xl px-3 py-1.5 ${me ? "bg-emerald-500 text-slate-950 font-semibold" : "surface-base bg-slate-950 text-white"}">${esc(m.message)}</span></div>`;
+                          return `<div class="${me ? "text-right" : "text-left"}"><span class="inline-block max-w-[85%] break-words rounded-xl px-3 py-1.5 text-left ${me ? "bg-emerald-500 text-slate-950 font-semibold" : "surface-base bg-slate-950 text-white"}">${renderChatMessageHtml(m.message)}</span></div>`;
                         })
                         .join("")
                 }
@@ -2040,13 +1583,13 @@ function mainTabsHtml(): string {
         </form>
         <div class="surface-card rounded-3xl border border-emerald-500/25 bg-slate-900 p-5 space-y-3">
           <div class="flex items-center justify-between gap-2">
-            <h3 class="text-sm font-bold text-white">📍 Saved Addresses (${getSavedGpsAddresses().length})</h3>
+            <h3 class="text-sm font-bold text-white">📍 Saved Addresses (${state.savedAddresses.filter((a) => a.location_type !== "MapLink" && a.label !== "MapLink").length})</h3>
             <button id="btn-prof-save-cur" type="button" class="rounded-lg border border-emerald-500/40 bg-emerald-500/15 px-2.5 py-1 text-[10px] font-black text-emerald-300">+ Save GPS</button>
           </div>
           ${
-            getSavedGpsAddresses().length === 0
+            state.savedAddresses.filter((a) => a.location_type !== "MapLink" && a.label !== "MapLink").length === 0
               ? '<p class="text-xs text-slate-500">No saved addresses yet. Use "Save" on Book page or share a WhatsApp location into CRWO.</p>'
-              : `<div class="grid grid-cols-1 gap-2.5 sm:grid-cols-2">${getSavedGpsAddresses()
+              : `<div class="grid grid-cols-1 gap-2.5 sm:grid-cols-2">${state.savedAddresses.filter((a) => a.location_type !== "MapLink" && a.label !== "MapLink")
                   .map((a) => {
                     const typ = a.location_type || a.label || "Home";
                     const tag = a.title_tag || "Self";
@@ -2070,27 +1613,6 @@ function mainTabsHtml(): string {
                       </div>
                     </div>`;
                   })
-                  .join("")}</div>`
-          }
-        </div>
-        <div class="surface-card rounded-3xl border border-sky-500/25 bg-slate-900 p-5 space-y-3">
-          <div class="flex items-center justify-between gap-2">
-            <h3 class="text-sm font-bold text-white">🔗 Saved Google Maps Links (${getSavedMapLinks().length})</h3>
-            <button id="btn-prof-add-link" type="button" class="rounded-lg border border-sky-400/40 bg-sky-500/15 px-2.5 py-1 text-[10px] font-black text-sky-300">+ Add Link</button>
-          </div>
-          ${
-            getSavedMapLinks().length === 0
-              ? '<p class="text-xs text-slate-500">Save your frequent Google Maps share links with a name for 1-tap Pickup/Drop.</p>'
-              : `<div class="space-y-2">${getSavedMapLinks()
-                  .map((lk) => `<div class="surface-base rounded-2xl border border-slate-800 bg-slate-950 p-3 text-xs space-y-1.5">
-                    <p class="font-bold text-white truncate">${esc(lk.recipient_name || lk.full_address || "Map Link")}</p>
-                    <a href="${esc(lk.map_url)}" target="_blank" rel="noopener" class="block text-[11px] text-sky-400 underline truncate">${esc(lk.map_url)}</a>
-                    <div class="flex gap-1.5 pt-1">
-                      <button type="button" data-use-link-pick="${esc(lk.id)}" class="flex-1 rounded-lg bg-emerald-500/15 py-1.5 text-[10px] font-black text-emerald-300">Use Pickup</button>
-                      <button type="button" data-use-link-drop="${esc(lk.id)}" class="flex-1 rounded-lg bg-red-500/15 py-1.5 text-[10px] font-black text-red-300">Use Drop</button>
-                      <button type="button" data-deladdr="${esc(lk.id)}" class="rounded-lg bg-slate-800 px-2.5 py-1.5 text-[10px] font-bold text-red-300">Delete</button>
-                    </div>
-                  </div>`)
                   .join("")}</div>`
           }
         </div>
@@ -2129,7 +1651,6 @@ function mainTabsHtml(): string {
             <span class="inline-flex shrink-0 items-center gap-1 text-[10px] font-bold uppercase text-emerald-400 whitespace-nowrap">${ICONS.gps} Pickup</span>
             <div class="flex items-center gap-1 flex-nowrap shrink-0">
               <button id="btn-edit-pick" type="button" class="whitespace-nowrap rounded-md border border-slate-700 bg-slate-800/80 px-1.5 py-0.5 text-[9px] font-bold text-slate-300">${state.editPickup ? "Done" : "Edit"}</button>
-              <button id="btn-map-link" type="button" class="whitespace-nowrap rounded-md border border-sky-400/40 bg-sky-500/10 px-1.5 py-0.5 text-[9px] font-bold text-sky-300">🔗 Link</button>
               <button id="btn-save-gps" type="button" class="whitespace-nowrap rounded-md border border-amber-400/40 bg-amber-500/15 px-1.5 py-0.5 text-[9px] font-bold text-amber-300">💾 Save</button>
               <button id="btn-gps" type="button" ${state.gpsStatus === "detecting" ? "disabled" : ""} class="whitespace-nowrap rounded-md border border-emerald-500/35 bg-emerald-500/10 px-1.5 py-0.5 text-[9px] font-bold text-emerald-400 disabled:opacity-60">${state.gpsStatus === "detecting" ? "..." : "↻ GPS"}</button>
             </div>
@@ -2137,17 +1658,13 @@ function mainTabsHtml(): string {
           ${
             !state.editPickup
               ? `<div id="pickup-display" class="surface-base rounded-xl border border-slate-800 bg-slate-950 px-3 py-2 text-xs text-white truncate">${esc(pickupText)}</div>`
-              : `<input id="inp-pick" value="${esc(state.pickup ? state.pickup.address : "")}" placeholder="Search pickup area or paste link..." class="w-full rounded-xl border border-emerald-500/40 bg-slate-950 px-3 py-2 text-sm text-white"/><div id="pick-res" class="mt-1 space-y-1"></div>`
+              : `<input id="inp-pick" value="${esc(state.pickup ? state.pickup.address : "")}" placeholder="Search pickup area, flat, or shop..." class="w-full rounded-xl border border-emerald-500/40 bg-slate-950 px-3 py-2 text-sm text-white"/><div id="pick-res" class="mt-1 space-y-1"></div>`
           }
           ${formatGpsBadge() ? `<div class="mt-1 px-0.5">${formatGpsBadge()}</div>` : ""}
         </div>
         <div>
-          <div class="flex items-center justify-between gap-1">
-            <span class="inline-flex items-center gap-1 text-[10px] font-bold uppercase text-red-400 whitespace-nowrap">${ICONS.pin} ${esc(t.drop)}</span>
-            <button id="btn-drop-link" type="button" class="whitespace-nowrap rounded-md border border-sky-400/40 bg-sky-500/10 px-1.5 py-0.5 text-[9px] font-bold text-sky-300">🔗 Link</button>
-          </div>
-          <input id="inp-drop" value="${esc(state.drop ? state.drop.address : "")}" placeholder="Search destination or paste Map link..." class="mt-1 w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 text-sm text-white"/>
-          ${state.drop?.mapUrl || state.pendingDropMapUrl ? `<p class="mt-1 px-0.5 text-[10px] font-bold text-sky-300">🔗 Direct Drop Link attached${state.pendingDropMapUrl && !state.drop ? " — pick area on map/search for km" : ""}</p>` : ""}
+          <span class="inline-flex items-center gap-1 text-[11px] font-bold uppercase text-red-400">${ICONS.pin} ${esc(t.drop)}</span>
+          <input id="inp-drop" value="${esc(state.drop ? state.drop.address : "")}" placeholder="Search destination, mall, flat..." class="mt-1 w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 text-sm text-white"/>
           <div id="drop-res" class="mt-1 space-y-1"></div>
         </div>
       </div>
@@ -2283,7 +1800,6 @@ function render() {
           full_address: state.addrDraft.full_address.trim(),
           lat: Number(state.addrDraft.lat),
           lng: Number(state.addrDraft.lng),
-          map_url: state.addrDraft.map_url || null,
         };
         const res = state.addrEditingId
           ? await sb.from("customer_addresses").update(payload).eq("id", state.addrEditingId).eq("customer_id", state.profile.id)
@@ -2396,40 +1912,18 @@ function bindEvents() {
   const bg = document.getElementById("btn-gps");
   if (bg) bg.onclick = () => void detectGps(true);
 
-  const bml = document.getElementById("btn-map-link");
-  if (bml) bml.onclick = () => openPasteMapLinkModal("pickup");
-
-  const bdl = document.getElementById("btn-drop-link");
-  if (bdl) bdl.onclick = () => openPasteMapLinkModal("drop");
-
   const bsg = document.getElementById("btn-save-gps");
   if (bsg) {
     bsg.onclick = () => {
       if (!state.pickup) { toast("Detect GPS or pick a location first!"); void detectGps(true); return; }
-      void openSaveGpsModal(state.pickup.lat, state.pickup.lng, state.pickup.address, undefined, { map_url: state.pickup.mapUrl });
+      void openSaveGpsModal(state.pickup.lat, state.pickup.lng, state.pickup.address);
     };
   }
-  const bpal = document.getElementById("btn-prof-add-link");
-  if (bpal) bpal.onclick = () => openAddSavedLinkModal();
-
-  document.querySelectorAll<HTMLElement>("[data-use-link-pick]").forEach((b) => {
-    b.onclick = () => {
-      const lk = getSavedMapLinks().find((x) => x.id === b.dataset.useLinkPick);
-      if (lk) void useSavedMapLink("pickup", lk);
-    };
-  });
-  document.querySelectorAll<HTMLElement>("[data-use-link-drop]").forEach((b) => {
-    b.onclick = () => {
-      const lk = getSavedMapLinks().find((x) => x.id === b.dataset.useLinkDrop);
-      if (lk) void useSavedMapLink("drop", lk);
-    };
-  });
-
   const bpsc = document.getElementById("btn-prof-save-cur");
   if (bpsc) {
     bpsc.onclick = () => {
       if (!state.pickup) { toast("Go to Book tab & detect GPS first!"); return; }
-      void openSaveGpsModal(state.pickup.lat, state.pickup.lng, state.pickup.address, undefined, { map_url: state.pickup.mapUrl });
+      void openSaveGpsModal(state.pickup.lat, state.pickup.lng, state.pickup.address);
     };
   }
   document.querySelectorAll<HTMLElement>("[data-useaddr]").forEach((b) => {
@@ -2442,7 +1936,7 @@ function bindEvents() {
       }
       gpsRunSeq++;
       lastPickupAccuracy = null;
-      state.pickup = { lat: Number(a.lat), lng: Number(a.lng), address: safeAddrText(a.full_address, "Saved Location"), mapUrl: a.map_url || undefined };
+      state.pickup = { lat: Number(a.lat), lng: Number(a.lng), address: safeAddrText(a.full_address, "Saved Location") };
       state.gpsStatus = "ready";
       state.editPickup = false;
       state.tab = "book";
@@ -2475,47 +1969,10 @@ function bindEvents() {
   const ip = document.getElementById("inp-pick") as HTMLInputElement | null;
   if (ip) {
     let pt: ReturnType<typeof setTimeout>;
-    const resolvePickInput = async (raw: string) => {
-      const box = document.getElementById("pick-res");
-      const directUrl = extractFirstHttpUrl(raw);
-      if (box) {
-        box.innerHTML = `<div class="rounded-xl border border-sky-500/40 bg-sky-500/10 px-3 py-2 text-xs font-bold text-sky-300">Attaching direct Google Maps link...</div>`;
-      }
-      const pin = await resolveMapLink(raw);
-      if (pin) {
-        await applyResolvedMapPin("pickup", pin, false);
-      } else if (directUrl && state.pickup && isValidLatLng(state.pickup.lat, state.pickup.lng)) {
-        await applyResolvedMapPin("pickup", {
-          lat: state.pickup.lat,
-          lng: state.pickup.lng,
-          address: safeAddrText(state.pickup.address, "Google Maps Link"),
-          mapUrl: directUrl,
-        }, false);
-      } else if (box) {
-        box.innerHTML = `<div class="rounded-xl border border-amber-500/35 bg-amber-500/10 px-3 py-2 text-[11px] text-amber-200">Pehle ↻ GPS dabayein ya area select karein, phir 🔗 Link se direct link attach karein.</div>`;
-      }
-    };
-    ip.onpaste = () => {
-      setTimeout(() => {
-        const q = ip.value.trim();
-        if (looksLikeMapLinkOrCoords(q)) {
-          clearTimeout(pt);
-          void resolvePickInput(q);
-        }
-      }, 40);
-    };
     ip.oninput = () => {
       clearTimeout(pt);
       const q = ip.value.trim();
       if (q.length < 3) return;
-      if (looksLikeMapLinkOrCoords(q)) {
-        const box = document.getElementById("pick-res");
-        if (box) {
-          box.innerHTML = `<button id="btn-resolve-pick-link" type="button" class="w-full rounded-xl border border-sky-400/50 bg-sky-500/15 px-3 py-2.5 text-left text-xs font-black text-sky-300">🔗 Attach Direct Map Link as Pickup</button>`;
-          document.getElementById("btn-resolve-pick-link")?.addEventListener("click", () => void resolvePickInput(q));
-        }
-        return;
-      }
       pt = setTimeout(async () => {
         const list = await searchPlaces(q);
         const box = document.getElementById("pick-res");
@@ -2534,9 +1991,7 @@ function bindEvents() {
               lat: Number(b.getAttribute("data-plat")),
               lng: Number(b.getAttribute("data-plng")),
               address: safeAddrText(b.getAttribute("data-plbl"), "Pickup Location"),
-              mapUrl: state.pendingPickupMapUrl || undefined,
             };
-            state.pendingPickupMapUrl = "";
             state.gpsStatus = "ready";
             state.editPickup = false;
             if (state.drop) await calcRoute();
@@ -2550,47 +2005,10 @@ function bindEvents() {
   const idr = document.getElementById("inp-drop") as HTMLInputElement | null;
   if (idr) {
     let dt: ReturnType<typeof setTimeout>;
-    const resolveDropInput = async (raw: string) => {
-      const box = document.getElementById("drop-res");
-      const directUrl = extractFirstHttpUrl(raw);
-      if (box) {
-        box.innerHTML = `<div class="rounded-xl border border-sky-500/40 bg-sky-500/10 px-3 py-2 text-xs font-bold text-sky-300">Attaching direct Google Maps link...</div>`;
-      }
-      const pin = await resolveMapLink(raw);
-      if (pin) {
-        await applyResolvedMapPin("drop", pin, false);
-      } else if (directUrl && state.drop && isValidLatLng(state.drop.lat, state.drop.lng)) {
-        await applyResolvedMapPin("drop", {
-          lat: state.drop.lat,
-          lng: state.drop.lng,
-          address: safeAddrText(state.drop.address, "Google Maps Link"),
-          mapUrl: directUrl,
-        }, false);
-      } else if (box) {
-        box.innerHTML = `<div class="rounded-xl border border-amber-500/35 bg-amber-500/10 px-3 py-2 text-[11px] text-amber-200">Pehle map tap/search se approximate area select karein, phir 🔗 Link se direct link attach karein.</div>`;
-      }
-    };
-    idr.onpaste = () => {
-      setTimeout(() => {
-        const q = idr.value.trim();
-        if (looksLikeMapLinkOrCoords(q)) {
-          clearTimeout(dt);
-          void resolveDropInput(q);
-        }
-      }, 40);
-    };
     idr.oninput = () => {
       clearTimeout(dt);
       const q = idr.value.trim();
       if (q.length < 3) return;
-      if (looksLikeMapLinkOrCoords(q)) {
-        const box = document.getElementById("drop-res");
-        if (box) {
-          box.innerHTML = `<button id="btn-resolve-drop-link" type="button" class="w-full rounded-xl border border-sky-400/50 bg-sky-500/15 px-3 py-2.5 text-left text-xs font-black text-sky-300">🔗 Attach Direct Map Link as Drop</button>`;
-          document.getElementById("btn-resolve-drop-link")?.addEventListener("click", () => void resolveDropInput(q));
-        }
-        return;
-      }
       dt = setTimeout(async () => {
         const list = await searchPlaces(q);
         const box = document.getElementById("drop-res");
@@ -2607,9 +2025,7 @@ function bindEvents() {
               lat: Number(b.getAttribute("data-dlat")),
               lng: Number(b.getAttribute("data-dlng")),
               address: b.getAttribute("data-dlbl") || "",
-              mapUrl: state.pendingDropMapUrl || undefined,
             };
-            state.pendingDropMapUrl = "";
             if (state.pickup) await calcRoute();
             render();
           };
@@ -2803,6 +2219,34 @@ function bindEvents() {
         state.isFavorite = true;
       }
       render();
+    };
+  }
+
+  const bsl = document.getElementById("btn-chat-share-loc") as HTMLButtonElement | null;
+  if (bsl) {
+    bsl.onclick = async () => {
+      if (!state.activeRide || !state.profile) return;
+      bsl.disabled = true;
+      bsl.textContent = "Locating...";
+      try {
+        const fresh = await getFreshGpsFallbackFix(true) || await getInstantGpsFix();
+        const lat = fresh?.lat ?? state.pickup?.lat;
+        const lng = fresh?.lng ?? state.pickup?.lng;
+        if (!isValidLatLng(lat, lng)) {
+          toast("Location nahi mili — GPS ON karke try karein.");
+          return;
+        }
+        const mapsLink = `https://www.google.com/maps?q=${Number(lat).toFixed(6)},${Number(lng).toFixed(6)}`;
+        await sb.from("ride_messages").insert({
+          ride_id: state.activeRide.id,
+          sender_id: state.profile.id,
+          message: `📍 My Live Location: ${mapsLink}`,
+        });
+        toast("Location link sent in chat! 📍");
+      } finally {
+        bsl.disabled = false;
+        bsl.textContent = "📍 Share Location";
+      }
     };
   }
 
@@ -3118,11 +2562,9 @@ async function handleBook() {
         pickup_address: state.pickup.address,
         pickup_lat: state.pickup.lat,
         pickup_lng: state.pickup.lng,
-        pickup_map_url: state.pickup.mapUrl || null,
         drop_address: state.drop.address,
         drop_lat: state.drop.lat,
         drop_lng: state.drop.lng,
-        drop_map_url: state.drop.mapUrl || null,
         distance_km: state.routeInfo.km,
         fare_amount: fare,
         company_commission: 0,

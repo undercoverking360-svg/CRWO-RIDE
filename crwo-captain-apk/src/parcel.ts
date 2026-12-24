@@ -102,6 +102,16 @@ export async function refreshRiderParcels(sb: SupabaseClient, profile: any) {
   riderParcelState.incoming = inc.data || [];
 }
 
+function renderParcelChatMsg(raw: unknown): string {
+  const text = String(raw ?? "");
+  const rx = /https?:\/\/[^\s<>"')\]]*(?:google\.[a-z.]+\/maps|maps\.google\.|maps\.app\.goo\.gl|goo\.gl\/maps|share\.google)[^\s<>"')\]]*/gi;
+  const m = text.match(rx);
+  if (!m) return esc(text);
+  const url = m[0].replace(/[.,;!?]+$/, "");
+  const cleanText = text.replace(url, "").trim();
+  return `${cleanText ? `<span class="block">${esc(cleanText)}</span>` : ""}<a href="${esc(url)}" target="_blank" rel="noopener" class="mt-1 inline-flex items-center gap-1 rounded-lg bg-sky-500 px-2.5 py-1 text-[10px] font-black text-slate-950 no-underline">🧭 Open in Google Maps</a>`;
+}
+
 export function renderRiderParcelSectionHtml(
   profile: any,
   gps: { lat: number; lng: number } | null
@@ -154,7 +164,7 @@ export function renderRiderParcelSectionHtml(
 
         <div class="grid grid-cols-2 gap-2">
           <a href="tel:112" class="rounded-xl border border-red-500/40 bg-red-500/15 py-2 text-center text-xs font-bold text-red-300">🚨 SOS 112</a>
-          <a href="${(isPickedUp ? (ap.drop_map_url && /^https?:\/\//i.test(String(ap.drop_map_url)) ? esc(ap.drop_map_url) : gUrl(ap.drop_lat, ap.drop_lng)) : (ap.pickup_map_url && /^https?:\/\//i.test(String(ap.pickup_map_url)) ? esc(ap.pickup_map_url) : gUrl(ap.pickup_lat, ap.pickup_lng)))}" target="_blank" rel="noopener" class="rounded-xl border border-sky-500/40 bg-sky-500/15 py-2 text-center text-xs font-bold text-sky-300">🧭 ${isPickedUp ? "Nav to Drop" : "Nav to Pickup"}</a>
+          <a href="${gUrl(isPickedUp ? ap.drop_lat : ap.pickup_lat, isPickedUp ? ap.drop_lng : ap.pickup_lng)}" class="rounded-xl border border-sky-500/40 bg-sky-500/15 py-2 text-center text-xs font-bold text-sky-300">🧭 ${isPickedUp ? "Nav to Drop" : "Nav to Pickup"}</a>
         </div>
 
         ${renderCaptainOnlineProofBox(ap, "parcel_orders")}
@@ -183,11 +193,14 @@ export function renderRiderParcelSectionHtml(
           </div>`}
 
         <div class="rounded-2xl border border-slate-800 bg-slate-950 p-3 space-y-2">
-          <p class="text-[11px] font-bold text-emerald-400">💬 In-App Privacy Chat</p>
+          <div class="flex items-center justify-between gap-2">
+            <p class="text-[11px] font-bold text-emerald-400">💬 In-App Privacy Chat</p>
+            <button id="btn-rp-share-loc" type="button" class="whitespace-nowrap rounded-lg border border-sky-400/40 bg-sky-500/15 px-2 py-0.5 text-[10px] font-black text-sky-300">📍 Share Location</button>
+          </div>
           <div class="max-h-28 overflow-y-auto space-y-1">
             ${riderParcelState.msgs.length === 0 ? `<p class="text-center text-[10px] text-slate-500">Message sender here.</p>` : riderParcelState.msgs.map((m) => {
               const mine = m.sender_id === profile?.id;
-              return `<div class="flex ${mine ? "justify-end" : "justify-start"}"><span class="rounded-xl px-2.5 py-1 text-[11px] ${mine ? "bg-emerald-500 text-slate-950 font-semibold" : "bg-slate-800 text-white"}">${esc(m.message)}</span></div>`;
+              return `<div class="flex ${mine ? "justify-end" : "justify-start"}"><span class="max-w-[85%] break-words rounded-xl px-2.5 py-1 text-[11px] ${mine ? "bg-emerald-500 text-slate-950 font-semibold" : "bg-slate-800 text-white"}">${renderParcelChatMsg(m.message)}</span></div>`;
             }).join("")}
           </div>
           <form id="rp-chat-form" class="flex gap-1.5"><input id="rp-chat-inp" placeholder="Message..." class="flex-1 rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-white"/><button type="submit" class="rounded-xl bg-emerald-500 px-3.5 text-xs font-black text-slate-950">Send</button></form>
@@ -396,6 +409,19 @@ export function bindRiderParcelEvents(
       void runCancel(reason);
     });
   });
+  document.getElementById("btn-rp-share-loc")?.addEventListener("click", async () => {
+    if (!riderParcelState.active || !profile) return;
+    const lat = Number(gps?.lat ?? profile?.current_lat);
+    const lng = Number(gps?.lng ?? profile?.current_lng);
+    if (!Number.isFinite(lat) || !Number.isFinite(lng) || (Math.abs(lat) < 0.001 && Math.abs(lng) < 0.001)) {
+      toast("GPS location unavailable — turn ON Location.");
+      return;
+    }
+    const url = `https://www.google.com/maps?q=${lat.toFixed(6)},${lng.toFixed(6)}`;
+    const r = await sb.from("parcel_messages").insert({ parcel_id: riderParcelState.active.id, sender_id: profile.id, message: `📍 Rider Live Location: ${url}` }).select("*").single();
+    if (r.data) { riderParcelState.msgs.push(r.data); toast("Location link sent! 📍"); render(); }
+  });
+
   document.getElementById("rp-chat-form")?.addEventListener("submit", async (e) => {
     e.preventDefault();
     const inp = document.getElementById("rp-chat-inp") as HTMLInputElement | null;
