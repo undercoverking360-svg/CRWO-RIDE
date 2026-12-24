@@ -733,40 +733,53 @@ export function bindRiderFoodEvents(
   });
   document.querySelectorAll<HTMLElement>("[data-rf-acc]").forEach((b) => {
     b.onclick = async () => {
+      const btn = b as HTMLButtonElement;
+      if (btn.disabled) return;
+      btn.disabled = true;
+      const prevTxt = btn.textContent || "Accept Food Order";
+      btn.textContent = "Accepting...";
       stopRing();
-      const oid = b.dataset.rfAcc || "";
-      const target = riderFoodState.incoming.find((x) => x.id === oid);
-      if (!target) return;
-      if (riderFoodState.floatingSummary.food_id_blocked) {
-        toast("Food ID is blocked. Clear pending COD floating cash first.");
-        return;
+      try {
+        const oid = b.dataset.rfAcc || "";
+        const target = riderFoodState.incoming.find((x) => x.id === oid);
+        if (!target) return;
+        if (riderFoodState.floatingSummary.food_id_blocked) {
+          toast("Food ID is blocked. Clear pending COD floating cash first.");
+          return;
+        }
+        if (riderFoodState.floatingSummary.food_cod_blocked && target.payment_mode !== "online_paid") {
+          toast("COD orders are blocked until overdue floating cash is cleared.");
+          return;
+        }
+        const cLat = gps ? gps.lat : profile?.current_lat;
+        const cLng = gps ? gps.lng : profile?.current_lng;
+        const pKm = cLat != null && cLng != null && target.pickup_lat && target.pickup_lng ? hKm(cLat, cLng, target.pickup_lat, target.pickup_lng) : 0;
+        const pFee = Math.round(pKm * riderFoodState.settings.pickup_per_km);
+        const res = await sb
+          .from("commerce_orders")
+          .update({
+            rider_id: profile.id,
+            status: "assigned",
+            pickup_distance_km: pKm,
+            pickup_fee: pFee,
+          })
+          .eq("id", oid)
+          .eq("status", "ready")
+          .is("rider_id", null)
+          .select("*")
+          .maybeSingle();
+        if (res.error) { toast(res.error.message); return; }
+        if (!res.data) { toast("Food order already accepted by another rider."); render(); return; }
+        // Switch immediately to active food order; hydrate details in background
+        riderFoodState.active = res.data;
+        riderFoodState.incoming = [];
+        toast("Hot Food Order Accepted!");
+        render();
+        void refreshRiderFood(sb, profile).then(render);
+      } finally {
+        btn.disabled = false;
+        btn.textContent = prevTxt;
       }
-      if (riderFoodState.floatingSummary.food_cod_blocked && target.payment_mode !== "online_paid") {
-        toast("COD orders are blocked until overdue floating cash is cleared.");
-        return;
-      }
-      const cLat = gps ? gps.lat : profile?.current_lat;
-      const cLng = gps ? gps.lng : profile?.current_lng;
-      const pKm = cLat != null && cLng != null && target.pickup_lat && target.pickup_lng ? hKm(cLat, cLng, target.pickup_lat, target.pickup_lng) : 0;
-      const pFee = Math.round(pKm * riderFoodState.settings.pickup_per_km);
-      const res = await sb
-        .from("commerce_orders")
-        .update({
-          rider_id: profile.id,
-          status: "assigned",
-          pickup_distance_km: pKm,
-          pickup_fee: pFee,
-        })
-        .eq("id", oid)
-        .eq("status", "ready")
-        .is("rider_id", null)
-        .select("*")
-        .maybeSingle();
-      if (res.error) { toast(res.error.message); return; }
-      if (!res.data) { toast("Food order already accepted by another rider."); render(); return; }
-      await refreshRiderFood(sb, profile);
-      toast("Hot Food Order Accepted!");
-      render();
     };
   });
   document.getElementById("btn-rf-fullview")?.addEventListener("click", () => {

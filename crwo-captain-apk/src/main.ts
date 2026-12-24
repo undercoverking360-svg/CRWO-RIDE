@@ -1942,6 +1942,8 @@ async function onLoggedIn() {
   state.kyc = k.data;
 
   if (state.profile) {
+    // Render dashboard immediately after profile/kyc without waiting for active ride & chat fetches
+    render();
     void cleanupOldIdCardPdfs(state.profile.id);
     void registerFcmPush(sb, state.profile.id, (_rideId, _serviceType) => {
       state.tab = "home";
@@ -1955,9 +1957,12 @@ async function onLoggedIn() {
       .order("created_at", { ascending: false })
       .limit(1)
       .maybeSingle();
-    if (act.data) await syncActiveRide(act.data);
-    render();
-    // Run heavy fetches in background so login opens in ~1-2 seconds
+    if (act.data) {
+      state.activeRide = act.data;
+      render();
+      void syncActiveRide(act.data).then(render);
+    }
+    // Run heavy fetches in background so login opens in <1 second
     void loadHistory().then(render);
     void pushGpsToProfile(true).then(() => {
       if (state.profile?.is_online) void loadIncomingRides().then(render);
@@ -2361,43 +2366,58 @@ function bindEvents() {
 
   document.querySelectorAll<HTMLElement>("[data-acc]").forEach((el) => {
     el.onclick = async () => {
-      if (!state.profile || !el.dataset.acc) return;
+      const btn = el as HTMLButtonElement;
+      if (!state.profile || !el.dataset.acc || btn.disabled) return;
+      btn.disabled = true;
+      const prevTxt = btn.textContent || "Accept";
+      btn.textContent = "Accepting...";
+      stopIncomingBellRingtone();
       try {
-        let realNativeVer = APP_VERSION;
-        if (isNative) {
+        // Check version RPC at most once every 5 minutes so Accept is instant
+        if (Date.now() - lastRiderVerOkAt > 5 * 60 * 1000) {
           try {
-            const info = await CapApp.getInfo();
-            if (info?.version) realNativeVer = info.version;
+            let realNativeVer = APP_VERSION;
+            if (isNative) {
+              try {
+                const info = await CapApp.getInfo();
+                if (info?.version) realNativeVer = info.version;
+              } catch {}
+            }
+            const effVer = getEffectiveVersion("rider", realNativeVer);
+            const vchk = await sb.rpc("is_app_version_allowed", { p_app_key: "rider", p_version: effVer });
+            if (vchk.data === false) {
+              await checkAppUpdate();
+              return;
+            }
+            lastRiderVerOkAt = Date.now();
           } catch {}
         }
-        const effVer = getEffectiveVersion("rider", realNativeVer);
-        const vchk = await sb.rpc("is_app_version_allowed", { p_app_key: "rider", p_version: effVer });
-        if (vchk.data === false) {
-          stopIncomingBellRingtone();
-          await checkAppUpdate();
+        const res = await sb
+          .from("rides")
+          .update({
+            rider_id: state.profile.id,
+            status: "accepted",
+            accepted_at: new Date().toISOString(),
+          })
+          .eq("id", el.dataset.acc)
+          .eq("status", "searching")
+          .select("*")
+          .maybeSingle();
+        if (res.error || !res.data) {
+          toast("Ride already taken or unavailable.");
+          await loadIncomingRides();
+          render();
           return;
         }
-      } catch {}
-      stopIncomingBellRingtone();
-      const res = await sb
-        .from("rides")
-        .update({
-          rider_id: state.profile.id,
-          status: "accepted",
-          accepted_at: new Date().toISOString(),
-        })
-        .eq("id", el.dataset.acc)
-        .eq("status", "searching")
-        .select("*")
-        .maybeSingle();
-      if (res.error || !res.data) {
-        toast("Ride already taken or unavailable.");
-        await loadIncomingRides();
+        // Transition to active ride screen immediately; load customer profile + chat in background
+        state.activeRide = res.data;
+        state.incomingRides = [];
         render();
-        return;
+        void syncActiveRide(res.data).then(render);
+      } finally {
+        btn.disabled = false;
+        btn.textContent = prevTxt;
       }
-      await syncActiveRide(res.data);
-      render();
     };
   });
 
@@ -2854,6 +2874,7 @@ function bindEvents() {
   });
 }
 
+let lastRiderVerOkAt = 0;
 const APP_VERSION = (import.meta as any).env?.VITE_APP_VERSION || "1.0.50";
 const VERSION_MANIFEST_URL =
   "https://undercoverking360-svg.github.io/CRWO-RIDE/version.json";

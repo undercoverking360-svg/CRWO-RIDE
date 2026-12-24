@@ -154,6 +154,28 @@ function isCoordLikeText(s: unknown): boolean {
   return /^-?\d+(\.\d+)?\s*,\s*-?\d+(\.\d+)?$/.test(t);
 }
 
+async function compressFoodProof(file: File): Promise<Blob | File> {
+  try {
+    const bmp = await createImageBitmap(file);
+    const maxDim = 1280;
+    const scale = Math.min(1, maxDim / Math.max(bmp.width || 1, bmp.height || 1));
+    const w = Math.max(1, Math.round(bmp.width * scale));
+    const h = Math.max(1, Math.round(bmp.height * scale));
+    const canvas = document.createElement("canvas");
+    canvas.width = w;
+    canvas.height = h;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return file;
+    ctx.drawImage(bmp, 0, 0, w, h);
+    const blob = await new Promise<Blob | null>((res) =>
+      canvas.toBlob((b) => res(b), "image/jpeg", 0.8)
+    );
+    return blob || file;
+  } catch {
+    return file;
+  }
+}
+
 function esc(s: unknown): string {
   return String(s ?? "").replace(/[&<>"']/g, (c) =>
     ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c] || c)
@@ -823,14 +845,6 @@ export function renderCustomerFoodTabHtml(pickup: { lat: number; lng: number; ad
         const mapSrc = `https://www.openstreetmap.org/export/embed.html?bbox=${encodeURIComponent(bbox)}&layer=mapnik&marker=${mLat},${mLng}`;
         const gMapsUrl = `https://www.google.com/maps/dir/?api=1&origin=${mLat},${mLng}&destination=${dLat},${dLng}`;
         const isCod = ao.payment_mode !== "online_paid";
-        const cleanUpi = String(rest?.upi_id || "").trim();
-        const cleanPn = String(rest?.shop_name || "Restaurant").replace(/[^a-zA-Z0-9 ]/g, "").trim() || "Restaurant";
-        const upiPayUri = cleanUpi
-          ? `upi://pay?pa=${encodeURIComponent(cleanUpi)}&pn=${encodeURIComponent(cleanPn)}&am=${Number(ao.total_amount || 0).toFixed(2)}&cu=INR`
-          : "";
-        const upiNoAmtUri = cleanUpi
-          ? `upi://pay?pa=${encodeURIComponent(cleanUpi)}&pn=${encodeURIComponent(cleanPn)}&cu=INR`
-          : "";
         return `
           <div class="fixed inset-0 z-[9995] overflow-y-auto bg-slate-950/98 px-3 pb-10 backdrop-blur-md" style="padding-top:max(env(safe-area-inset-top,0px),36px)">
             <div class="mx-auto max-w-md space-y-3">
@@ -876,16 +890,13 @@ export function renderCustomerFoodTabHtml(pickup: { lat: number; lng: number; ad
                   <div class="flex justify-between text-base font-black text-emerald-400"><span>Grand Total</span><span class="font-mono">₹${esc(ao.total_amount || 0)}</span></div>
                 </div>
                 ${
-                  isCod && upiPayUri
-                    ? `<div class="mt-2 space-y-1.5">
-                        <a href="${upiPayUri}" class="block w-full rounded-xl bg-gradient-to-r from-sky-400 to-emerald-400 py-2.5 text-center text-xs font-black text-slate-950 shadow">💳 Pay ₹${esc(ao.total_amount)} via UPI Now</a>
-                        <div class="flex items-center gap-1.5">
-                          <a href="${upiNoAmtUri}" class="flex-1 rounded-xl border border-sky-500/35 bg-sky-500/10 py-1.5 text-center text-[10px] font-bold text-sky-300">Open UPI (Enter Amt)</a>
-                          <button type="button" data-apf-copyupi="${esc(cleanUpi)}" class="rounded-xl border border-emerald-500/35 bg-emerald-500/10 px-3 py-1.5 text-[10px] font-bold text-emerald-300">Copy UPI</button>
-                        </div>
-                        <p class="text-center font-mono text-[9.5px] text-slate-400">UPI ID: ${esc(cleanUpi)}</p>
+                  isCod
+                    ? `<div class="mt-2 rounded-2xl border border-amber-400/35 bg-amber-950/30 px-3 py-2.5 text-center text-[11px] font-bold leading-snug text-amber-200">
+                        ⏳ Waiting for your order delivery — for Online Payment, pay directly to the Rider at doorstep (confirming in Rider App).
                       </div>`
-                    : ""
+                    : `<div class="mt-2 rounded-2xl border ${ao.payment_verified_by_merchant ? "border-emerald-400/45 bg-emerald-950/35 text-emerald-200" : "border-sky-400/40 bg-sky-950/30 text-sky-200"} px-3 py-2.5 text-center text-[11px] font-bold leading-snug">
+                        ${ao.payment_verified_by_merchant ? "✅ Online Payment Confirmed by Restaurant" : "⏳ Paid Online (QR + UTR submitted) — Restaurant will confirm after accepting"}
+                      </div>`
                 }
               </div>
 
@@ -1210,22 +1221,7 @@ export function bindCustomerFoodApkEvents(
     }
   });
   document.getElementById("apf-place")?.addEventListener("click", async () => {
-    if (!profile) return;
-    // Food concurrency lock: only 1 active Food order at a time (Ride/Parcel can run in parallel!)
-    const exFood = await sb
-      .from("commerce_orders")
-      .select("id")
-      .eq("order_type", "food")
-      .eq("customer_id", profile.id)
-      .in("status", ["received", "preparing", "ready", "assigned", "rider_assigned", "picked_up", "out_for_delivery", "reached_drop"])
-      .limit(1)
-      .maybeSingle();
-    if (exFood.data) {
-      toast("Complete your active Food order before placing another!");
-      await refreshCustomerFoodApk(sb, profile.id);
-      render();
-      return;
-    }
+    if (!profile || custFoodApkState.busy) return;
     const mr = custFoodApkState.restaurants.find((x) => x.id === custFoodApkState.cartMerchantId);
     if (!mr || custFoodApkState.cart.length === 0) return;
     const selA = custFoodApkState.savedAddresses.find((a) => a.id === custFoodApkState.selectedAddrId) || null;
@@ -1235,60 +1231,84 @@ export function bindCustomerFoodApkEvents(
       toast("Online pay requires BOTH UTR & Screenshot!");
       return;
     }
+    const validSelA = selA && isValidLatLng(selA.lat, selA.lng) ? selA : null;
+    const validPk = pickup && isValidLatLng(pickup.lat, pickup.lng) ? pickup : null;
+    if (!validSelA && !validPk) {
+      toast("Valid GPS not locked yet — select a saved address or enable GPS!");
+      return;
+    }
+    const dLat = validSelA ? Number(validSelA.lat) : Number(validPk!.lat);
+    const dLng = validSelA ? Number(validSelA.lng) : Number(validPk!.lng);
+    const dKm = Math.max(0.5, hKm(dLat, dLng, mr.shop_lat, mr.shop_lng));
+    if (isValidLatLng(mr.shop_lat, mr.shop_lng) && dKm > 30) {
+      toast("Delivery location exceeds 30 km range from restaurant.");
+      return;
+    }
     custFoodApkState.busy = true;
     render();
     try {
+      // Food concurrency lock: only 1 active Food order at a time (Ride/Parcel can run in parallel!)
+      const exFood = await sb
+        .from("commerce_orders")
+        .select("id")
+        .eq("order_type", "food")
+        .eq("customer_id", profile.id)
+        .in("status", ["received", "preparing", "ready", "assigned", "rider_assigned", "picked_up", "out_for_delivery", "reached_drop"])
+        .limit(1)
+        .maybeSingle();
+      if (exFood.data) {
+        toast("Complete your active Food order before placing another!");
+        void refreshCustomerFoodApk(sb, profile.id).then(render);
+        return;
+      }
       let proofPath: string | null = null;
       if (custFoodApkState.payMode === "online" && custFoodApkState.proofFile) {
         proofPath = `${profile.id}/order-${Date.now()}.jpg`;
-        const up = await sb.storage.from("payment-proofs").upload(proofPath, custFoodApkState.proofFile, { upsert: true });
+        const compressed = await compressFoodProof(custFoodApkState.proofFile);
+        const up = await sb.storage
+          .from("payment-proofs")
+          .upload(proofPath, compressed, { upsert: true, contentType: "image/jpeg" });
         if (up.error) { toast(up.error.message); return; }
-      }
-      const validSelA = selA && isValidLatLng(selA.lat, selA.lng) ? selA : null;
-      const validPk = pickup && isValidLatLng(pickup.lat, pickup.lng) ? pickup : null;
-      if (!validSelA && !validPk) {
-        toast("Valid GPS not locked yet — select a saved address or enable GPS!");
-        return;
-      }
-      const dLat = validSelA ? Number(validSelA.lat) : Number(validPk!.lat);
-      const dLng = validSelA ? Number(validSelA.lng) : Number(validPk!.lng);
-      const dKm = Math.max(0.5, hKm(dLat, dLng, mr.shop_lat, mr.shop_lng));
-      if (isValidLatLng(mr.shop_lat, mr.shop_lng) && dKm > 30) {
-        toast("Delivery location exceeds 30 km range from restaurant.");
-        return;
       }
       const dropRate = Number(custFoodApkState.foodSettings?.drop_per_km || 10);
       const dFee = Math.max(15, Math.round(dKm * dropRate));
       const sub = custFoodApkState.cart.reduce((s, x) => s + x.price * x.qty, 0);
       const gst = calcFoodGst(sub, mr).amount;
-      const ins = await sb.from("commerce_orders").insert({
-        order_type: "food",
-        customer_id: profile.id,
-        merchant_id: mr.id,
-        items_json: custFoodApkState.cart,
-        items_total: sub,
-        gst_amount: gst,
-        delivery_fee: dFee,
-        drop_fee: dFee,
-        pickup_fee: 0,
-        distance_km: dKm,
-        total_amount: sub + gst,
-        pickup_address: `${mr.shop_name}, ${mr.city_village}`,
-        pickup_lat: mr.shop_lat,
-        pickup_lng: mr.shop_lng,
-        drop_address: da,
-        drop_lat: dLat,
-        drop_lng: dLng,
-        cooking_note: custFoodApkState.cookingNote.trim() || null,
-        pickup_otp: String(Math.floor(1000 + Math.random() * 9000)),
-        drop_otp: String(Math.floor(1000 + Math.random() * 9000)),
-        status: "received",
-        payment_mode: custFoodApkState.payMode === "online" ? "online_paid" : "cod",
-        payment_utr: custFoodApkState.payMode === "online" ? custFoodApkState.utr.trim() : null,
-        payment_proof_path: proofPath,
-        expected_prep_min: Math.max(20, ...custFoodApkState.cart.map((c) => Number(c.prep_time_min || 20))),
-      });
+      const ins = await sb
+        .from("commerce_orders")
+        .insert({
+          order_type: "food",
+          customer_id: profile.id,
+          merchant_id: mr.id,
+          items_json: custFoodApkState.cart,
+          items_total: sub,
+          gst_amount: gst,
+          delivery_fee: dFee,
+          drop_fee: dFee,
+          pickup_fee: 0,
+          distance_km: dKm,
+          total_amount: sub + gst,
+          pickup_address: `${mr.shop_name}, ${mr.city_village}`,
+          pickup_lat: mr.shop_lat,
+          pickup_lng: mr.shop_lng,
+          drop_address: da,
+          drop_lat: dLat,
+          drop_lng: dLng,
+          cooking_note: custFoodApkState.cookingNote.trim() || null,
+          pickup_otp: String(Math.floor(1000 + Math.random() * 9000)),
+          drop_otp: String(Math.floor(1000 + Math.random() * 9000)),
+          status: "received",
+          payment_mode: custFoodApkState.payMode === "online" ? "online_paid" : "cod",
+          payment_utr: custFoodApkState.payMode === "online" ? custFoodApkState.utr.trim() : null,
+          payment_proof_path: proofPath,
+          expected_prep_min: Math.max(20, ...custFoodApkState.cart.map((c) => Number(c.prep_time_min || 20))),
+        })
+        .select("*")
+        .maybeSingle();
       if (ins.error) { toast(ins.error.message); return; }
+      if (ins.data) {
+        custFoodApkState.orders = [ins.data, ...custFoodApkState.orders.filter((x) => x.id !== ins.data.id)];
+      }
       custFoodApkState.cart = [];
       custFoodApkState.cartMerchantId = "";
       custFoodApkState.cookingNote = "";
@@ -1296,7 +1316,7 @@ export function bindCustomerFoodApkEvents(
       custFoodApkState.proofFile = null;
       custFoodApkState.viewMode = "history";
       toast("Order placed! Restaurant has received it.");
-      await refreshCustomerFoodApk(sb, profile.id);
+      void refreshCustomerFoodApk(sb, profile.id).then(render);
     } finally {
       custFoodApkState.busy = false;
       render();

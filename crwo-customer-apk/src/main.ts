@@ -2315,6 +2315,8 @@ function clearRideSubscriptions() {
   }
 }
 
+let lastCustVerOkAt = 0;
+
 async function handleBook() {
   if (!state.profile || !state.pickup || !state.drop || !state.routeInfo || state.bookingBusy) return;
   state.bookingBusy = true;
@@ -2324,22 +2326,26 @@ async function handleBook() {
     bb.textContent = "Booking...";
   }
   try {
-    try {
-      let realNativeVer = APP_VERSION;
-      if (isNative) {
-        try {
-          const info = await CapApp.getInfo();
-          if (info?.version) realNativeVer = info.version;
-        } catch {}
-      }
-      const effVer = getEffectiveVersion("customer", realNativeVer);
-      const vchk = await sb.rpc("is_app_version_allowed", { p_app_key: "customer", p_version: effVer });
-      if (vchk.data === false) {
-        await checkAppUpdate();
-        toast("Please update app to latest version to book.");
-        return;
-      }
-    } catch {}
+    // Only re-verify version RPC once every 5 minutes so Book feels instantaneous
+    if (Date.now() - lastCustVerOkAt > 5 * 60 * 1000) {
+      try {
+        let realNativeVer = APP_VERSION;
+        if (isNative) {
+          try {
+            const info = await CapApp.getInfo();
+            if (info?.version) realNativeVer = info.version;
+          } catch {}
+        }
+        const effVer = getEffectiveVersion("customer", realNativeVer);
+        const vchk = await sb.rpc("is_app_version_allowed", { p_app_key: "customer", p_version: effVer });
+        if (vchk.data === false) {
+          await checkAppUpdate();
+          toast("Please update app to latest version to book.");
+          return;
+        }
+        lastCustVerOkAt = Date.now();
+      } catch {}
+    }
     // Shared slot lock: 1 active Ride OR 1 active Parcel (Food/Grocery can run simultaneously!)
     const [exRide, exParcel] = await Promise.all([
       sb
@@ -2584,51 +2590,65 @@ async function loadExtras() {
 }
 
 async function onLoggedIn() {
-  await loadParcelRates(sb);
-  if (state.profile?.id) {
-    await loadActiveParcelCustomer(sb, state.profile.id);
-    if (parcelState.activeParcel) startCustomerParcelPoll(sb, state.profile.id, render);
-    void loadSavedAddresses().then(render);
-    sb.channel(`cust-food-orders-${state.profile.id}`)
-      .on(
-        "postgres_changes",
-        {
-          event: "*",
-          schema: "public",
-          table: "commerce_orders",
-          filter: `customer_id=eq.${state.profile.id}`,
-        },
-        async () => {
-          await refreshCustomerFoodApk(sb, state.profile.id);
-          render();
-        }
-      )
-      .subscribe();
-  }
-  const rc = await sb.from("rate_cards").select("*");
+  if (!state.profile?.id) return;
+  const uid = state.profile.id;
+  // Render home UI immediately for instant login feel, then hydrate all data in parallel
+  render();
+  sb.channel(`cust-food-orders-${uid}`)
+    .on(
+      "postgres_changes",
+      {
+        event: "*",
+        schema: "public",
+        table: "commerce_orders",
+        filter: `customer_id=eq.${uid}`,
+      },
+      async () => {
+        await refreshCustomerFoodApk(sb, uid);
+        render();
+      }
+    )
+    .subscribe();
+
+  void loadSavedAddresses().then(render);
+  const [, , rc, act] = await Promise.all([
+    loadParcelRates(sb),
+    loadActiveParcelCustomer(sb, uid),
+    sb.from("rate_cards").select("*"),
+    sb
+      .from("rides")
+      .select("*")
+      .eq("customer_id", uid)
+      .in("status", ["searching", "accepted", "arrived", "started"])
+      .order("created_at", { ascending: false })
+      .limit(1)
+      .maybeSingle(),
+  ]);
+  if (parcelState.activeParcel) startCustomerParcelPoll(sb, uid, render);
   (rc.data || []).forEach((x: any) => {
     state.rateCards[x.vehicle_type as VehicleType] = x;
   });
-  if (!state.profile) return;
-  const act = await sb
-    .from("rides")
-    .select("*")
-    .eq("customer_id", state.profile.id)
-    .in("status", ["searching", "accepted", "arrived", "started"])
-    .order("created_at", { ascending: false })
-    .limit(1)
-    .maybeSingle();
   if (act.data) {
     state.activeRide = act.data;
     state.lastNotifiedStatus = act.data.status;
-    if (act.data.rider_id) {
-      const o = await sb.from("profiles").select("id, full_name, phone, vehicle_type, vehicle_number, upi_id, avatar_url, current_lat, current_lng, is_online, is_verified, last_location_at").eq("id", act.data.rider_id).maybeSingle();
-      state.assignedOwner = o.data;
-    }
     subscribeRide(act.data.id);
+    if (act.data.rider_id) {
+      void sb
+        .from("profiles")
+        .select("id, full_name, phone, vehicle_type, vehicle_number, upi_id, avatar_url, current_lat, current_lng, is_online, is_verified, last_location_at")
+        .eq("id", act.data.rider_id)
+        .maybeSingle()
+        .then((o) => {
+          if (o.data) {
+            state.assignedOwner = o.data;
+            render();
+          }
+        });
+    }
   } else if (!state.pickup) {
     void detectGps();
   }
+  render();
 }
 
 const APP_VERSION = (import.meta as any).env?.VITE_APP_VERSION || "1.0.39";

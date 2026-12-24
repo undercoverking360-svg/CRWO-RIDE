@@ -252,23 +252,31 @@ export function bindRiderParcelEvents(
   });
   document.querySelectorAll<HTMLElement>("[data-rp-acc]").forEach((b) => {
     b.onclick = async () => {
+      const btn = b as HTMLButtonElement;
+      if (btn.disabled) return;
+      btn.disabled = true;
+      btn.textContent = "Accepting...";
       stopRing();
-      const pid = b.dataset.rpAcc || "";
-      const res = await sb
-        .from("parcel_orders")
-        .update({ rider_id: profile.id, status: "accepted", accepted_at: new Date().toISOString() })
-        .eq("id", pid)
-        .eq("status", "searching")
-        .select("*")
-        .maybeSingle();
-      if (res.error) { toast(res.error.message); return; }
-      if (!res.data) { toast("Parcel already accepted by another owner."); render(); return; }
-      dismissParcelOverlay();
-      riderParcelState.active = res.data;
-      riderParcelState.dropVerified = false;
-      riderParcelState.qrDataUrl = null;
-      toast("Parcel Accepted!");
-      render();
+      try {
+        const pid = b.dataset.rpAcc || "";
+        const res = await sb
+          .from("parcel_orders")
+          .update({ rider_id: profile.id, status: "accepted", accepted_at: new Date().toISOString() })
+          .eq("id", pid)
+          .eq("status", "searching")
+          .select("*")
+          .maybeSingle();
+        if (res.error) { toast(res.error.message); return; }
+        if (!res.data) { toast("Parcel already accepted by another owner."); render(); return; }
+        dismissParcelOverlay();
+        riderParcelState.active = res.data;
+        riderParcelState.dropVerified = false;
+        riderParcelState.qrDataUrl = null;
+        toast("Parcel Accepted!");
+        render();
+      } finally {
+        btn.disabled = false;
+      }
     };
   });
   document.getElementById("btn-rp-arrived")?.addEventListener("click", async () => {
