@@ -101,6 +101,7 @@ interface State {
   kycSubmitting: boolean;
   kycError: string | null;
   walletRange: "daily" | "weekly" | "monthly" | "yearly";
+  historyFilter: "all" | "bike" | "parcel" | "kirana" | "food";
   docsUploading: boolean;
   avatarUploading: boolean;
   riderStats: { avg: number; count: number; completed: number } | null;
@@ -145,6 +146,7 @@ const state: State = {
   kycSubmitting: false,
   kycError: null,
   walletRange: "daily",
+  historyFilter: "all",
   docsUploading: false,
   avatarUploading: false,
   riderStats: null,
@@ -1130,6 +1132,21 @@ function walletHtml(): string {
 }
 
 function historyHtml(): string {
+  const catOf = (r: any): "bike" | "parcel" | "kirana" | "food" => {
+    const vt = String(r.history_cat || "").toLowerCase();
+    if (vt === "food" || vt === "kirana" || vt === "parcel" || vt === "bike") return vt as any;
+    const rawVt = String(r.vehicle_type || "").toUpperCase();
+    const st = String(r.service_type || "").toLowerCase();
+    if (rawVt === "KIRANA" || st === "grocery") return "kirana";
+    if (rawVt === "FOOD" || st === "food") return "food";
+    if (rawVt === "PARCEL" || st === "parcel") return "parcel";
+    return "bike";
+  };
+  const counts = { all: state.history.length, bike: 0, parcel: 0, kirana: 0, food: 0 };
+  state.history.forEach((r) => { counts[catOf(r)] += 1; });
+  const hf = state.historyFilter || "all";
+  const shown = hf === "all" ? state.history : state.history.filter((r) => catOf(r) === hf);
+
   const earlyBox = (r: any): string => {
     const bookedKm = Number(r.distance_km || 0);
     const actualKm = Number(r.actual_distance_km || 0);
@@ -1166,37 +1183,78 @@ function historyHtml(): string {
         </div>
       </div>`;
   };
+
+  const gridBtns: Array<{ id: "bike" | "parcel" | "kirana" | "food"; icon: string; lbl: string; actCls: string }> = [
+    { id: "bike", icon: "🏍️", lbl: "Bike", actCls: "bg-emerald-500 text-slate-950 border-emerald-400 shadow-lg shadow-emerald-500/25" },
+    { id: "parcel", icon: "📦", lbl: "Parcel", actCls: "bg-amber-400 text-slate-950 border-amber-300 shadow-lg shadow-amber-400/25" },
+    { id: "kirana", icon: "🛒", lbl: "Kirana", actCls: "bg-red-600 text-white border-red-400 shadow-lg shadow-red-600/30" },
+    { id: "food", icon: "🍔", lbl: "Food", actCls: "bg-orange-500 text-white border-orange-400 shadow-lg shadow-orange-500/30" },
+  ];
+
+  const badgeMeta = (cat: "bike" | "parcel" | "kirana" | "food", r: any) => {
+    if (cat === "kirana") return { txt: "🛒 KIRANA", cls: "bg-red-600/20 text-red-300 border-red-500/45" };
+    if (cat === "food") return { txt: "🍔 FOOD", cls: "bg-orange-500/20 text-orange-300 border-orange-500/45" };
+    if (cat === "parcel") return { txt: "📦 PARCEL", cls: "bg-amber-500/20 text-amber-300 border-amber-500/45" };
+    return { txt: `🏍️ ${String(r.vehicle_type || "BIKE").toUpperCase()}`, cls: "bg-emerald-500/15 text-emerald-300 border-emerald-500/35" };
+  };
+
   return `
     <div class="mx-auto max-w-xl px-3 py-4 space-y-3">
-      <div class="flex items-center justify-between">
-        <h2 class="text-sm font-bold text-white">Ride History (${state.history.length})</h2>
+      <div class="flex items-center justify-between gap-2">
+        <div class="flex items-center gap-2">
+          <h2 class="text-sm font-black text-white">History (${shown.length})</h2>
+          ${hf !== "all" ? `<button type="button" data-hfilt="all" class="rounded-full border border-slate-700 bg-slate-900 px-2.5 py-0.5 text-[10px] font-bold text-slate-300">Show All (${counts.all})</button>` : ""}
+        </div>
         <button id="btn-hist-ref" type="button" class="text-xs font-bold text-emerald-400">Refresh</button>
       </div>
+
+      <!-- 4-Grid Service Filter Buttons: Bike | Parcel | Kirana | Food -->
+      <div class="grid grid-cols-4 gap-2">
+        ${gridBtns
+          .map((g) => {
+            const active = hf === g.id;
+            return `<button type="button" data-hfilt="${g.id}" class="flex flex-col items-center justify-center rounded-2xl border py-2.5 px-1 transition ${
+              active ? g.actCls : "border-slate-800 bg-slate-900 text-slate-200 hover:border-slate-700"
+            }">
+              <span class="text-lg leading-none">${g.icon}</span>
+              <span class="mt-1 text-[11px] font-black leading-tight">${g.lbl}</span>
+              <span class="mt-0.5 font-mono text-[9.5px] font-bold ${active ? "opacity-90" : "text-slate-400"}">${counts[g.id]}</span>
+            </button>`;
+          })
+          .join("")}
+      </div>
+
       ${
-        state.history.length === 0
-          ? `<div class="surface-card rounded-3xl border border-slate-800 bg-slate-900 p-6 text-center text-xs text-slate-400">No rides yet.</div>`
-          : state.history
-              .map(
-                (r) => `
+        shown.length === 0
+          ? `<div class="surface-card rounded-3xl border border-slate-800 bg-slate-900 p-8 text-center text-xs text-slate-400">No ${hf === "all" ? "" : hf.toUpperCase() + " "}orders yet.</div>`
+          : shown
+              .map((r) => {
+                const cat = catOf(r);
+                const bm = badgeMeta(cat, r);
+                const isCanc = r.status === "cancelled";
+                return `
                   <div class="surface-card rounded-2xl border border-slate-800 bg-slate-900 p-3.5 space-y-2">
-                    <div class="flex items-center justify-between">
-                      <span class="rounded-full px-2 py-0.5 text-[10px] font-bold uppercase ${
-                        r.status === "cancelled"
-                          ? "bg-red-500/15 text-red-300 border border-red-500/35"
-                          : "bg-emerald-500/15 text-emerald-300 border border-emerald-500/35"
-                      }">${r.vehicle_type === "FOOD" ? "🍔 FOOD · " : r.vehicle_type === "PARCEL" ? "📦 PARCEL · " : ""}${esc(r.status)} · ${esc(r.vehicle_type || "RIDE")}</span>
-                      <span class="text-sm font-black text-white">₹${esc(r.fare_amount)}</span>
+                    <div class="flex items-center justify-between gap-2">
+                      <div class="flex flex-wrap items-center gap-1.5">
+                        <span class="rounded-full border px-2 py-0.5 text-[10px] font-black uppercase ${bm.cls}">${bm.txt}</span>
+                        <span class="rounded-full border px-2 py-0.5 text-[10px] font-bold uppercase ${
+                          isCanc
+                            ? "bg-red-500/15 text-red-300 border-red-500/35"
+                            : "bg-emerald-500/15 text-emerald-300 border-emerald-500/35"
+                        }">${esc(r.status)}</span>
+                        ${r.order_code ? `<span class="font-mono text-[10px] font-black text-slate-300">${esc(r.order_code)}</span>` : ""}
+                      </div>
+                      <span class="shrink-0 font-mono text-sm font-black text-emerald-400">₹${esc(r.fare_amount)}</span>
                     </div>
-                    <p class="text-xs text-slate-300 truncate">${esc(r.pickup_address)}</p>
+                    <p class="text-xs text-slate-300 truncate">● ${esc(r.pickup_address)}</p>
                     <p class="text-xs text-slate-400 truncate">→ ${esc(r.drop_address)}</p>
                     ${earlyBox(r)}
                     <div class="flex flex-wrap items-center justify-between gap-3 border-t border-slate-800/80 pt-2.5 text-[11px] text-slate-400">
-                      <span class="min-w-0 flex-1 leading-snug pr-1">${new Date(r.created_at).toLocaleString("en-IN", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" })} · Total: ${Number(r.actual_distance_km > 0 ? r.actual_distance_km : r.distance_km || 0).toFixed(1)} km${r.actual_distance_km > 0 && Math.abs(Number(r.actual_distance_km) - Number(r.distance_km || 0)) > 0.2 ? ` (booked ${Number(r.distance_km || 0).toFixed(1)} km)` : ""}</span>
+                      <span class="min-w-0 flex-1 leading-snug pr-1">${new Date(r.created_at).toLocaleString("en-IN", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" })} · Total: ${Number(r.actual_distance_km > 0 ? r.actual_distance_km : r.distance_km || 0).toFixed(1)} km</span>
                       <button type="button" data-qride="${esc(r.id)}" class="shrink-0 whitespace-nowrap rounded-xl border border-amber-500/35 bg-amber-500/10 px-3 py-1.5 text-[11px] font-bold text-amber-300">Help / Raise Query</button>
                     </div>
-                  </div>
-                `
-              )
+                  </div>`;
+              })
               .join("")
       }
     </div>
@@ -1258,17 +1316,22 @@ function profileHtml(): string {
         </div>
         <div class="space-y-2 text-xs">
           ${[
-            { k: "mode_ride", lbl: `🚗 ${(p.vehicle_type || "Bike").toUpperCase()} Ride Only`, on: p.mode_ride !== false },
-            { k: "mode_food", lbl: "🍔 Food Only", on: Boolean(p.mode_food) },
-            { k: "mode_parcel", lbl: "📦 Parcel Only", on: Boolean(p.mode_parcel) },
-            { k: "mode_grocery", lbl: "🛒 Grocery Only", on: Boolean(p.mode_grocery) },
+            { k: "mode_ride", lbl: `🏍️ ${(p.vehicle_type || "Bike").toUpperCase()} Ride Only`, on: p.mode_ride !== false, onBg: "bg-emerald-500", onBorder: "border-emerald-500/45" },
+            { k: "mode_food", lbl: "🍔 Food Only", on: Boolean(p.mode_food), onBg: "bg-orange-500", onBorder: "border-orange-500/45" },
+            { k: "mode_parcel", lbl: "📦 Parcel Only", on: Boolean(p.mode_parcel), onBg: "bg-amber-400", onBorder: "border-amber-400/45" },
+            { k: "mode_grocery", lbl: "🛒 Kirana / Grocery Only", on: Boolean(p.mode_grocery), onBg: "bg-red-600", onBorder: "border-red-500/45" },
           ]
             .map(
               (m) => `
-            <label class="flex cursor-pointer items-center justify-between rounded-2xl border border-slate-800 bg-slate-950 px-3.5 py-3">
+            <div class="flex items-center justify-between rounded-2xl border ${m.on ? m.onBorder : "border-slate-800"} bg-slate-950 px-3.5 py-3">
               <span class="font-bold text-white">${m.lbl}</span>
-              <input type="checkbox" data-wmode="${m.k}" ${m.on ? "checked" : ""} class="h-5 w-5 accent-emerald-500"/>
-            </label>`
+              <button type="button" data-wmode-btn="${m.k}" data-wmode-val="${m.on ? "1" : "0"}" aria-pressed="${m.on ? "true" : "false"}" class="inline-flex items-center gap-2 rounded-full border ${m.on ? m.onBorder + " bg-slate-900" : "border-slate-700 bg-slate-900"} px-2 py-1">
+                <span class="text-[10px] font-black uppercase ${m.on ? "text-emerald-400" : "text-slate-400"}">${m.on ? "ON" : "OFF"}</span>
+                <span class="relative inline-flex h-5 w-10 shrink-0 items-center rounded-full transition-colors ${m.on ? m.onBg : "bg-slate-700"}">
+                  <span class="inline-block h-4 w-4 transform rounded-full bg-white shadow transition-transform ${m.on ? "translate-x-5" : "translate-x-0.5"}"></span>
+                </span>
+              </button>
+            </div>`
             )
             .join("")}
         </div>
@@ -1713,24 +1776,33 @@ async function loadHistory() {
     sb
       .from("commerce_orders")
       .select("*")
-      .eq("order_type", "food")
+      .in("order_type", ["food", "grocery"])
       .eq("rider_id", state.profile.id)
       .in("status", ["delivered", "completed", "cancelled"])
       .order("created_at", { ascending: false })
       .limit(100),
   ]);
+  const rHist = (r.data || []).map((x: any) => ({
+    ...x,
+    history_cat: String(x.service_type || "").toLowerCase() === "parcel" ? "parcel" : "bike",
+  }));
   const pHist = (pr.data || []).map((x: any) => ({
     ...x,
     vehicle_type: "PARCEL",
+    history_cat: "parcel",
     status: x.status === "delivered" ? "completed" : x.status,
   }));
-  const fHist = (fr.data || []).map((x: any) => ({
-    ...x,
-    vehicle_type: "FOOD",
-    fare_amount: Number(x.delivery_fee || 0) + Number(x.pickup_fee || 0),
-    status: x.status === "delivered" || x.status === "completed" ? "completed" : x.status,
-  }));
-  state.history = [...(r.data || []), ...pHist, ...fHist].sort(
+  const fHist = (fr.data || []).map((x: any) => {
+    const isG = x.order_type === "grocery";
+    return {
+      ...x,
+      vehicle_type: isG ? "KIRANA" : "FOOD",
+      history_cat: isG ? "kirana" : "food",
+      fare_amount: Number(x.delivery_fee || 0) + Number(x.pickup_fee || 0),
+      status: x.status === "delivered" || x.status === "completed" ? "completed" : x.status,
+    };
+  });
+  state.history = [...rHist, ...pHist, ...fHist].sort(
     (a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
   );
   const compIds = state.history.filter((x) => x.status === "completed").map((x) => x.id);
@@ -2089,6 +2161,9 @@ function bindEvents() {
       render();
       if (state.tab === "wallet" && state.profile) {
         void refreshRiderFood(sb, state.profile).then(render);
+      }
+      if (state.tab === "history" && state.profile) {
+        void loadHistory().then(render);
       }
       if ((state.tab === "support" || state.tab === "payments") && state.profile) {
         void Promise.all([
@@ -2850,6 +2925,13 @@ function bindEvents() {
     await loadHistory();
     render();
   });
+  document.querySelectorAll<HTMLElement>("[data-hfilt]").forEach((el) => {
+    el.onclick = () => {
+      const k = (el.dataset.hfilt || "all") as "all" | "bike" | "parcel" | "kirana" | "food";
+      state.historyFilter = k === state.historyFilter && k !== "all" ? "all" : k;
+      render();
+    };
+  });
 
   document.querySelectorAll<HTMLElement>("[data-qride]").forEach((el) => {
     el.onclick = () => openQueryModal(el.dataset.qride);
@@ -2924,12 +3006,12 @@ function bindEvents() {
     render();
   });
 
-  document.querySelectorAll<HTMLInputElement>("[data-wmode]").forEach((chk) => {
-    chk.onchange = async () => {
+  document.querySelectorAll<HTMLButtonElement>("[data-wmode-btn]").forEach((btn) => {
+    btn.onclick = async () => {
       if (!state.profile) return;
-      const key = chk.getAttribute("data-wmode") || "";
+      const key = btn.getAttribute("data-wmode-btn") || "";
       if (!key) return;
-      const val = chk.checked;
+      const val = btn.getAttribute("data-wmode-val") !== "1";
       const up = await sb
         .from("profiles")
         .update({ [key]: val })

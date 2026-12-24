@@ -592,38 +592,8 @@ function renderOnboarding(): string {
 }
 
 function renderSirenOverlay(): string {
-  const o = state.sirenOrder;
-  if (!o || o.status !== "received") return "";
-  const cust = o.customer_id ? state.partyMap[o.customer_id] : null;
-  const oCode = foodOrderCode(o);
-  const items = (o.items_json || []).map((i: any) => `${esc(i.name)} × ${esc(i.qty)}`).join(" • ");
-  return `
-    <div id="kirana-siren-overlay" class="fixed inset-0 z-[9999] flex items-center justify-center bg-slate-950/92 p-4 backdrop-blur-md">
-      <div class="crwo-red-badge-pulse w-full max-w-sm rounded-3xl border-4 border-red-500 bg-gradient-to-b from-red-950 via-slate-900 to-slate-950 p-5 text-center shadow-2xl space-y-4">
-        <div class="crwo-radar-wrap" style="width:116px;height:116px;">
-          <span class="crwo-radar-ring r1"></span>
-          <span class="crwo-radar-ring r2"></span>
-          <span class="crwo-radar-ring r3"></span>
-          <span class="crwo-radar-ring r4"></span>
-          <span class="crwo-radar-core" style="width:52px;height:52px;font-size:24px;">🔔</span>
-        </div>
-        <div>
-          <span class="rounded-full bg-red-600 px-3 py-1 text-[10px] font-black uppercase tracking-widest text-white">🚨 NEW KIRANA ORDER • ${esc(oCode)}</span>
-          <h2 class="mt-2 font-mono text-4xl font-black text-emerald-400">₹${esc(o.total_amount)}</h2>
-          <p class="text-xs font-black text-red-200">${o.payment_mode === "online_paid" ? "PAID ONLINE ✓ (Verify UTR)" : "CASH ON DELIVERY (COD)"}</p>
-        </div>
-        <div class="rounded-2xl border border-red-500/35 bg-slate-950/90 p-3 text-left text-xs space-y-1">
-          <p class="font-black text-white">${items || "Kirana Order Items"}</p>
-          ${cust ? `<p class="text-slate-300">Customer: <b>${esc(cust.full_name || "Guest")}</b></p>` : ""}
-          <p class="truncate text-slate-400">📍 ${esc(o.drop_address || "Delivery Address")}</p>
-        </div>
-        <div class="grid grid-cols-2 gap-2.5">
-          <button type="button" data-ocanc="${esc(o.id)}" class="rounded-2xl border border-red-500/50 bg-red-950/60 py-3 text-xs font-black text-red-300">REJECT</button>
-          <button type="button" data-oprep="${esc(o.id)}" class="rounded-2xl bg-gradient-to-r from-red-600 to-emerald-400 py-3 text-xs font-black text-white shadow-lg">${o.payment_mode === "online_paid" && !o.payment_verified_by_merchant ? "VERIFY & ACCEPT" : "ACCEPT"}</button>
-        </div>
-        <button id="btn-mute-siren-ov" type="button" class="w-full rounded-xl border border-slate-700 bg-slate-900 py-2 text-[11px] font-bold text-slate-300">🔇 Mute Alarm &amp; View List</button>
-      </div>
-    </div>`;
+  // Non-blocking: new incoming orders appear cleanly right below the radar counters (alarm still rings loudly!)
+  return "";
 }
 
 function resolveProofUrl(pathOrUrl?: string | null): string {
