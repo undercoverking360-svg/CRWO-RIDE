@@ -1,5 +1,4 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import QRCode from "qrcode";
 
 export const custKiranaState = {
   sub: "browse" as "browse" | "orders",
@@ -294,7 +293,7 @@ export function bindCustomerKiranaEvents(
     const km = pLat != null && pLng != null && sh.shop_lat && sh.shop_lng ? hKm(pLat, pLng, sh.shop_lat, sh.shop_lng) : 1.5;
     const tot = itemsTotal + calcKiranaDeliveryFee(km);
     const uri = `upi://pay?pa=${encodeURIComponent(sh.upi_id)}&pn=${encodeURIComponent(sh.shop_name || "Kirana")}&am=${tot.toFixed(2)}&cu=INR&tn=CRWO+Kirana`;
-    s.qrDataUrl = await QRCode.toDataURL(uri, { width: 200, margin: 1 });
+    s.qrDataUrl = `https://api.qrserver.com/v1/create-qr-code/?size=220x220&data=${encodeURIComponent(uri)}`;
   };
   document.querySelectorAll<HTMLElement>("[data-ksub]").forEach((b) => { b.onclick = () => { s.sub = b.dataset.ksub as any; render(); }; });
   document.querySelectorAll<HTMLElement>("[data-kshop]").forEach((b) => {
