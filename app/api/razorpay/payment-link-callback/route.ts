@@ -1,10 +1,11 @@
 import { NextResponse } from "next/server";
+import { getSupabaseAdmin } from "@/lib/razorpayServer";
 import {
-  getSupabaseAdmin,
-  recordVerifiedPaymentAndApplyPlan,
-  verifyPaymentLinkSignature,
-} from "@/lib/razorpayServer";
-import type { PaymentPurpose } from "@/lib/supabase";
+  fetchCashfreeLinkStatus,
+  finalizeCashfreeLinkPayment,
+} from "@/lib/cashfreeServer";
+
+export const preferredRegion = ["bom1"];
 
 function htmlPage(title: string, message: string, returnTo?: string, ok = true) {
   const safeUrl =
@@ -40,94 +41,53 @@ function htmlPage(title: string, message: string, returnTo?: string, ok = true) 
 
 export async function GET(req: Request) {
   try {
-    const keySecret = process.env.RAZORPAY_KEY_SECRET ?? "";
-    if (!keySecret) {
-      return htmlPage("Configuration Error", "Razorpay secret missing.", "", false);
-    }
-
     const url = new URL(req.url);
-    const paymentId = url.searchParams.get("razorpay_payment_id") ?? "";
-    const linkId = url.searchParams.get("razorpay_payment_link_id") ?? "";
-    const refId = url.searchParams.get("razorpay_payment_link_reference_id") ?? "";
-    const status = url.searchParams.get("razorpay_payment_link_status") ?? "";
-    const signature = url.searchParams.get("razorpay_signature") ?? "";
+    const linkId = (
+      url.searchParams.get("link_id") ||
+      url.searchParams.get("cf_link_id") ||
+      ""
+    ).trim();
     const returnTo = url.searchParams.get("returnTo") ?? "";
 
-    if (
-      status !== "paid" ||
-      !verifyPaymentLinkSignature(linkId, refId, status, paymentId, signature, keySecret)
-    ) {
+    if (!linkId) {
+      return htmlPage("Missing Reference", "Payment link reference ID was missing.", returnTo, false);
+    }
+
+    // Authoritative server-to-server verification directly with Cashfree API
+    const verify = await fetchCashfreeLinkStatus(linkId);
+    if (!verify.ok) {
       return htmlPage(
-        "Verification Failed",
-        "Cryptographic signature check failed or payment was not completed.",
+        "Verification Pending",
+        "Could not confirm payment status with Cashfree right now. If money was debited, it will auto-sync shortly.",
+        returnTo,
+        false
+      );
+    }
+
+    if (verify.status !== "PAID") {
+      return htmlPage(
+        "Payment Not Completed",
+        `Current Cashfree status: ${verify.status || "PENDING"}. No amount was credited yet.`,
         returnTo,
         false
       );
     }
 
     const admin = getSupabaseAdmin();
-    const { data: orderRow } = await admin
-      .from("razorpay_orders")
-      .select("*")
-      .eq("id", linkId)
-      .maybeSingle();
+    const fin = await finalizeCashfreeLinkPayment(
+      admin,
+      linkId,
+      verify.paymentRef,
+      "cashfree_api_verified"
+    );
 
-    if (!orderRow) {
-      return htmlPage("Order Not Found", "Payment link order record not found.", returnTo, false);
-    }
-
-    if (orderRow.status !== "paid") {
-      const { data: claimedOrder } = await admin
-        .from("razorpay_orders")
-        .update({ status: "paid" })
-        .eq("id", linkId)
-        .eq("status", "created")
-        .select("*")
-        .maybeSingle();
-
-      if (claimedOrder) {
-        if (claimedOrder.purpose === "food_floating_cash") {
-          let targetMerchantId = claimedOrder.merchant_id as string | null;
-          if (!targetMerchantId) {
-            const { data: firstMerc } = await admin
-              .from("food_floating_cash_ledger")
-              .select("merchant_id")
-              .eq("rider_id", claimedOrder.user_id)
-              .order("created_at", { ascending: false })
-              .limit(1)
-              .maybeSingle();
-            targetMerchantId = (firstMerc?.merchant_id as string | null) ?? null;
-          }
-          if (targetMerchantId) {
-            await admin.from("food_floating_cash_ledger").insert({
-              merchant_id: targetMerchantId,
-              rider_id: claimedOrder.user_id,
-              entry_type: "admin_manual_clear",
-              amount: Number(claimedOrder.amount_inr),
-              utr_no: paymentId,
-              note: "Deposited via Razorpay by Rider",
-              created_by: claimedOrder.user_id,
-            });
-          }
-        } else {
-          await recordVerifiedPaymentAndApplyPlan(
-            admin,
-            {
-              id: claimedOrder.id,
-              user_id: claimedOrder.user_id,
-              purpose: claimedOrder.purpose as PaymentPurpose,
-              amount_inr: Number(claimedOrder.amount_inr),
-            },
-            paymentId,
-            signature
-          );
-        }
-      }
+    if (!fin.ok) {
+      return htmlPage("Order Error", fin.error || "Could not finalize payment.", returnTo, false);
     }
 
     return htmlPage(
       "✅ Payment Verified!",
-      `Your payment (${paymentId}) has been cryptographically verified and added to your CRWO Payment History.`,
+      `Your CRWO payment (${verify.paymentRef}) has been verified via Cashfree and updated in real time.`,
       returnTo,
       true
     );

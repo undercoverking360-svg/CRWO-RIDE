@@ -4,6 +4,11 @@ import {
   getCorsHeaders,
   getSupabaseAdmin,
 } from "@/lib/razorpayServer";
+import {
+  getCashfreeConfig,
+  getCashfreeHeaders,
+  normalizeIndianPhone,
+} from "@/lib/cashfreeServer";
 import type { PaymentPurpose } from "@/lib/supabase";
 
 export const preferredRegion = ["bom1"];
@@ -21,10 +26,9 @@ export async function POST(req: Request) {
     });
 
   try {
-    const keyId = process.env.RAZORPAY_KEY_ID ?? "";
-    const keySecret = process.env.RAZORPAY_KEY_SECRET ?? "";
-    if (!keyId || !keySecret) {
-      return json({ error: "Razorpay server keys are not configured." }, 500);
+    const { appId, secretKey, baseUrl } = getCashfreeConfig();
+    if (!appId || !secretKey) {
+      return json({ error: "Cashfree server keys are not configured." }, 500);
     }
 
     const admin = getSupabaseAdmin();
@@ -84,58 +88,68 @@ export async function POST(req: Request) {
     }
 
     const amountPaise = Math.round(finalAmountInr * 100);
-    const refId = `crwo_${user.id.slice(0, 8)}_${Date.now()}`;
+    const linkId = `crwo_${user.id.slice(0, 8)}_${Date.now()}`;
     const originUrl = new URL(req.url).origin;
     const returnTo = encodeURIComponent(String(body.returnTo || ""));
-    const callbackUrl = `${originUrl}/api/razorpay/payment-link-callback?returnTo=${returnTo}`;
-    const basicAuth = Buffer.from(`${keyId}:${keySecret}`).toString("base64");
+    const returnUrl = `${originUrl}/api/razorpay/payment-link-callback?link_id=${encodeURIComponent(linkId)}&returnTo=${returnTo}`;
+    const notifyUrl = `${originUrl}/api/cashfree/webhook`;
 
-    const plRes = await fetch("https://api.razorpay.com/v1/payment_links", {
+    const linkPurpose =
+      purpose === "donation"
+        ? "CRWO Support Donation (0% Commission)"
+        : purpose === "subscription_99"
+          ? "CRWO Monthly Subscription (Rs 99)"
+          : purpose === "food_floating_cash"
+            ? "CRWO Floating COD Deposit"
+            : "CRWO 2% Maintenance Cash Clearance";
+
+    const plRes = await fetch(`${baseUrl}/links`, {
       method: "POST",
-      headers: {
-        Authorization: `Basic ${basicAuth}`,
-        "Content-Type": "application/json",
-      },
+      headers: getCashfreeHeaders(appId, secretKey),
       body: JSON.stringify({
-        amount: amountPaise,
-        currency: "INR",
-        reference_id: refId,
-        description:
-          purpose === "donation"
-            ? "CRWO Support Donation (0% Commission)"
-            : purpose === "subscription_99"
-              ? "CRWO Monthly Subscription (Rs 99)"
-              : purpose === "food_floating_cash"
-                ? "CRWO Food Floating COD Deposit"
-                : "CRWO 2% Maintenance Cash Clearance",
-        customer: {
-          name: prof?.full_name || "CRWO Captain",
-          ...(prof?.phone ? { contact: String(prof.phone) } : {}),
+        link_id: linkId,
+        link_amount: finalAmountInr,
+        link_currency: "INR",
+        link_purpose: linkPurpose,
+        customer_details: {
+          customer_name: prof?.full_name || "CRWO Captain",
+          customer_phone: normalizeIndianPhone(prof?.phone),
+          customer_email: user.email || "customer@crwo.in",
         },
-        callback_url: callbackUrl,
-        callback_method: "get",
-        notes: {
+        link_notify: {
+          send_sms: false,
+          send_email: false,
+        },
+        link_meta: {
+          return_url: returnUrl,
+          notify_url: notifyUrl,
+          upi_intent: true,
+        },
+        link_notes: {
           user_id: user.id,
           purpose,
+          merchant_id: purpose === "food_floating_cash" ? String(body.merchantId || "") : "",
         },
       }),
     });
 
     const plJson = (await plRes.json().catch(() => ({}))) as {
-      id?: string;
-      short_url?: string;
-      error?: { description?: string };
+      link_id?: string;
+      cf_link_id?: string | number;
+      link_url?: string;
+      message?: string;
     };
 
-    if (!plRes.ok || !plJson.id || !plJson.short_url) {
+    if (!plRes.ok || !plJson.link_url) {
       return json(
-        { error: plJson.error?.description || "Failed to create Razorpay payment link." },
+        { error: plJson.message || "Failed to create Cashfree payment link." },
         502
       );
     }
 
+    const storedId = String(plJson.link_id || linkId);
     const { error: insertErr } = await admin.from("razorpay_orders").insert({
-      id: plJson.id,
+      id: storedId,
       user_id: user.id,
       purpose,
       amount_inr: finalAmountInr,
@@ -148,13 +162,14 @@ export async function POST(req: Request) {
     }
 
     return json({
-      paymentLinkId: plJson.id,
-      shortUrl: plJson.short_url,
+      paymentLinkId: storedId,
+      shortUrl: plJson.link_url,
       amountPaise,
+      gateway: "cashfree",
     });
   } catch (err) {
     return json(
-      { error: err instanceof Error ? err.message : "Payment link error." },
+      { error: err instanceof Error ? err.message : "Cashfree payment link error." },
       500
     );
   }
