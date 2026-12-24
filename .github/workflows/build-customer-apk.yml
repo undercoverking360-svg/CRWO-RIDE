@@ -53,6 +53,11 @@ jobs:
           (cd dist && zip -r "../../${BUNDLE_NAME}" .)
           npx cap sync android
 
+      - name: Stamp versionName & versionCode into build.gradle
+        env:
+          NEXT_VERSION: ${{ steps.meta.outputs.version }}
+        run: node .github/scripts/publish-app-update.mjs stamp
+
       - name: Build Debug APK
         working-directory: crwo-customer-apk/android
         run: |

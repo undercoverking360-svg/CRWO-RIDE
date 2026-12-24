@@ -3,16 +3,19 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 export const custFoodApkState = {
   loaded: false,
   vegFilter: "all" as "all" | "veg" | "nonveg",
+  categoryFilter: "all",
   cityFilter: "all",
   selectedRestId: "",
   search: "",
   restaurants: [] as any[],
   items: [] as any[],
+  foodSettings: { pickup_per_km: 5, drop_per_km: 10 },
   savedAddresses: [] as any[],
   selectedAddrId: "",
   cartMerchantId: "",
   cart: [] as Array<{ item_id: string; name: string; price: number; qty: number; is_veg: boolean; prep_time_min: number }>,
   dropAddr: "",
+  cookingNote: "",
   payMode: "cod" as "cod" | "online",
   qrDataUrl: null as string | null,
   lastQrUri: "",
@@ -23,7 +26,28 @@ export const custFoodApkState = {
   riderMap: {} as Record<string, any>,
   chatMap: {} as Record<string, any[]>,
   overlayDismissedOrderId: "",
+  pendingSwitchItemId: "",
+  ratingBusyId: "",
 };
+
+function calcFoodGst(sub: number, merc?: any | null): { rate: number; amount: number } {
+  const hasGstin = Boolean(merc && String(merc.gstin || "").trim().length >= 5);
+  return hasGstin ? { rate: 5, amount: Math.round(sub * 0.05) } : { rate: 0, amount: 0 };
+}
+
+function isShopWithinHours(merc: any): boolean {
+  const open = String(merc?.open_time || "").trim();
+  const close = String(merc?.close_time || "").trim();
+  if (!open || !close || !/^\d{2}:\d{2}$/.test(open) || !/^\d{2}:\d{2}$/.test(close)) return true;
+  const now = new Date();
+  const cur = now.getHours() * 60 + now.getMinutes();
+  const [oh, om] = open.split(":").map(Number);
+  const [ch, cm] = close.split(":").map(Number);
+  const oMin = oh * 60 + om;
+  const cMin = ch * 60 + cm;
+  if (oMin <= cMin) return cur >= oMin && cur <= cMin;
+  return cur >= oMin || cur <= cMin;
+}
 
 async function autoDetectUtr12(file: File): Promise<string | null> {
   const match12 = (text: string): string | null => {
@@ -92,16 +116,23 @@ export async function refreshCustomerFoodApk(sb: SupabaseClient, customerId?: st
   const tasks: Promise<any>[] = [
     sb.from("merchants").select("*").eq("service_type", "food").eq("is_approved", true).order("shop_name", { ascending: true }),
     sb.from("merchant_items").select("*").eq("service_type", "food").eq("is_published", true).order("created_at", { ascending: false }),
+    sb.from("food_settings").select("pickup_per_km, drop_per_km").eq("id", "default").maybeSingle(),
   ];
   if (customerId) {
-    tasks.push(sb.from("commerce_orders").select("*").eq("order_type", "food").eq("customer_id", customerId).order("created_at", { ascending: false }).limit(15));
+    tasks.push(sb.from("commerce_orders").select("*").eq("order_type", "food").eq("customer_id", customerId).order("created_at", { ascending: false }).limit(20));
     tasks.push(sb.from("customer_addresses").select("*").eq("customer_id", customerId).order("created_at", { ascending: false }));
   }
   const res = await Promise.all(tasks);
   custFoodApkState.restaurants = res[0]?.data || [];
   custFoodApkState.items = res[1]?.data || [];
-  if (res[2]?.data) custFoodApkState.orders = res[2].data;
-  if (res[3]?.data) custFoodApkState.savedAddresses = res[3].data;
+  if (res[2]?.data) {
+    custFoodApkState.foodSettings = {
+      pickup_per_km: Number(res[2].data.pickup_per_km || 5),
+      drop_per_km: Number(res[2].data.drop_per_km || 10),
+    };
+  }
+  if (res[3]?.data) custFoodApkState.orders = res[3].data;
+  if (res[4]?.data) custFoodApkState.savedAddresses = res[4].data;
 
   const rIds = Array.from(new Set(custFoodApkState.orders.map((o) => o.rider_id).filter(Boolean)));
   if (rIds.length > 0) {
@@ -203,15 +234,41 @@ export function renderCustomerFoodTabHtml(pickup: { lat: number; lng: number; ad
     });
 
   const selectedRest = custFoodApkState.selectedRestId ? mMap[custFoodApkState.selectedRestId] || null : null;
+  const restCategories = selectedRest
+    ? Array.from(
+        new Set(
+          (restItemsMap[selectedRest.id] || [])
+            .map((it) => String(it.category || "").trim())
+            .filter(Boolean)
+        )
+      )
+    : [];
   const list = selectedRest
     ? (restItemsMap[selectedRest.id] || []).filter((it) => {
+        if (
+          custFoodApkState.categoryFilter !== "all" &&
+          String(it.category || "").trim().toLowerCase() !== custFoodApkState.categoryFilter.toLowerCase()
+        ) {
+          return false;
+        }
         if (!q) return true;
         return (
           String(it.name || "").toLowerCase().includes(q) ||
+          String(it.category || "").toLowerCase().includes(q) ||
           String(selectedRest.shop_name || "").toLowerCase().includes(q)
         );
       })
     : [];
+
+  const myRestRatingMap: Record<string, { sum: number; cnt: number }> = {};
+  custFoodApkState.orders.forEach((o) => {
+    const rt = Number(o.customer_rating || 0);
+    if (rt >= 1 && rt <= 5 && o.merchant_id) {
+      const cur = (myRestRatingMap[o.merchant_id] = myRestRatingMap[o.merchant_id] || { sum: 0, cnt: 0 });
+      cur.sum += rt;
+      cur.cnt += 1;
+    }
+  });
 
   const qtyMap: Record<string, number> = {};
   custFoodApkState.cart.forEach((c) => {
@@ -221,8 +278,10 @@ export function renderCustomerFoodTabHtml(pickup: { lat: number; lng: number; ad
   const sub = custFoodApkState.cart.reduce((s, x) => s + x.price * x.qty, 0);
   const dKm = refLat != null && refLng != null && cartMerc ? Math.max(0.5, hKm(refLat, refLng, cartMerc.shop_lat, cartMerc.shop_lng)) : 2;
   const over30 = refLat != null && refLng != null && cartMerc ? hKm(refLat, refLng, cartMerc.shop_lat, cartMerc.shop_lng) > 30 : false;
-  const dFee = Math.max(15, Math.round(dKm * 10));
-  const gst = Math.round(sub * 0.05);
+  const dropRate = Number(custFoodApkState.foodSettings?.drop_per_km || 10);
+  const dFee = Math.max(15, Math.round(dKm * dropRate));
+  const gstInfo = calcFoodGst(sub, cartMerc);
+  const gst = gstInfo.amount;
   const grand = sub + gst;
 
   if (custFoodApkState.payMode === "online" && cartMerc && cartMerc.upi_id) {
@@ -271,16 +330,24 @@ export function renderCustomerFoodTabHtml(pickup: { lat: number; lng: number; ad
                       .map((r) => {
                         const rCount = (restItemsMap[r.id] || []).length;
                         const distR = refLat != null && refLng != null && r.shop_lat && r.shop_lng ? hKm(refLat, refLng, r.shop_lat, r.shop_lng) : null;
+                        const openNow = isShopWithinHours(r);
+                        const rat = myRestRatingMap[r.id];
+                        const avgRat = rat ? (rat.sum / rat.cnt).toFixed(1) : "";
                         return `<button type="button" data-apfrest="${esc(r.id)}" class="w-full overflow-hidden rounded-3xl border border-slate-800 bg-slate-900 text-left shadow-lg transition active:scale-[0.99] hover:border-emerald-500/40">
-                          ${
-                            r.shop_image_url
-                              ? `<img src="${esc(r.shop_image_url)}" alt="${esc(r.shop_name)}" class="h-48 w-full object-cover"/>`
-                              : `<div class="flex h-44 w-full items-center justify-center bg-slate-800 text-5xl">🏪</div>`
-                          }
+                          <div class="relative">
+                            ${
+                              r.shop_image_url
+                                ? `<img src="${esc(r.shop_image_url)}" alt="${esc(r.shop_name)}" class="h-44 w-full object-cover"/>`
+                                : `<div class="flex h-40 w-full items-center justify-center bg-gradient-to-br from-slate-800 to-slate-900 text-5xl">🏪</div>`
+                            }
+                            <span class="absolute left-3 top-3 rounded-full px-2.5 py-0.5 text-[10px] font-black shadow ${openNow ? "bg-emerald-500 text-slate-950" : "bg-red-500 text-white"}">${openNow ? "● OPEN" : "● CLOSED"}</span>
+                            ${avgRat ? `<span class="absolute right-3 top-3 rounded-full bg-slate-950/90 px-2.5 py-0.5 text-[10px] font-black text-amber-300 border border-amber-400/40">★ ${avgRat}</span>` : ""}
+                            ${!r.gstin ? `<span class="absolute bottom-2 left-3 rounded-full bg-slate-950/85 px-2.5 py-0.5 text-[9px] font-bold text-emerald-300 border border-emerald-500/30">0% GST</span>` : ""}
+                          </div>
                           <div class="flex items-center justify-between gap-3 p-4">
                             <div class="min-w-0 flex-1 space-y-1">
                               <p class="truncate text-base font-black text-white">${esc(r.shop_name)}</p>
-                              <p class="truncate text-xs font-semibold text-emerald-400">● Online · ${esc(r.city_village || "")}${distR != null ? ` · ${distR} km` : ""}</p>
+                              <p class="truncate text-xs font-semibold text-emerald-400">${esc(r.city_village || "")}${distR != null ? ` · ${distR} km` : ""}${r.open_time && r.close_time ? ` · ${esc(r.open_time)}–${esc(r.close_time)}` : ""}</p>
                             </div>
                             <div class="shrink-0 text-right space-y-1">
                               <span class="inline-block rounded-full bg-amber-400/15 px-2.5 py-1 text-[10px] font-black text-amber-300">${rCount} ${rCount === 1 ? "Dish" : "Dishes"}</span>
@@ -308,6 +375,22 @@ export function renderCustomerFoodTabHtml(pickup: { lat: number; lng: number; ad
                   <p class="text-xs font-semibold text-emerald-400">● Online · ${esc(selectedRest.city_village || "")}${refLat != null && refLng != null && selectedRest.shop_lat && selectedRest.shop_lng ? ` · ${hKm(refLat, refLng, selectedRest.shop_lat, selectedRest.shop_lng)} km` : ""}</p>
                 </div>
               </div>
+              ${
+                restCategories.length > 0
+                  ? `<div class="flex gap-1.5 overflow-x-auto pb-1">
+                      ${["all", ...restCategories]
+                        .map(
+                          (cat) =>
+                            `<button type="button" data-apfcat="${esc(cat)}" class="shrink-0 rounded-full px-3 py-1.5 text-[11px] font-black ${
+                              custFoodApkState.categoryFilter.toLowerCase() === cat.toLowerCase()
+                                ? "bg-amber-400 text-slate-950"
+                                : "border border-slate-700 bg-slate-900 text-slate-300"
+                            }">${cat === "all" ? "All Items" : esc(cat)}</button>`
+                        )
+                        .join("")}
+                    </div>`
+                  : ""
+              }
               <div class="space-y-2.5">
                 ${
                   list.length === 0
@@ -315,20 +398,28 @@ export function renderCustomerFoodTabHtml(pickup: { lat: number; lng: number; ad
                     : list
                         .map((it) => {
                           const qn = qtyMap[it.id] || 0;
+                          const oos = Boolean(it.is_out_of_stock);
                           return `
-                            <div class="surface-card rounded-3xl border border-slate-800 bg-slate-900 p-3.5 space-y-2">
+                            <div class="surface-card rounded-3xl border ${oos ? "border-red-500/30 opacity-75" : "border-slate-800"} bg-slate-900 p-3.5 space-y-2">
                               <div class="flex gap-3">
                                 <div class="min-w-0 flex-1 space-y-1">
-                                  <span class="text-[10px] font-bold ${it.is_veg ? "text-emerald-400" : "text-red-400"}">● ${it.is_veg ? "VEG" : "NON-VEG"} · ⏱ ${esc(it.prep_time_min || 20)}m</span>
+                                  <div class="flex flex-wrap items-center gap-1.5">
+                                    <span class="text-[10px] font-bold ${it.is_veg ? "text-emerald-400" : "text-red-400"}">● ${it.is_veg ? "VEG" : "NON-VEG"} · ⏱ ${esc(it.prep_time_min || 20)}m</span>
+                                    ${it.category ? `<span class="rounded-full bg-slate-800 px-2 py-0.5 text-[9px] font-bold text-amber-300">${esc(it.category)}</span>` : ""}
+                                    ${oos ? `<span class="rounded-full bg-red-500/20 px-2 py-0.5 text-[9px] font-black text-red-300">SOLD OUT</span>` : ""}
+                                  </div>
                                   <p class="text-sm font-black text-white">${esc(it.name)}</p>
+                                  ${it.description ? `<p class="line-clamp-2 text-[10px] text-slate-400">${esc(it.description)}</p>` : ""}
                                   <p class="text-[10px] text-slate-400">${esc(it.unit || "1 plate")} · Min ${esc(it.min_qty || 1)}</p>
                                 </div>
-                                ${it.image_url ? `<img src="${esc(it.image_url)}" class="h-20 w-20 shrink-0 rounded-2xl object-cover"/>` : `<div class="flex h-20 w-20 shrink-0 items-center justify-center rounded-2xl bg-slate-800 text-2xl">🍛</div>`}
+                                ${it.image_url ? `<img src="${esc(it.image_url)}" class="h-20 w-20 shrink-0 rounded-2xl object-cover ${oos ? "grayscale" : ""}"/>` : `<div class="flex h-20 w-20 shrink-0 items-center justify-center rounded-2xl bg-slate-800 text-2xl">🍛</div>`}
                               </div>
                               <div class="flex items-center justify-between pt-1">
                                 <span class="font-mono text-base font-black text-emerald-400">₹${esc(it.price)}</span>
                                 ${
-                                  qn > 0
+                                  oos
+                                    ? `<span class="rounded-xl border border-red-500/35 bg-red-950/40 px-3 py-1.5 text-[10px] font-black text-red-300">Out of Stock</span>`
+                                    : qn > 0
                                     ? `<div class="flex items-center gap-2 rounded-xl border border-emerald-500 bg-emerald-500/15 px-2.5 py-1 text-xs font-black text-emerald-300"><button type="button" data-apfdec="${esc(it.id)}">−</button><span>${qn}</span><button type="button" data-apfadd="${esc(it.id)}">+</button></div>`
                                     : `<button type="button" data-apfadd="${esc(it.id)}" class="rounded-xl bg-emerald-500 px-4 py-1.5 text-xs font-black text-slate-950">ADD +</button>`
                                 }
@@ -348,12 +439,13 @@ export function renderCustomerFoodTabHtml(pickup: { lat: number; lng: number; ad
               ${custFoodApkState.cart.map((c) => `<div class="flex justify-between"><span>${esc(c.name)} × ${c.qty}</span><span class="font-mono font-bold text-emerald-300">₹${c.price * c.qty}</span></div>`).join("")}
               <div class="border-t border-slate-800 pt-2 space-y-1">
                 <div class="flex justify-between text-slate-300"><span>Food Bill</span><span>₹${sub}</span></div>
-                <div class="flex justify-between text-slate-300"><span>GST (5%)</span><span>₹${gst}</span></div>
+                <div class="flex justify-between text-slate-300"><span>GST (${gstInfo.rate}%)${gstInfo.rate === 0 ? " • Non-GST Shop" : ""}</span><span>₹${gst}</span></div>
                 <div class="flex justify-between text-[11px] text-emerald-400"><span>Delivery Charge</span><span>Free for Customer</span></div>
                 <div class="flex justify-between text-sm font-black text-emerald-400"><span>Total</span><span>₹${grand}</span></div>
               </div>
               ${custFoodApkState.savedAddresses.length > 0 ? `<select id="apf-saddr" class="w-full rounded-xl border border-emerald-500/40 bg-slate-950 px-3 py-2 text-xs font-bold text-emerald-300"><option value="">Use Current GPS / Custom Address</option>${custFoodApkState.savedAddresses.map((a) => `<option value="${esc(a.id)}"${custFoodApkState.selectedAddrId === a.id ? " selected" : ""}>${esc(a.label)} — ${esc(a.full_address)}</option>`).join("")}</select>` : ""}
               <input id="apf-drop" value="${esc(selAddr ? selAddr.full_address : custFoodApkState.dropAddr || pickup?.address || "")}" placeholder="Delivery Address *" class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 text-white"/>
+              <input id="apf-note" value="${esc(custFoodApkState.cookingNote)}" placeholder="Cooking / Delivery Note (e.g. Less spicy, extra chutney)" class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-white"/>
               ${over30 ? `<p class="rounded-xl bg-red-950/40 px-3 py-2 text-red-300 font-bold">⚠️ Exceeds 30 km max range!</p>` : ""}
               <div class="grid grid-cols-2 gap-2 font-bold">
                 <button id="apf-pm-cod" type="button" class="rounded-xl py-2.5 ${custFoodApkState.payMode === "cod" ? "bg-amber-400 text-slate-950" : "border border-slate-700 bg-slate-950 text-slate-300"}">COD</button>
@@ -363,7 +455,7 @@ export function renderCustomerFoodTabHtml(pickup: { lat: number; lng: number; ad
                 custFoodApkState.payMode === "online"
                   ? `<div class="space-y-2.5 rounded-2xl border border-emerald-500/35 bg-slate-950 p-3 text-center">
                       <p class="font-bold text-emerald-300">Scan Merchant QR to Pay ₹${grand}</p>
-                      <div class="mx-auto inline-block rounded-2xl bg-white p-2"><img id="apf-qr-img" src="${custFoodApkState.qrDataUrl || ""}" class="h-40 w-40 rounded-lg"/></div>
+                      <div class="mx-auto inline-block rounded-2xl bg-white p-2"><img id="apf-qr-img" src="${custFoodApkState.qrDataUrl || ""}" onerror="this.style.display='none';document.getElementById('apf-qr-fb')?.classList.remove('hidden');" class="h-40 w-40 rounded-lg"/><p id="apf-qr-fb" class="hidden px-2 py-6 text-[10px] font-bold text-slate-800">QR unavailable — use Open UPI App below</p></div>
                       <p class="font-mono text-xs text-white">UPI: ${esc(cartMerc.upi_id)}</p>
                       <a href="${esc(custFoodApkState.lastQrUri)}" class="block w-full rounded-xl bg-sky-500 py-2 font-black text-slate-950">Open UPI App</a>
                       <input id="apf-utr" value="${esc(custFoodApkState.utr)}" placeholder="UTR Number (Mandatory)" class="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-white"/>
@@ -388,7 +480,27 @@ export function renderCustomerFoodTabHtml(pickup: { lat: number; lng: number; ad
                   <div class="flex justify-between font-bold"><span class="font-mono text-amber-300">${esc(oCode)} • ${esc(o.status.toUpperCase())}</span><span class="font-mono text-emerald-400">₹${esc(o.total_amount)}</span></div>
                   <p class="text-slate-200">${(o.items_json || []).map((i: any) => `${esc(i.name)} ×${esc(i.qty)}`).join(", ")}</p>
                   <p class="text-[11px] text-slate-400">${o.payment_mode === "online_paid" ? "PAID ALREADY ✓" : "COD"} • Drop OTP: <b class="text-white">${esc(o.drop_otp)}</b></p>
+                  ${o.cooking_note ? `<p class="rounded-lg bg-slate-950 px-2.5 py-1 text-[10px] text-amber-200">📝 ${esc(o.cooking_note)}</p>` : ""}
                   ${isAct ? `<button type="button" data-apf-track="${esc(o.id)}" class="w-full rounded-xl bg-gradient-to-r from-amber-400 to-emerald-400 py-2 font-black text-slate-950">Track Live Order</button>` : ""}
+                  ${
+                    o.status === "delivered"
+                      ? `<div class="flex items-center justify-between gap-2 pt-1">
+                          <div class="flex items-center gap-0.5">
+                            ${[1, 2, 3, 4, 5]
+                              .map(
+                                (st) =>
+                                  `<button type="button" data-apf-rate="${esc(o.id)}" data-stars="${st}" class="text-base leading-none ${
+                                    Number(o.customer_rating || 0) >= st ? "text-amber-400" : "text-slate-600"
+                                  }">★</button>`
+                              )
+                              .join("")}
+                          </div>
+                          <button type="button" data-apf-reorder="${esc(o.id)}" class="rounded-xl border border-emerald-500/40 bg-emerald-500/15 px-3 py-1.5 text-[10px] font-black text-emerald-300">↻ Reorder</button>
+                        </div>`
+                      : o.status === "cancelled"
+                      ? `<button type="button" data-apf-reorder="${esc(o.id)}" class="w-full rounded-xl border border-slate-700 bg-slate-950 py-1.5 text-[10px] font-bold text-slate-300">↻ Order Again</button>`
+                      : ""
+                  }
                   ${rdr ? `<div class="flex items-center justify-between rounded-xl bg-slate-950 p-2.5"><span class="font-bold text-white">${esc(rdr.full_name)} (${esc(rdr.vehicle_number || "")})</span>${rdr.phone ? `<a href="tel:${esc(rdr.phone)}" class="rounded-lg bg-emerald-500 px-3 py-1 font-black text-slate-950">Call</a>` : ""}</div>` : ""}
                 </div>`;
               })
@@ -464,7 +576,7 @@ export function renderCustomerFoodTabHtml(pickup: { lat: number; lng: number; ad
                 <p class="text-slate-200 font-semibold">${(ao.items_json || []).map((i: any) => `${esc(i.name)} × ${esc(i.qty)}`).join(" • ")}</p>
                 <div class="space-y-1 border-t border-slate-800 pt-2">
                   <div class="flex justify-between text-slate-300"><span>Food Bill</span><span class="font-mono font-bold text-white">₹${esc(ao.items_total || 0)}</span></div>
-                  <div class="flex justify-between text-slate-300"><span>GST (5%)</span><span class="font-mono font-bold text-white">₹${esc(ao.gst_amount ?? Math.round(Number(ao.items_total || 0) * 0.05))}</span></div>
+                  <div class="flex justify-between text-slate-300"><span>GST ${Number(ao.gst_amount ?? 0) > 0 ? "(5%)" : "(0%)"}</span><span class="font-mono font-bold text-white">₹${esc(ao.gst_amount ?? 0)}</span></div>
                   <div class="flex justify-between text-[11px] text-emerald-400"><span>Delivery Charge</span><span class="font-bold">Free</span></div>
                   <div class="flex justify-between text-base font-black text-emerald-400"><span>Grand Total</span><span class="font-mono">₹${esc(ao.total_amount || 0)}</span></div>
                 </div>
@@ -532,6 +644,20 @@ export function renderCustomerFoodTabHtml(pickup: { lat: number; lng: number; ad
             </div>
           </div>`;
       })()}
+      ${
+        custFoodApkState.pendingSwitchItemId
+          ? `<div class="fixed inset-0 z-[9999] flex items-center justify-center bg-slate-950/85 p-5 backdrop-blur-sm">
+              <div class="w-full max-w-xs rounded-3xl border border-amber-400/50 bg-slate-900 p-5 text-center space-y-3 shadow-2xl">
+                <p class="text-sm font-black text-white">Switch Restaurant?</p>
+                <p class="text-xs text-slate-300">Your cart has items from another restaurant. Clear cart and add this dish?</p>
+                <div class="flex gap-2">
+                  <button id="apf-sw-cancel" type="button" class="flex-1 rounded-xl border border-slate-700 bg-slate-950 py-2.5 text-xs font-bold text-slate-300">Keep Cart</button>
+                  <button id="apf-sw-ok" type="button" class="flex-1 rounded-xl bg-amber-400 py-2.5 text-xs font-black text-slate-950">Clear &amp; Add</button>
+                </div>
+              </div>
+            </div>`
+          : ""
+      }
     </div>`;
 }
 
@@ -568,7 +694,14 @@ export function bindCustomerFoodApkEvents(
   });
   document.getElementById("apf-allr")?.addEventListener("click", () => {
     custFoodApkState.selectedRestId = "";
+    custFoodApkState.categoryFilter = "all";
     render();
+  });
+  document.querySelectorAll<HTMLElement>("[data-apfcat]").forEach((b) => {
+    b.onclick = () => {
+      custFoodApkState.categoryFilter = b.dataset.apfcat || "all";
+      render();
+    };
   });
   document.querySelectorAll<HTMLElement>("[data-apfveg]").forEach((b) => {
     b.onclick = () => {
@@ -580,22 +713,72 @@ export function bindCustomerFoodApkEvents(
     b.onclick = () => {
       const rid = b.dataset.apfrest || "";
       custFoodApkState.selectedRestId = custFoodApkState.selectedRestId === rid ? "" : rid;
+      custFoodApkState.categoryFilter = "all";
       render();
     };
   });
+  const addItemToCart = (it: any) => {
+    custFoodApkState.cartMerchantId = it.merchant_id;
+    const ex = custFoodApkState.cart.find((c) => c.item_id === it.id);
+    if (ex) ex.qty += 1;
+    else custFoodApkState.cart.push({ item_id: it.id, name: it.name, price: Number(it.price), qty: Number(it.min_qty || 1), is_veg: Boolean(it.is_veg), prep_time_min: Number(it.prep_time_min || 20) });
+    toast(`Added ${it.name}`);
+  };
   document.querySelectorAll<HTMLElement>("[data-apfadd]").forEach((b) => {
     b.onclick = () => {
       const it = custFoodApkState.items.find((x) => x.id === b.dataset.apfadd);
-      if (!it) return;
-      if (custFoodApkState.cartMerchantId && custFoodApkState.cartMerchantId !== it.merchant_id) {
-        if (!window.confirm("Cart has items from another restaurant. Clear and switch?")) return;
-        custFoodApkState.cart = [];
+      if (!it || it.is_out_of_stock) return;
+      if (custFoodApkState.cartMerchantId && custFoodApkState.cartMerchantId !== it.merchant_id && custFoodApkState.cart.length > 0) {
+        custFoodApkState.pendingSwitchItemId = it.id;
+        render();
+        return;
       }
-      custFoodApkState.cartMerchantId = it.merchant_id;
-      const ex = custFoodApkState.cart.find((c) => c.item_id === it.id);
-      if (ex) ex.qty += 1;
-      else custFoodApkState.cart.push({ item_id: it.id, name: it.name, price: Number(it.price), qty: Number(it.min_qty || 1), is_veg: Boolean(it.is_veg), prep_time_min: Number(it.prep_time_min || 20) });
-      toast(`Added ${it.name}`);
+      addItemToCart(it);
+      render();
+    };
+  });
+  document.getElementById("apf-sw-cancel")?.addEventListener("click", () => {
+    custFoodApkState.pendingSwitchItemId = "";
+    render();
+  });
+  document.getElementById("apf-sw-ok")?.addEventListener("click", () => {
+    const it = custFoodApkState.items.find((x) => x.id === custFoodApkState.pendingSwitchItemId);
+    custFoodApkState.pendingSwitchItemId = "";
+    if (it) {
+      custFoodApkState.cart = [];
+      addItemToCart(it);
+    }
+    render();
+  });
+  document.querySelectorAll<HTMLElement>("[data-apf-rate]").forEach((b) => {
+    b.onclick = async () => {
+      const oid = b.dataset.apfRate || "";
+      const stars = Number(b.dataset.stars || 0);
+      if (!oid || stars < 1 || stars > 5) return;
+      const ord = custFoodApkState.orders.find((x) => x.id === oid);
+      if (ord) ord.customer_rating = stars;
+      render();
+      const up = await sb.from("commerce_orders").update({ customer_rating: stars }).eq("id", oid);
+      if (up.error) toast("Rating failed: " + up.error.message);
+      else toast(`Thanks! Rated ${stars} ★`);
+    };
+  });
+  document.querySelectorAll<HTMLElement>("[data-apf-reorder]").forEach((b) => {
+    b.onclick = () => {
+      const oid = b.dataset.apfReorder || "";
+      const ord = custFoodApkState.orders.find((x) => x.id === oid);
+      if (!ord || !Array.isArray(ord.items_json) || ord.items_json.length === 0) return;
+      custFoodApkState.cart = ord.items_json.map((i: any) => ({
+        item_id: i.item_id,
+        name: i.name,
+        price: Number(i.price || 0),
+        qty: Math.max(1, Number(i.qty || 1)),
+        is_veg: Boolean(i.is_veg),
+        prep_time_min: Number(i.prep_time_min || 20),
+      }));
+      custFoodApkState.cartMerchantId = ord.merchant_id;
+      custFoodApkState.selectedRestId = ord.merchant_id;
+      toast("Order items added to cart!");
       render();
     };
   });
@@ -650,6 +833,9 @@ export function bindCustomerFoodApkEvents(
   document.getElementById("apf-drop")?.addEventListener("input", (e) => {
     custFoodApkState.dropAddr = (e.target as HTMLInputElement).value;
   });
+  document.getElementById("apf-note")?.addEventListener("input", (e) => {
+    custFoodApkState.cookingNote = (e.target as HTMLInputElement).value;
+  });
   document.getElementById("apf-pm-cod")?.addEventListener("click", () => {
     custFoodApkState.payMode = "cod";
     render();
@@ -700,9 +886,10 @@ export function bindCustomerFoodApkEvents(
       const dLat = selA ? Number(selA.lat) : pickup ? pickup.lat : mr.shop_lat;
       const dLng = selA ? Number(selA.lng) : pickup ? pickup.lng : mr.shop_lng;
       const dKm = Math.max(0.5, hKm(dLat, dLng, mr.shop_lat, mr.shop_lng));
-      const dFee = Math.max(15, Math.round(dKm * 10));
+      const dropRate = Number(custFoodApkState.foodSettings?.drop_per_km || 10);
+      const dFee = Math.max(15, Math.round(dKm * dropRate));
       const sub = custFoodApkState.cart.reduce((s, x) => s + x.price * x.qty, 0);
-      const gst = Math.round(sub * 0.05);
+      const gst = calcFoodGst(sub, mr).amount;
       const ins = await sb.from("commerce_orders").insert({
         order_type: "food",
         customer_id: profile.id,
@@ -721,17 +908,19 @@ export function bindCustomerFoodApkEvents(
         drop_address: da,
         drop_lat: dLat,
         drop_lng: dLng,
+        cooking_note: custFoodApkState.cookingNote.trim() || null,
         pickup_otp: String(Math.floor(1000 + Math.random() * 9000)),
         drop_otp: String(Math.floor(1000 + Math.random() * 9000)),
         status: "received",
         payment_mode: custFoodApkState.payMode === "online" ? "online_paid" : "cod",
         payment_utr: custFoodApkState.payMode === "online" ? custFoodApkState.utr.trim() : null,
         payment_proof_path: proofPath,
-        expected_prep_min: 30,
+        expected_prep_min: Math.max(20, ...custFoodApkState.cart.map((c) => Number(c.prep_time_min || 20))),
       });
       if (ins.error) { toast(ins.error.message); return; }
       custFoodApkState.cart = [];
       custFoodApkState.cartMerchantId = "";
+      custFoodApkState.cookingNote = "";
       custFoodApkState.utr = "";
       custFoodApkState.proofFile = null;
       toast("Order placed! Restaurant has received it.");

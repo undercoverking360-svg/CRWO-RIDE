@@ -74,6 +74,12 @@ const state = {
   gpsStatus: "",
   toastMsg: "",
   toastTimer: 0,
+  rejectOrderId: "",
+  rejectReasonCustom: "",
+  deleteDishId: "",
+  editDishId: "",
+  kotOrderId: "",
+  pendingCodConfirmId: "",
 };
 
 let ordersChannel: RealtimeChannel | null = null;
@@ -460,6 +466,14 @@ function renderOrdersTab(): string {
   const prepOrds = state.orders.filter((o) => o.status === "preparing");
   const readyOrds = state.orders.filter((o) => ["ready", "assigned", "rider_assigned", "picked_up", "out_for_delivery", "reached_drop"].includes(o.status));
 
+  const todayStr = new Date().toDateString();
+  const todayOrds = state.orders.filter((o) => o.status !== "cancelled" && new Date(o.created_at).toDateString() === todayStr);
+  const todayRev = todayOrds.reduce((s, o) => s + Number(o.total_amount || 0), 0);
+  const todayCod = todayOrds.filter((o) => o.payment_mode !== "online_paid").length;
+  const todayOnl = todayOrds.filter((o) => o.payment_mode === "online_paid").length;
+  const ratedOrds = state.orders.filter((o) => Number(o.customer_rating || 0) >= 1);
+  const avgRating = ratedOrds.length > 0 ? (ratedOrds.reduce((s, o) => s + Number(o.customer_rating || 0), 0) / ratedOrds.length).toFixed(1) : "—";
+
   const card = (o: any, badge: string, badgeCls: string) => {
     const cust = o.customer_id ? state.partyMap[o.customer_id] : null;
     const rdr = o.rider_id ? state.partyMap[o.rider_id] : null;
@@ -487,6 +501,7 @@ function renderOrdersTab(): string {
             <span class="font-bold text-sky-300">${cust ? esc(cust.full_name) : "Customer"} · View Details →</span>
           </div>
           <p class="truncate text-[11px] text-slate-400">📍 ${esc(o.drop_address || "")}</p>
+          ${o.cooking_note ? `<p class="rounded-xl border border-amber-500/30 bg-amber-950/30 px-2.5 py-1 text-[11px] font-bold text-amber-200">📝 Note: ${esc(o.cooking_note)}</p>` : ""}
         </button>
         ${
           o.payment_mode === "online_paid"
@@ -526,12 +541,33 @@ function renderOrdersTab(): string {
               : ""
           }
           ${cust?.phone ? `<a href="tel:${esc(cust.phone)}" class="rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 text-xs font-bold text-sky-300">📞</a>` : ""}
+          <button type="button" data-kot="${esc(o.id)}" title="Print KOT / Bill" class="rounded-xl border border-amber-400/40 bg-amber-500/10 px-3 py-2.5 text-xs font-black text-amber-300">🖨️</button>
         </div>
       </div>`;
   };
 
   return `
     <div class="space-y-4">
+      <div class="rounded-3xl border border-amber-500/30 bg-gradient-to-br from-amber-950/30 via-slate-900 to-emerald-950/25 p-3.5 shadow-lg">
+        <div class="flex items-center justify-between mb-2">
+          <p class="text-[10px] font-black uppercase tracking-wider text-amber-300">📊 Today's Kitchen</p>
+          <span class="rounded-full bg-slate-950/80 px-2.5 py-0.5 text-[10px] font-black text-amber-300 border border-amber-400/30">★ ${avgRating}</span>
+        </div>
+        <div class="grid grid-cols-3 gap-2 text-center">
+          <div class="rounded-2xl bg-slate-950/80 p-2.5">
+            <p class="font-mono text-base font-black text-white">${todayOrds.length}</p>
+            <p class="text-[9px] font-bold uppercase text-slate-400">Orders</p>
+          </div>
+          <div class="rounded-2xl bg-slate-950/80 p-2.5">
+            <p class="font-mono text-base font-black text-emerald-400">₹${todayRev}</p>
+            <p class="text-[9px] font-bold uppercase text-slate-400">Sales</p>
+          </div>
+          <div class="rounded-2xl bg-slate-950/80 p-2.5">
+            <p class="font-mono text-[11px] font-black text-sky-300 pt-1">${todayCod} COD · ${todayOnl} UPI</p>
+            <p class="text-[9px] font-bold uppercase text-slate-400">Split</p>
+          </div>
+        </div>
+      </div>
       <div class="grid grid-cols-3 gap-2 text-center">
         <div class="rounded-2xl border border-amber-500/30 bg-amber-500/10 p-3">
           <p class="font-mono text-xl font-black text-amber-400">${newOrds.length}</p>
@@ -571,6 +607,7 @@ function renderOrdersTab(): string {
                         <p class="font-black text-white">${items || "Food Items"}</p>
                         ${cust ? `<p class="text-slate-300">Customer: <b>${esc(cust.full_name || "Guest")}</b></p>` : ""}
                         <p class="truncate text-slate-400">📍 ${esc(o.drop_address || "Delivery Address")}</p>
+                        ${o.cooking_note ? `<p class="rounded-lg bg-amber-950/50 px-2 py-1 text-[11px] font-bold text-amber-200">📝 ${esc(o.cooking_note)}</p>` : ""}
                       </button>
                       ${
                         o.payment_mode === "online_paid"
@@ -638,7 +675,11 @@ function renderMenuTab(): string {
           </select>
         </div>
         <div class="grid grid-cols-2 gap-2">
+          <input name="category" placeholder="Category (e.g. Biryani, Thali)" class="rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 text-white"/>
           <input name="unit" value="1 plate" placeholder="Unit (e.g. 1 plate)" class="rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 text-white"/>
+        </div>
+        <div class="grid grid-cols-2 gap-2">
+          <input name="description" placeholder="Short description (optional)" class="rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 text-white"/>
           <label class="flex cursor-pointer items-center justify-center rounded-xl border border-amber-400/40 bg-amber-500/10 px-2 py-2 text-[11px] font-bold text-amber-300">
             <span id="dish-file-lbl" class="truncate">${state.dishFile ? `✓ ${esc(state.dishFile.name)}` : "📷 Dish Photo"}</span>
             <input id="dish-file" type="file" accept="image/*" class="hidden"/>
@@ -657,14 +698,16 @@ function renderMenuTab(): string {
             : state.menu
                 .map(
                   (it) => `
-                  <div class="flex items-center gap-3 rounded-3xl border border-slate-800 bg-slate-900 p-3">
-                    ${it.image_url ? `<img src="${esc(it.image_url)}" class="h-16 w-16 shrink-0 rounded-2xl object-cover"/>` : `<div class="flex h-16 w-16 shrink-0 items-center justify-center rounded-2xl bg-slate-800 text-2xl">🍛</div>`}
+                  <div class="flex items-center gap-3 rounded-3xl border ${it.is_out_of_stock ? "border-red-500/35" : "border-slate-800"} bg-slate-900 p-3">
+                    ${it.image_url ? `<img src="${esc(it.image_url)}" class="h-16 w-16 shrink-0 rounded-2xl object-cover ${it.is_out_of_stock ? "grayscale opacity-60" : ""}"/>` : `<div class="flex h-16 w-16 shrink-0 items-center justify-center rounded-2xl bg-slate-800 text-2xl">🍛</div>`}
                     <div class="min-w-0 flex-1 space-y-0.5">
                       <p class="truncate text-sm font-black text-white">${esc(it.name)}</p>
-                      <p class="text-[11px] font-bold ${it.is_veg ? "text-emerald-400" : "text-red-400"}">● ${it.is_veg ? "VEG" : "NON-VEG"} · ₹${esc(it.price)} · ${esc(it.prep_time_min || 20)}m</p>
-                      <div class="flex gap-2 pt-1">
-                        <button data-dtog="${esc(it.id)}" data-pub="${it.is_published ? "1" : "0"}" class="rounded-lg px-2.5 py-1 text-[10px] font-black ${it.is_published ? "bg-emerald-500/20 text-emerald-300" : "bg-slate-800 text-slate-400"}">${it.is_published ? "LIVE" : "HIDDEN"}</button>
-                        <button data-ddel="${esc(it.id)}" class="rounded-lg bg-red-950/60 px-2.5 py-1 text-[10px] font-black text-red-300">Delete</button>
+                      <p class="text-[11px] font-bold ${it.is_veg ? "text-emerald-400" : "text-red-400"}">● ${it.is_veg ? "VEG" : "NON-VEG"} · ₹${esc(it.price)} · ${esc(it.prep_time_min || 20)}m${it.category ? ` · ${esc(it.category)}` : ""}</p>
+                      <div class="flex flex-wrap gap-1.5 pt-1">
+                        <button data-dtog="${esc(it.id)}" data-pub="${it.is_published ? "1" : "0"}" class="rounded-lg px-2 py-1 text-[10px] font-black ${it.is_published ? "bg-emerald-500/20 text-emerald-300" : "bg-slate-800 text-slate-400"}">${it.is_published ? "LIVE" : "HIDDEN"}</button>
+                        <button data-doos="${esc(it.id)}" data-oos="${it.is_out_of_stock ? "1" : "0"}" class="rounded-lg px-2 py-1 text-[10px] font-black ${it.is_out_of_stock ? "bg-red-500/25 text-red-300" : "bg-amber-500/15 text-amber-300"}">${it.is_out_of_stock ? "SOLD OUT" : "In Stock"}</button>
+                        <button data-dedit="${esc(it.id)}" class="rounded-lg bg-sky-500/20 px-2 py-1 text-[10px] font-black text-sky-300">Edit</button>
+                        <button data-ddel="${esc(it.id)}" class="rounded-lg bg-red-950/60 px-2 py-1 text-[10px] font-black text-red-300">Delete</button>
                       </div>
                     </div>
                   </div>`
@@ -778,7 +821,7 @@ function renderWalletTab(): string {
                       const payDate = cs?.rest_payment_date || cs?.payment_date || o.cod_payment_date || null;
                       const remDue = Number(cs?.rest_remaining_due ?? cs?.remaining_due ?? 0);
                       const foodBill = Number(o.items_total || 0);
-                      const gstAmt = Number(o.gst_amount ?? Math.round(foodBill * 0.05));
+                      const gstAmt = Number(o.gst_amount ?? 0);
                       const proofUrl = resolveProofUrl(cs?.rest_proof_url || o.cod_proof_url || o.doorstep_proof_path);
                       const draft = state.codCollectedByDraft[o.id] || "";
                       const busy = state.codBusyId === o.id;
@@ -884,7 +927,7 @@ function renderWalletTab(): string {
                       const rdr = o.rider_id ? state.partyMap[o.rider_id] : null;
                       const oCode = foodOrderCode(o);
                       const foodBill = Number(o.items_total || 0);
-                      const gstAmt = Number(o.gst_amount ?? Math.round(foodBill * 0.05));
+                      const gstAmt = Number(o.gst_amount ?? 0);
                       const pUrl = resolveProofUrl(o.payment_proof_path);
                       const verified = Boolean(o.payment_verified_by_merchant);
                       const particulars = (o.items_json || []).map((i: any) => `${esc(i.name)} ×${esc(i.qty)}`).join(", ") || "Food Order";
@@ -1232,6 +1275,23 @@ function renderShopTab(): string {
         <input name="city_village" value="${esc(m.city_village || "")}" placeholder="City / Area" class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 text-white"/>
         <input name="phone" value="${esc(m.phone || "")}" placeholder="Phone" class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 text-white"/>
         <input name="upi_id" value="${esc(m.upi_id || "")}" placeholder="UPI ID" class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 text-white"/>
+        <div class="space-y-1">
+          <div class="flex items-center justify-between">
+            <label class="text-[10px] font-bold uppercase text-slate-400">GSTIN (Optional)</label>
+            <span class="rounded-full px-2 py-0.5 text-[9px] font-black ${m.gstin && String(m.gstin).trim().length >= 5 ? "bg-amber-500/20 text-amber-300" : "bg-emerald-500/20 text-emerald-300"}">${m.gstin && String(m.gstin).trim().length >= 5 ? "5% GST Active" : "0% GST (Non-GST Shop)"}</span>
+          </div>
+          <input name="gstin" value="${esc(m.gstin || "")}" placeholder="Leave blank if non-GST shop" class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 font-mono uppercase text-white"/>
+        </div>
+        <div class="grid grid-cols-2 gap-2">
+          <div>
+            <label class="mb-1 block text-[10px] font-bold uppercase text-slate-400">Open Time</label>
+            <input name="open_time" type="time" value="${esc(m.open_time || "09:00")}" class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-white"/>
+          </div>
+          <div>
+            <label class="mb-1 block text-[10px] font-bold uppercase text-slate-400">Close Time</label>
+            <input name="close_time" type="time" value="${esc(m.close_time || "22:00")}" class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-white"/>
+          </div>
+        </div>
         <textarea name="area_locality" rows="2" placeholder="Address" class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 text-white">${esc(m.area_locality || "")}</textarea>
         <button id="btn-gps-lock" type="button" class="w-full rounded-xl border border-sky-500/40 bg-sky-500/15 py-2.5 font-bold text-sky-300">📍 Update Kitchen GPS ${m.shop_lat ? `(${Number(m.shop_lat).toFixed(3)}, ${Number(m.shop_lng).toFixed(3)})` : ""}</button>
         <button type="submit" class="w-full rounded-xl bg-amber-400 py-3 font-black text-slate-950">Save Restaurant Details</button>
@@ -1361,7 +1421,7 @@ function render() {
               <p class="font-black uppercase text-emerald-300 text-[10px]">Billing Details</p>
               <p class="font-bold text-white">${(o.items_json || []).map((i: any) => `${esc(i.name)} × ${esc(i.qty)}`).join(" • ")}</p>
               <div class="flex justify-between text-slate-300"><span>Food Bill</span><span>₹${esc(o.items_total || 0)}</span></div>
-              <div class="flex justify-between text-slate-300"><span>GST (5%)</span><span>₹${esc(o.gst_amount ?? Math.round(Number(o.items_total || 0) * 0.05))}</span></div>
+              <div class="flex justify-between text-slate-300"><span>GST ${Number(o.gst_amount ?? 0) > 0 ? "(5%)" : "(0%)"}</span><span>₹${esc(o.gst_amount ?? 0)}</span></div>
               <div class="flex justify-between text-base font-black text-emerald-400 border-t border-slate-800 pt-2"><span>Customer Total (${o.payment_mode === "online_paid" ? "PAID" : "COD"})</span><span>₹${esc(o.total_amount)}</span></div>
             </div>
             ${
@@ -1458,6 +1518,113 @@ function render() {
           </div>
         </div>`;
     })()}
+    ${(() => {
+      if (!state.rejectOrderId) return "";
+      const presets = ["Item out of stock", "Kitchen too busy", "Closing soon", "Unable to serve area"];
+      return `<div class="fixed inset-0 z-[10002] flex items-center justify-center bg-slate-950/90 p-5 backdrop-blur-sm">
+        <div class="w-full max-w-xs rounded-3xl border border-red-500/45 bg-slate-900 p-5 space-y-3 shadow-2xl">
+          <div class="flex items-center justify-between">
+            <h3 class="text-sm font-black text-white">Reject Order Reason</h3>
+            <button id="rej-x" type="button" class="text-xs font-bold text-slate-400">Close</button>
+          </div>
+          <div class="space-y-1.5">
+            ${presets.map((r, i) => `<label class="flex cursor-pointer items-center gap-2 rounded-xl border border-slate-800 bg-slate-950 px-3 py-2 text-xs text-slate-200"><input type="radio" name="crwo_food_rej" value="${esc(r)}" ${i === 0 ? "checked" : ""} class="accent-red-500"/><span>${esc(r)}</span></label>`).join("")}
+          </div>
+          <input id="rej-custom" value="${esc(state.rejectReasonCustom)}" placeholder="Other reason (optional)..." class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white"/>
+          <div class="flex gap-2">
+            <button id="rej-back" type="button" class="flex-1 rounded-xl border border-slate-700 bg-slate-950 py-2.5 text-xs font-bold text-slate-300">Keep</button>
+            <button id="rej-ok" type="button" class="flex-1 rounded-xl bg-red-500 py-2.5 text-xs font-black text-white">Reject Order</button>
+          </div>
+        </div>
+      </div>`;
+    })()}
+    ${(() => {
+      if (!state.deleteDishId) return "";
+      const dish = state.menu.find((x) => x.id === state.deleteDishId);
+      return `<div class="fixed inset-0 z-[10002] flex items-center justify-center bg-slate-950/90 p-5 backdrop-blur-sm">
+        <div class="w-full max-w-xs rounded-3xl border border-red-500/45 bg-slate-900 p-5 text-center space-y-3 shadow-2xl">
+          <p class="text-sm font-black text-white">Delete Dish?</p>
+          <p class="text-xs text-slate-300">Remove <b>${esc(dish?.name || "this dish")}</b> from your menu?</p>
+          <div class="flex gap-2">
+            <button id="ddel-no" type="button" class="flex-1 rounded-xl border border-slate-700 bg-slate-950 py-2.5 text-xs font-bold text-slate-300">Cancel</button>
+            <button id="ddel-yes" type="button" class="flex-1 rounded-xl bg-red-500 py-2.5 text-xs font-black text-white">Delete</button>
+          </div>
+        </div>
+      </div>`;
+    })()}
+    ${(() => {
+      if (!state.editDishId) return "";
+      const it = state.menu.find((x) => x.id === state.editDishId);
+      if (!it) return "";
+      return `<div class="fixed inset-0 z-[10002] flex items-center justify-center bg-slate-950/90 p-5 backdrop-blur-sm">
+        <form id="edit-dish-form" class="w-full max-w-sm rounded-3xl border border-sky-500/45 bg-slate-900 p-5 space-y-2.5 text-xs shadow-2xl">
+          <div class="flex items-center justify-between">
+            <h3 class="text-sm font-black text-white">Edit Dish</h3>
+            <button id="edit-dish-x" type="button" class="text-xs font-bold text-slate-400">Close</button>
+          </div>
+          <input name="name" required value="${esc(it.name || "")}" placeholder="Dish Name" class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-white"/>
+          <div class="grid grid-cols-3 gap-2">
+            <input name="price" type="number" required min="1" value="${esc(it.price || 0)}" placeholder="₹" class="rounded-xl border border-slate-700 bg-slate-950 px-2.5 py-2 text-white"/>
+            <input name="prep_time_min" type="number" value="${esc(it.prep_time_min || 20)}" placeholder="Min" class="rounded-xl border border-slate-700 bg-slate-950 px-2.5 py-2 text-white"/>
+            <select name="is_veg" class="rounded-xl border border-slate-700 bg-slate-950 px-1.5 py-2 text-white">
+              <option value="true"${it.is_veg ? " selected" : ""}>Veg</option>
+              <option value="false"${!it.is_veg ? " selected" : ""}>Non-Veg</option>
+            </select>
+          </div>
+          <div class="grid grid-cols-2 gap-2">
+            <input name="category" value="${esc(it.category || "")}" placeholder="Category" class="rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-white"/>
+            <input name="unit" value="${esc(it.unit || "1 plate")}" placeholder="Unit" class="rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-white"/>
+          </div>
+          <input name="description" value="${esc(it.description || "")}" placeholder="Short description" class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-white"/>
+          <button type="submit" class="w-full rounded-xl bg-sky-400 py-2.5 font-black text-slate-950">Save Changes</button>
+        </form>
+      </div>`;
+    })()}
+    ${(() => {
+      if (!state.kotOrderId) return "";
+      const o = state.orders.find((x) => x.id === state.kotOrderId);
+      if (!o) return "";
+      const cust = o.customer_id ? state.partyMap[o.customer_id] : null;
+      const oCode = foodOrderCode(o);
+      return `<div class="fixed inset-0 z-[10002] flex items-center justify-center bg-slate-950/90 p-5 backdrop-blur-sm">
+        <div class="w-full max-w-xs rounded-2xl bg-white p-5 text-slate-900 shadow-2xl space-y-2.5 font-mono text-[11px]">
+          <div class="text-center border-b border-dashed border-slate-400 pb-2">
+            <p class="text-sm font-black uppercase">${esc(state.merchant?.shop_name || "CRWO FOOD")}</p>
+            <p class="text-[10px] text-slate-600">KOT / ORDER BILL • ${esc(oCode)}</p>
+            <p class="text-[10px] text-slate-600">${esc(formatDateTime(o.created_at))}</p>
+          </div>
+          <div class="space-y-1 border-b border-dashed border-slate-400 pb-2">
+            ${(o.items_json || []).map((i: any) => `<div class="flex justify-between"><span>${esc(i.qty)}x ${esc(i.name)}</span><span>₹${Number(i.price || 0) * Number(i.qty || 1)}</span></div>`).join("")}
+          </div>
+          <div class="space-y-0.5 border-b border-dashed border-slate-400 pb-2">
+            <div class="flex justify-between"><span>Subtotal</span><span>₹${esc(o.items_total || 0)}</span></div>
+            <div class="flex justify-between"><span>GST</span><span>₹${esc(o.gst_amount ?? 0)}</span></div>
+            <div class="flex justify-between text-sm font-black"><span>TOTAL (${o.payment_mode === "online_paid" ? "PAID" : "COD"})</span><span>₹${esc(o.total_amount)}</span></div>
+          </div>
+          ${o.cooking_note ? `<p class="rounded bg-amber-100 px-2 py-1 text-[10px] font-bold">NOTE: ${esc(o.cooking_note)}</p>` : ""}
+          <p class="text-[10px] text-slate-700">Customer: ${esc(cust?.full_name || "Guest")} ${cust?.phone ? "• " + esc(cust.phone) : ""}</p>
+          <p class="text-[10px] text-slate-700">Pickup OTP: <b>${esc(o.pickup_otp || "-")}</b></p>
+          <div class="flex gap-2 pt-1 font-sans">
+            <button id="kot-x" type="button" class="flex-1 rounded-xl border border-slate-300 py-2 text-xs font-bold text-slate-700">Close</button>
+            <button id="kot-print" type="button" class="flex-1 rounded-xl bg-slate-900 py-2 text-xs font-black text-white">🖨️ Print</button>
+          </div>
+        </div>
+      </div>`;
+    })()}
+    ${
+      state.pendingCodConfirmId
+        ? `<div class="fixed inset-0 z-[10002] flex items-center justify-center bg-slate-950/90 p-5 backdrop-blur-sm">
+            <div class="w-full max-w-xs rounded-3xl border border-emerald-500/45 bg-slate-900 p-5 text-center space-y-3 shadow-2xl">
+              <p class="text-sm font-black text-white">Confirm COD Collected?</p>
+              <p class="text-xs text-slate-300">Mark this order PAID (${esc(settledByLabel(state.codCollectedByDraft[state.pendingCodConfirmId]))}) and clear rider floating cash?</p>
+              <div class="flex gap-2">
+                <button id="codc-no" type="button" class="flex-1 rounded-xl border border-slate-700 bg-slate-950 py-2.5 text-xs font-bold text-slate-300">Cancel</button>
+                <button id="codc-yes" type="button" class="flex-1 rounded-xl bg-emerald-500 py-2.5 text-xs font-black text-slate-950">Confirm PAID</button>
+              </div>
+            </div>
+          </div>`
+        : ""
+    }
     ${
       state.proofZoomUrl
         ? `<div class="fixed inset-0 z-[10001] flex items-center justify-center bg-slate-950/95 p-4 backdrop-blur-md">
@@ -1881,28 +2048,42 @@ function bindMainEvents() {
         return;
       }
       const o = state.orders.find((x) => x.id === oid);
-      const oCode = o ? foodOrderCode(o) : "";
-      if (!window.confirm(`Confirm COD payment collected (${settledByLabel(src)}) for ${oCode}? This will mark the order PAID and zero the rider's floating cash for this order.`)) {
-        return;
-      }
-      state.codBusyId = oid;
+      if (!o) return;
+      state.pendingCodConfirmId = oid;
       render();
-      try {
-        const res = await sb.rpc("merchant_confirm_cod_settlement", {
-          p_order_id: oid,
-          p_collected_by: src,
-        });
-        if (res.error) throw res.error;
-        delete state.codCollectedByDraft[oid];
-        const zeroed = Number((res.data as any)?.zeroed_amount || 0);
-        toast(`Marked PAID (${settledByLabel(src)})! Rider floating cash reduced by ₹${zeroed.toFixed(0)}.`);
-        await loadAllData(false);
-      } catch (err: any) {
-        toast(err?.message || "Failed to confirm COD settlement.");
-      } finally {
-        state.codBusyId = "";
-        render();
-      }
+    };
+  });
+  document.getElementById("codc-no")?.addEventListener("click", () => {
+    state.pendingCodConfirmId = "";
+    render();
+  });
+  document.getElementById("codc-yes")?.addEventListener("click", async () => {
+    const oid = state.pendingCodConfirmId;
+    const src = state.codCollectedByDraft[oid];
+    state.pendingCodConfirmId = "";
+    if (!oid || (src !== "customer" && src !== "rider_hand_cash")) {
+      render();
+      return;
+    }
+    state.codBusyId = oid;
+    render();
+    try {
+      const res = await sb.rpc("merchant_confirm_cod_settlement", {
+        p_order_id: oid,
+        p_collected_by: src,
+      });
+      if (res.error) throw res.error;
+      delete state.codCollectedByDraft[oid];
+      const zeroed = Number((res.data as any)?.zeroed_amount || 0);
+      toast(`Marked PAID (${settledByLabel(src)})! Rider floating cash reduced by ₹${zeroed.toFixed(0)}.`);
+      await loadAllData(false);
+    } catch (err: any) {
+      toast(err?.message || "Failed to confirm COD settlement.");
+    } finally {
+      state.codBusyId = "";
+      render();
+    }
+  });
     };
   });
 
@@ -1960,15 +2141,39 @@ function bindMainEvents() {
     };
   });
   document.querySelectorAll<HTMLElement>("[data-ocanc]").forEach((b) => {
-    b.onclick = async () => {
-      if (!window.confirm("Reject this order?")) return;
-      stopOrderSiren();
-      await sb.from("commerce_orders").update({ status: "cancelled", cancel_reason: "Rejected by restaurant", cancelled_by: "merchant" }).eq("id", b.dataset.ocanc);
-      toast("Order cancelled.");
-      await loadAllData(false);
+    b.onclick = () => {
+      state.rejectOrderId = b.dataset.ocanc || "";
+      state.rejectReasonCustom = "";
       render();
     };
   });
+  document.getElementById("rej-x")?.addEventListener("click", () => { state.rejectOrderId = ""; render(); });
+  document.getElementById("rej-back")?.addEventListener("click", () => { state.rejectOrderId = ""; render(); });
+  document.getElementById("rej-custom")?.addEventListener("input", (e) => {
+    state.rejectReasonCustom = (e.target as HTMLInputElement).value;
+  });
+  document.getElementById("rej-ok")?.addEventListener("click", async () => {
+    const oid = state.rejectOrderId;
+    if (!oid) return;
+    const sel = document.querySelector<HTMLInputElement>('input[name="crwo_food_rej"]:checked');
+    const reason = (state.rejectReasonCustom.trim() || sel?.value || "Rejected by restaurant");
+    state.rejectOrderId = "";
+    state.rejectReasonCustom = "";
+    stopOrderSiren();
+    render();
+    await sb.from("commerce_orders").update({ status: "cancelled", cancel_reason: reason, cancelled_by: "merchant" }).eq("id", oid);
+    toast("Order rejected: " + reason);
+    await loadAllData(false);
+    render();
+  });
+  document.querySelectorAll<HTMLElement>("[data-kot]").forEach((b) => {
+    b.onclick = () => {
+      state.kotOrderId = b.dataset.kot || "";
+      render();
+    };
+  });
+  document.getElementById("kot-x")?.addEventListener("click", () => { state.kotOrderId = ""; render(); });
+  document.getElementById("kot-print")?.addEventListener("click", () => { try { window.print(); } catch {} });
 
   // Menu CRUD
   document.getElementById("dish-file")?.addEventListener("change", (e) => {
@@ -1991,8 +2196,11 @@ function bindMainEvents() {
         price: Number(fd.get("price") || 0),
         prep_time_min: Number(fd.get("prep_time_min") || 20),
         is_veg: String(fd.get("is_veg")) === "true",
+        category: String(fd.get("category") || "").trim() || null,
+        description: String(fd.get("description") || "").trim() || null,
         unit: String(fd.get("unit") || "1 plate").trim(),
         is_published: true,
+        is_out_of_stock: false,
         image_url,
       });
       if (ins.error) throw ins.error;
@@ -2014,13 +2222,56 @@ function bindMainEvents() {
       render();
     };
   });
-  document.querySelectorAll<HTMLElement>("[data-ddel]").forEach((b) => {
+  document.querySelectorAll<HTMLElement>("[data-doos]").forEach((b) => {
     b.onclick = async () => {
-      if (!window.confirm("Delete this dish?")) return;
-      await sb.from("merchant_items").delete().eq("id", b.dataset.ddel);
+      const oos = b.dataset.oos !== "1";
+      await sb.from("merchant_items").update({ is_out_of_stock: oos }).eq("id", b.dataset.doos);
+      toast(oos ? "Marked Sold Out" : "Back In Stock!");
       await loadAllData(false);
       render();
     };
+  });
+  document.querySelectorAll<HTMLElement>("[data-dedit]").forEach((b) => {
+    b.onclick = () => {
+      state.editDishId = b.dataset.dedit || "";
+      render();
+    };
+  });
+  document.getElementById("edit-dish-x")?.addEventListener("click", () => { state.editDishId = ""; render(); });
+  document.getElementById("edit-dish-form")?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const id = state.editDishId;
+    if (!id) return;
+    const fd = new FormData(e.target as HTMLFormElement);
+    const up = await sb.from("merchant_items").update({
+      name: String(fd.get("name") || "").trim(),
+      price: Number(fd.get("price") || 0),
+      prep_time_min: Number(fd.get("prep_time_min") || 20),
+      is_veg: String(fd.get("is_veg")) === "true",
+      category: String(fd.get("category") || "").trim() || null,
+      unit: String(fd.get("unit") || "1 plate").trim(),
+      description: String(fd.get("description") || "").trim() || null,
+    }).eq("id", id);
+    state.editDishId = "";
+    if (up.error) toast("Edit failed: " + up.error.message);
+    else toast("Dish updated!");
+    await loadAllData(false);
+    render();
+  });
+  document.querySelectorAll<HTMLElement>("[data-ddel]").forEach((b) => {
+    b.onclick = () => {
+      state.deleteDishId = b.dataset.ddel || "";
+      render();
+    };
+  });
+  document.getElementById("ddel-no")?.addEventListener("click", () => { state.deleteDishId = ""; render(); });
+  document.getElementById("ddel-yes")?.addEventListener("click", async () => {
+    const id = state.deleteDishId;
+    state.deleteDishId = "";
+    if (id) await sb.from("merchant_items").delete().eq("id", id);
+    toast("Dish deleted.");
+    await loadAllData(false);
+    render();
   });
 
   // Shop Profile
@@ -2053,6 +2304,9 @@ function bindMainEvents() {
       city_village: String(fd.get("city_village") || "").trim(),
       phone: String(fd.get("phone") || "").trim(),
       upi_id: String(fd.get("upi_id") || "").trim(),
+      gstin: String(fd.get("gstin") || "").trim().toUpperCase() || null,
+      open_time: String(fd.get("open_time") || "").trim() || null,
+      close_time: String(fd.get("close_time") || "").trim() || null,
       area_locality: String(fd.get("area_locality") || "").trim(),
       shop_image_url,
     };

@@ -33,6 +33,21 @@ function bumpPatch(v) {
   return `${p[0] || 1}.${p[1] || 0}.${(p[2] || 0) + 1}`;
 }
 
+function semverToVersionCode(v) {
+  const p = String(v || "1.0.0").split(".").map((n) => parseInt(n, 10) || 0);
+  return Math.max(1, (p[0] || 1) * 10000 + (p[1] || 0) * 100 + (p[2] || 0));
+}
+
+function stampGradleVersion(nextVer) {
+  const gradlePath = `${appDir}/android/app/build.gradle`;
+  let txt = fs.readFileSync(gradlePath, "utf8");
+  const code = semverToVersionCode(nextVer);
+  txt = txt.replace(/versionCode\s+\d+/, `versionCode ${code}`);
+  txt = txt.replace(/versionName\s+"[^"]+"/, `versionName "${nextVer}"`);
+  fs.writeFileSync(gradlePath, txt, "utf8");
+  console.log(`Stamped ${gradlePath} -> versionName "${nextVer}", versionCode ${code}`);
+}
+
 function readGradleVersionName() {
   const txt = fs.readFileSync(`${appDir}/android/app/build.gradle`, "utf8");
   const m = txt.match(/versionName\s+"([^"]+)"/);
@@ -116,6 +131,12 @@ async function run() {
     ].join("\n");
     if (outFile) fs.appendFileSync(outFile, `${lines}\n`);
     console.log("Resolved release:", lines);
+    return;
+  }
+
+  if (mode === "stamp") {
+    const nextVer = process.env.NEXT_VERSION || gradleVer;
+    stampGradleVersion(nextVer);
     return;
   }
 
