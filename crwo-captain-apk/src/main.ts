@@ -895,17 +895,17 @@ function homeHtml(): string {
           }
           <p class="mt-0.5 flex items-center gap-1 text-[10px] text-emerald-400">${ICONS.gps} ${esc(state.gpsStatus)}</p>
         </div>
-        <button id="btn-online" type="button" ${state.togglingOnline || state.activeRide || riderParcelState.active ? "disabled" : ""} title="${state.activeRide || riderParcelState.active ? "Complete your active Ride/Parcel before going offline" : ""}" class="rounded-2xl px-4 py-2.5 text-xs font-black shadow-lg ${
-          state.activeRide || riderParcelState.active
+        <button id="btn-online" type="button" ${state.togglingOnline || state.activeRide || riderParcelState.active || riderFoodState.active || riderFoodState.outgoingTransfer ? "disabled" : ""} title="${state.activeRide || riderParcelState.active || riderFoodState.active || riderFoodState.outgoingTransfer ? "Complete your active order/transfer before going offline" : ""}" class="rounded-2xl px-4 py-2.5 text-xs font-black shadow-lg ${
+          state.activeRide || riderParcelState.active || riderFoodState.active || riderFoodState.outgoingTransfer
             ? "cursor-not-allowed border border-amber-500/40 bg-amber-500/15 text-amber-300 opacity-70"
             : p.is_online
               ? "bg-emerald-500 text-slate-950"
               : "border border-slate-700 bg-slate-950 text-slate-300"
-        }">${riderParcelState.active ? "● On Parcel" : state.activeRide ? "● On Ride" : p.is_online ? `● ${esc(t.online)}` : esc(t.offline)}</button>
+        }">${riderFoodState.outgoingTransfer ? "● Transferring" : riderFoodState.active ? "● On Food" : riderParcelState.active ? "● On Parcel" : state.activeRide ? "● On Ride" : p.is_online ? `● ${esc(t.online)}` : esc(t.offline)}</button>
       </div>
 
       ${
-        riderFoodState.active
+        riderFoodState.active || riderFoodState.outgoingTransfer
           ? renderRiderFoodSectionHtml(p, state.gps)
           : riderParcelState.active
           ? renderRiderParcelSectionHtml(p, state.gps)
@@ -1553,7 +1553,8 @@ async function loadIncomingRides() {
       state.profile.mode_food !== false &&
       !state.activeRide &&
       !riderParcelState.active &&
-      !riderFoodState.active
+      !riderFoodState.active &&
+      !riderFoodState.outgoingTransfer
     ) {
       const fList = riderFoodState.incoming.filter((o) => !riderFoodState.rejectedIds.includes(o.id));
       const newF = fList.filter((o) => !riderFoodState.rungIds.has(o.id));
@@ -1579,6 +1580,8 @@ async function loadIncomingRides() {
       p.mode_parcel !== false &&
       !state.activeRide &&
       !riderParcelState.active &&
+      !riderFoodState.active &&
+      !riderFoodState.outgoingTransfer &&
       cLat != null &&
       cLng != null
     ) {
@@ -1612,7 +1615,7 @@ async function loadIncomingRides() {
       dismissParcelOverlay();
     }
   }
-  if (!state.profile?.vehicle_type || !state.profile?.is_online || state.activeRide || riderParcelState.active) {
+  if (!state.profile?.vehicle_type || !state.profile?.is_online || state.activeRide || riderParcelState.active || riderFoodState.active || riderFoodState.outgoingTransfer) {
     state.incomingRides = [];
     return;
   }
@@ -1956,7 +1959,7 @@ function syncRidesRealtime() {
         table: "commerce_orders",
       },
       async () => {
-        if (!state.profile?.is_online && !riderFoodState.active) return;
+        if (!state.profile?.is_online && !riderFoodState.active && !riderFoodState.outgoingTransfer) return;
         await loadIncomingRides();
         render();
       }

@@ -63,6 +63,9 @@ export const riderFoodState = {
   active: null as any | null,
   activeMerchant: null as any | null,
   activeCustomer: null as any | null,
+  outgoingTransfer: null as any | null,
+  transferNewRider: null as any | null,
+  cancelTransferBusy: false,
   chatMessages: [] as any[],
   reachedRestIds: new Set<string>(),
   fullViewOpen: false,
@@ -132,7 +135,7 @@ function hKm(lat1: number, lng1: number, lat2: number, lng2: number): number {
 
 export async function refreshRiderFood(sb: SupabaseClient, profile: any) {
   if (!profile?.id) return;
-  const [sRes, sumRes, actRes, incRes, legRes, histRes] = await Promise.all([
+  const [sRes, sumRes, actRes, incRes, legRes, histRes, outRes] = await Promise.all([
     sb.from("food_settings").select("*").eq("id", "default").maybeSingle(),
     sb.rpc("get_rider_food_floating_summary", { p_rider_id: profile.id }),
     sb
@@ -165,11 +168,33 @@ export async function refreshRiderFood(sb: SupabaseClient, profile: any) {
       .in("status", ["delivered", "completed", "cancelled"])
       .order("created_at", { ascending: false })
       .limit(30),
+    sb
+      .from("commerce_orders")
+      .select("*")
+      .eq("order_type", "food")
+      .eq("transferred_from_rider_id", profile.id)
+      .in("transfer_status", ["searching", "accepted"])
+      .order("transfer_requested_at", { ascending: false })
+      .limit(1)
+      .maybeSingle(),
   ]);
 
   if (sRes.data) riderFoodState.settings = sRes.data;
   if (!sumRes.error && sumRes.data) riderFoodState.floatingSummary = sumRes.data;
   riderFoodState.active = actRes.data || null;
+  // Show outgoingTransfer card whenever this rider transferred an order that is still searching or awaiting OTP handover
+  const outRow = !outRes.error && outRes.data && outRes.data.rider_id !== profile.id ? outRes.data : null;
+  riderFoodState.outgoingTransfer = outRow;
+  if (outRow && outRow.transfer_status === "accepted" && outRow.transfer_to_rider_id) {
+    try {
+      const infoRes = await sb.rpc("get_food_transfer_rider_info", { p_order_id: outRow.id });
+      riderFoodState.transferNewRider = !infoRes.error && infoRes.data?.ok ? infoRes.data.rider || null : null;
+    } catch {
+      riderFoodState.transferNewRider = null;
+    }
+  } else {
+    riderFoodState.transferNewRider = null;
+  }
   riderFoodState.ledgerRows = legRes.data || [];
   riderFoodState.history = (histRes.data || [])
     .filter((o: any) => o.transferred_from_rider_id !== profile.id)
@@ -186,6 +211,7 @@ export async function refreshRiderFood(sb: SupabaseClient, profile: any) {
         ...(histRes.data || []).map((x: any) => x.merchant_id),
         ...(incRes.data || []).map((x: any) => x.merchant_id),
         ...(actRes.data ? [actRes.data.merchant_id] : []),
+        ...(outRow ? [outRow.merchant_id] : []),
       ].filter(Boolean)
     )
   );
@@ -227,7 +253,10 @@ export async function refreshRiderFood(sb: SupabaseClient, profile: any) {
   } else {
     riderFoodState.qrDataUrl = null;
   }
-  riderFoodState.incoming = incRes.data || [];
+  // Exclude the rider's own still-searching transferred order so they do not get rung for it
+  riderFoodState.incoming = (incRes.data || []).filter(
+    (o: any) => !(o.transferred_from_rider_id === profile.id && o.transfer_status === "searching")
+  );
 }
 
 export function renderRiderFoodFloatingWalletHtml(): string {
@@ -456,7 +485,8 @@ export function renderRiderFoodSectionHtml(
     const isPicked = ["picked_up", "out_for_delivery", "reached_drop"].includes(af.status);
     const isDrop = af.status === "reached_drop";
     const isOnlinePaid = af.payment_mode === "online_paid";
-    const reachedRest = riderFoodState.reachedRestIds.has(af.id);
+    const isTransferHandover = af.transfer_status === "accepted" && !isPicked;
+    const reachedRest = riderFoodState.reachedRestIds.has(af.id) || isTransferHandover;
     const merc = riderFoodState.activeMerchant;
     const cust = riderFoodState.activeCustomer;
     const oCode = foodOrderCode(af, merc?.phone || riderFoodState.merchantPhones[af.merchant_id]);
@@ -482,10 +512,10 @@ export function renderRiderFoodSectionHtml(
           <div class="flex items-center justify-between gap-2 rounded-3xl border border-amber-400/40 bg-slate-900 p-3.5 shadow-xl">
             <div class="min-w-0 space-y-0.5">
               <div class="flex flex-wrap items-center gap-1.5">
-                <span class="rounded-full bg-amber-400 px-2.5 py-0.5 text-[10px] font-black uppercase text-slate-950">🍔 FOOD</span>
+                <span class="rounded-full bg-amber-400 px-2.5 py-0.5 text-[10px] font-black uppercase text-slate-950">${isTransferHandover ? "🤝 TRANSFER FOOD" : "🍔 FOOD"}</span>
                 <span class="font-mono text-xs font-black text-amber-300">${esc(oCode)}</span>
               </div>
-              <p class="truncate text-[11px] font-bold text-emerald-400">${!isPicked ? (!reachedRest ? "Step 1: Go to Restaurant" : "Step 2: Verify Pickup OTP") : !isDrop ? "Step 3: Deliver to Customer" : "Step 4: Complete Payment & Drop"}</p>
+              <p class="truncate text-[11px] font-bold text-emerald-400">${!isPicked ? (isTransferHandover ? "Handover: Verify Transfer OTP" : !reachedRest ? "Step 1: Go to Restaurant" : "Step 2: Verify Pickup OTP") : !isDrop ? "Step 3: Deliver to Customer" : "Step 4: Complete Payment & Drop"}</p>
             </div>
             <div class="flex shrink-0 items-center gap-2">
               <div class="text-right">
@@ -530,9 +560,10 @@ export function renderRiderFoodSectionHtml(
               ? `<!-- Step 2: Reached Restaurant -> Show Order + Customer + Pickup OTP -->
                 <div class="rounded-3xl border border-emerald-500/40 bg-slate-900 p-4 space-y-3 shadow-lg">
                   <div class="flex items-center justify-between">
-                    <p class="text-xs font-black uppercase text-emerald-300">📦 Order &amp; Customer Details</p>
+                    <p class="text-xs font-black uppercase ${isTransferHandover ? "text-amber-300" : "text-emerald-300"}">${isTransferHandover ? "🤝 Transfer Handover OTP" : "📦 Order &amp; Customer Details"}</p>
                     <span class="rounded-full px-2.5 py-0.5 text-[10px] font-black ${isOnlinePaid ? "bg-emerald-500/20 text-emerald-300" : "bg-amber-400/20 text-amber-300"}">${isOnlinePaid ? "PAID ONLINE" : `COD ₹${esc(af.total_amount)}`}</span>
                   </div>
+                  ${isTransferHandover ? `<p class="rounded-xl border border-amber-400/35 bg-amber-950/35 px-3 py-2 text-[11px] font-semibold text-amber-100">पिछले राइडर से <b>Transfer OTP</b> लेकर नीचे दर्ज करें — वही नया Pickup OTP है। Drop OTP वही पुराना रहेगा।</p>` : ""}
                   <div class="flex flex-wrap gap-1.5">${itemsHtml}</div>
                   <div class="flex items-center justify-between rounded-2xl bg-slate-950 p-3 text-xs">
                     <div class="min-w-0">
@@ -541,9 +572,10 @@ export function renderRiderFoodSectionHtml(
                     </div>
                     ${cust?.phone ? `<a href="tel:${esc(cust.phone)}" class="shrink-0 rounded-xl bg-sky-500 px-3 py-1.5 font-black text-slate-950">📞 Call</a>` : ""}
                   </div>
+                  ${isTransferHandover && merc?.phone ? `<div class="flex items-center justify-between rounded-xl bg-slate-950 px-3 py-2 text-[11px]"><span class="truncate text-slate-300">🏪 ${esc(merc?.shop_name || "Restaurant")}</span><a href="tel:${esc(merc.phone)}" class="shrink-0 font-bold text-amber-300">📞 Call Rest.</a></div>` : ""}
                   <div class="space-y-2">
-                    <input id="inp-rf-potp" maxlength="4" value="${esc(riderFoodState.pickupOtp)}" placeholder="Pickup OTP (4-digit)" class="w-full rounded-xl border border-emerald-500/50 bg-slate-950 py-2 text-center font-mono text-sm font-black tracking-wider text-white"/>
-                    <button id="btn-rf-pickup" type="button" class="w-full rounded-2xl bg-emerald-500 py-3.5 text-sm font-black text-slate-950 shadow-lg">Pick Up Order &amp; Start Delivery</button>
+                    <input id="inp-rf-potp" maxlength="4" value="${esc(riderFoodState.pickupOtp)}" placeholder="${isTransferHandover ? "Transfer OTP (4-digit)" : "Pickup OTP (4-digit)"}" class="w-full rounded-xl border ${isTransferHandover ? "border-amber-400/70" : "border-emerald-500/50"} bg-slate-950 py-2.5 text-center font-mono text-base font-black tracking-[0.35em] text-white"/>
+                    <button id="btn-rf-pickup" type="button" class="w-full rounded-2xl bg-emerald-500 py-3.5 text-sm font-black text-slate-950 shadow-lg">${isTransferHandover ? "Verify Transfer OTP & Start Delivery" : "Pick Up Order &amp; Start Delivery"}</button>
                   </div>
                 </div>`
               : !isDrop
@@ -649,7 +681,7 @@ export function renderRiderFoodSectionHtml(
                             <p class="text-[10px] text-sky-300">${riderFoodState.accidentGpsBusy ? "लोकेशन प्राप्त हो रही है..." : riderFoodState.accidentLat ? `✓ GPS Captured: ${riderFoodState.accidentLat.toFixed(5)}, ${riderFoodState.accidentLng?.toFixed(5)}` : "सब्मिट करने पर लाइव GPS ऑटो लॉक होगा।"}</p>
                           </div>`
                         : riderFoodState.issueType === "vehicle_transfer"
-                          ? `<p class="rounded-xl border border-sky-500/35 bg-sky-950/30 px-3 py-2 text-[11px] text-sky-200">ऑर्डर तुरंत पास के दूसरे राइडर को ट्रांसफ़र हो जाएगा और आपकी हिस्ट्री से हट जाएगा। यदि कोई राइडर नहीं मिलता तो रेस्टोरेंट को लौटाएं।</p>`
+                          ? `<p class="rounded-xl border border-sky-500/35 bg-sky-950/30 px-3 py-2 text-[11px] text-sky-200">ऑर्डर इसी पेज पर <b>Searching animation</b> के साथ दिखेगा। जैसे ही दूसरा राइडर accept करेगा, आपको <b>Transfer OTP</b> दिखेगा — वही उसका नया Pickup OTP होगा। Drop OTP वही रहेगा।</p>`
                           : `<p class="rounded-xl border border-amber-500/35 bg-amber-950/30 px-3 py-2 text-[11px] text-amber-200">यह ऑर्डर रेस्टोरेंट को वापस देना होगा और Drop OTP डालकर ही पूरा होगा।</p>`
                     }
                     <button id="rf-iss-submit" type="button" ${riderFoodState.issueBusy ? "disabled" : ""} class="w-full rounded-xl bg-amber-400 py-3 text-sm font-black text-slate-950 disabled:opacity-50">${riderFoodState.issueBusy ? "Processing..." : riderFoodState.issueType === "vehicle_transfer" ? "Transfer Order Now" : "Submit Issue"}</button>
@@ -658,6 +690,66 @@ export function renderRiderFoodSectionHtml(
               : ""
           }
         </div>
+      </div>`;
+  }
+
+  // Outgoing Transfer Handover Card (remains on old rider screen until new rider verifies Transfer OTP)
+  const ot = riderFoodState.outgoingTransfer;
+  if (ot) {
+    const isAccepted = ot.transfer_status === "accepted";
+    const mName = riderFoodState.merchantNames[ot.merchant_id] || "Restaurant";
+    const mPhone = riderFoodState.merchantPhones[ot.merchant_id] || "";
+    const oCode = foodOrderCode(ot, mPhone);
+    const nr = riderFoodState.transferNewRider;
+    const otpDigits = String(ot.transfer_otp || ot.pickup_otp || "----");
+    return `
+      <div class="rounded-3xl border ${isAccepted ? "border-emerald-400/70 bg-gradient-to-b from-emerald-950/55 to-slate-900" : "border-amber-400/65 bg-gradient-to-b from-amber-950/45 to-slate-900"} p-5 space-y-4 shadow-2xl">
+        <div class="flex items-center justify-between gap-2">
+          <div class="flex items-center gap-2">
+            <span class="rounded-full ${isAccepted ? "bg-emerald-500 text-slate-950" : "bg-amber-400 text-slate-950"} px-2.5 py-0.5 text-[10px] font-black uppercase">${isAccepted ? "🤝 RIDER ACCEPTED" : "🔄 TRANSFERRING"}</span>
+            <span class="font-mono text-xs font-black text-amber-300">${esc(oCode)}</span>
+          </div>
+          <span class="font-mono text-sm font-black text-emerald-400">₹${Number(ot.delivery_fee || 0) + Number(ot.pickup_fee || 0)}</span>
+        </div>
+
+        ${!isAccepted
+          ? `<div class="rounded-2xl border border-amber-400/35 bg-slate-950/80 p-5 text-center space-y-3">
+              <div class="relative mx-auto flex h-16 w-16 items-center justify-center">
+                <span class="absolute inline-flex h-full w-full animate-ping rounded-full bg-amber-400/35"></span>
+                <span class="absolute inline-flex h-12 w-12 animate-pulse rounded-full bg-amber-400/25"></span>
+                <span class="relative flex h-10 w-10 items-center justify-center rounded-full bg-amber-400 text-xl text-slate-950 font-black">🛵</span>
+              </div>
+              <div class="space-y-1">
+                <p class="text-sm font-black text-amber-200">Searching nearby replacement rider...</p>
+                <p class="text-[11px] text-slate-400">ऑर्डर अभी यही स्क्रीन पर है। जैसे ही दूसरा राइडर Accept करेगा, आपको <b>Transfer OTP</b> यहाँ दिख जाएगा।</p>
+              </div>
+            </div>`
+          : `<div class="rounded-2xl border border-emerald-400/50 bg-slate-950/90 p-4 text-center space-y-2.5">
+              <p class="text-[10px] font-black uppercase tracking-widest text-emerald-300">TRANSFER OTP (NEW PICKUP OTP)</p>
+              <div class="mx-auto inline-flex items-center justify-center rounded-2xl border-2 border-emerald-400/70 bg-emerald-500/15 px-6 py-2.5 font-mono text-3xl font-black tracking-[0.45em] text-white shadow-inner">${esc(otpDigits)}</div>
+              <p class="text-[11px] text-emerald-100/90">यह <b>Transfer OTP</b> नए राइडर को दें। जैसे ही वह इसे डालेगा, उसकी डिलीवरी शुरू हो जाएगी।</p>
+              <p class="text-[10px] font-bold text-amber-300">🔒 Customer का Drop OTP वही पुराना (unchanged) रहेगा।</p>
+            </div>
+            ${nr ? `<div class="flex items-center justify-between gap-2 rounded-2xl border border-slate-700 bg-slate-950 p-3 text-xs">
+              <div class="min-w-0">
+                <p class="text-[10px] font-bold uppercase text-sky-300">New Assigned Rider</p>
+                <p class="truncate text-sm font-black text-white">${esc(nr.full_name || "Rider")}</p>
+                <p class="text-[10px] text-slate-400">${esc(nr.vehicle_type || "Bike")} ${nr.vehicle_number ? "· " + esc(nr.vehicle_number) : ""}</p>
+              </div>
+              ${nr.phone ? `<a href="tel:${esc(nr.phone)}" class="shrink-0 rounded-xl bg-emerald-500 px-3.5 py-2 text-xs font-black text-slate-950">📞 Call</a>` : ""}
+            </div>` : `<p class="text-center text-[11px] text-slate-400">Replacement rider details loading...</p>`}`
+        }
+
+        <div class="rounded-2xl bg-slate-950/75 border border-slate-800 p-3 text-[11px] space-y-1">
+          <p class="truncate font-bold text-amber-200">🏪 ${esc(mName)}</p>
+          <p class="truncate text-slate-300">● Pickup: ${esc(ot.pickup_address)}</p>
+          <p class="truncate text-white">● Drop: ${esc(ot.drop_address)}</p>
+        </div>
+
+        ${!isAccepted
+          ? `<button id="btn-rf-cancel-transfer" type="button" ${riderFoodState.cancelTransferBusy ? "disabled" : ""} class="w-full rounded-2xl border border-red-500/45 bg-red-950/35 py-2.5 text-xs font-black text-red-200 disabled:opacity-50">${riderFoodState.cancelTransferBusy ? "Cancelling..." : "✕ Cancel Transfer (Keep Order)"}</button>`
+          : `<p class="text-center text-[10px] text-slate-400">नया राइडर OTP वेरिफाई करते ही यह कार्ड अपने-आप हट जाएगा।</p>`
+        }
       </div>`;
   }
 
@@ -692,7 +784,7 @@ export function renderRiderFoodSectionHtml(
               <div class="flex items-center justify-between gap-1.5">
                 <span class="shrink-0 text-lg font-black text-emerald-400">₹${totalEarn}</span>
                 <div class="flex min-w-0 items-center gap-1 whitespace-nowrap text-[9.5px] font-bold">
-                  <span class="shrink-0 rounded-full border border-amber-400/50 bg-amber-400/20 px-2.5 py-0.5 font-black uppercase text-amber-300">🍔 FOOD</span>
+                  <span class="shrink-0 rounded-full border border-amber-400/50 bg-amber-400/20 px-2.5 py-0.5 font-black uppercase text-amber-300">${o.transfer_status === "searching" ? "🤝 TRANSFER FOOD" : "🍔 FOOD"}</span>
                   <span class="shrink-0 rounded-full bg-sky-500/15 px-2 py-0.5 text-sky-300">P: ${pKm}km (₹${pFee})</span>
                   <span class="shrink-0 rounded-full bg-emerald-500/15 px-2 py-0.5 text-emerald-300">D: ${Number(o.distance_km || 0).toFixed(1)}km (₹${dFee})</span>
                 </div>
@@ -825,14 +917,22 @@ export function bindRiderFoodEvents(
         const cLng = gps ? gps.lng : profile?.current_lng;
         const pKm = cLat != null && cLng != null && target.pickup_lat && target.pickup_lng ? hKm(cLat, cLng, target.pickup_lat, target.pickup_lng) : 0;
         const pFee = Math.round(pKm * riderFoodState.settings.pickup_per_km);
+        const isTransferReq = target.transfer_status === "searching";
+        const acceptPatch: Record<string, unknown> = {
+          rider_id: profile.id,
+          status: "assigned",
+          pickup_distance_km: pKm,
+          pickup_fee: pFee,
+        };
+        if (isTransferReq) {
+          acceptPatch.transfer_status = "accepted";
+          acceptPatch.transfer_to_rider_id = profile.id;
+          acceptPatch.transfer_accepted_at = new Date().toISOString();
+          // Keep pickup_otp (= transfer_otp) and drop_otp strictly untouched!
+        }
         const res = await sb
           .from("commerce_orders")
-          .update({
-            rider_id: profile.id,
-            status: "assigned",
-            pickup_distance_km: pKm,
-            pickup_fee: pFee,
-          })
+          .update(acceptPatch)
           .eq("id", oid)
           .eq("status", "ready")
           .is("rider_id", null)
@@ -843,7 +943,7 @@ export function bindRiderFoodEvents(
         // Switch immediately to active food order; hydrate details in background
         riderFoodState.active = res.data;
         riderFoodState.incoming = [];
-        toast("Hot Food Order Accepted!");
+        toast(isTransferReq ? "Transfer Accepted! Collect Transfer OTP from previous rider." : "Hot Food Order Accepted!");
         render();
         void refreshRiderFood(sb, profile).then(render);
       } finally {
@@ -869,14 +969,24 @@ export function bindRiderFoodEvents(
   document.getElementById("btn-rf-pickup")?.addEventListener("click", async () => {
     const af = riderFoodState.active;
     if (!af) return;
-    if (riderFoodState.pickupOtp.trim() !== String(af.pickup_otp)) {
-      toast("Invalid Pickup OTP!");
+    const isTr = af.transfer_status === "accepted";
+    const expectedOtp = isTr && af.transfer_otp ? String(af.transfer_otp) : String(af.pickup_otp);
+    if (riderFoodState.pickupOtp.trim() !== expectedOtp) {
+      toast(isTr ? "Invalid Transfer OTP! Ask previous rider for the 4-digit OTP." : "Invalid Pickup OTP!");
       return;
     }
-    await sb.from("commerce_orders").update({ status: "picked_up", picked_up_at: new Date().toISOString() }).eq("id", af.id);
+    const startPatch: Record<string, unknown> = {
+      status: "picked_up",
+      picked_up_at: new Date().toISOString(),
+    };
+    if (isTr) {
+      startPatch.transfer_status = "completed";
+    }
+    const upd = await sb.from("commerce_orders").update(startPatch).eq("id", af.id);
+    if (upd.error) { toast(upd.error.message); return; }
     riderFoodState.pickupOtp = "";
     await refreshRiderFood(sb, profile);
-    toast("Food collected! Navigate to customer.");
+    toast(isTr ? "Transfer OTP verified! Delivery started — Drop OTP stays same." : "Food collected! Navigate to customer.");
     render();
   });
   document.getElementById("btn-rf-reachdrop")?.addEventListener("click", async () => {
@@ -1017,6 +1127,28 @@ export function bindRiderFoodEvents(
   document.getElementById("btn-rf-complete-qr")?.addEventListener("click", () => void finishDelivery("qr"));
   document.getElementById("btn-rf-complete-cash")?.addEventListener("click", () => void finishDelivery("cash"));
 
+  document.getElementById("btn-rf-cancel-transfer")?.addEventListener("click", async () => {
+    const ot = riderFoodState.outgoingTransfer;
+    if (!ot || riderFoodState.cancelTransferBusy) return;
+    riderFoodState.cancelTransferBusy = true;
+    render();
+    try {
+      const rpc = await sb.rpc("rider_cancel_food_transfer", { p_order_id: ot.id });
+      if (rpc.error || !rpc.data?.ok) {
+        toast(rpc.error?.message || rpc.data?.error || "Cancel transfer failed.");
+      } else {
+        riderFoodState.outgoingTransfer = null;
+        riderFoodState.transferNewRider = null;
+        toast("Transfer cancelled — order is back with you.");
+      }
+      await refreshRiderFood(sb, profile);
+      render();
+    } finally {
+      riderFoodState.cancelTransferBusy = false;
+      render();
+    }
+  });
+
   document.getElementById("btn-rf-open-issue")?.addEventListener("click", () => {
     riderFoodState.issueModalOpen = true;
     render();
@@ -1072,9 +1204,19 @@ export function bindRiderFoodEvents(
           return;
         }
         riderFoodState.issueModalOpen = false;
-        riderFoodState.active = null;
         riderFoodState.fullViewOpen = false;
-        toast("ऑर्डर दूसरे नजदीकी राइडर को ट्रांसफ़र हो गया!");
+        riderFoodState.active = null;
+        riderFoodState.outgoingTransfer = {
+          ...af,
+          rider_id: null,
+          status: "ready",
+          transfer_status: "searching",
+          transfer_otp: rpc.data?.transfer_otp || af.transfer_otp || null,
+          transferred_from_rider_id: profile.id,
+          transfer_requested_at: new Date().toISOString(),
+        };
+        riderFoodState.transferNewRider = null;
+        toast("Searching nearby replacement rider...");
         await refreshRiderFood(sb, profile);
         render();
         return;

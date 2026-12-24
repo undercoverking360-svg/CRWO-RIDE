@@ -1357,7 +1357,15 @@
       var maxWaveKm = function (ts) { var s = (nowW - new Date(ts).getTime()) / 1000; return (!isFinite(s) || s < 15) ? 1.5 : (s < 30 ? 3.0 : 5.0); };
       var visRides = (cLat != null && cLng != null)
         ? state.incomingRides
-            .filter(function (ir) { return state.rejectedIds.indexOf(ir.id) === -1; })
+            .filter(function (ir) {
+              if (state.rejectedIds.indexOf(ir.id) !== -1) return false;
+              var st = String(ir.service_type || "ride").toLowerCase();
+              if (st === "parcel" && !p.mode_parcel) return false;
+              if (st === "food" && !p.mode_food) return false;
+              if (st === "grocery" && !p.mode_grocery) return false;
+              if ((st === "ride" || !ir.service_type) && p.mode_ride === false) return false;
+              return true;
+            })
             .map(function (ir) { return { ir: ir, pAway: haversineKm(cLat, cLng, ir.pickup_lat, ir.pickup_lng) }; })
             .filter(function (x) { return x.pAway <= maxWaveKm(x.ir.created_at); })
             .sort(function (a, b) { return a.pAway - b.pAway; })
@@ -1457,6 +1465,26 @@
             '</div>' +
             '<button type="submit" class="rounded-xl bg-emerald-500 px-4 py-2 text-xs font-bold text-slate-950">Save Owner Profile</button>' +
           '</form>' +
+          '<div class="surface-card rounded-3xl border border-emerald-500/35 bg-slate-900 p-5 space-y-3">' +
+            '<div>' +
+              '<h3 class="txt-main text-sm font-black text-white">❤️ The Work You Love</h3>' +
+              '<p class="txt-sub text-[11px] text-slate-400">Sirf wahi orders aapke Home Radar par aayenge jo yahan ON hain.</p>' +
+            '</div>' +
+            '<div class="grid gap-2 sm:grid-cols-2 text-xs">' +
+              [
+                { k: "mode_ride", lbl: "🚗 " + String(p.vehicle_type || "Bike").toUpperCase() + " Ride Only", on: p.mode_ride !== false },
+                { k: "mode_food", lbl: "🍔 Food Only", on: Boolean(p.mode_food) },
+                { k: "mode_parcel", lbl: "📦 Parcel Only", on: Boolean(p.mode_parcel) },
+                { k: "mode_grocery", lbl: "🛒 Grocery Only", on: Boolean(p.mode_grocery) }
+              ].map(function (m) {
+                return '<label class="flex cursor-pointer items-center justify-between rounded-2xl border border-slate-800 bg-slate-950 px-3.5 py-3">' +
+                  '<span class="font-bold text-white">' + m.lbl + '</span>' +
+                  '<input type="checkbox" data-wmode="' + m.k + '"' + (m.on ? ' checked="checked"' : '') + ' class="h-5 w-5 accent-emerald-500"/>' +
+                '</label>';
+              }).join("") +
+            '</div>' +
+            '<p class="txt-sub text-[10px] text-slate-500">Toggle ON/OFF karte hi setting turant save ho jaati hai (App &amp; Website dono par sync).</p>' +
+          '</div>' +
           (kyc && missing.length > 0
             ? '<div class="surface-card rounded-2xl border border-amber-500/30 bg-amber-500/10 p-4 flex flex-wrap items-center justify-between gap-2 text-xs text-amber-200"><span>Pending Optional Docs: <strong>' + missing.join(", ") + '</strong></span><button id="btn-opt-docs" type="button" class="rounded-xl bg-amber-400 px-3 py-1.5 text-xs font-bold text-slate-950">Upload Pending Docs</button></div>'
             : '') +
@@ -4004,6 +4032,20 @@
       }).eq("id", state.profile.id).select("*").single();
       if (r.data) { state.profile = r.data; toast("Owner profile updated!"); render(); }
     };
+    document.querySelectorAll("[data-wmode]").forEach(function (chk) {
+      chk.onchange = async function () {
+        if (!state.profile) return;
+        var key = chk.getAttribute("data-wmode") || "";
+        if (!key) return;
+        var val = Boolean(chk.checked);
+        var patch = {};
+        patch[key] = val;
+        var up = await sb.from("profiles").update(patch).eq("id", state.profile.id).select("*").single();
+        if (up.error) { toast(up.error.message); chk.checked = !val; return; }
+        if (up.data) state.profile = up.data;
+        toast(key.replace("mode_", "").toUpperCase() + " mode " + (val ? "ON" : "OFF"));
+      };
+    });
 
     // Admin actions
     var bAdmRef = document.getElementById("btn-adm-refresh");
@@ -4669,12 +4711,17 @@
       var nowW2 = Date.now();
       var vis = (cLat != null && cLng != null)
         ? state.incomingRides.filter(function (ir) {
+            var st = String(ir.service_type || "ride").toLowerCase();
+            if (st === "parcel" && !state.profile.mode_parcel) return false;
+            if (st === "food" && !state.profile.mode_food) return false;
+            if (st === "grocery" && !state.profile.mode_grocery) return false;
+            if ((st === "ride" || !ir.service_type) && state.profile.mode_ride === false) return false;
             var s = (nowW2 - new Date(ir.created_at).getTime()) / 1000;
             var maxK = (!isFinite(s) || s < 15) ? 1.5 : (s < 30 ? 3.0 : 5.0);
             return state.rejectedIds.indexOf(ir.id) === -1 && haversineKm(cLat, cLng, ir.pickup_lat, ir.pickup_lng) <= maxK;
           })
         : [];
-      var visP = (cLat != null && cLng != null)
+      var visP = (cLat != null && cLng != null && state.profile.mode_parcel)
         ? state.parcelIncoming.filter(function (pc) {
             if (state.rejectedIds.indexOf("p:" + pc.id) !== -1) return false;
             var dP = haversineKm(cLat, cLng, pc.pickup_lat, pc.pickup_lng);
@@ -4859,7 +4906,7 @@
 
   function parcelRiderSectionHtml() {
     if (state.activeParcel) return '';
-    if (!state.profile || !state.profile.is_online) return '';
+    if (!state.profile || !state.profile.is_online || !state.profile.mode_parcel) return '';
     var cLat = state.capGps ? state.capGps.lat : state.profile.current_lat;
     var cLng = state.capGps ? state.capGps.lng : state.profile.current_lng;
     if (cLat == null || cLng == null) return '';
