@@ -313,34 +313,40 @@ async function loadAllData(triggerSirenForNew = false) {
     });
   }
 
-  // Detect brand-new incoming order -> TRIGGER LOUD SIREN + OVERLAY POPUP!
+  // Detect brand-new incoming order -> TRIGGER LOUD ALARM + FULL-SCREEN RED OVERLAY!
   const pendingNew = state.orders.filter((o) => o.status === "received");
-  if (triggerSirenForNew) {
-    for (const o of pendingNew) {
-      if (!state.seenOrderIds.has(o.id)) {
-        state.seenOrderIds.add(o.id);
-        state.sirenOrder = o;
-        const itemsText = (o.items_json || []).map((i: any) => `${i.name} x${i.qty}`).join(", ");
-        startOrderSiren(
-          `NEW KIRANA ORDER • ₹${o.total_amount}`,
-          `${itemsText || "Customer order"} (${o.payment_mode === "online_paid" ? "PAID" : "COD"})`,
-          o.id
-        );
-        break;
+  if (state.sirenOrder && !pendingNew.some((o) => o.id === state.sirenOrder.id)) {
+    state.sirenOrder = null;
+    stopOrderSiren();
+  }
+  state.orders.forEach((o) => {
+    if (o.status !== "received") state.seenOrderIds.add(o.id);
+  });
+  for (const o of pendingNew) {
+    if (!state.seenOrderIds.has(o.id)) {
+      state.seenOrderIds.add(o.id);
+      state.sirenOrder = o;
+      state.tab = "orders";
+      const itemsText = (o.items_json || []).map((i: any) => `${i.name} x${i.qty}`).join(", ");
+      startOrderSiren(
+        `NEW KIRANA ORDER • ₹${o.total_amount}`,
+        `${itemsText || "Customer order"} (${o.payment_mode === "online_paid" ? "PAID" : "COD"})`,
+        o.id
+      );
+      if (isNative) {
+        void LocalNotifications.schedule({
+          notifications: [{
+            id: Math.abs(String(o.id).split("").reduce((a, c) => (a * 31 + c.charCodeAt(0)) | 0, 7)) % 900000 + 1000,
+            title: `🛒 NEW KIRANA ORDER • ₹${o.total_amount}`,
+            body: `${itemsText || "Customer order"} — Tap to accept!`,
+            schedule: { at: new Date(Date.now() + 50) },
+          }],
+        }).catch(() => {});
       }
-    }
-  } else {
-    state.orders.forEach((o) => {
-      if (o.status !== "received") state.seenOrderIds.add(o.id);
-    });
-    if (pendingNew.length > 0 && !state.sirenOrder) {
-      const first = pendingNew[0];
-      if (!state.seenOrderIds.has(first.id)) {
-        state.seenOrderIds.add(first.id);
-        state.sirenOrder = first;
-      }
+      break;
     }
   }
+  void triggerSirenForNew;
 }
 
 function subscribeMerchantOrders() {
@@ -400,7 +406,7 @@ function subscribeMerchantOrders() {
       return;
     }
     render();
-  }, 15000);
+  }, 5000);
 }
 
 async function lockCurrentGps(): Promise<{ lat: number; lng: number } | null> {
@@ -586,8 +592,38 @@ function renderOnboarding(): string {
 }
 
 function renderSirenOverlay(): string {
-  // Multi-order friendly: no blocking full-screen modal — new orders stack cleanly below the radar counters!
-  return "";
+  const o = state.sirenOrder;
+  if (!o || o.status !== "received") return "";
+  const cust = o.customer_id ? state.partyMap[o.customer_id] : null;
+  const oCode = foodOrderCode(o);
+  const items = (o.items_json || []).map((i: any) => `${esc(i.name)} × ${esc(i.qty)}`).join(" • ");
+  return `
+    <div id="kirana-siren-overlay" class="fixed inset-0 z-[9999] flex items-center justify-center bg-slate-950/92 p-4 backdrop-blur-md">
+      <div class="crwo-red-badge-pulse w-full max-w-sm rounded-3xl border-4 border-red-500 bg-gradient-to-b from-red-950 via-slate-900 to-slate-950 p-5 text-center shadow-2xl space-y-4">
+        <div class="crwo-radar-wrap" style="width:116px;height:116px;">
+          <span class="crwo-radar-ring r1"></span>
+          <span class="crwo-radar-ring r2"></span>
+          <span class="crwo-radar-ring r3"></span>
+          <span class="crwo-radar-ring r4"></span>
+          <span class="crwo-radar-core" style="width:52px;height:52px;font-size:24px;">🔔</span>
+        </div>
+        <div>
+          <span class="rounded-full bg-red-600 px-3 py-1 text-[10px] font-black uppercase tracking-widest text-white">🚨 NEW KIRANA ORDER • ${esc(oCode)}</span>
+          <h2 class="mt-2 font-mono text-4xl font-black text-emerald-400">₹${esc(o.total_amount)}</h2>
+          <p class="text-xs font-black text-red-200">${o.payment_mode === "online_paid" ? "PAID ONLINE ✓ (Verify UTR)" : "CASH ON DELIVERY (COD)"}</p>
+        </div>
+        <div class="rounded-2xl border border-red-500/35 bg-slate-950/90 p-3 text-left text-xs space-y-1">
+          <p class="font-black text-white">${items || "Kirana Order Items"}</p>
+          ${cust ? `<p class="text-slate-300">Customer: <b>${esc(cust.full_name || "Guest")}</b></p>` : ""}
+          <p class="truncate text-slate-400">📍 ${esc(o.drop_address || "Delivery Address")}</p>
+        </div>
+        <div class="grid grid-cols-2 gap-2.5">
+          <button type="button" data-ocanc="${esc(o.id)}" class="rounded-2xl border border-red-500/50 bg-red-950/60 py-3 text-xs font-black text-red-300">REJECT</button>
+          <button type="button" data-oprep="${esc(o.id)}" class="rounded-2xl bg-gradient-to-r from-red-600 to-emerald-400 py-3 text-xs font-black text-white shadow-lg">${o.payment_mode === "online_paid" && !o.payment_verified_by_merchant ? "VERIFY & ACCEPT" : "ACCEPT"}</button>
+        </div>
+        <button id="btn-mute-siren-ov" type="button" class="w-full rounded-xl border border-slate-700 bg-slate-900 py-2 text-[11px] font-bold text-slate-300">🔇 Mute Alarm &amp; View List</button>
+      </div>
+    </div>`;
 }
 
 function resolveProofUrl(pathOrUrl?: string | null): string {
@@ -2361,11 +2397,14 @@ function bindMainEvents() {
   });
 
   // Inline mute siren button (multiple orders sit cleanly below radar counters)
-  document.getElementById("btn-mute-siren")?.addEventListener("click", () => {
+  const muteFn = () => {
     stopOrderSiren();
     state.sirenOrder = null;
-    toast("Siren muted.");
-  });
+    toast("Alarm muted.");
+    render();
+  };
+  document.getElementById("btn-mute-siren")?.addEventListener("click", muteFn);
+  document.getElementById("btn-mute-siren-ov")?.addEventListener("click", muteFn);
 
   // Order action buttons
   document.querySelectorAll<HTMLElement>("[data-odetail]").forEach((b) => {
@@ -2570,6 +2609,7 @@ function bindMainEvents() {
         return;
       }
       stopOrderSiren();
+      state.sirenOrder = null;
       await sb.from("commerce_orders").update({ status: "preparing", accepted_at: new Date().toISOString() }).eq("id", oid);
       toast("Order accepted! Start packing items.");
       await loadAllData(false);
@@ -2919,6 +2959,10 @@ async function checkAppUpdate() {
 
 async function boot() {
   notifyUpdaterReady();
+  const unlockOnce = () => { unlockSirenAudio(); };
+  document.addEventListener("touchstart", unlockOnce, { passive: true });
+  document.addEventListener("pointerdown", unlockOnce, { passive: true });
+  document.addEventListener("click", unlockOnce, { passive: true });
   applyTheme();
   startNetworkGuard({
     probeUrl: `${CONFIG.SUPABASE_URL}/auth/v1/health`,

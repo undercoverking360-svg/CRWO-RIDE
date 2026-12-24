@@ -9,7 +9,13 @@ import android.content.SharedPreferences;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.media.AudioAttributes;
+import android.media.AudioManager;
+import android.media.Ringtone;
+import android.media.RingtoneManager;
+import android.media.ToneGenerator;
 import android.os.PowerManager;
+import android.os.Vibrator;
 import android.print.PrintAttributes;
 import android.print.PrintDocumentAdapter;
 import android.print.PrintManager;
@@ -27,6 +33,8 @@ import com.getcapacitor.BridgeWebViewClient;
 public class MainActivity extends BridgeActivity {
     private static final String CHANNEL_ID = "crwo_kirana_silent_v1";
     private WebView activePrintWebView = null;
+    private Ringtone activeAlarmRingtone = null;
+    private ToneGenerator activeToneGen = null;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -135,7 +143,25 @@ public class MainActivity extends BridgeActivity {
 
         @JavascriptInterface
         public void stopSiren() {
-            // Custom siren runs in WebAudio — no native system ringtone to stop
+            runOnUiThread(() -> {
+                try {
+                    if (activeAlarmRingtone != null && activeAlarmRingtone.isPlaying()) {
+                        activeAlarmRingtone.stop();
+                    }
+                    activeAlarmRingtone = null;
+                } catch (Throwable ignored) {}
+                try {
+                    if (activeToneGen != null) {
+                        activeToneGen.stopTone();
+                        activeToneGen.release();
+                        activeToneGen = null;
+                    }
+                } catch (Throwable ignored) {}
+                try {
+                    Vibrator v = (Vibrator) getSystemService(Context.VIBRATOR_SERVICE);
+                    if (v != null) v.cancel();
+                } catch (Throwable ignored) {}
+            });
         }
 
         @JavascriptInterface
@@ -153,7 +179,7 @@ public class MainActivity extends BridgeActivity {
                                 if (pm != null) {
                                     String safeName = (jobName != null && !jobName.trim().isEmpty())
                                         ? jobName.trim()
-                                        : "CRWO-Food-Bill";
+                                        : "CRWO-Kirana-Bill";
                                     PrintDocumentAdapter adapter = view.createPrintDocumentAdapter(safeName);
                                     PrintAttributes attrs = new PrintAttributes.Builder()
                                         .setMediaSize(PrintAttributes.MediaSize.ISO_A4)
@@ -206,6 +232,38 @@ public class MainActivity extends BridgeActivity {
                     pendingFlags
                 );
 
+                // Play LOUD native Android alarm ringtone + vibration (works even in background / lockscreen!)
+                try {
+                    if (activeAlarmRingtone != null && activeAlarmRingtone.isPlaying()) {
+                        activeAlarmRingtone.stop();
+                    }
+                    Uri alarmUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM);
+                    if (alarmUri == null) alarmUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE);
+                    if (alarmUri != null) {
+                        Ringtone r = RingtoneManager.getRingtone(getApplicationContext(), alarmUri);
+                        if (r != null) {
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+                                r.setAudioAttributes(new AudioAttributes.Builder()
+                                    .setUsage(AudioAttributes.USAGE_ALARM)
+                                    .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                                    .build());
+                            }
+                            r.play();
+                            activeAlarmRingtone = r;
+                        }
+                    } else {
+                        if (activeToneGen != null) activeToneGen.release();
+                        activeToneGen = new ToneGenerator(AudioManager.STREAM_ALARM, 100);
+                        activeToneGen.startTone(ToneGenerator.TONE_CDMA_EMERGENCY_RINGBACK, 4000);
+                    }
+                } catch (Throwable ignored) {}
+                try {
+                    Vibrator v = (Vibrator) getSystemService(Context.VIBRATOR_SERVICE);
+                    if (v != null) {
+                        v.vibrate(new long[]{0, 400, 180, 400, 180, 600}, -1);
+                    }
+                } catch (Throwable ignored) {}
+
                 // Auto-open app directly on top of screen when overlay permission is granted
                 if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M || Settings.canDrawOverlays(MainActivity.this)) {
                     try {
@@ -220,7 +278,7 @@ public class MainActivity extends BridgeActivity {
                     ensureOrderChannel();
                     NotificationCompat.Builder builder = new NotificationCompat.Builder(MainActivity.this, CHANNEL_ID)
                         .setSmallIcon(getApplicationInfo().icon)
-                        .setContentTitle(title != null && !title.isEmpty() ? title : "NEW CRWO FOOD ORDER!")
+                        .setContentTitle(title != null && !title.isEmpty() ? title : "NEW CRWO KIRANA ORDER!")
                         .setContentText(body != null && !body.isEmpty() ? body : "Tap to accept and start preparing")
                         .setPriority(NotificationCompat.PRIORITY_MAX)
                         .setCategory(NotificationCompat.CATEGORY_CALL)

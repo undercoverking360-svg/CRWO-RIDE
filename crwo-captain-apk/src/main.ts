@@ -22,6 +22,7 @@ import {
   playOnlineTapTone,
   startFoodSirenRingtone,
   startIncomingBellRingtone,
+  startKiranaRingtone,
   startParcelRingtone,
   stopIncomingBellRingtone,
   unlockRingtoneAudio,
@@ -1568,7 +1569,7 @@ async function loadIncomingRides() {
         const isGroc = ff.order_type === "grocery";
         newF.forEach((o) => riderFoodState.rungIds.add(o.id));
         state.tab = "home";
-        if (state.soundEnabled) startFoodSirenRingtone(18000);
+        if (state.soundEnabled) { if (isGroc) startKiranaRingtone(20000); else startFoodSirenRingtone(18000); }
         tryBringAppToFront();
         void notifyNative(
           isGroc ? "🛒 NEW KIRANA ORDER!" : "🚨 URGENT HOT FOOD ORDER!",
@@ -1606,7 +1607,7 @@ async function loadIncomingRides() {
         const fp = newP[0];
         newP.forEach((pc) => riderParcelState.rungIds.add(pc.id));
         state.tab = "home";
-        if (state.soundEnabled) startParcelRingtone(15000);
+        if (state.soundEnabled) startParcelRingtone(20000);
         tryBringAppToFront();
         void notifyNative(
           "📦 New CRWO Parcel Request!",
@@ -1675,7 +1676,7 @@ async function loadIncomingRides() {
       const first = newUnrung[0];
       const isParcelRide = String(first.service_type || "").toLowerCase() === "parcel";
       if (state.soundEnabled) {
-        if (isParcelRide) startParcelRingtone(15000);
+        if (isParcelRide) startParcelRingtone(20000);
         else startIncomingBellRingtone(15000);
       }
       if (isParcelRide) {
