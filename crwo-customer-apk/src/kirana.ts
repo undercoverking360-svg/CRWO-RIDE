@@ -23,6 +23,9 @@ export const custKiranaState = {
   proofFile: null as File | null,
   placing: false,
   overlayDismissedOrderId: "",
+  cancelModalOrderId: "",
+  cancelReason: "",
+  cancelBusy: false,
   chatMap: {} as Record<string, any[]>,
   riderMap: {} as Record<string, any>,
   shopMap: {} as Record<string, any>,
@@ -50,6 +53,175 @@ const ACTIVE_STATUSES = [
   "out_for_delivery",
   "reached_drop",
 ];
+
+let kiranaCancelTickTimer: number | null = null;
+function stopKiranaCancelTicker() {
+  if (kiranaCancelTickTimer !== null) {
+    window.clearInterval(kiranaCancelTickTimer);
+    kiranaCancelTickTimer = null;
+  }
+}
+
+function getKiranaCancelTiming(co: any) {
+  const prepMin = Math.max(1, Number(co?.expected_prep_min || 15));
+  const distKm = Number(co?.distance_km || 2);
+  const delivMin = Math.max(10, Math.ceil(distKm * 4));
+  const expectedMin = Math.max(1, Number(co?.estimated_delivery_min || 0) || prepMin + delivMin);
+  const unlockMin = expectedMin * 2;
+  const unlockSec = unlockMin * 60;
+  const createdMs = new Date(co?.created_at || Date.now()).getTime();
+  const elapsedSec = Math.max(0, Math.floor((Date.now() - createdMs) / 1000));
+  const graceRemSec = Math.max(0, 60 - elapsedSec);
+  const unlockRemSec = Math.max(0, unlockSec - elapsedSec);
+  const phase: "instant" | "locked" | "delayed" =
+    elapsedSec < 60 ? "instant" : elapsedSec < unlockSec ? "locked" : "delayed";
+  return { prepMin, distKm, delivMin, expectedMin, unlockMin, unlockSec, elapsedSec, graceRemSec, unlockRemSec, phase };
+}
+
+function formatKiranaClock(totalSec: number): string {
+  const s = Math.max(0, Math.floor(totalSec));
+  const h = Math.floor(s / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  const sec = s % 60;
+  const mm = String(m).padStart(2, "0");
+  const ss = String(sec).padStart(2, "0");
+  return h > 0 ? `${h}:${mm}:${ss}` : `${mm}:${ss}`;
+}
+
+function getKiranaCancelOptions(t: ReturnType<typeof getKiranaCancelTiming>) {
+  const instantActive = t.phase === "instant";
+  const instantOpts = [
+    { value: "Changed my mind", label: "Changed my mind", hint: "No longer needed", group: "instant", active: instantActive, remSec: 0 },
+    { value: "Wrong delivery address", label: "Wrong delivery address", hint: "Address entered incorrectly", group: "instant", active: instantActive, remSec: 0 },
+    { value: "Ordered by mistake", label: "Ordered by mistake", hint: "Placed accidentally", group: "instant", active: instantActive, remSec: 0 },
+  ];
+  const delayedOpts: any[] = [];
+  if (t.unlockMin < 60) {
+    delayedOpts.push({
+      value: "Order delayed (2x ETA exceeded)",
+      label: `Order delayed (2× ETA · ${t.unlockMin}m+)`,
+      hint: "Delayed past 2× estimated time",
+      group: "delayed",
+      active: t.elapsedSec >= t.unlockSec,
+      remSec: Math.max(0, t.unlockSec - t.elapsedSec),
+    });
+  }
+  for (const hr of [1, 2, 3, 4, 5, 6]) {
+    const reqSec = Math.max(t.unlockSec, hr * 3600);
+    delayedOpts.push({
+      value: `Delayed more than ${hr} hr`,
+      label: `Delayed more than ${hr} hr`,
+      hint: `Delayed more than ${hr} hr`,
+      group: "delayed",
+      active: t.elapsedSec >= reqSec,
+      remSec: Math.max(0, reqSec - t.elapsedSec),
+    });
+  }
+  return { instantOpts, delayedOpts, all: [...instantOpts, ...delayedOpts] };
+}
+
+function getKiranaCancelBtnMeta(co: any): { text: string; locked: boolean } {
+  const t = getKiranaCancelTiming(co);
+  if (t.phase === "instant") return { text: `Cancel Free (${formatKiranaClock(t.graceRemSec)})`, locked: false };
+  if (t.phase === "locked") return { text: `🔒 Cancel (${t.unlockMin}m)`, locked: true };
+  return { text: "Cancel Order (₹0)", locked: false };
+}
+
+function renderKiranaCancelModalHtml(): string {
+  const s = custKiranaState;
+  if (!s.cancelModalOrderId) return "";
+  const co = s.orders.find((o) => o.id === s.cancelModalOrderId);
+  if (!co) return "";
+  const t = getKiranaCancelTiming(co);
+  const { instantOpts, delayedOpts, all } = getKiranaCancelOptions(t);
+  const activeSel = all.find((o) => o.value === s.cancelReason && o.active) || null;
+  const pct = t.phase === "instant"
+    ? Math.min(100, Math.round((t.graceRemSec / 60) * 100))
+    : t.phase === "locked"
+      ? Math.min(100, Math.round((t.elapsedSec / Math.max(1, t.unlockSec)) * 100))
+      : 100;
+  const renderOpt = (o: any) => {
+    const sel = activeSel?.value === o.value;
+    return `<button type="button" data-apk-canc-opt="${esc(o.value)}" ${o.active ? "" : "disabled"} class="w-full flex items-center justify-between gap-2 rounded-2xl border px-3 py-2.5 text-left text-xs transition ${
+      sel ? "border-red-400 bg-red-600/25 text-white" : o.active ? "border-slate-700 bg-slate-900 text-slate-100" : "border-slate-800/80 bg-slate-950/70 text-slate-500 opacity-65"
+    }">
+      <div class="min-w-0">
+        <p class="font-black">${esc(o.label)}</p>
+        <p class="text-[10px] ${o.active ? "text-slate-400" : "text-slate-600"}">${esc(o.hint)}</p>
+      </div>
+      <span class="shrink-0 rounded-full px-2 py-0.5 text-[9px] font-black ${
+        o.active ? (o.group === "instant" ? "bg-emerald-500/20 text-emerald-300" : "bg-amber-500/20 text-amber-300") : "bg-slate-800 text-slate-400"
+      }">${o.active ? "ACTIVE" : o.group === "instant" ? "🔒 1m expired" : formatKiranaClock(o.remSec)}</span>
+    </button>`;
+  };
+  const confirmLabel = s.cancelBusy
+    ? "Cancelling..."
+    : t.phase === "locked"
+      ? `🔒 Locked (${formatKiranaClock(t.unlockRemSec)})`
+      : activeSel
+        ? "Confirm Cancel (₹0)"
+        : "Select Active Reason";
+  return `
+    <div id="apk-canc-overlay" class="fixed inset-0 z-[9999] flex items-end justify-center bg-slate-950/88 p-3 backdrop-blur-md sm:items-center">
+      <div class="w-full max-w-md max-h-[90vh] overflow-y-auto rounded-3xl border border-red-500/50 bg-slate-950 p-4 space-y-3 shadow-2xl">
+        <div class="flex items-start justify-between gap-2">
+          <div>
+            <h3 class="text-base font-black text-white">Cancel Kirana Order</h3>
+            <p class="text-[11px] text-slate-400">Pack ${t.prepMin}m + Delivery ${t.delivMin}m = ${t.expectedMin}m · 2× Unlock = ${t.unlockMin}m</p>
+          </div>
+          <button id="apk-canc-close" type="button" class="rounded-xl border border-slate-700 bg-slate-900 px-2.5 py-1 text-xs font-black text-slate-300">✕</button>
+        </div>
+
+        <div class="grid grid-cols-3 gap-2 text-center">
+          <div class="rounded-2xl border border-slate-800 bg-slate-900 p-2"><p class="text-[9px] font-bold uppercase text-slate-400">Total ETA</p><p class="font-mono text-sm font-black text-white">${t.expectedMin} min</p></div>
+          <div class="rounded-2xl border border-slate-800 bg-slate-900 p-2"><p class="text-[9px] font-bold uppercase text-slate-400">2× Unlock</p><p class="font-mono text-sm font-black text-amber-300">${t.unlockMin} min</p></div>
+          <div class="rounded-2xl border border-slate-800 bg-slate-900 p-2"><p class="text-[9px] font-bold uppercase text-slate-400">Elapsed</p><p id="apk-canc-elapsed" class="font-mono text-sm font-black ${t.phase === "delayed" ? "text-emerald-400" : "text-sky-400"}">${formatKiranaClock(t.elapsedSec)}</p></div>
+        </div>
+
+        ${
+          t.phase === "instant"
+            ? `<div class="flex items-center justify-between gap-2 rounded-2xl border border-emerald-500/45 bg-emerald-950/35 px-3 py-2.5">
+                <div class="text-[11px] text-emerald-200"><p class="font-black text-emerald-300">⚡ 1-Minute Instant Cancel Active</p><p class="text-[10px]">Cancel now with zero fee (₹0)</p></div>
+                <span id="apk-canc-countdown" class="shrink-0 rounded-xl bg-emerald-500 px-2.5 py-1 font-mono text-xs font-black text-slate-950">${formatKiranaClock(t.graceRemSec)}</span>
+              </div>`
+            : t.phase === "locked"
+              ? `<div class="flex items-center justify-between gap-2 rounded-2xl border border-amber-500/45 bg-amber-950/30 px-3 py-2.5">
+                  <div class="text-[11px] text-amber-100"><p class="font-black text-amber-300">🔒 Order Cancellation Locked</p><p class="text-[10px]">Free cancel unlocks after 2× ETA (${t.unlockMin} min).</p></div>
+                  <span id="apk-canc-countdown" class="shrink-0 rounded-xl bg-amber-400 px-2.5 py-1 font-mono text-xs font-black text-slate-950">${formatKiranaClock(t.unlockRemSec)}</span>
+                </div>`
+              : `<div class="flex items-center justify-between gap-2 rounded-2xl border border-emerald-500/45 bg-emerald-950/35 px-3 py-2.5">
+                  <div class="text-[11px] text-emerald-200"><p class="font-black text-emerald-300">✅ 2× Wait Time Exceeded</p><p class="text-[10px]">Cancel now with ₹0 fee due to delay.</p></div>
+                  <span id="apk-canc-countdown" class="shrink-0 rounded-xl bg-emerald-500 px-2.5 py-1 font-mono text-xs font-black text-slate-950">₹0 FREE</span>
+                </div>`
+        }
+
+        <div class="h-2 w-full overflow-hidden rounded-full bg-slate-800">
+          <div class="h-full rounded-full ${t.phase === "locked" ? "bg-amber-400" : "bg-emerald-500"}" style="width:${pct}%"></div>
+        </div>
+
+        <div class="space-y-1.5">
+          <div class="flex justify-between text-[10px] font-black uppercase tracking-wider text-slate-400">
+            <span>⚡ Instant Cancel (First 1 min)</span>
+            <span class="${t.phase === "instant" ? "text-emerald-300" : "text-slate-500"}">${t.phase === "instant" ? "ACTIVE" : "LOCKED"}</span>
+          </div>
+          ${instantOpts.map(renderOpt).join("")}
+        </div>
+
+        <div class="space-y-1.5 pt-1">
+          <div class="flex justify-between text-[10px] font-black uppercase tracking-wider text-slate-400">
+            <span>⏳ Delayed Cancel (After 2× ETA)</span>
+            <span class="${t.phase === "delayed" ? "text-emerald-300" : "text-amber-300"}">${t.phase === "delayed" ? "UNLOCKED" : `LOCKED · ${t.unlockMin}m`}</span>
+          </div>
+          ${delayedOpts.map(renderOpt).join("")}
+        </div>
+
+        <div class="flex gap-2 pt-2">
+          <button id="apk-canc-no" type="button" class="flex-1 rounded-2xl border border-slate-700 bg-slate-900 py-3 text-xs font-black text-slate-200">Keep Order</button>
+          <button id="apk-canc-yes" type="button" ${s.cancelBusy || !activeSel ? "disabled" : ""} class="flex-1 rounded-2xl bg-red-600 py-3 text-xs font-black text-white disabled:opacity-45">${esc(confirmLabel)}</button>
+        </div>
+      </div>
+    </div>`;
+}
 
 function esc(s: unknown): string {
   return String(s ?? "").replace(/[&<>"']/g, (c) =>
@@ -144,8 +316,10 @@ function renderLiveKiranaOverlayHtml(ao: any): string {
   const shop = s.shopMap[ao.merchant_id] || null;
   const rdr = ao.rider_id ? s.riderMap[ao.rider_id] : null;
   const msgs = s.chatMap[ao.id] || [];
-  const elMin = Math.max(0, Math.round((Date.now() - new Date(ao.created_at).getTime()) / 60000));
-  const remMin = Math.max(1, 25 - elMin);
+  const ct = getKiranaCancelTiming(ao);
+  const elMin = Math.floor(ct.elapsedSec / 60);
+  const remMin = Math.max(0, ct.expectedMin - elMin);
+  const isEtaLate = elMin > ct.expectedMin;
   const stepOrder = ["preparing", "ready", "assigned", "picked_up", "reached_drop"];
   const normStatus =
     ao.status === "placed" || ao.status === "received" || ao.status === "merchant_accepted"
@@ -168,7 +342,8 @@ function renderLiveKiranaOverlayHtml(ao: any): string {
   const mapSrc = `https://www.openstreetmap.org/export/embed.html?bbox=${encodeURIComponent(bbox)}&layer=mapnik&marker=${mLat},${mLng}`;
   const gMapsUrl = `https://www.google.com/maps/dir/?api=1&origin=${mLat},${mLng}&destination=${dLat},${dLng}`;
   const isCod = ao.payment_mode !== "online_paid";
-  const canCancel = ["placed", "received", "merchant_accepted", "preparing"].includes(ao.status);
+  const canCancel = ACTIVE_STATUSES.includes(ao.status);
+  const cancMeta = getKiranaCancelBtnMeta(ao);
   const statusLabel =
     ao.status === "received" || ao.status === "placed"
       ? "WAITING FOR KIRANA STORE"
@@ -185,7 +360,8 @@ function renderLiveKiranaOverlayHtml(ao: any): string {
             <div class="flex items-center justify-between gap-2">
               <div class="min-w-0">
                 <p class="text-[10px] font-black uppercase tracking-widest text-red-400">🛒 Live Kirana Order • ${esc(kiranaOrderCode(ao))}</p>
-                <h2 class="text-2xl font-black text-white">~${remMin} min <span class="text-xs font-bold text-slate-400">(${elMin}m ago)</span></h2>
+                <h2 class="text-2xl font-black ${isEtaLate ? "text-amber-300" : "text-white"}">${isEtaLate ? `Delayed (+${elMin - ct.expectedMin}m)` : `~${Math.max(1, remMin)} min`} <span class="text-xs font-bold text-slate-400">(${elMin}m ago)</span></h2>
+                <p class="text-[10px] font-bold text-slate-400">Est. Total: ~${ct.expectedMin}m (Pack ${ct.prepMin}m + Deliv ${ct.delivMin}m · ${ct.distKm.toFixed(1)} km) · 2× Cancel: ${ct.unlockMin}m</p>
               </div>
               <button id="apk-ov-close" type="button" class="shrink-0 rounded-full border border-slate-700 bg-slate-900 px-3 py-1.5 text-xs font-black text-slate-200">Minimize ✕</button>
             </div>
@@ -309,7 +485,7 @@ function renderLiveKiranaOverlayHtml(ao: any): string {
                 </div>
               </div>`
         }
-        ${canCancel ? `<button type="button" data-apkcanc="${esc(ao.id)}" class="w-full rounded-2xl border border-red-500/45 bg-red-950/35 py-3 text-xs font-black text-red-300">Cancel Kirana Order</button>` : ""}
+        ${canCancel ? `<button type="button" data-apkcanc="${esc(ao.id)}" class="w-full rounded-2xl border ${cancMeta.locked ? "border-amber-500/45 bg-amber-950/30 text-amber-300" : "border-red-500/45 bg-red-950/35 text-red-300"} py-3 text-xs font-black">${esc(cancMeta.text)}</button>` : ""}
       </div>
     </div>`;
 }
@@ -408,7 +584,7 @@ export function renderCustomerKiranaTabHtml(pickup: { lat: number; lng: number; 
     </div>`;
 
   if (showOverlay) {
-    return `${renderKiranaRadarInlineCss()}${renderLiveKiranaOverlayHtml(liveOrder)}`;
+    return `${renderKiranaRadarInlineCss()}${renderLiveKiranaOverlayHtml(liveOrder)}${renderKiranaCancelModalHtml()}`;
   }
 
   // History View (NO Pickup OTP! Store Record + Rider Card + Live Track & Privacy Chat!)
@@ -438,7 +614,9 @@ export function renderCustomerKiranaTabHtml(pickup: { lat: number; lng: number; 
                   const isDone = o.status === "delivered" || o.status === "completed";
                   const isAct = ACTIVE_STATUSES.includes(o.status);
                   const sIdx = stepIdxMap[o.status] ?? 0;
-                  const canCancel = ["placed", "received", "merchant_accepted", "preparing"].includes(o.status);
+                  const ht = getKiranaCancelTiming(o);
+                  const canCancel = ACTIVE_STATUSES.includes(o.status);
+                  const hCancMeta = getKiranaCancelBtnMeta(o);
                   const dtStr = new Date(o.delivered_at || o.created_at).toLocaleString("en-IN", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" });
                   return `
                     <div class="rounded-3xl border ${isCanc ? "border-red-500/35" : isDone ? "border-emerald-500/35" : "border-red-500/55"} bg-slate-900 p-4 text-xs space-y-2.5 shadow-lg">
@@ -490,16 +668,17 @@ export function renderCustomerKiranaTabHtml(pickup: { lat: number; lng: number; 
                           ? `<p class="text-[11px] font-bold text-amber-300">Your Rating: ${esc(o.customer_rating)} ★</p>`
                           : ""
                       }
+                      ${!isCanc && !isDone ? `<p class="text-[10px] font-bold text-slate-400">⏱ Est. ~${ht.expectedMin} min (Pack ${ht.prepMin}m + Deliv ${ht.delivMin}m · ${ht.distKm.toFixed(1)} km) · 2× Cancel Unlock: ${ht.unlockMin}m</p>` : ""}
                       <div class="flex gap-2">
                         ${isAct ? `<button type="button" data-apktrack="${esc(o.id)}" class="flex-1 rounded-xl bg-red-600 py-2 font-black text-white">💬 Live Track &amp; Chat</button>` : ""}
-                        ${canCancel ? `<button type="button" data-apkcanc="${esc(o.id)}" class="flex-1 rounded-xl border border-red-500/40 bg-red-950/35 py-2 font-bold text-red-300">Cancel</button>` : ""}
+                        ${canCancel ? `<button type="button" data-apkcanc="${esc(o.id)}" class="flex-1 rounded-xl border ${hCancMeta.locked ? "border-amber-500/40 bg-amber-950/30 text-amber-300" : "border-red-500/40 bg-red-950/35 text-red-300"} py-2 font-bold">${esc(hCancMeta.text)}</button>` : ""}
                         ${isDone ? `<button type="button" data-apkreorder="${esc(o.id)}" class="flex-1 rounded-xl bg-red-600 py-2 font-black text-white">↻ Reorder</button>` : ""}
                       </div>
                     </div>`;
                 })
                 .join("")
         }
-      </div>`;
+      </div>${renderKiranaCancelModalHtml()}`;
   }
 
   // Big Full-Width Hero Store Cards
@@ -634,6 +813,12 @@ export function renderCustomerKiranaTabHtml(pickup: { lat: number; lng: number; 
               <div class="space-y-1">
                 <div class="flex justify-between text-slate-300"><span>Items (${cartRows.length})</span><b class="text-white">₹${itemsTotal.toFixed(0)}</b></div>
                 <div class="flex justify-between text-amber-300"><span>Delivery Fee (Customer Pays · ${distKm} km)</span><b>₹${custDelivFee.toFixed(0)}</b></div>
+                ${(() => {
+                  const pMin = 15;
+                  const dMin = Math.max(10, Math.ceil(distKm * 4));
+                  const totMin = pMin + dMin;
+                  return `<div class="flex justify-between text-sky-300"><span>⏱ Est. Arrival (Pack ${pMin}m + Travel ${dMin}m)</span><b>~${totMin} min</b></div>`;
+                })()}
                 <div class="flex justify-between border-t border-slate-800 pt-2 text-sm font-black text-white"><span>Grand Total</span><span class="font-mono text-emerald-400">₹${grandTotal.toFixed(0)}</span></div>
               </div>
               <div class="space-y-1.5">
@@ -671,7 +856,7 @@ export function renderCustomerKiranaTabHtml(pickup: { lat: number; lng: number; 
             </div>`
           : ""
       }
-    </div>`;
+    </div>${renderKiranaCancelModalHtml()}`;
 }
 
 export function bindCustomerKiranaEvents(
@@ -812,6 +997,9 @@ export function bindCustomerKiranaEvents(
       const dKm = pLat != null && pLng != null && sh.shop_lat && sh.shop_lng ? hKm(pLat, pLng, sh.shop_lat, sh.shop_lng) : 1.5;
       const itemsTotal = cartRows.reduce((sum, it) => sum + Number(it.price || 0) * Number(s.cart[it.id]), 0);
       const dFee = calcKiranaDeliveryFee(dKm);
+      const prepMin = 15;
+      const delivMin = Math.max(10, Math.ceil(dKm * 4));
+      const estDeliveryMin = prepMin + delivMin;
       const ins = await sb.from("commerce_orders").insert({
         order_type: "grocery",
         customer_id: profile.id,
@@ -824,6 +1012,8 @@ export function bindCustomerKiranaEvents(
         pickup_fee: Math.round(Number(s.settings.pickup_per_km || 5)),
         total_amount: itemsTotal + dFee,
         distance_km: dKm,
+        expected_prep_min: prepMin,
+        estimated_delivery_min: estDeliveryMin,
         pickup_address: [sh.shop_name, sh.city_village, sh.pin_code].filter(Boolean).join(", "),
         pickup_lat: sh.shop_lat || null,
         pickup_lng: sh.shop_lng || null,
@@ -847,12 +1037,86 @@ export function bindCustomerKiranaEvents(
     }
   });
   document.querySelectorAll<HTMLElement>("[data-apkcanc]").forEach((b) => {
-    b.onclick = async () => {
-      const r = await sb.rpc("customer_cancel_grocery_order", { p_order_id: b.dataset.apkcanc || "", p_reason: "Cancelled by customer" });
-      if (r.error || (r.data && !r.data.ok)) { toast(r.error?.message || r.data?.error || "Cannot cancel."); return; }
-      toast("Kirana order cancelled.");
-      await refreshCustomerKirana(sb, profile.id); render();
+    b.onclick = () => {
+      const oid = b.dataset.apkcanc || "";
+      if (!oid) return;
+      s.cancelModalOrderId = oid;
+      const co = s.orders.find((o) => o.id === oid);
+      if (co) {
+        const t = getKiranaCancelTiming(co);
+        s.cancelReason = t.phase === "instant" ? "Changed my mind" : t.phase === "delayed" ? "Order delayed (2x ETA exceeded)" : "";
+      }
+      render();
+      stopKiranaCancelTicker();
+      kiranaCancelTickTimer = window.setInterval(() => {
+        if (!s.cancelModalOrderId) { stopKiranaCancelTicker(); return; }
+        const cur = s.orders.find((o) => o.id === s.cancelModalOrderId);
+        if (!cur) { stopKiranaCancelTicker(); return; }
+        const tNow = getKiranaCancelTiming(cur);
+        const cdEl = document.getElementById("apk-canc-countdown");
+        const elEl = document.getElementById("apk-canc-elapsed");
+        if (elEl) elEl.textContent = formatKiranaClock(tNow.elapsedSec);
+        if (cdEl) {
+          cdEl.textContent = tNow.phase === "instant"
+            ? formatKiranaClock(tNow.graceRemSec)
+            : tNow.phase === "locked"
+              ? formatKiranaClock(tNow.unlockRemSec)
+              : "₹0 FREE";
+        }
+        // Full re-render when crossing phase boundary (instant -> locked -> delayed)
+        if ((tNow.phase === "locked" && tNow.elapsedSec === 60) || (tNow.phase === "delayed" && tNow.elapsedSec === tNow.unlockSec)) {
+          render();
+        }
+      }, 1000);
     };
+  });
+  document.getElementById("apk-canc-close")?.addEventListener("click", () => {
+    stopKiranaCancelTicker();
+    s.cancelModalOrderId = "";
+    s.cancelReason = "";
+    render();
+  });
+  document.getElementById("apk-canc-no")?.addEventListener("click", () => {
+    stopKiranaCancelTicker();
+    s.cancelModalOrderId = "";
+    s.cancelReason = "";
+    render();
+  });
+  document.querySelectorAll<HTMLElement>("[data-apk-canc-opt]").forEach((btn) => {
+    btn.onclick = () => {
+      if ((btn as HTMLButtonElement).disabled) return;
+      s.cancelReason = btn.dataset.apkCancOpt || "";
+      render();
+    };
+  });
+  document.getElementById("apk-canc-yes")?.addEventListener("click", async () => {
+    const oid = s.cancelModalOrderId;
+    const co = s.orders.find((o) => o.id === oid);
+    if (!oid || !co || s.cancelBusy) return;
+    const t = getKiranaCancelTiming(co);
+    const { all } = getKiranaCancelOptions(t);
+    const validSel = all.find((o) => o.value === s.cancelReason && o.active);
+    if (!validSel) {
+      toast(t.phase === "locked" ? `Cancellation is locked — available after ${t.unlockMin} min.` : "Please select an active cancellation reason.");
+      return;
+    }
+    s.cancelBusy = true;
+    render();
+    try {
+      const r = await sb.rpc("customer_cancel_grocery_order", { p_order_id: oid, p_reason: validSel.value });
+      if (r.error || (r.data && !r.data.ok)) {
+        toast(r.error?.message || r.data?.error || "Could not cancel the order.");
+        return;
+      }
+      stopKiranaCancelTicker();
+      s.cancelModalOrderId = "";
+      s.cancelReason = "";
+      toast("Kirana order cancelled successfully — ₹0 fee!");
+      await refreshCustomerKirana(sb, profile.id);
+    } finally {
+      s.cancelBusy = false;
+      render();
+    }
   });
   document.querySelectorAll<HTMLElement>("[data-apkrate]").forEach((b) => {
     b.onclick = async () => {
