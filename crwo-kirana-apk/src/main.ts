@@ -72,6 +72,8 @@ const state = {
   seenOrderIds: new Set<string>(),
   busy: false,
   dishFile: null as File | null,
+  dishPreview: "",
+  dishDraft: { name: "", price: "", is_veg: "true", category: "Atta, Rice & Grains", unit: "1 pack", description: "" },
   shopImgFile: null as File | null,
   fssaiDocFile: null as File | null,
   panDocFile: null as File | null,
@@ -401,7 +403,7 @@ function subscribeMerchantOrders() {
     );
     await loadAllData(true);
     // Never wipe user's typed form inputs (UPI ID, Shop Profile, Dish Editor) during background refresh!
-    if (state.tab === "shop" || isTypingInForm || state.editDishId || state.rejectOrderId) {
+    if (state.tab === "shop" || state.tab === "menu" || isTypingInForm || state.editDishId || state.rejectOrderId) {
       if (state.sirenOrder) render();
       return;
     }
@@ -813,33 +815,68 @@ function renderOrdersTab(): string {
     </div>`;
 }
 
+const KIRANA_CATEGORIES = [
+  "Atta, Rice & Grains",
+  "Dal & Pulses",
+  "Oil, Ghee & Masala",
+  "Dairy, Bread & Eggs",
+  "Snacks, Biscuits & Namkeen",
+  "Cold Drinks & Juices",
+  "Tea, Coffee & Beverages",
+  "Dry Fruits & Nuts",
+  "Noodles, Pasta & Instant Food",
+  "Sauces, Jams & Spreads",
+  "Sugar, Salt & Baking",
+  "Breakfast & Cereals",
+  "Fruits & Vegetables",
+  "Frozen & Ice Cream",
+  "Personal Care & Bath",
+  "Hair & Skin Care",
+  "Oral Care",
+  "Home Care & Detergents",
+  "Cleaning Supplies",
+  "Pooja Needs",
+  "Baby Care",
+  "Pet Care",
+  "Stationery & Batteries",
+  "Grocery",
+];
+
 function renderMenuTab(): string {
+  const dd = state.dishDraft;
   return `
     <div class="space-y-4">
-      <form id="dish-form" class="rounded-3xl border border-slate-800 bg-slate-900 p-4 space-y-3 text-xs">
-        <p class="text-xs font-black uppercase tracking-wider text-red-300">+ Add New Product</p>
-        <input name="name" required placeholder="Product Name (e.g. Aashirvaad Atta 5kg) *" class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 text-white"/>
-        <div class="grid grid-cols-3 gap-2">
-          <input name="price" type="number" required min="1" placeholder="Price ₹ *" class="rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 text-white"/>
-          <input name="prep_time_min" type="number" value="20" placeholder="Min" class="rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 text-white"/>
-          <select name="is_veg" class="rounded-xl border border-slate-700 bg-slate-950 px-2 py-2.5 text-white">
-            <option value="true">Veg</option>
-            <option value="false">Non-Veg</option>
+      <form id="dish-form" class="rounded-3xl border border-red-500/35 bg-slate-900 p-4 space-y-3 text-xs">
+        <p class="text-xs font-black uppercase tracking-wider text-red-400">+ Add New Product</p>
+        <input name="name" required value="${esc(dd.name)}" placeholder="Product Name (e.g. Aashirvaad Atta 5kg) *" class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 text-white"/>
+        <div class="grid grid-cols-2 gap-2">
+          <input name="price" type="number" required min="1" value="${esc(dd.price)}" placeholder="Price ₹ *" class="rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 text-white"/>
+          <select name="is_veg" class="rounded-xl border border-slate-700 bg-slate-950 px-2.5 py-2.5 text-white">
+            <option value="true"${dd.is_veg !== "false" ? " selected" : ""}>Veg / General</option>
+            <option value="false"${dd.is_veg === "false" ? " selected" : ""}>Non-Veg</option>
           </select>
         </div>
         <div class="grid grid-cols-2 gap-2">
-          <input name="category" placeholder="Category (e.g. Atta & Rice, Oil, Dairy)" class="rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 text-white"/>
-          <input name="unit" value="1 pack" placeholder="Unit (e.g. 1 kg, 1 pack)" class="rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 text-white"/>
+          <select name="category" class="rounded-xl border border-slate-700 bg-slate-950 px-2.5 py-2.5 text-white">
+            ${KIRANA_CATEGORIES.map((c) => `<option value="${esc(c)}"${dd.category === c ? " selected" : ""}>${esc(c)}</option>`).join("")}
+          </select>
+          <input name="unit" list="kirana-unit-list" value="${esc(dd.unit || "1 pack")}" placeholder="Unit (1 kg, 1 pack)" class="rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 text-white"/>
+          <datalist id="kirana-unit-list">
+            <option value="1 pack"/><option value="1 kg"/><option value="2 kg"/><option value="5 kg"/><option value="10 kg"/>
+            <option value="500 g"/><option value="250 g"/><option value="100 g"/><option value="1 L"/><option value="500 ml"/>
+            <option value="1 pc"/><option value="1 dozen"/><option value="1 box"/>
+          </datalist>
         </div>
-        <div class="grid grid-cols-2 gap-2">
-          <input name="description" placeholder="Short description (optional)" class="rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 text-white"/>
-          <label class="flex cursor-pointer items-center justify-center rounded-xl border border-red-500/40 bg-amber-500/10 px-2 py-2 text-[11px] font-bold text-red-300">
-            <span id="dish-file-lbl" class="truncate">${state.dishFile ? `✓ ${esc(state.dishFile.name)}` : "📷 Product Photo"}</span>
+        <div class="flex items-center gap-2">
+          <input name="description" value="${esc(dd.description)}" placeholder="Brand / short description (optional)" class="min-w-0 flex-1 rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 text-white"/>
+          <label class="flex shrink-0 cursor-pointer items-center gap-1.5 rounded-xl border border-red-500/45 bg-red-600/15 px-3 py-2 text-[11px] font-bold text-red-300">
+            ${state.dishPreview ? `<img src="${state.dishPreview}" class="h-6 w-6 rounded object-cover"/>` : ""}
+            <span id="dish-file-lbl" class="max-w-[100px] truncate">${state.dishFile ? `✓ ${esc(state.dishFile.name)}` : "📷 Photo"}</span>
             <input id="dish-file" type="file" accept="image/*" class="hidden"/>
           </label>
         </div>
-        <button type="submit" ${state.busy ? "disabled" : ""} class="w-full rounded-xl bg-emerald-500 py-3 text-xs font-black text-slate-950">
-          ${state.busy ? "Adding..." : "Publish Product"}
+        <button type="submit" ${state.busy ? "disabled" : ""} class="w-full rounded-xl bg-red-600 py-3 text-xs font-black text-white shadow-lg disabled:opacity-60">
+          ${state.busy ? "Uploading & Publishing..." : "Publish Product"}
         </button>
       </form>
 
@@ -855,7 +892,7 @@ function renderMenuTab(): string {
                     ${it.image_url ? `<img src="${esc(it.image_url)}" class="h-16 w-16 shrink-0 rounded-2xl object-cover ${it.is_out_of_stock ? "grayscale opacity-60" : ""}"/>` : `<div class="flex h-16 w-16 shrink-0 items-center justify-center rounded-2xl bg-slate-800 text-2xl">🛒</div>`}
                     <div class="min-w-0 flex-1 space-y-0.5">
                       <p class="truncate text-sm font-black text-white">${esc(it.name)}</p>
-                      <p class="text-[11px] font-bold ${it.is_veg ? "text-emerald-400" : "text-red-400"}">● ${it.is_veg ? "VEG" : "NON-VEG"} · ₹${esc(it.price)} · ${esc(it.prep_time_min || 20)}m${it.category ? ` · ${esc(it.category)}` : ""}</p>
+                      <p class="text-[11px] font-bold ${it.is_veg ? "text-emerald-400" : "text-red-400"}">● ${it.is_veg ? "VEG" : "NON-VEG"} · ₹${esc(it.price)}${it.unit ? ` / ${esc(it.unit)}` : ""}${it.category ? ` · ${esc(it.category)}` : ""}</p>
                       <div class="flex flex-wrap gap-1.5 pt-1">
                         <button data-dtog="${esc(it.id)}" data-pub="${it.is_published ? "1" : "0"}" class="rounded-lg px-2 py-1 text-[10px] font-black ${it.is_published ? "bg-emerald-500/20 text-emerald-300" : "bg-slate-800 text-slate-400"}">${it.is_published ? "LIVE" : "HIDDEN"}</button>
                         <button data-doos="${esc(it.id)}" data-oos="${it.is_out_of_stock ? "1" : "0"}" class="rounded-lg px-2 py-1 text-[10px] font-black ${it.is_out_of_stock ? "bg-red-500/25 text-red-300" : "bg-red-600/20 text-red-300"}">${it.is_out_of_stock ? "SOLD OUT" : "In Stock"}</button>
@@ -1911,17 +1948,22 @@ function render() {
             <button id="edit-dish-x" type="button" class="text-xs font-bold text-slate-400">Close</button>
           </div>
           <input name="name" required value="${esc(it.name || "")}" placeholder="Product Name" class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-white"/>
-          <div class="grid grid-cols-3 gap-2">
+          <div class="grid grid-cols-2 gap-2">
             <input name="price" type="number" required min="1" value="${esc(it.price || 0)}" placeholder="₹" class="rounded-xl border border-slate-700 bg-slate-950 px-2.5 py-2 text-white"/>
-            <input name="prep_time_min" type="number" value="${esc(it.prep_time_min || 20)}" placeholder="Min" class="rounded-xl border border-slate-700 bg-slate-950 px-2.5 py-2 text-white"/>
             <select name="is_veg" class="rounded-xl border border-slate-700 bg-slate-950 px-1.5 py-2 text-white">
-              <option value="true"${it.is_veg ? " selected" : ""}>Veg</option>
+              <option value="true"${it.is_veg ? " selected" : ""}>Veg / General</option>
               <option value="false"${!it.is_veg ? " selected" : ""}>Non-Veg</option>
             </select>
           </div>
           <div class="grid grid-cols-2 gap-2">
-            <input name="category" value="${esc(it.category || "")}" placeholder="Category" class="rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-white"/>
-            <input name="unit" value="${esc(it.unit || "1 pack")}" placeholder="Unit" class="rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-white"/>
+            <select name="category" class="rounded-xl border border-slate-700 bg-slate-950 px-2 py-2 text-white">
+              ${(() => {
+                const cur = String(it.category || "Grocery");
+                const opts = KIRANA_CATEGORIES.includes(cur) ? KIRANA_CATEGORIES : [cur, ...KIRANA_CATEGORIES];
+                return opts.map((c) => `<option value="${esc(c)}"${cur === c ? " selected" : ""}>${esc(c)}</option>`).join("");
+              })()}
+            </select>
+            <input name="unit" list="kirana-unit-list" value="${esc(it.unit || "1 pack")}" placeholder="Unit" class="rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-white"/>
           </div>
           <input name="description" value="${esc(it.description || "")}" placeholder="Short description" class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-white"/>
           <button type="submit" class="w-full rounded-xl bg-sky-400 py-2.5 font-black text-slate-950">Save Changes</button>
@@ -2722,15 +2764,33 @@ function bindMainEvents() {
     }
   });
 
-  // Menu CRUD
+  // Product CRUD with persistent dishDraft (prevents auto-reset on image upload or background poll!)
+  const syncDishDraft = () => {
+    const f = document.getElementById("dish-form") as HTMLFormElement | null;
+    if (!f) return;
+    const fd = new FormData(f);
+    state.dishDraft = {
+      name: String(fd.get("name") ?? ""),
+      price: String(fd.get("price") ?? ""),
+      is_veg: String(fd.get("is_veg") ?? "true"),
+      category: String(fd.get("category") ?? "Atta, Rice & Grains"),
+      unit: String(fd.get("unit") ?? "1 pack"),
+      description: String(fd.get("description") ?? ""),
+    };
+  };
+  document.getElementById("dish-form")?.addEventListener("input", syncDishDraft);
+  document.getElementById("dish-form")?.addEventListener("change", syncDishDraft);
   document.getElementById("dish-file")?.addEventListener("change", (e) => {
-    state.dishFile = (e.target as HTMLInputElement).files?.[0] || null;
-    const lbl = document.getElementById("dish-file-lbl");
-    if (lbl && state.dishFile) lbl.textContent = `✓ ${state.dishFile.name}`;
+    syncDishDraft();
+    const f = (e.target as HTMLInputElement).files?.[0] || null;
+    state.dishFile = f;
+    state.dishPreview = f ? URL.createObjectURL(f) : "";
+    render();
   });
   document.getElementById("dish-form")?.addEventListener("submit", async (e) => {
     e.preventDefault();
-    const fd = new FormData(e.target as HTMLFormElement);
+    syncDishDraft();
+    const d = state.dishDraft;
     state.busy = true;
     render();
     try {
@@ -2739,19 +2799,21 @@ function bindMainEvents() {
       const ins = await sb.from("merchant_items").insert({
         merchant_id: state.merchant.id,
         service_type: "grocery",
-        name: String(fd.get("name") || "").trim(),
-        price: Number(fd.get("price") || 0),
-        prep_time_min: Number(fd.get("prep_time_min") || 20),
-        is_veg: String(fd.get("is_veg")) === "true",
-        category: String(fd.get("category") || "").trim() || null,
-        description: String(fd.get("description") || "").trim() || null,
-        unit: String(fd.get("unit") || "1 pack").trim(),
+        name: d.name.trim(),
+        price: Number(d.price || 0),
+        prep_time_min: 10,
+        is_veg: d.is_veg === "true",
+        category: d.category.trim() || "Grocery",
+        description: d.description.trim() || null,
+        unit: d.unit.trim() || "1 pack",
         is_published: true,
         is_out_of_stock: false,
         image_url,
       });
       if (ins.error) throw ins.error;
       state.dishFile = null;
+      state.dishPreview = "";
+      state.dishDraft = { name: "", price: "", is_veg: "true", category: d.category || "Atta, Rice & Grains", unit: "1 pack", description: "" };
       toast("Product published live!");
       await loadAllData(false);
     } catch (err: any) {
@@ -2793,7 +2855,7 @@ function bindMainEvents() {
     const up = await sb.from("merchant_items").update({
       name: String(fd.get("name") || "").trim(),
       price: Number(fd.get("price") || 0),
-      prep_time_min: Number(fd.get("prep_time_min") || 20),
+      prep_time_min: 10,
       is_veg: String(fd.get("is_veg")) === "true",
       category: String(fd.get("category") || "").trim() || null,
       unit: String(fd.get("unit") || "1 pack").trim(),
@@ -2960,7 +3022,12 @@ async function boot() {
       if (isActive) {
         void verifyInternetNow();
         void checkAppUpdate();
-        if (state.merchant) void loadAllData(true).then(render);
+        if (state.merchant) {
+          void loadAllData(true).then(() => {
+            if (state.tab === "menu" && !state.sirenOrder) return;
+            render();
+          });
+        }
       }
     });
   }

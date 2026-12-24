@@ -72,6 +72,8 @@ const state = {
   seenOrderIds: new Set<string>(),
   busy: false,
   dishFile: null as File | null,
+  dishPreview: "",
+  dishDraft: { name: "", price: "", prep_time_min: "20", is_veg: "true", category: "", unit: "1 plate", description: "" },
   shopImgFile: null as File | null,
   fssaiDocFile: null as File | null,
   panDocFile: null as File | null,
@@ -395,7 +397,7 @@ function subscribeMerchantOrders() {
     );
     await loadAllData(true);
     // Never wipe user's typed form inputs (UPI ID, Shop Profile, Dish Editor) during background refresh!
-    if (state.tab === "shop" || isTypingInForm || state.editDishId || state.rejectOrderId) {
+    if (state.tab === "shop" || state.tab === "menu" || isTypingInForm || state.editDishId || state.rejectOrderId) {
       if (state.sirenOrder) render();
       return;
     }
@@ -801,23 +803,24 @@ function renderMenuTab(): string {
     <div class="space-y-4">
       <form id="dish-form" class="rounded-3xl border border-slate-800 bg-slate-900 p-4 space-y-3 text-xs">
         <p class="text-xs font-black uppercase tracking-wider text-amber-300">+ Add New Dish</p>
-        <input name="name" required placeholder="Dish Name (e.g. Paneer Butter Masala) *" class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 text-white"/>
+        <input name="name" required value="${esc(state.dishDraft.name)}" placeholder="Dish Name (e.g. Paneer Butter Masala) *" class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 text-white"/>
         <div class="grid grid-cols-3 gap-2">
-          <input name="price" type="number" required min="1" placeholder="Price ₹ *" class="rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 text-white"/>
-          <input name="prep_time_min" type="number" value="20" placeholder="Min" class="rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 text-white"/>
+          <input name="price" type="number" required min="1" value="${esc(state.dishDraft.price)}" placeholder="Price ₹ *" class="rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 text-white"/>
+          <input name="prep_time_min" type="number" value="${esc(state.dishDraft.prep_time_min || "20")}" placeholder="Min" class="rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 text-white"/>
           <select name="is_veg" class="rounded-xl border border-slate-700 bg-slate-950 px-2 py-2.5 text-white">
-            <option value="true">Veg</option>
-            <option value="false">Non-Veg</option>
+            <option value="true"${state.dishDraft.is_veg !== "false" ? " selected" : ""}>Veg</option>
+            <option value="false"${state.dishDraft.is_veg === "false" ? " selected" : ""}>Non-Veg</option>
           </select>
         </div>
         <div class="grid grid-cols-2 gap-2">
-          <input name="category" placeholder="Category (e.g. Biryani, Thali)" class="rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 text-white"/>
-          <input name="unit" value="1 plate" placeholder="Unit (e.g. 1 plate)" class="rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 text-white"/>
+          <input name="category" value="${esc(state.dishDraft.category)}" placeholder="Category (e.g. Biryani, Thali)" class="rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 text-white"/>
+          <input name="unit" value="${esc(state.dishDraft.unit || "1 plate")}" placeholder="Unit (e.g. 1 plate)" class="rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 text-white"/>
         </div>
-        <div class="grid grid-cols-2 gap-2">
-          <input name="description" placeholder="Short description (optional)" class="rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 text-white"/>
-          <label class="flex cursor-pointer items-center justify-center rounded-xl border border-amber-400/40 bg-amber-500/10 px-2 py-2 text-[11px] font-bold text-amber-300">
-            <span id="dish-file-lbl" class="truncate">${state.dishFile ? `✓ ${esc(state.dishFile.name)}` : "📷 Dish Photo"}</span>
+        <div class="flex items-center gap-2">
+          <input name="description" value="${esc(state.dishDraft.description)}" placeholder="Short description (optional)" class="min-w-0 flex-1 rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 text-white"/>
+          <label class="flex shrink-0 cursor-pointer items-center gap-1.5 rounded-xl border border-amber-400/40 bg-amber-500/10 px-3 py-2 text-[11px] font-bold text-amber-300">
+            ${state.dishPreview ? `<img src="${state.dishPreview}" class="h-6 w-6 rounded object-cover"/>` : ""}
+            <span id="dish-file-lbl" class="max-w-[100px] truncate">${state.dishFile ? `✓ ${esc(state.dishFile.name)}` : "📷 Photo"}</span>
             <input id="dish-file" type="file" accept="image/*" class="hidden"/>
           </label>
         </div>
@@ -2697,15 +2700,34 @@ function bindMainEvents() {
     }
   });
 
-  // Menu CRUD
+  // Menu CRUD with persistent dishDraft (prevents auto-reset on image upload or background poll!)
+  const syncDishDraft = () => {
+    const f = document.getElementById("dish-form") as HTMLFormElement | null;
+    if (!f) return;
+    const fd = new FormData(f);
+    state.dishDraft = {
+      name: String(fd.get("name") ?? ""),
+      price: String(fd.get("price") ?? ""),
+      prep_time_min: String(fd.get("prep_time_min") ?? "20"),
+      is_veg: String(fd.get("is_veg") ?? "true"),
+      category: String(fd.get("category") ?? ""),
+      unit: String(fd.get("unit") ?? "1 plate"),
+      description: String(fd.get("description") ?? ""),
+    };
+  };
+  document.getElementById("dish-form")?.addEventListener("input", syncDishDraft);
+  document.getElementById("dish-form")?.addEventListener("change", syncDishDraft);
   document.getElementById("dish-file")?.addEventListener("change", (e) => {
-    state.dishFile = (e.target as HTMLInputElement).files?.[0] || null;
-    const lbl = document.getElementById("dish-file-lbl");
-    if (lbl && state.dishFile) lbl.textContent = `✓ ${state.dishFile.name}`;
+    syncDishDraft();
+    const f = (e.target as HTMLInputElement).files?.[0] || null;
+    state.dishFile = f;
+    state.dishPreview = f ? URL.createObjectURL(f) : "";
+    render();
   });
   document.getElementById("dish-form")?.addEventListener("submit", async (e) => {
     e.preventDefault();
-    const fd = new FormData(e.target as HTMLFormElement);
+    syncDishDraft();
+    const d = state.dishDraft;
     state.busy = true;
     render();
     try {
@@ -2714,19 +2736,21 @@ function bindMainEvents() {
       const ins = await sb.from("merchant_items").insert({
         merchant_id: state.merchant.id,
         service_type: "food",
-        name: String(fd.get("name") || "").trim(),
-        price: Number(fd.get("price") || 0),
-        prep_time_min: Number(fd.get("prep_time_min") || 20),
-        is_veg: String(fd.get("is_veg")) === "true",
-        category: String(fd.get("category") || "").trim() || null,
-        description: String(fd.get("description") || "").trim() || null,
-        unit: String(fd.get("unit") || "1 plate").trim(),
+        name: d.name.trim(),
+        price: Number(d.price || 0),
+        prep_time_min: Number(d.prep_time_min || 20),
+        is_veg: d.is_veg === "true",
+        category: d.category.trim() || null,
+        description: d.description.trim() || null,
+        unit: d.unit.trim() || "1 plate",
         is_published: true,
         is_out_of_stock: false,
         image_url,
       });
       if (ins.error) throw ins.error;
       state.dishFile = null;
+      state.dishPreview = "";
+      state.dishDraft = { name: "", price: "", prep_time_min: "20", is_veg: "true", category: "", unit: "1 plate", description: "" };
       toast("Dish published live!");
       await loadAllData(false);
     } catch (err: any) {
@@ -2931,7 +2955,12 @@ async function boot() {
       if (isActive) {
         void verifyInternetNow();
         void checkAppUpdate();
-        if (state.merchant) void loadAllData(true).then(render);
+        if (state.merchant) {
+          void loadAllData(true).then(() => {
+            if (state.tab === "menu" && !state.sirenOrder) return;
+            render();
+          });
+        }
       }
     });
   }
