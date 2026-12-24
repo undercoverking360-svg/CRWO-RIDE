@@ -2950,7 +2950,7 @@
 
   function foodPortalView() {
     if (!foodState.merchant) {
-      var isLogin = !state.profile && foodState.authMode === "signin";
+      var isLogin = foodState.authMode !== "signup";
       return (
         '<div class="mx-auto max-w-2xl px-3 py-6">' +
           '<div class="surface-card rounded-3xl border border-amber-500/35 bg-slate-900 p-5 sm:p-6 space-y-4 shadow-2xl">' +
@@ -2958,12 +2958,10 @@
               '<h1 class="text-xl font-black text-white">🍽️ Restaurant Owner Portal</h1>' +
               '<p class="mt-1 text-xs text-slate-400">0% Commission • Direct UPI • Pickup ₹5/km • Customers order from #/ride</p>' +
             '</div>' +
-            (!state.profile ? (
-              '<div class="grid grid-cols-2 gap-1 rounded-2xl border border-slate-800 bg-slate-950 p-1 text-xs font-black">' +
-                '<button id="f-tab-si" type="button" class="rounded-xl py-2.5 ' + (isLogin ? 'bg-emerald-500 text-slate-950' : 'text-slate-400') + '">Sign In</button>' +
-                '<button id="f-tab-su" type="button" class="rounded-xl py-2.5 ' + (!isLogin ? 'bg-amber-400 text-slate-950' : 'text-slate-400') + '">Create Account</button>' +
-              '</div>'
-            ) : '') +
+            '<div class="grid grid-cols-2 gap-1 rounded-2xl border border-slate-800 bg-slate-950 p-1 text-xs font-black">' +
+              '<button id="f-tab-si" type="button" class="rounded-xl py-2.5 ' + (isLogin ? 'bg-emerald-500 text-slate-950' : 'text-slate-400') + '">Sign In</button>' +
+              '<button id="f-tab-su" type="button" class="rounded-xl py-2.5 ' + (!isLogin ? 'bg-amber-400 text-slate-950' : 'text-slate-400') + '">Create Account</button>' +
+            '</div>' +
             (foodState.err ? '<div class="rounded-xl border border-red-500/40 bg-red-950/40 px-3 py-2 text-xs text-red-200">' + esc(foodState.err) + '</div>' : '') +
             (isLogin ? (
               '<form id="f-login-form" class="space-y-3 text-xs">' +
@@ -2979,7 +2977,7 @@
                   (!state.profile ? (
                     '<input id="f-email" type="email" required="required" placeholder="Gmail *" class="rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 text-white"/>' +
                     '<input id="f-pass" type="password" minlength="6" required="required" placeholder="Password (min 6 chars) *" class="rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 text-white"/>'
-                  ) : '') +
+                  ) : '<div class="sm:col-span-2 rounded-xl border border-amber-500/30 bg-amber-950/25 px-3 py-2 text-[11px] text-amber-200">Signed in as <b>' + esc(state.userEmail || "") + '</b> — already have a Restaurant account? Click <b>Sign In</b> above!</div>') +
                   '<input id="f-shop" required="required" placeholder="Restaurant Name *" class="rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 text-white sm:col-span-2"/>' +
                   '<div class="flex flex-wrap items-center gap-3 rounded-2xl border border-dashed border-amber-500/45 bg-slate-950 p-3 sm:col-span-2">' +
                     (foodState.shopPreview ? '<img src="' + foodState.shopPreview + '" alt="Shop" class="h-14 w-14 rounded-xl object-cover ring-2 ring-amber-400/60"/>' : '<div class="flex h-14 w-14 items-center justify-center rounded-xl bg-amber-500/15 text-xl">🏪</div>') +
@@ -5999,7 +5997,7 @@
 
     // Clean Partner-ONLY Auth & Registration (Exact mirror of Restaurant Owner Portal in RED theme!)
     if (!kp.merchant) {
-      var isLogin = !state.profile && kp.authMode === "signin";
+      var isLogin = kp.authMode !== "signup";
       return (
         '<div class="mx-auto max-w-2xl px-3 py-6">' +
           '<div class="surface-card rounded-3xl border border-red-500/45 bg-slate-900 p-5 sm:p-6 space-y-4 shadow-2xl">' +
@@ -6008,12 +6006,10 @@
               '<p class="mt-1 text-xs text-red-300">0% Commission • Direct UPI • Customer Pays Delivery • ' + esc(gs.max_radius_km || 10) + ' km Radar</p>' +
               '<p class="mt-0.5 text-[11px] text-slate-400">Customers order from CRWO Customer App (Kirana tab)</p>' +
             '</div>' +
-            (!state.profile ? (
-              '<div class="grid grid-cols-2 gap-1 rounded-2xl border border-slate-800 bg-slate-950 p-1 text-xs font-black">' +
-                '<button id="kp-tab-si" type="button" class="rounded-xl py-2.5 ' + (isLogin ? 'bg-red-600 text-white' : 'text-slate-400') + '">Sign In</button>' +
-                '<button id="kp-tab-su" type="button" class="rounded-xl py-2.5 ' + (!isLogin ? 'bg-red-600 text-white' : 'text-slate-400') + '">Create Account</button>' +
-              '</div>'
-            ) : '') +
+            '<div class="grid grid-cols-2 gap-1 rounded-2xl border border-slate-800 bg-slate-950 p-1 text-xs font-black">' +
+              '<button id="kp-tab-si" type="button" class="rounded-xl py-2.5 ' + (isLogin ? 'bg-red-600 text-white' : 'text-slate-400') + '">Sign In</button>' +
+              '<button id="kp-tab-su" type="button" class="rounded-xl py-2.5 ' + (!isLogin ? 'bg-red-600 text-white' : 'text-slate-400') + '">Create Account</button>' +
+            '</div>' +
             (kp.err ? '<div class="rounded-xl border border-red-500/45 bg-red-950/45 px-3 py-2 text-xs text-red-200">' + esc(kp.err) + '</div>' : '') +
             (isLogin ? (
               '<form id="kp-login-form" class="space-y-3 text-xs">' +
@@ -6029,7 +6025,7 @@
                   (!state.profile ? (
                     '<input id="kp-email" type="email" required="required" placeholder="Gmail *" class="rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 text-white"/>' +
                     '<input id="kp-pass" type="password" minlength="6" required="required" placeholder="Password (min 6 chars) *" class="rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 text-white"/>'
-                  ) : '') +
+                  ) : '<div class="sm:col-span-2 rounded-xl border border-red-500/30 bg-red-950/25 px-3 py-2 text-[11px] text-red-200">Signed in as <b>' + esc(state.userEmail || "") + '</b> — already have a Kirana account? Click <b>Sign In</b> above!</div>') +
                   '<input id="kp-shop" required="required" placeholder="Kirana Store / Shop Name *" class="rounded-xl border border-red-500/40 bg-slate-950 px-3 py-2.5 text-white sm:col-span-2"/>' +
                   '<div class="flex flex-wrap items-center gap-3 rounded-2xl border border-dashed border-red-500/55 bg-slate-950 p-3 sm:col-span-2">' +
                     (kp.shopPreview ? '<img src="' + kp.shopPreview + '" alt="Shop" class="h-14 w-14 rounded-xl object-cover ring-2 ring-red-500/70"/>' : '<div class="flex h-14 w-14 items-center justify-center rounded-xl bg-red-600/20 text-xl">🛒</div>') +
