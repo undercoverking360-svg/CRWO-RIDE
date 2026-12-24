@@ -40,9 +40,94 @@ export const custFoodApkState = {
   addrPickerOpen: false,
   cancellationPenalty: 0,
   cancelOrderId: "",
-  cancelReason: "Delayed more than 1 hr",
+  cancelReason: "",
   cancelBusy: false,
 };
+
+let cancelTickTimer: number | null = null;
+
+function stopCancelTimer() {
+  if (cancelTickTimer !== null) {
+    window.clearInterval(cancelTickTimer);
+    cancelTickTimer = null;
+  }
+}
+
+function getFoodCancelTiming(co: any) {
+  const prepMin = Math.max(1, Number(co?.expected_prep_min || 25));
+  const delivMin = Math.max(10, Math.ceil(Number(co?.distance_km || 2) * 4));
+  const expectedMin = Math.max(1, Number(co?.estimated_delivery_min || 0) || prepMin + delivMin);
+  const unlockMin = expectedMin * 2;
+  const unlockSec = unlockMin * 60;
+  const createdMs = new Date(co?.created_at || Date.now()).getTime();
+  const elapsedSec = Math.max(0, Math.floor((Date.now() - createdMs) / 1000));
+  const graceRemSec = Math.max(0, 60 - elapsedSec);
+  const unlockRemSec = Math.max(0, unlockSec - elapsedSec);
+  const phase: "instant" | "locked" | "delayed" =
+    elapsedSec < 60 ? "instant" : elapsedSec < unlockSec ? "locked" : "delayed";
+  return { prepMin, delivMin, expectedMin, unlockMin, unlockSec, elapsedSec, graceRemSec, unlockRemSec, phase };
+}
+
+function formatCancelClock(totalSec: number): string {
+  const s = Math.max(0, Math.floor(totalSec));
+  const h = Math.floor(s / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  const sec = s % 60;
+  const mm = String(m).padStart(2, "0");
+  const ss = String(sec).padStart(2, "0");
+  return h > 0 ? `${h}:${mm}:${ss}` : `${mm}:${ss}`;
+}
+
+interface CancelOptionDef {
+  value: string;
+  label: string;
+  hint: string;
+  group: "instant" | "delayed";
+  unlockAtSec: number;
+  active: boolean;
+  remSec: number;
+}
+
+function getFoodCancelOptions(t: ReturnType<typeof getFoodCancelTiming>): CancelOptionDef[] {
+  const instantActive = t.phase === "instant";
+  const instantOpts: CancelOptionDef[] = [
+    { value: "Changed my mind", label: "Changed my mind", hint: "मन बदल गया", group: "instant", unlockAtSec: 0, active: instantActive, remSec: 0 },
+    { value: "Wrong delivery address", label: "Wrong delivery address", hint: "गलत डिलीवरी पता", group: "instant", unlockAtSec: 0, active: instantActive, remSec: 0 },
+    { value: "Ordered by mistake", label: "Ordered by mistake", hint: "गलती से ऑर्डर हो गया", group: "instant", unlockAtSec: 0, active: instantActive, remSec: 0 },
+  ];
+  const delayedOpts: CancelOptionDef[] = [];
+  if (t.unlockMin < 60) {
+    delayedOpts.push({
+      value: "Order delayed (2x ETA exceeded)",
+      label: `Order delayed (2× ETA · ${t.unlockMin}m+)`,
+      hint: "अनुमानित समय से दोगुनी देरी",
+      group: "delayed",
+      unlockAtSec: t.unlockSec,
+      active: t.elapsedSec >= t.unlockSec,
+      remSec: Math.max(0, t.unlockSec - t.elapsedSec),
+    });
+  }
+  for (const hr of [1, 2, 3, 4, 5, 6]) {
+    const reqSec = Math.max(t.unlockSec, hr * 3600);
+    delayedOpts.push({
+      value: `Delayed more than ${hr} hr`,
+      label: `Delayed more than ${hr} hr`,
+      hint: `${hr} घंटे से ज़्यादा देरी`,
+      group: "delayed",
+      unlockAtSec: reqSec,
+      active: t.elapsedSec >= reqSec,
+      remSec: Math.max(0, reqSec - t.elapsedSec),
+    });
+  }
+  return [...instantOpts, ...delayedOpts];
+}
+
+function getCancelBtnLabel(co: any): { text: string; locked: boolean } {
+  const t = getFoodCancelTiming(co);
+  if (t.phase === "instant") return { text: `Cancel Free (${formatCancelClock(t.graceRemSec)})`, locked: false };
+  if (t.phase === "locked") return { text: `🔒 Cancel (${t.unlockMin}m)`, locked: true };
+  return { text: "Cancel Order (₹0)", locked: false };
+}
 
 const HOUR_MS = 60 * 60 * 1000;
 const DAY_MS = 24 * HOUR_MS;
@@ -441,7 +526,10 @@ export function renderCustomerFoodTabHtml(pickup: { lat: number; lng: number; ad
             <p class="text-[11px] text-slate-400">${o.payment_mode === "online_paid" ? "PAID ALREADY ✓" : "COD"} • Drop OTP: <b class="text-white">${esc(o.drop_otp)}</b></p>
             ${isCanc && o.cancel_reason ? `<p class="rounded-lg border border-red-500/35 bg-red-950/35 px-2.5 py-1.5 text-[10px] text-red-200"><b>Reason:</b> ${esc(o.cancel_reason)}</p>` : ""}
             ${o.cooking_note ? `<p class="rounded-lg bg-slate-950 px-2.5 py-1 text-[10px] text-amber-200">📝 ${esc(o.cooking_note)}</p>` : ""}
-            ${isAct ? `<div class="grid grid-cols-2 gap-2"><button type="button" data-apf-track="${esc(o.id)}" class="rounded-xl bg-gradient-to-r from-amber-400 to-emerald-400 py-2 font-black text-slate-950">Track Live Order</button><button type="button" data-apf-open-cancel="${esc(o.id)}" class="rounded-xl border border-red-500/40 bg-red-950/35 py-2 font-black text-red-300">Cancel Order</button></div>` : ""}
+            ${isAct ? (() => {
+              const cb = getCancelBtnLabel(o);
+              return `<div class="grid grid-cols-2 gap-2"><button type="button" data-apf-track="${esc(o.id)}" class="rounded-xl bg-gradient-to-r from-amber-400 to-emerald-400 py-2 font-black text-slate-950">Track Live Order</button><button type="button" data-apf-open-cancel="${esc(o.id)}" class="rounded-xl border ${cb.locked ? "border-amber-500/40 bg-amber-950/30 text-amber-200" : "border-red-500/40 bg-red-950/35 text-red-300"} py-2 font-black">${esc(cb.text)}</button></div>`;
+            })() : ""}
 
             ${
               o.status === "delivered" || o.status === "completed"
@@ -975,7 +1063,10 @@ export function renderCustomerFoodTabHtml(pickup: { lat: number; lng: number; ad
                     </div>`
                   : `<div class="rounded-3xl border border-slate-800 bg-slate-900 p-3.5 text-center text-xs text-amber-300 font-bold">⏳ Waiting for restaurant to mark ready &amp; assign nearby rider...</div>`
               }
-              <button type="button" data-apf-open-cancel="${esc(ao.id)}" class="w-full rounded-2xl border border-red-500/45 bg-red-950/35 py-3 text-xs font-black text-red-300">Cancel This Order</button>
+              ${(() => {
+                const cb = getCancelBtnLabel(ao);
+                return `<button type="button" data-apf-open-cancel="${esc(ao.id)}" class="w-full rounded-2xl border ${cb.locked ? "border-amber-500/40 bg-amber-950/30 text-amber-200" : "border-red-500/45 bg-red-950/35 text-red-300"} py-3 text-xs font-black">${esc(cb.text)}</button>`;
+              })()}
             </div>
           </div>`;
       })()}
@@ -983,43 +1074,115 @@ export function renderCustomerFoodTabHtml(pickup: { lat: number; lng: number; ad
         if (!custFoodApkState.cancelOrderId) return "";
         const co = custFoodApkState.orders.find((x) => x.id === custFoodApkState.cancelOrderId);
         if (!co) return "";
-        const expectedMin =
-          Number(co.estimated_delivery_min || 0) ||
-          Number(co.expected_prep_min || 25) + Math.max(10, Math.ceil(Number(co.distance_km || 2) * 4));
-        const elapsedMin = Math.max(0, Math.round((Date.now() - new Date(co.created_at).getTime()) / 60000));
-        const isDelayed = elapsedMin >= expectedMin * 2 || elapsedMin >= 60;
-        const reasons = [
-          "Delayed more than 1 hr",
-          "Delayed more than 2 hr",
-          "Delayed more than 3 hr",
-          "Delayed more than 4 hr",
-          "Delayed more than 5 hr",
-          "Delayed more than 6 hr",
-          "Changed my mind",
-          "Ordered by mistake",
-          "Wrong delivery address",
-        ];
-        return `<div class="fixed inset-0 z-[9999] flex items-center justify-center bg-slate-950/90 p-4 backdrop-blur-sm">
-          <div class="w-full max-w-sm rounded-3xl border border-red-500/40 bg-slate-900 p-5 space-y-3 text-xs shadow-2xl">
-            <div class="flex items-center justify-between">
-              <h3 class="text-sm font-black text-white">Cancel Food Order</h3>
-              <button id="apf-canc-close" type="button" class="text-xs font-bold text-slate-400">Close</button>
+        const t = getFoodCancelTiming(co);
+        const opts = getFoodCancelOptions(t);
+        const instantOpts = opts.filter((o) => o.group === "instant");
+        const delayedOpts = opts.filter((o) => o.group === "delayed");
+        const selectedOpt = opts.find((o) => o.value === custFoodApkState.cancelReason && o.active) || null;
+        if (!selectedOpt && custFoodApkState.cancelReason) {
+          const firstAct = opts.find((o) => o.active);
+          if (firstAct) custFoodApkState.cancelReason = firstAct.value;
+        }
+        const activeSel = opts.find((o) => o.value === custFoodApkState.cancelReason && o.active) || null;
+        const pct = Math.min(100, Math.max(2, Math.round((t.elapsedSec / Math.max(1, t.unlockSec)) * 100)));
+        const renderOptCard = (o: CancelOptionDef) => {
+          const isSel = activeSel?.value === o.value;
+          const badgeHtml = o.active
+            ? `<span class="ccm-badge ccm-badge-ok">ACTIVE · ₹0</span>`
+            : o.group === "instant"
+              ? `<span class="ccm-badge ccm-badge-lock">🔒 1 मि. समाप्त</span>`
+              : `<span class="ccm-badge ccm-badge-lock" data-apf-opt-rem="${o.unlockAtSec}">🔒 ${formatCancelClock(o.remSec)}</span>`;
+          return `<button type="button" data-apf-canc-opt="${esc(o.value)}" ${o.active ? "" : "disabled"} class="ccm-opt ${isSel ? "ccm-opt-selected" : ""} ${o.active ? "" : "ccm-opt-locked"}">
+            <div style="display:flex;align-items:center;gap:10px;min-width:0;">
+              <span class="ccm-dot ${isSel ? "ccm-dot-on" : ""}"></span>
+              <div style="min-width:0;">
+                <div style="font-size:12px;font-weight:800;color:${o.active ? "#f8fafc" : "#94a3b8"};white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(o.label)}</div>
+                <div style="font-size:10px;color:#64748b;">${esc(o.hint)}</div>
+              </div>
             </div>
-            <div class="rounded-xl border border-slate-800 bg-slate-950 p-2.5 flex justify-between text-[11px]">
-              <span class="text-slate-400">Expected ETA: <b class="text-white">${expectedMin} min</b></span>
-              <span class="text-slate-400">Elapsed: <b class="${isDelayed ? "text-emerald-400" : "text-amber-300"}">${elapsedMin} min</b></span>
+            ${badgeHtml}
+          </button>`;
+        };
+        const confirmDisabled = custFoodApkState.cancelBusy || !activeSel;
+        const confirmLabel = custFoodApkState.cancelBusy
+          ? "रद्द हो रहा है..."
+          : t.phase === "locked"
+            ? `🔒 Locked (${formatCancelClock(t.unlockRemSec)})`
+            : activeSel
+              ? "Confirm Cancel (₹0)"
+              : "Select Active Reason";
+        return `<div class="ccm-overlay" id="apf-canc-overlay">
+          <div class="ccm-sheet" data-apf-canc-phase="${t.phase}" data-apf-canc-oid="${esc(co.id)}">
+            <div class="ccm-header">
+              <div>
+                <div class="ccm-title">Cancel Food Order</div>
+                <div class="ccm-sub">Prep ${t.prepMin}m + Delivery ${t.delivMin}m = ${t.expectedMin}m · 2× Unlock = ${t.unlockMin}m</div>
+              </div>
+              <button id="apf-canc-close" type="button" class="ccm-close" aria-label="Close">✕</button>
             </div>
+
+            <div class="ccm-stats">
+              <div class="ccm-stat">
+                <div class="ccm-stat-lbl">Total ETA</div>
+                <div class="ccm-stat-val">${t.expectedMin} min</div>
+              </div>
+              <div class="ccm-stat">
+                <div class="ccm-stat-lbl">2× Unlock</div>
+                <div class="ccm-stat-val" style="color:#fcd34d;">${t.unlockMin} min</div>
+              </div>
+              <div class="ccm-stat">
+                <div class="ccm-stat-lbl">Elapsed</div>
+                <div class="ccm-stat-val" id="apf-canc-elapsed" style="color:${t.phase === "delayed" ? "#6ee7b7" : "#38bdf8"};">${formatCancelClock(t.elapsedSec)}</div>
+              </div>
+            </div>
+
             ${
-              isDelayed
-                ? `<div class="rounded-xl border border-emerald-500/40 bg-emerald-950/35 px-3 py-2 text-[11px] font-bold text-emerald-300">✅ ऑर्डर में देरी हो चुकी है — रद्दीकरण शुल्क ₹0 लगेगा!</div>`
-                : `<div class="rounded-xl border border-amber-500/40 bg-amber-950/35 px-3 py-2 text-[11px] font-bold text-amber-200">⚠️ अभी रद्द करने पर कुल राशि ₹${esc(co.total_amount)} आपके अगले फ़ूड ऑर्डर में रद्दीकरण शुल्क के रूप में जुड़ जाएगी।</div>`
+              t.phase === "instant"
+                ? `<div class="ccm-banner ccm-banner-free">
+                    <div style="font-size:11px;font-weight:700;color:#d1fae5;line-height:1.35;">
+                      <div style="font-weight:900;color:#6ee7b7;">⚡ 1 मिनट तुरंत रद्द विंडो सक्रिय</div>
+                      <div style="font-size:10px;opacity:0.9;">अभी रद्द करने पर कोई शुल्क नहीं (₹0)</div>
+                    </div>
+                    <div class="ccm-timer-pill ccm-timer-free" id="apf-canc-countdown">${formatCancelClock(t.graceRemSec)}</div>
+                  </div>`
+                : t.phase === "locked"
+                  ? `<div class="ccm-banner ccm-banner-lock">
+                      <div style="font-size:11px;font-weight:700;color:#fef3c7;line-height:1.35;">
+                        <div style="font-weight:900;color:#fcd34d;">🔒 ऑर्डर रद्द करना अभी लॉक है</div>
+                        <div style="font-size:10px;opacity:0.9;">तैयारी + डिलीवरी का 2× समय (${t.unlockMin} मि.) पूरा होने के बाद ही रद्द होगा।</div>
+                      </div>
+                      <div class="ccm-timer-pill ccm-timer-lock" id="apf-canc-countdown">${formatCancelClock(t.unlockRemSec)}</div>
+                    </div>`
+                  : `<div class="ccm-banner ccm-banner-free">
+                      <div style="font-size:11px;font-weight:700;color:#d1fae5;line-height:1.35;">
+                        <div style="font-weight:900;color:#6ee7b7;">✅ 2× समय पूरा हो चुका है</div>
+                        <div style="font-size:10px;opacity:0.9;">देरी के कारण आप ₹0 शुल्क में रद्द कर सकते हैं।</div>
+                      </div>
+                      <div class="ccm-timer-pill ccm-timer-free" id="apf-canc-countdown">₹0 FREE</div>
+                    </div>`
             }
-            <select id="apf-canc-reason" class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 text-white">
-              ${reasons.map((r) => `<option value="${esc(r)}"${custFoodApkState.cancelReason === r ? " selected" : ""}>${esc(r)}</option>`).join("")}
-            </select>
-            <div class="flex gap-2">
-              <button id="apf-canc-no" type="button" class="flex-1 rounded-xl border border-slate-700 bg-slate-950 py-2.5 font-bold text-slate-300">Keep Order</button>
-              <button id="apf-canc-yes" type="button" ${custFoodApkState.cancelBusy ? "disabled" : ""} class="flex-1 rounded-xl bg-red-500 py-2.5 font-black text-white disabled:opacity-50">${custFoodApkState.cancelBusy ? "Cancelling..." : "Confirm Cancel"}</button>
+
+            <div class="ccm-bar-track">
+              <div class="ccm-bar-fill" id="apf-canc-progress" style="width:${pct}%;"></div>
+            </div>
+
+            <div class="ccm-group-lbl">
+              <span>⚡ Instant Cancel (First 1 min)</span>
+              <span style="color:${t.phase === "instant" ? "#6ee7b7" : "#94a3b8"};">${t.phase === "instant" ? "ACTIVE" : "LOCKED"}</span>
+            </div>
+            ${instantOpts.map(renderOptCard).join("")}
+
+            <div class="ccm-group-lbl" style="margin-top:12px;">
+              <span>⏳ Delayed Cancel (After 2× ETA)</span>
+              <span style="color:${t.phase === "delayed" ? "#6ee7b7" : "#fcd34d"};">${t.phase === "delayed" ? "UNLOCKED" : `LOCKED · ${t.unlockMin}m`}</span>
+            </div>
+            ${delayedOpts.map(renderOptCard).join("")}
+
+            <div class="ccm-footer">
+              <button id="apf-canc-no" type="button" class="ccm-btn-keep">Keep Order</button>
+              <button id="apf-canc-yes" type="button" ${confirmDisabled ? "disabled" : ""} class="ccm-btn-confirm">
+                <span id="apf-canc-yes-lbl">${esc(confirmLabel)}</span>
+              </button>
             </div>
           </div>
         </div>`;
@@ -1399,47 +1562,132 @@ export function bindCustomerFoodApkEvents(
     }
   });
 
+  stopCancelTimer();
+  if (custFoodApkState.cancelOrderId) {
+    const startOid = custFoodApkState.cancelOrderId;
+    const initCo = custFoodApkState.orders.find((x) => x.id === startOid);
+    if (initCo) {
+      let lastKey = "";
+      const initT = getFoodCancelTiming(initCo);
+      const initOpts = getFoodCancelOptions(initT);
+      lastKey = `${initT.phase}|${initOpts.filter((x) => x.active).length}`;
+      cancelTickTimer = window.setInterval(() => {
+        if (custFoodApkState.cancelOrderId !== startOid || !document.getElementById("apf-canc-overlay")) {
+          stopCancelTimer();
+          return;
+        }
+        const curCo = custFoodApkState.orders.find((x) => x.id === startOid);
+        if (!curCo) {
+          stopCancelTimer();
+          return;
+        }
+        const t = getFoodCancelTiming(curCo);
+        const curOpts = getFoodCancelOptions(t);
+        const curKey = `${t.phase}|${curOpts.filter((x) => x.active).length}`;
+        if (curKey !== lastKey) {
+          lastKey = curKey;
+          const firstAct = curOpts.find((x) => x.active);
+          if (!curOpts.some((x) => x.active && x.value === custFoodApkState.cancelReason)) {
+            custFoodApkState.cancelReason = firstAct ? firstAct.value : "";
+          }
+          render();
+          return;
+        }
+        const elEl = document.getElementById("apf-canc-elapsed");
+        if (elEl) elEl.textContent = formatCancelClock(t.elapsedSec);
+        const cdEl = document.getElementById("apf-canc-countdown");
+        if (cdEl) {
+          cdEl.textContent =
+            t.phase === "instant"
+              ? formatCancelClock(t.graceRemSec)
+              : t.phase === "locked"
+                ? formatCancelClock(t.unlockRemSec)
+                : "₹0 FREE";
+        }
+        const barEl = document.getElementById("apf-canc-progress");
+        if (barEl) {
+          const pct = Math.min(100, Math.max(2, Math.round((t.elapsedSec / Math.max(1, t.unlockSec)) * 100)));
+          barEl.style.width = `${pct}%`;
+        }
+        const yesLbl = document.getElementById("apf-canc-yes-lbl");
+        if (yesLbl && !custFoodApkState.cancelBusy && t.phase === "locked") {
+          yesLbl.textContent = `🔒 Locked (${formatCancelClock(t.unlockRemSec)})`;
+        }
+        document.querySelectorAll<HTMLElement>("[data-apf-opt-rem]").forEach((pill) => {
+          const reqSec = Number(pill.dataset.apfOptRem || 0);
+          if (reqSec > 0) {
+            const rem = Math.max(0, reqSec - t.elapsedSec);
+            pill.textContent = rem > 0 ? `🔒 ${formatCancelClock(rem)}` : "ACTIVE · ₹0";
+          }
+        });
+      }, 1000);
+    }
+  }
+
   document.querySelectorAll<HTMLElement>("[data-apf-open-cancel]").forEach((b) => {
     b.onclick = () => {
-      custFoodApkState.cancelOrderId = b.dataset.apfOpenCancel || "";
+      const oid = b.dataset.apfOpenCancel || "";
+      custFoodApkState.cancelOrderId = oid;
+      const co = custFoodApkState.orders.find((x) => x.id === oid);
+      if (co) {
+        const opts = getFoodCancelOptions(getFoodCancelTiming(co));
+        const firstAct = opts.find((x) => x.active);
+        custFoodApkState.cancelReason = firstAct ? firstAct.value : "";
+      } else {
+        custFoodApkState.cancelReason = "";
+      }
       render();
     };
   });
   document.getElementById("apf-canc-close")?.addEventListener("click", () => {
+    stopCancelTimer();
     custFoodApkState.cancelOrderId = "";
     render();
   });
   document.getElementById("apf-canc-no")?.addEventListener("click", () => {
+    stopCancelTimer();
     custFoodApkState.cancelOrderId = "";
     render();
   });
-  document.getElementById("apf-canc-reason")?.addEventListener("change", (e) => {
-    custFoodApkState.cancelReason = (e.target as HTMLSelectElement).value;
+  document.querySelectorAll<HTMLElement>("[data-apf-canc-opt]").forEach((b) => {
+    b.onclick = () => {
+      if ((b as HTMLButtonElement).disabled) return;
+      custFoodApkState.cancelReason = b.dataset.apfCancOpt || "";
+      render();
+    };
   });
   document.getElementById("apf-canc-yes")?.addEventListener("click", async () => {
     const oid = custFoodApkState.cancelOrderId;
     if (!oid || !profile || custFoodApkState.cancelBusy) return;
+    const co = custFoodApkState.orders.find((x) => x.id === oid);
+    if (!co) return;
+    const t = getFoodCancelTiming(co);
+    const opts = getFoodCancelOptions(t);
+    const validSel = opts.find((x) => x.value === custFoodApkState.cancelReason && x.active);
+    if (!validSel) {
+      toast(
+        t.phase === "locked"
+          ? `रद्द करना लॉक है — ${t.unlockMin} मिनट पूरे होने के बाद ही रद्द कर सकते हैं।`
+          : "कृपया कोई सक्रिय कारण चुनें।"
+      );
+      return;
+    }
     custFoodApkState.cancelBusy = true;
     render();
     try {
       const rpc = await sb.rpc("customer_cancel_food_order", {
         p_order_id: oid,
-        p_reason: custFoodApkState.cancelReason,
+        p_reason: validSel.value,
       });
       if (rpc.error || !rpc.data?.ok) {
         toast(rpc.error?.message || rpc.data?.error || "रद्द नहीं किया जा सका।");
         return;
       }
+      stopCancelTimer();
       custFoodApkState.cancelOrderId = "";
       custFoodApkState.overlayDismissedOrderId = "";
-      const waived = Boolean(rpc.data.fee_waived);
-      const pen = Number(rpc.data.penalty_applied || 0);
       await refreshCustomerFoodApk(sb, profile.id);
-      toast(
-        waived
-          ? "ऑर्डर रद्द हो गया — देरी के कारण ₹0 शुल्क!"
-          : `ऑर्डर रद्द हो गया — ₹${pen.toFixed(0)} अगले ऑर्डर में जुड़ेगा।`
-      );
+      toast("ऑर्डर सफलतापूर्वक रद्द हो गया — शुल्क ₹0!");
     } finally {
       custFoodApkState.cancelBusy = false;
       render();
