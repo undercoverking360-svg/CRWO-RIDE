@@ -724,7 +724,7 @@ export function renderRiderFoodSectionHtml(
                     ${merc?.phone ? `<a href="tel:${esc(merc.phone)}" class="rounded-xl bg-amber-400 px-3 py-2 font-black text-slate-950">📞 Call</a>` : ""}
                   </div>
                   <div class="flex gap-2">
-                    <input id="inp-rf-ret-otp" maxlength="4" value="${esc(riderFoodState.dropOtp)}" placeholder="Drop OTP" class="w-28 rounded-xl border border-emerald-500/50 bg-slate-950 py-2 text-center font-mono text-sm font-black text-white"/>
+                    <input id="inp-rf-ret-otp" maxlength="4" value="${esc(riderFoodState.dropOtp)}" placeholder="${af.order_type === "grocery" ? "Return OTP" : "Drop OTP"}" class="w-28 rounded-xl border ${af.order_type === "grocery" ? "border-red-500/55" : "border-emerald-500/50"} bg-slate-950 py-2 text-center font-mono text-sm font-black text-white"/>
                     <button id="btn-rf-ret-done" type="button" class="flex-1 rounded-xl bg-emerald-500 py-2 font-black text-slate-950">Complete Return</button>
                   </div>
                 </div>`
@@ -1412,7 +1412,7 @@ export function bindRiderFoodEvents(
     if (!af) return;
     const expectedRetOtp = af.order_type === "grocery" && af.return_otp ? String(af.return_otp).trim() : String(af.drop_otp).trim();
     if (String(riderFoodState.dropOtp).trim() !== expectedRetOtp) {
-      toast("सही 4-अंकों का Drop OTP दर्ज करें।");
+      toast(af.order_type === "grocery" && af.return_otp ? "सही 4-अंकों का Return OTP दर्ज करें (Kirana Store से लें)।" : "सही 4-अंकों का Drop OTP दर्ज करें।");
       return;
     }
     const upd = await sb
@@ -1434,7 +1434,7 @@ export function bindRiderFoodEvents(
     riderFoodState.dropOtp = "";
     riderFoodState.active = null;
     riderFoodState.fullViewOpen = false;
-    toast("रिटर्न Drop OTP के साथ पूरा हुआ।");
+    toast(af.order_type === "grocery" ? "रिटर्न Return OTP के साथ पूरा हुआ।" : "रिटर्न Drop OTP के साथ पूरा हुआ।");
     await refreshRiderFood(sb, profile);
     render();
   });

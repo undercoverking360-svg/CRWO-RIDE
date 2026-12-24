@@ -673,6 +673,7 @@ function renderOrdersTab(): string {
             <span class="font-bold text-sky-300">${cust ? esc(cust.full_name) : "Customer"} · View Details →</span>
           </div>
           <p class="truncate text-[11px] text-slate-400">📍 ${esc(o.drop_address || "")}</p>
+          ${o.return_to_restaurant ? `<p class="rounded-xl border border-red-500/60 bg-red-950/50 px-2.5 py-1.5 text-[11px] font-black text-red-200">↩ RETURN IN PROGRESS • Share Return OTP: <span class="font-mono text-white">${esc(o.return_otp || "----")}</span></p>` : ""}
           ${o.cooking_note ? `<p class="rounded-xl border border-red-500/30 bg-red-950/30 px-2.5 py-1 text-[11px] font-bold text-amber-200">📝 Note: ${esc(o.cooking_note)}</p>` : ""}
         </button>
         ${
@@ -1772,14 +1773,18 @@ function render() {
               </div>
               <button id="btn-odetail-x" type="button" class="rounded-xl border border-slate-700 bg-slate-950 px-3 py-1.5 text-xs font-black text-white">Close ✕</button>
             </div>
-            <div class="grid grid-cols-2 gap-2 text-center">
-              <div class="rounded-xl border border-emerald-500/40 bg-emerald-950/30 px-2.5 py-2">
-                <p class="text-[9px] font-bold uppercase text-emerald-300">Pickup OTP</p>
-                <p class="font-mono text-base font-black tracking-[0.18em] text-white">${esc(o.pickup_otp || "----")}</p>
+            <div class="grid grid-cols-3 gap-1.5 text-center">
+              <div class="rounded-xl border border-emerald-500/40 bg-emerald-950/30 px-2 py-2">
+                <p class="text-[8px] font-bold uppercase text-emerald-300">Pickup OTP</p>
+                <p class="font-mono text-sm font-black tracking-[0.12em] text-white">${esc(o.pickup_otp || "----")}</p>
               </div>
-              <div class="rounded-xl border border-sky-500/40 bg-sky-950/30 px-2.5 py-2">
-                <p class="text-[9px] font-bold uppercase text-sky-300">Drop OTP</p>
-                <p class="font-mono text-base font-black tracking-[0.18em] text-white">${esc(o.drop_otp || "----")}</p>
+              <div class="rounded-xl border border-sky-500/40 bg-sky-950/30 px-2 py-2">
+                <p class="text-[8px] font-bold uppercase text-sky-300">Drop OTP</p>
+                <p class="font-mono text-sm font-black tracking-[0.12em] text-white">${esc(o.drop_otp || "----")}</p>
+              </div>
+              <div class="rounded-xl border border-red-500/50 bg-red-950/35 px-2 py-2">
+                <p class="text-[8px] font-bold uppercase text-red-300">Return OTP</p>
+                <p class="font-mono text-sm font-black tracking-[0.12em] text-red-200">${esc(o.return_otp || "----")}</p>
               </div>
             </div>
             <div class="rounded-3xl border border-slate-800 bg-slate-900 p-4 space-y-2 text-xs">
