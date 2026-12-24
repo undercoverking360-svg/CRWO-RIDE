@@ -6,6 +6,10 @@ import { LocalNotifications } from "@capacitor/local-notifications";
 import { StatusBar, Style } from "@capacitor/status-bar";
 import { createClient, type RealtimeChannel } from "@supabase/supabase-js";
 import maplibregl from "maplibre-gl";
+import {
+  bindCustomerProofEvents,
+  renderCustomerProofPaySectionHtml,
+} from "./paymentProof";
 import { ICONS } from "./icons";
 import {
   bindCustomerParcelEvents,
@@ -1177,34 +1181,36 @@ function activeRideHtml(): string {
                   ? `<a href="${gmapUrl(r.drop_lat, r.drop_lng)}" class="block w-full rounded-xl border border-sky-500/40 bg-sky-500/15 py-2.5 text-center text-xs font-bold text-sky-400">Navigate to Drop (Google Maps)</a>`
                   : ""
               }
-              ${
-                own.upi_id
-                  ? (() => {
-                      const origFare = Number(r.fare_amount || 0);
-                      const bookedKm = Number(r.distance_km || 0);
-                      let earlyFare = origFare;
-                      let drvKm = bookedKm;
-                      let isEarly = false;
-                      const oLat = Number(own.current_lat || 0);
-                      const oLng = Number(own.current_lng || 0);
-                      const pLat = Number(r.pickup_lat || 0);
-                      const pLng = Number(r.pickup_lng || 0);
-                      if (r.status === "started" && oLat && oLng && pLat && pLng && bookedKm > 0) {
-                        drvKm = Math.round(haversineKm(pLat, pLng, oLat, oLng) * 1.25 * 10) / 10;
-                        if (drvKm >= 0.3 && drvKm < bookedKm * 0.85) {
-                          const minF = r.vehicle_type === "cab" ? 60 : r.vehicle_type === "auto" ? 30 : 20;
-                          earlyFare = Math.min(origFare, Math.max(minF, Math.round(origFare * (drvKm / bookedKm))));
-                          isEarly = earlyFare < origFare;
-                        }
-                      }
-                      return `<a href="upi://pay?pa=${encodeURIComponent(own.upi_id)}&pn=${encodeURIComponent(own.full_name || "Owner")}&am=${origFare.toFixed(2)}&cu=INR" class="block w-full rounded-xl bg-emerald-500 py-3 text-center text-xs font-black text-slate-950">Direct UPI Pay ₹${origFare} (₹0 Fee)</a>${
-                        isEarly
-                          ? `<a href="upi://pay?pa=${encodeURIComponent(own.upi_id)}&pn=${encodeURIComponent(own.full_name || "Owner")}&am=${earlyFare.toFixed(2)}&cu=INR" class="mt-2 block w-full rounded-xl border border-amber-400/40 bg-gradient-to-r from-amber-500/15 via-emerald-500/15 to-sky-500/15 py-2 text-center text-[11px] font-bold text-amber-200">⚡ Early Drop Pay: ₹${earlyFare} (${drvKm} / ${bookedKm} km)</a>`
-                          : ""
-                      }`;
-                    })()
-                  : ""
-              }
+              ${(() => {
+                const origFare = Number(r.fare_amount || 0);
+                const bookedKm = Number(r.distance_km || 0);
+                let earlyFare = origFare;
+                let drvKm = bookedKm;
+                let isEarly = false;
+                const oLat = Number(own.current_lat || 0);
+                const oLng = Number(own.current_lng || 0);
+                const pLat = Number(r.pickup_lat || 0);
+                const pLng = Number(r.pickup_lng || 0);
+                if (r.status === "started" && oLat && oLng && pLat && pLng && bookedKm > 0) {
+                  drvKm = Math.round(haversineKm(pLat, pLng, oLat, oLng) * 1.25 * 10) / 10;
+                  if (drvKm >= 0.3 && drvKm < bookedKm * 0.85) {
+                    const minF = r.vehicle_type === "cab" ? 60 : r.vehicle_type === "auto" ? 30 : 20;
+                    earlyFare = Math.min(origFare, Math.max(minF, Math.round(origFare * (drvKm / bookedKm))));
+                    isEarly = earlyFare < origFare;
+                  }
+                }
+                return renderCustomerProofPaySectionHtml({
+                  table: "rides",
+                  row: r,
+                  owner: own,
+                  origFare,
+                  earlyFare,
+                  drvKm,
+                  bookedKm,
+                  isEarly,
+                  allowPay: r.status !== "completed" && r.status !== "cancelled",
+                });
+              })()}
             </div>`
           : ""
       }
@@ -1235,6 +1241,7 @@ function activeRideHtml(): string {
       <div class="surface-card rounded-3xl border border-slate-800 bg-slate-900 p-4 text-xs space-y-2">
         <div class="flex justify-between"><span class="text-slate-400">Distance</span><span class="font-bold text-white">${esc(r.distance_km)} km</span></div>
         <div class="flex justify-between"><span class="text-slate-400">Company Commission</span><span class="font-bold text-emerald-400">₹0 (0%)</span></div>
+        <div class="flex justify-between"><span class="text-slate-400">Payment Mode</span><span class="font-bold ${r.payment_mode === "online_paid" ? "text-sky-300" : "text-white"}">${r.payment_verified_by_rider ? "Online Paid (Verified ✓)" : r.payment_mode === "online_paid" ? "Online Proof Uploaded ✓" : "Cash / Direct UPI"}</span></div>
         ${
           r.status === "completed"
             ? `<div class="rounded-2xl border border-amber-500/30 bg-amber-500/10 p-3 text-center space-y-2">
@@ -2037,6 +2044,20 @@ function bindEvents() {
   document.querySelectorAll<HTMLElement>("[data-qride]").forEach((b) => {
     b.onclick = () => openQueryModal(b.getAttribute("data-qride") || "");
   });
+
+  if (state.profile && state.activeRide && state.tab === "book" && !parcelState.activeParcel) {
+    bindCustomerProofEvents(
+      sb,
+      state.profile.id,
+      "rides",
+      state.activeRide,
+      (upd) => {
+        state.activeRide = upd;
+      },
+      toast,
+      render
+    );
+  }
 }
 
 function openQueryModal(rideId: string) {
@@ -2273,6 +2294,10 @@ async function handleBook() {
     render();
   } finally {
     state.bookingBusy = false;
+    const btnNow = document.getElementById("btn-book") as HTMLButtonElement | null;
+    if (btnNow && btnNow.textContent === "Booking...") {
+      render();
+    }
   }
 }
 
@@ -2318,6 +2343,7 @@ async function handleRideUpdate(latest: any, seq?: number) {
     return;
   }
   const prev = state.activeRide?.status ?? null;
+  const prevRow = state.activeRide;
   state.activeRide = latest;
   if (latest.status !== prev && latest.status !== state.lastNotifiedStatus) {
     state.lastNotifiedStatus = latest.status;
@@ -2387,7 +2413,12 @@ async function handleRideUpdate(latest: any, seq?: number) {
       }, 6000);
     }
   }
-  if (latest.status !== prev) render();
+  const payChanged =
+    latest.payment_mode !== prevRow?.payment_mode ||
+    latest.payment_utr !== prevRow?.payment_utr ||
+    latest.payment_proof_path !== prevRow?.payment_proof_path ||
+    Boolean(latest.payment_verified_by_rider) !== Boolean(prevRow?.payment_verified_by_rider);
+  if (latest.status !== prev || payChanged) render();
 }
 
 async function loadExtras() {
@@ -2471,7 +2502,7 @@ async function onLoggedIn() {
   }
 }
 
-const APP_VERSION = "1.0.6";
+const APP_VERSION = (import.meta as any).env?.VITE_APP_VERSION || "1.0.39";
 const VERSION_MANIFEST_URL =
   "https://raw.githubusercontent.com/undercoverking360-svg/CRWO-RIDE/main/docs/version.json";
 

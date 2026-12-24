@@ -1,5 +1,10 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import QRCode from "qrcode";
+import {
+  bindCaptainProofViewerEvents,
+  ensureCaptainProofSignedUrl,
+  renderCaptainOnlineProofBox,
+} from "./paymentProofViewer";
 
 export function maxParcelWaveKm(createdAt: string): number {
   const s = (Date.now() - new Date(createdAt).getTime()) / 1000;
@@ -71,6 +76,9 @@ export async function refreshRiderParcels(sb: SupabaseClient, profile: any) {
     .maybeSingle();
   riderParcelState.active = act.data || null;
   if (act.data) {
+    if (act.data.payment_proof_path) {
+      ensureCaptainProofSignedUrl(sb, act.data.payment_proof_path, () => {});
+    }
     if (act.data.drop_otp_verified) {
       riderParcelState.dropVerified = true;
       if (!riderParcelState.qrDataUrl && profile.upi_id) {
@@ -148,6 +156,8 @@ export function renderRiderParcelSectionHtml(
           <a href="tel:112" class="rounded-xl border border-red-500/40 bg-red-500/15 py-2 text-center text-xs font-bold text-red-300">🚨 SOS 112</a>
           <a href="${gUrl(isPickedUp ? ap.drop_lat : ap.pickup_lat, isPickedUp ? ap.drop_lng : ap.pickup_lng)}" class="rounded-xl border border-sky-500/40 bg-sky-500/15 py-2 text-center text-xs font-bold text-sky-300">🧭 ${isPickedUp ? "Nav to Drop" : "Nav to Pickup"}</a>
         </div>
+
+        ${renderCaptainOnlineProofBox(ap, "parcel_orders")}
 
         ${!isPickedUp ? `
           <div class="space-y-2">
@@ -301,7 +311,12 @@ export function bindRiderParcelEvents(
   document.getElementById("btn-rp-deliver")?.addEventListener("click", async () => {
     const ap = riderParcelState.active;
     if (!ap) return;
-    const res = await sb.from("parcel_orders").update({ status: "delivered", delivered_at: new Date().toISOString() }).eq("id", ap.id);
+    const upd: Record<string, any> = { status: "delivered", delivered_at: new Date().toISOString() };
+    if (ap.payment_proof_path || ap.payment_mode === "online_paid") {
+      upd.payment_verified_by_rider = true;
+      upd.payment_verified_at = new Date().toISOString();
+    }
+    const res = await sb.from("parcel_orders").update(upd).eq("id", ap.id);
     if (res.error) { toast(res.error.message); return; }
     riderParcelState.active = null;
     riderParcelState.dropVerified = false;
@@ -382,4 +397,17 @@ export function bindRiderParcelEvents(
     const r = await sb.from("parcel_messages").insert({ parcel_id: riderParcelState.active.id, sender_id: profile.id, message: txt }).select("*").single();
     if (r.data) { riderParcelState.msgs.push(r.data); render(); }
   });
+
+  if (riderParcelState.active) {
+    bindCaptainProofViewerEvents(
+      sb,
+      "parcel_orders",
+      riderParcelState.active,
+      (upd) => {
+        riderParcelState.active = upd;
+      },
+      toast,
+      render
+    );
+  }
 }

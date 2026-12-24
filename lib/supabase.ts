@@ -92,6 +92,12 @@ export interface Ride {
   status: RideStatus;
   cancel_reason?: string | null;
   cancelled_by?: string | null;
+  payment_mode?: "cod" | "online_paid" | string | null;
+  payment_utr?: string | null;
+  payment_proof_path?: string | null;
+  payment_proof_uploaded_at?: string | null;
+  payment_verified_by_rider?: boolean | null;
+  payment_verified_at?: string | null;
   created_at: string;
   accepted_at: string | null;
   started_at: string | null;

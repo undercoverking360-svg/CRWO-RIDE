@@ -24,6 +24,7 @@ import {
 import AppHeader from "@/components/AppHeader";
 import AuthPanel from "@/components/AuthPanel";
 import CaptainSupportBilling from "@/components/CaptainSupportBilling";
+import { CaptainRideProofBox } from "@/components/RidePaymentProof";
 import RideChat from "@/components/RideChat";
 import CancelRideModal from "@/components/CancelRideModal";
 import RiderIdCard from "@/components/RiderIdCard";
@@ -480,7 +481,13 @@ export default function CaptainPage() {
             setCustomerProfile(null);
             setShowQrPanel(false);
             setActionError("Customer cancelled the ride.");
-          } else if (ar.status !== currActive.status) {
+          } else if (
+            ar.status !== currActive.status ||
+            ar.payment_mode !== currActive.payment_mode ||
+            ar.payment_utr !== currActive.payment_utr ||
+            ar.payment_proof_path !== currActive.payment_proof_path ||
+            Boolean(ar.payment_verified_by_rider) !== Boolean(currActive.payment_verified_by_rider)
+          ) {
             setActiveRide(ar as Ride);
           }
         } else {
@@ -676,12 +683,17 @@ export default function CaptainPage() {
     setActionError(null);
     const fareAmt = Number(activeRide.fare_amount || 0);
 
+    const updPayload: Record<string, unknown> = {
+      status: "completed",
+      completed_at: new Date().toISOString(),
+    };
+    if (activeRide.payment_proof_path || activeRide.payment_mode === "online_paid") {
+      updPayload.payment_verified_by_rider = true;
+      updPayload.payment_verified_at = new Date().toISOString();
+    }
     const { error } = await supabase
       .from("rides")
-      .update({
-        status: "completed",
-        completed_at: new Date().toISOString(),
-      })
+      .update(updPayload)
       .eq("id", activeRide.id);
 
     if (error) {
@@ -1371,6 +1383,11 @@ export default function CaptainPage() {
                         </div>
                       </div>
                     )}
+
+                    <CaptainRideProofBox
+                      ride={activeRide}
+                      onRideUpdated={(upd) => setActiveRide(upd)}
+                    />
 
                     {activeRide.status === "started" && (
                       <>

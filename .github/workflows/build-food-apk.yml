@@ -41,12 +41,17 @@ jobs:
           distribution: "temurin"
           java-version: "21"
 
+      - name: Setup Gradle cache
+        uses: gradle/actions/setup-gradle@v4
+
       - name: Resolve next version & update type
         id: meta
         run: node .github/scripts/publish-app-update.mjs resolve
 
       - name: Install dependencies, build web bundle & zip OTA
         working-directory: crwo-food-apk
+        env:
+          VITE_APP_VERSION: ${{ steps.meta.outputs.version }}
         run: |
           npm install
           npm run build
@@ -94,7 +99,12 @@ jobs:
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
           chmod +x gradlew
-          ./gradlew assembleDebug
+          for attempt in 1 2 3; do
+            ./gradlew assembleDebug --no-daemon && break
+            if [ "$attempt" -eq 3 ]; then exit 1; fi
+            echo "Gradle build retry $attempt/3 after transient failure..."
+            sleep 15
+          done
           cp app/build/outputs/apk/debug/app-debug.apk "../../${APK_NAME}"
           keytool -printcert -jarfile "../../${APK_NAME}" | grep -E "Owner:|SHA256:" || true
           rm -f "$RUNNER_TEMP/crwo-release.jks"

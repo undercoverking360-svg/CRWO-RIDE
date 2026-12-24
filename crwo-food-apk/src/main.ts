@@ -21,7 +21,7 @@ import {
 } from "./billingTabs";
 import { generateKotPdfBlob } from "./kotPdf";
 
-const APP_VERSION = "1.0.11";
+const APP_VERSION = (import.meta as any).env?.VITE_APP_VERSION || "1.0.21";
 const VERSION_MANIFEST_URL = "https://undercoverking360-svg.github.io/CRWO-RIDE/version.json";
 const CONFIG = {
   SUPABASE_URL: "https://fkwncejhcahnqfmvbban.supabase.co",

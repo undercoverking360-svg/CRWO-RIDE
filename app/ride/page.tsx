@@ -18,7 +18,6 @@ import {
   Search,
   ShieldAlert,
   Sparkles,
-  Wallet,
   X,
 } from "lucide-react";
 import AppHeader from "@/components/AppHeader";
@@ -26,6 +25,7 @@ import CustomerFoodTab from "@/components/CustomerFoodTab";
 import AuthPanel from "@/components/AuthPanel";
 import CustomerPanelExtras from "@/components/CustomerPanelExtras";
 import HelpSupportBox from "@/components/HelpSupportBox";
+import { CustomerRideProofBox } from "@/components/RidePaymentProof";
 import RideChat from "@/components/RideChat";
 import CancelRideModal from "@/components/CancelRideModal";
 import { useLanguage } from "@/components/LanguageProvider";
@@ -45,7 +45,6 @@ import {
   calculateFare,
   getGoogleMapsNavUrl,
   getRoadDistanceAndEta,
-  getUpiPayUrl,
   reverseGeocode,
   searchAddress,
   type PlaceSuggestion,
@@ -447,7 +446,13 @@ export default function RidePage() {
         setActiveRide((curr) =>
           !curr || curr.id !== latest.id
             ? curr
-            : curr.status === latest.status && curr.rider_id === latest.rider_id && curr.fare_amount === latest.fare_amount
+            : curr.status === latest.status &&
+                curr.rider_id === latest.rider_id &&
+                curr.fare_amount === latest.fare_amount &&
+                curr.payment_mode === latest.payment_mode &&
+                curr.payment_utr === latest.payment_utr &&
+                curr.payment_proof_path === latest.payment_proof_path &&
+                Boolean(curr.payment_verified_by_rider) === Boolean(latest.payment_verified_by_rider)
               ? curr
               : latest
         );
@@ -1033,7 +1038,7 @@ export default function RidePage() {
                   </a>
                 )}
 
-                {assignedOwner.upi_id && (() => {
+                {(assignedOwner.upi_id || activeRide.payment_proof_path || activeRide.payment_mode === "online_paid") && (() => {
                   const origFare = Number(activeRide.fare_amount || 0);
                   const bookedKm = Number(activeRide.distance_km || 0);
                   let earlyFare = origFare;
@@ -1060,33 +1065,18 @@ export default function RidePage() {
                     }
                   }
                   return (
-                    <>
-                      <a
-                        href={getUpiPayUrl(
-                          assignedOwner.upi_id,
-                          assignedOwner.full_name,
-                          origFare,
-                          `CRWO Ride ${activeRide.id.slice(0, 8)}`
-                        )}
-                        className="mt-2 inline-flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-500 px-4 py-2.5 text-xs font-extrabold text-slate-950 transition hover:bg-emerald-400"
-                      >
-                        <Wallet className="h-4 w-4" />
-                        {t.rideDirectUpiPay} ₹{origFare} ({t.zeroComm})
-                      </a>
-                      {isEarly && (
-                        <a
-                          href={getUpiPayUrl(
-                            assignedOwner.upi_id,
-                            assignedOwner.full_name,
-                            earlyFare,
-                            `CRWO Early Drop ${drvKm}km`
-                          )}
-                          className="mt-2 block w-full rounded-xl border border-amber-400/40 bg-gradient-to-r from-amber-500/15 via-emerald-500/15 to-sky-500/15 px-3 py-2 text-center text-[11px] font-bold text-amber-200"
-                        >
-                          ⚡ Early Drop Pay: ₹{earlyFare} ({drvKm} / {bookedKm} km)
-                        </a>
-                      )}
-                    </>
+                    <CustomerRideProofBox
+                      ride={activeRide}
+                      owner={assignedOwner}
+                      userId={profile?.id || ""}
+                      origFare={origFare}
+                      earlyFare={earlyFare}
+                      drvKm={drvKm}
+                      bookedKm={bookedKm}
+                      isEarly={isEarly}
+                      payLabel={t.rideDirectUpiPay}
+                      onRideUpdated={(upd) => setActiveRide(upd)}
+                    />
                   );
                 })()}
               </div>

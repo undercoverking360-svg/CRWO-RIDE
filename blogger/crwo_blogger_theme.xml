@@ -1066,7 +1066,7 @@
               (own.upi_id ? '<button id="btn-copy-upi" data-upi="' + esc(own.upi_id) + '" type="button" class="surface-base rounded-xl border border-slate-700 bg-slate-950 py-2.5 text-xs font-semibold text-white">Copy ' + esc(own.upi_id) + '</button>' : '') +
             '</div>' +
             ((r.status === "arrived" || r.status === "started") ? '<a target="_blank" href="' + gmapUrl(r.drop_lat, r.drop_lng) + '" class="block w-full rounded-xl border border-sky-500/40 bg-sky-500/15 py-2.5 text-center text-xs font-bold text-sky-400">🧭 Navigate to Drop (Google Maps)</a>' : '') +
-            (own.upi_id ? '<a href="upi://pay?pa=' + encodeURIComponent(own.upi_id) + '&pn=' + encodeURIComponent(own.full_name || "Owner") + '&am=' + Number(r.fare_amount).toFixed(2) + '&cu=INR" class="block w-full rounded-xl bg-emerald-500 py-2.5 text-center text-xs font-black text-slate-950">Direct UPI Pay ₹' + esc(r.fare_amount) + ' (₹0 Fee)</a>' : '') +
+            rpCustPayHtml("rides", r, own, r.status !== "completed" && r.status !== "cancelled") +
           '</div>' : '') +
           (own && r.status !== "completed" ? chatBoxHtml() : '') +
           '<div class="surface-card rounded-3xl border border-slate-800 bg-slate-900 p-4 text-xs space-y-2">' +
@@ -1337,6 +1337,7 @@
           ((ar.status === "accepted" || ar.status === "arrived") ? '<button id="btn-cap-cancel-ride" type="button" class="w-full rounded-xl border border-red-500/35 bg-red-500/10 py-2 text-xs font-bold text-red-300">Cancel Ride</button>' : '') +
           '<div class="grid grid-cols-2 gap-2"><a id="btn-cap-sos" href="tel:112" class="rounded-xl border border-red-500/40 bg-red-500/15 py-2 text-center text-xs font-bold text-red-300">🚨 SOS 112 (Log Proof)</a><button id="btn-cap-rep" type="button" class="rounded-xl border border-amber-500/40 bg-amber-500/15 py-2 text-xs font-bold text-amber-300">⚠️ Report Customer</button></div>' +
           ((ar.status === "accepted" || ar.status === "arrived") ? '<a target="_blank" href="' + gmapUrl(ar.pickup_lat, ar.pickup_lng) + '" class="block rounded-xl border border-sky-500/40 bg-sky-500/15 py-2.5 text-center text-xs font-bold text-sky-400">Navigate to Pickup (Google Maps)</a>' : '') +
+          rpCapProofHtml("rides", ar) +
           (ar.status === "accepted" ? '<button id="btn-arrived" type="button" class="w-full rounded-xl bg-amber-500 py-3 text-sm font-black text-slate-950">Reached Pickup</button>' : '') +
           (ar.status === "arrived" ? '<div class="flex gap-2"><input id="inp-otp" maxlength="4" placeholder="OTP" class="flex-1 rounded-xl border border-emerald-500/40 bg-slate-950 py-2 text-center font-mono text-lg font-black text-white"/><button id="btn-start-otp" type="button" class="rounded-xl bg-emerald-500 px-5 text-xs font-black text-slate-950">Start</button></div>' : '') +
           (ar.status === "started" ? '<a target="_blank" href="' + gmapUrl(ar.drop_lat, ar.drop_lng) + '" class="block rounded-xl border border-sky-500/40 bg-sky-500/15 py-2.5 text-center text-xs font-bold text-sky-400">Navigate to Drop (Google Maps)</a>' +
@@ -3328,6 +3329,158 @@
     }
   }
 
+    function rpEnsureSigned(path) {
+      var clean = String(path || "").trim();
+      if (!clean) return;
+      if (clean.indexOf("http://") === 0 || clean.indexOf("https://") === 0) { rpProofState.signedMap[clean] = clean; return; }
+      if (rpProofState.signedMap[clean] || rpProofState.inflight[clean]) return;
+      rpProofState.inflight[clean] = true;
+      sb.storage.from("payment-proofs").createSignedUrl(clean, 3600).then(function (res) {
+        delete rpProofState.inflight[clean];
+        if (res.data && res.data.signedUrl) { rpProofState.signedMap[clean] = res.data.signedUrl; render(); }
+      }).catch(function () { delete rpProofState.inflight[clean]; });
+    }
+
+    function rpResetIfNew(id) {
+      if (rpProofState.entityId === id) return;
+      if (rpProofState.previewUrl) { try { URL.revokeObjectURL(rpProofState.previewUrl); } catch (e) {} }
+      rpProofState.entityId = id; rpProofState.showQr = true; rpProofState.utr = "";
+      rpProofState.file = null; rpProofState.previewUrl = ""; rpProofState.uploading = false;
+      rpProofState.reupload = false; rpProofState.verifying = false;
+    }
+
+    function rpCustPayHtml(table, row, own, allowPay) {
+      if (!row || !row.id) return "";
+      rpResetIfNew(row.id);
+      var hasProof = Boolean(row.payment_proof_path) || row.payment_mode === "online_paid";
+      var pUrl = row.payment_proof_path ? (rpProofState.signedMap[row.payment_proof_path] || "") : "";
+      if (row.payment_proof_path) rpEnsureSigned(row.payment_proof_path);
+      if (hasProof && !rpProofState.reupload) {
+        var ver = Boolean(row.payment_verified_by_rider);
+        return '<div class="rounded-2xl border ' + (ver ? 'border-emerald-400/50 bg-emerald-950/35' : 'border-sky-400/45 bg-sky-950/25') + ' p-3.5 space-y-2.5">' +
+          '<div class="flex flex-wrap items-center justify-between gap-2"><span class="rounded-full px-2.5 py-0.5 text-[10px] font-black uppercase ' + (ver ? 'bg-emerald-500 text-slate-950' : 'bg-sky-400 text-slate-950') + '">' + (ver ? '✅ Online Payment Confirmed' : '✓ Proof Uploaded · Owner Checking') + '</span>' +
+          (row.payment_utr ? '<span class="font-mono text-[11px] font-bold text-white">UTR: ' + esc(row.payment_utr) + '</span>' : '') + '</div>' +
+          (pUrl ? '<button type="button" data-zoom-wproof="' + esc(pUrl) + '" class="flex w-full items-center gap-3 rounded-xl border border-slate-700 bg-slate-950 p-2 text-left"><img src="' + esc(pUrl) + '" class="h-12 w-12 shrink-0 rounded-lg border border-slate-700 object-cover"/><div class="min-w-0 flex-1"><p class="text-xs font-bold text-white">Payment Screenshot Attached ✓</p><p class="text-[10px] text-sky-300">Tap to view full screenshot</p></div></button>' : (row.payment_proof_path ? '<p class="text-[11px] text-slate-300">Loading screenshot preview...</p>' : '')) +
+          (allowPay ? '<button id="btn-wproof-reup" type="button" class="w-full rounded-xl border border-slate-700 bg-slate-950 py-2 text-[11px] font-bold text-slate-300">Update / Re-upload Screenshot</button>' : '') +
+        '</div>';
+      }
+      if (!allowPay || !own || !own.upi_id) return "";
+      var amt = Number(row.fare_amount || 0);
+      var cleanUpi = String(own.upi_id).trim();
+      var cleanPn = String(own.full_name || "Owner").replace(/[^a-zA-Z0-9 ]/g, "").trim() || "Owner";
+      var upiUri = "upi://pay?pa=" + encodeURIComponent(cleanUpi) + "&pn=" + encodeURIComponent(cleanPn) + "&am=" + amt.toFixed(2) + "&cu=INR";
+      var upiMan = "upi://pay?pa=" + encodeURIComponent(cleanUpi) + "&pn=" + encodeURIComponent(cleanPn) + "&cu=INR";
+      return '<div class="rounded-2xl border border-emerald-500/35 bg-slate-950/90 p-3.5 space-y-2.5">' +
+        '<div class="flex items-center justify-between gap-2"><p class="text-xs font-black text-emerald-300">💳 Pay Online via UPI + Proof</p><button id="btn-wproof-qr" type="button" class="rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1 text-[10px] font-bold text-slate-200">' + (rpProofState.showQr ? 'Hide QR' : 'Show QR') + '</button></div>' +
+        (rpProofState.showQr ? '<div class="text-center space-y-1"><div class="mx-auto inline-block rounded-2xl bg-white p-2"><img src="https://api.qrserver.com/v1/create-qr-code/?size=180x180&amp;data=' + encodeURIComponent(upiUri) + '" class="h-36 w-36 rounded-lg"/></div><p class="font-mono text-[11px] font-bold text-white">' + esc(cleanUpi) + ' · ₹' + amt + '</p></div>' : '') +
+        '<div class="grid grid-cols-2 gap-2"><a href="' + esc(upiUri) + '" class="rounded-xl bg-emerald-500 py-2.5 text-center text-xs font-black text-slate-950">Pay UPI ₹' + amt + '</a><a href="' + esc(upiMan) + '" class="rounded-xl border border-sky-500/40 bg-sky-500/15 py-2.5 text-center text-[11px] font-bold text-sky-300">Open UPI (Manual Amt)</a></div>' +
+        '<p class="rounded-xl border border-amber-500/30 bg-amber-950/25 px-3 py-2 text-[10px] text-amber-200"><b>Payment Proof Upload:</b> UPI se pay karke payment screenshot upload karein — Owner ke screen par screenshot dikhte hi confirm ho jayega.</p>' +
+        '<label class="flex cursor-pointer items-center justify-between gap-2 rounded-xl border border-dashed border-emerald-500/45 bg-slate-900 px-3 py-2.5 text-xs"><span class="truncate ' + (rpProofState.file ? 'font-bold text-emerald-300' : 'text-slate-300') + '">' + (rpProofState.file ? '✓ ' + esc(rpProofState.file.name) : '📸 Select Payment Screenshot *') + '</span><span class="rounded-lg bg-emerald-500 px-2.5 py-1 text-[10px] font-black text-slate-950">Browse</span><input id="inp-wproof-file" type="file" accept="image/*" class="hidden"/></label>' +
+        (rpProofState.previewUrl ? '<div class="flex items-center gap-2 rounded-xl border border-slate-800 bg-slate-900 p-2"><img src="' + esc(rpProofState.previewUrl) + '" class="h-12 w-12 rounded-lg border border-slate-700 object-cover"/><p class="text-[11px] font-semibold text-emerald-300">Screenshot ready — submit below ✓</p></div>' : '') +
+        '<input id="inp-wproof-utr" value="' + esc(rpProofState.utr) + '" maxlength="24" placeholder="12-digit UTR / Ref No (Auto-detects or enter)" class="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 font-mono text-xs text-white"/>' +
+        '<div class="flex gap-2">' + (rpProofState.reupload ? '<button id="btn-wproof-cancelreup" type="button" class="rounded-xl border border-slate-700 bg-slate-900 px-3 py-2.5 text-xs font-bold text-slate-300">Cancel</button>' : '') +
+        '<button id="btn-wproof-sub" type="button" data-ptable="' + table + '" ' + (rpProofState.uploading ? 'disabled="disabled"' : '') + ' class="flex-1 rounded-xl bg-sky-400 py-2.5 text-xs font-black text-slate-950 disabled:opacity-50">' + (rpProofState.uploading ? 'Uploading...' : '✓ Submit Payment Proof') + '</button></div>' +
+      '</div>';
+    }
+
+    function rpCapProofHtml(table, row) {
+      if (!row || (!row.payment_proof_path && row.payment_mode !== "online_paid")) return "";
+      var ver = Boolean(row.payment_verified_by_rider);
+      var pUrl = row.payment_proof_path ? (rpProofState.signedMap[row.payment_proof_path] || "") : "";
+      if (row.payment_proof_path) rpEnsureSigned(row.payment_proof_path);
+      return '<div class="rounded-2xl border ' + (ver ? 'border-emerald-400/50 bg-emerald-950/35' : 'border-sky-400/55 bg-sky-950/35') + ' p-3.5 space-y-2.5">' +
+        '<div class="flex items-center justify-between gap-2"><span class="rounded-full px-2.5 py-0.5 text-[10px] font-black uppercase ' + (ver ? 'bg-emerald-500 text-slate-950' : 'bg-sky-400 text-slate-950') + '">' + (ver ? '✅ Online Payment Verified' : '💳 Customer Paid Online — Check Proof') + '</span><span class="font-mono text-xs font-black text-emerald-300">₹' + esc(row.fare_amount) + '</span></div>' +
+        (row.payment_utr ? '<p class="text-[11px] text-slate-200">UTR / Ref: <span class="font-mono font-black text-white">' + esc(row.payment_utr) + '</span></p>' : '') +
+        (pUrl ? '<button type="button" data-zoom-wproof="' + esc(pUrl) + '" class="flex w-full items-center gap-3 rounded-xl border border-slate-700 bg-slate-950 p-2 text-left"><img src="' + esc(pUrl) + '" class="h-14 w-14 shrink-0 rounded-lg border border-slate-700 object-cover"/><div class="min-w-0 flex-1"><p class="text-xs font-black text-white">Customer Payment Screenshot</p><p class="text-[10px] text-sky-300">Tap to zoom full receipt</p></div></button>' : (row.payment_proof_path ? '<p class="text-[11px] text-sky-200">Loading screenshot...</p>' : '')) +
+        (!ver ? '<button id="btn-wcap-verifyproof" type="button" data-ptable="' + table + '" ' + (rpProofState.verifying ? 'disabled="disabled"' : '') + ' class="w-full rounded-xl bg-sky-400 py-2.5 text-xs font-black text-slate-950 disabled:opacity-50">' + (rpProofState.verifying ? 'Confirming...' : '✓ Confirm Online Payment Received') + '</button>' : '') +
+      '</div>';
+    }
+
+    var rpProofState = { entityId: "", showQr: true, utr: "", file: null, previewUrl: "", uploading: false, reupload: false, verifying: false, signedMap: {}, inflight: {} };
+
+    function bindRpProofEvents() {
+      document.querySelectorAll("[data-zoom-wproof]").forEach(function (b) {
+        b.onclick = function () {
+          var url = b.getAttribute("data-zoom-wproof");
+          var m = document.getElementById("crwo-modal");
+          if (!m || !url) return;
+          m.classList.remove("hidden");
+          m.innerHTML = '<div class="w-full max-w-sm rounded-3xl border border-emerald-500/40 bg-slate-900 p-4 space-y-3"><div class="flex items-center justify-between"><p class="text-xs font-black text-emerald-300">Payment Screenshot</p><button id="wz-x" type="button" class="rounded-lg bg-slate-800 px-2.5 py-1 text-xs font-bold text-white">Close</button></div><img src="' + esc(url) + '" class="max-h-[70vh] w-full rounded-2xl object-contain bg-slate-950"/></div>';
+          document.getElementById("wz-x").onclick = function () { m.classList.add("hidden"); m.innerHTML = ""; };
+        };
+      });
+      var bQr = document.getElementById("btn-wproof-qr");
+      if (bQr) bQr.onclick = function () { rpProofState.showQr = !rpProofState.showQr; render(); };
+      var bReup = document.getElementById("btn-wproof-reup");
+      if (bReup) bReup.onclick = function () { rpProofState.reupload = true; render(); };
+      var bCRe = document.getElementById("btn-wproof-cancelreup");
+      if (bCRe) bCRe.onclick = function () { rpProofState.reupload = false; render(); };
+      var iUtr = document.getElementById("inp-wproof-utr");
+      if (iUtr) iUtr.oninput = function () { rpProofState.utr = iUtr.value; };
+      var iFile = document.getElementById("inp-wproof-file");
+      if (iFile) iFile.onchange = async function () {
+        var f = iFile.files && iFile.files[0];
+        if (!f) return;
+        if (rpProofState.previewUrl) { try { URL.revokeObjectURL(rpProofState.previewUrl); } catch (e) {} }
+        rpProofState.file = f;
+        rpProofState.previewUrl = URL.createObjectURL(f);
+        render();
+        if (!rpProofState.utr.trim() && window.TextDetector) {
+          try {
+            var bmp = await createImageBitmap(f);
+            var det = new window.TextDetector();
+            var blks = await det.detect(bmp);
+            var txt = (blks || []).map(function (b) { return b.rawValue || ""; }).join(" ");
+            var m12 = txt.match(/(?:utr|ref|upi|txn|transaction|rrn)[^\d]{0,20}(\d{12})\b/i) || txt.match(/\b(\d{12})\b/);
+            if (m12 && m12[1]) { rpProofState.utr = m12[1]; toast("UTR auto-detected: " + m12[1]); render(); }
+          } catch (e) {}
+        }
+      };
+      var bSub = document.getElementById("btn-wproof-sub");
+      if (bSub) bSub.onclick = async function () {
+        var tbl = bSub.getAttribute("data-ptable");
+        var row = tbl === "parcel_orders" ? state.activeParcel : state.activeRide;
+        if (!row || !state.profile || !rpProofState.file || rpProofState.uploading) {
+          if (!rpProofState.file) toast("Please select payment screenshot first!");
+          return;
+        }
+        rpProofState.uploading = true; render();
+        try {
+          var pfx = tbl === "parcel_orders" ? "parcel" : "ride";
+          var path = state.profile.id + "/" + pfx + "-" + row.id + "-" + Date.now() + ".jpg";
+          var up = await sb.storage.from("payment-proofs").upload(path, rpProofState.file, { upsert: false, contentType: rpProofState.file.type || "image/jpeg" });
+          if (up.error) { toast(up.error.message); return; }
+          var upd = await sb.from(tbl).update({
+            payment_mode: "online_paid",
+            payment_utr: rpProofState.utr.trim() || null,
+            payment_proof_path: path,
+            payment_proof_uploaded_at: new Date().toISOString(),
+            payment_verified_by_rider: false,
+            payment_verified_at: null
+          }).eq("id", row.id).select("*").maybeSingle();
+          if (upd.error) { toast(upd.error.message); return; }
+          rpProofState.reupload = false; rpProofState.file = null;
+          if (rpProofState.previewUrl) { try { URL.revokeObjectURL(rpProofState.previewUrl); } catch (e) {} rpProofState.previewUrl = ""; }
+          if (upd.data) { if (tbl === "parcel_orders") state.activeParcel = upd.data; else state.activeRide = upd.data; }
+          rpEnsureSigned(path);
+          toast("Payment screenshot uploaded ✓");
+        } finally { rpProofState.uploading = false; render(); }
+      };
+      var bVer = document.getElementById("btn-wcap-verifyproof");
+      if (bVer) bVer.onclick = async function () {
+        var tbl = bVer.getAttribute("data-ptable");
+        var row = tbl === "parcel_orders" ? state.activeParcel : state.activeRide;
+        if (!row || rpProofState.verifying) return;
+        rpProofState.verifying = true; render();
+        try {
+          var res = await sb.from(tbl).update({ payment_verified_by_rider: true, payment_verified_at: new Date().toISOString() }).eq("id", row.id).select("*").maybeSingle();
+          if (res.error) { toast(res.error.message); return; }
+          if (res.data) { if (tbl === "parcel_orders") state.activeParcel = res.data; else state.activeRide = res.data; }
+          toast("Online payment verified ✓");
+        } finally { rpProofState.verifying = false; render(); }
+      };
+    }
+
   // ===================== MAIN RENDER & EVENT BINDING =====================
   function render() {
     var root = document.getElementById("crwo-root");
@@ -3680,7 +3833,9 @@
           if (okEarly) { amt = newFare; actualKm = drv.km; }
         }
       }
-      var res = await sb.from("rides").update({ status: "completed", completed_at: new Date().toISOString(), actual_distance_km: actualKm, original_fare_amount: origFare, fare_amount: amt }).eq("id", doneId);
+      var rUpd = { status: "completed", completed_at: new Date().toISOString(), actual_distance_km: actualKm, original_fare_amount: origFare, fare_amount: amt };
+      if (state.activeRide.payment_proof_path || state.activeRide.payment_mode === "online_paid") { rUpd.payment_verified_by_rider = true; rUpd.payment_verified_at = new Date().toISOString(); }
+      var res = await sb.from("rides").update(rUpd).eq("id", doneId);
       if (res.error) { toast(res.error.message); return; }
       state.activeRide = null; state.captainCustomer = null; state.showCapQr = false; state.lastCollected = { amount: amt, method: "Cash / UPI" };
       var prNew = await sb.from("profiles").select("*").eq("id", state.profile.id).maybeSingle();
@@ -4304,7 +4459,7 @@
       var rr = await sb.from("parcel_orders").select("*").eq("id", parcelId).maybeSingle();
       var changed = false;
       if (rr.data) {
-        if (rr.data.status !== prev.status || rr.data.rider_id !== prev.rider_id || rr.data.reached_drop_at !== prev.reached_drop_at || Boolean(rr.data.drop_otp_verified) !== Boolean(prev.drop_otp_verified)) changed = true;
+        if (rr.data.status !== prev.status || rr.data.rider_id !== prev.rider_id || rr.data.reached_drop_at !== prev.reached_drop_at || Boolean(rr.data.drop_otp_verified) !== Boolean(prev.drop_otp_verified) || rr.data.payment_proof_path !== prev.payment_proof_path || Boolean(rr.data.payment_verified_by_rider) !== Boolean(prev.payment_verified_by_rider)) changed = true;
         state.activeParcel = rr.data;
         if (rr.data.rider_id) {
           var ow = await sb.from("profiles").select("*").eq("id", rr.data.rider_id).maybeSingle();
@@ -4367,10 +4522,12 @@
       }
       var prevStatus = state.activeRide.status;
       var prevRider = state.activeRide.rider_id;
+      var prevProof = state.activeRide.payment_proof_path;
+      var prevVer = Boolean(state.activeRide.payment_verified_by_rider);
       var rr = await sb.from("rides").select("*").eq("id", rideId).maybeSingle();
       var changed = false;
       if (rr.data) {
-        if (rr.data.status !== prevStatus || rr.data.rider_id !== prevRider) changed = true;
+        if (rr.data.status !== prevStatus || rr.data.rider_id !== prevRider || rr.data.payment_proof_path !== prevProof || Boolean(rr.data.payment_verified_by_rider) !== prevVer) changed = true;
         state.activeRide = rr.data;
         if (rr.data.rider_id) {
           var ow = await sb.from("profiles").select("*").eq("id", rr.data.rider_id).maybeSingle();
@@ -4567,7 +4724,7 @@
             (own.upi_id ? '<button id="btn-p-copy-upi" data-upi="' + esc(own.upi_id) + '" type="button" class="rounded-xl border border-slate-700 bg-slate-950 py-2.5 text-xs font-semibold text-white">Copy ' + esc(own.upi_id) + '</button>' : '') +
           '</div>' +
           (isPickedUp && !isDelivered ? '<a target="_blank" href="' + gmapUrl(p.drop_lat, p.drop_lng) + '" class="block w-full rounded-xl border border-sky-500/40 bg-sky-500/15 py-2.5 text-center text-xs font-bold text-sky-400">🧭 Track Drop (Google Maps)</a>' : '') +
-          (own.upi_id ? '<a href="upi://pay?pa=' + encodeURIComponent(own.upi_id) + '&pn=' + encodeURIComponent(own.full_name || "Owner") + '&am=' + Number(p.fare_amount).toFixed(2) + '&cu=INR" class="block w-full rounded-xl bg-emerald-500 py-2.5 text-center text-xs font-black text-slate-950">Direct UPI Pay ₹' + esc(p.fare_amount) + ' (₹0 Fee)</a>' : '') +
+          rpCustPayHtml("parcel_orders", p, own, !isDelivered && p.status !== "cancelled") +
         '</div>' : '') +
         (own && !isDelivered ? chatBoxHtml() : '') +
         (isDelivered
@@ -4611,6 +4768,7 @@
           '<div class="rounded-2xl border border-sky-500/25 bg-slate-950 p-3 space-y-1"><p class="text-[10px] font-bold uppercase text-sky-400">Drop Details</p><p class="font-bold text-white truncate">' + esc(ap.drop_name || "Receiver") + '</p><p class="font-mono text-[10px] text-sky-300">' + esc(ap.drop_phone || "—") + '</p>' + (ap.drop_phone ? '<a href="tel:' + esc(ap.drop_phone) + '" class="mt-1.5 block rounded-lg bg-sky-500/15 py-1.5 text-center text-[10px] font-bold text-sky-300">📞 Call Receiver</a>' : '') + '</div>' +
         '</div>' +
         '<div class="grid grid-cols-2 gap-2"><a id="btn-cap-sos" href="tel:112" class="rounded-xl border border-red-500/40 bg-red-500/15 py-2 text-center text-xs font-bold text-red-300">🚨 SOS 112</a><a target="_blank" href="' + gmapUrl(isPickedUp ? ap.drop_lat : ap.pickup_lat, isPickedUp ? ap.drop_lng : ap.pickup_lng) + '" class="rounded-xl border border-sky-500/40 bg-sky-500/15 py-2 text-center text-xs font-bold text-sky-300">🧭 ' + (isPickedUp ? 'Nav to Drop' : 'Nav to Pickup') + '</a></div>' +
+        rpCapProofHtml("parcel_orders", ap) +
         (!isPickedUp
           ? '<div class="space-y-2">' +
               (ap.status === "accepted" ? '<button id="btn-p-arrived" type="button" class="w-full rounded-xl bg-amber-500 py-2.5 text-xs font-black text-slate-950">📍 Reached Pickup Location</button>' : '') +
@@ -4902,7 +5060,9 @@
     var bPDel = document.getElementById("btn-p-deliver");
     if (bPDel) bPDel.onclick = async function () {
       if (!state.activeParcel) return;
-      var res = await sb.from("parcel_orders").update({ status: "delivered", delivered_at: new Date().toISOString() }).eq("id", state.activeParcel.id);
+      var pUpd = { status: "delivered", delivered_at: new Date().toISOString() };
+      if (state.activeParcel.payment_proof_path || state.activeParcel.payment_mode === "online_paid") { pUpd.payment_verified_by_rider = true; pUpd.payment_verified_at = new Date().toISOString(); }
+      var res = await sb.from("parcel_orders").update(pUpd).eq("id", state.activeParcel.id);
       if (res.error) { toast(res.error.message); return; }
       var amtP = Number(state.activeParcel.fare_amount || 0);
       state.activeParcel = null; state.parcelDropVerified = false; state.lastCollected = { amount: amtP, method: "Parcel Cash / UPI" };
@@ -5082,6 +5242,7 @@
       };
     });
     bindFoodAdminEvents();
+    bindRpProofEvents();
   }
 
   async function loadAdminData() {
@@ -5212,10 +5373,10 @@
         state.capPollTimer = setInterval(function () {
           if (state.route !== "/captain" || !state.profile || !state.profile.is_online) return;
           var pWaveKey = (state.parcelIncoming || []).map(function (x) { return x.id + ":" + maxParcelWaveKm(x.created_at); }).join(",");
-          var prevKey = (state.incomingRides || []).map(function (x) { return x.id; }).join(",") + "|" + pWaveKey + "|" + (state.activeRide ? state.activeRide.id + ":" + state.activeRide.status : "") + "|" + (state.activeParcel ? state.activeParcel.id + ":" + state.activeParcel.status + ":" + (state.activeParcel.reached_drop_at || "") + ":" + Boolean(state.activeParcel.drop_otp_verified) : "");
+          var prevKey = (state.incomingRides || []).map(function (x) { return x.id; }).join(",") + "|" + pWaveKey + "|" + (state.activeRide ? state.activeRide.id + ":" + state.activeRide.status + ":" + (state.activeRide.payment_proof_path || "") + ":" + Boolean(state.activeRide.payment_verified_by_rider) : "") + "|" + (state.activeParcel ? state.activeParcel.id + ":" + state.activeParcel.status + ":" + (state.activeParcel.reached_drop_at || "") + ":" + Boolean(state.activeParcel.drop_otp_verified) + ":" + (state.activeParcel.payment_proof_path || "") + ":" + Boolean(state.activeParcel.payment_verified_by_rider) : "");
           loadCaptainData().then(function () {
             var pWaveNext = (state.parcelIncoming || []).map(function (x) { return x.id + ":" + maxParcelWaveKm(x.created_at); }).join(",");
-            var nextKey = (state.incomingRides || []).map(function (x) { return x.id; }).join(",") + "|" + pWaveNext + "|" + (state.activeRide ? state.activeRide.id + ":" + state.activeRide.status : "") + "|" + (state.activeParcel ? state.activeParcel.id + ":" + state.activeParcel.status + ":" + (state.activeParcel.reached_drop_at || "") + ":" + Boolean(state.activeParcel.drop_otp_verified) : "");
+            var nextKey = (state.incomingRides || []).map(function (x) { return x.id; }).join(",") + "|" + pWaveNext + "|" + (state.activeRide ? state.activeRide.id + ":" + state.activeRide.status + ":" + (state.activeRide.payment_proof_path || "") + ":" + Boolean(state.activeRide.payment_verified_by_rider) : "") + "|" + (state.activeParcel ? state.activeParcel.id + ":" + state.activeParcel.status + ":" + (state.activeParcel.reached_drop_at || "") + ":" + Boolean(state.activeParcel.drop_otp_verified) + ":" + (state.activeParcel.payment_proof_path || "") + ":" + Boolean(state.activeParcel.payment_verified_by_rider) : "");
             if (prevKey !== nextKey) render();
           });
         }, 3000);

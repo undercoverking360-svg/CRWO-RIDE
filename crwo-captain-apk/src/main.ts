@@ -9,8 +9,14 @@ import QRCode from "qrcode";
 import { ICONS } from "./icons";
 import {
   checkAppUpdate as runUpdaterCheck,
+  getEffectiveVersion,
   notifyUpdaterReady,
 } from "./updater";
+import {
+  bindCaptainProofViewerEvents,
+  ensureCaptainProofSignedUrl,
+  renderCaptainOnlineProofBox,
+} from "./paymentProofViewer";
 import { startNetworkGuard, verifyInternetNow } from "./networkGuard";
 import {
   playOnlineTapTone,
@@ -762,7 +768,7 @@ function activeRideHtml(): string {
                 </div>
               `
               : "";
-          return btnHtml + qrHtml;
+          return renderCaptainOnlineProofBox(r, "rides") + btnHtml + qrHtml;
         })()}
 
         ${
@@ -1810,6 +1816,9 @@ async function syncActiveRide(ride: any) {
     const c = await sb.from("profiles").select("id, full_name, phone").eq("id", ride.customer_id).maybeSingle();
     state.customerProfile = c.data;
   }
+  if (ride.payment_proof_path) {
+    ensureCaptainProofSignedUrl(sb, ride.payment_proof_path, render);
+  }
   const m = await sb.from("ride_messages").select("*").eq("ride_id", ride.id).order("created_at", { ascending: true });
   state.messages = m.data || [];
   subscribeChat(ride.id);
@@ -1831,8 +1840,22 @@ async function handleCaptainActiveRideUpdate(latest: any) {
     render();
     return;
   }
-  if (latest.status !== state.activeRide.status) {
+  const prevRow = state.activeRide;
+  const proofArrived = Boolean(latest.payment_proof_path && latest.payment_proof_path !== prevRow?.payment_proof_path);
+  const changed =
+    latest.status !== prevRow?.status ||
+    latest.payment_mode !== prevRow?.payment_mode ||
+    latest.payment_utr !== prevRow?.payment_utr ||
+    latest.payment_proof_path !== prevRow?.payment_proof_path ||
+    Boolean(latest.payment_verified_by_rider) !== Boolean(prevRow?.payment_verified_by_rider);
+  if (changed) {
     state.activeRide = latest;
+    if (latest.payment_proof_path) {
+      ensureCaptainProofSignedUrl(sb, latest.payment_proof_path, render);
+    }
+    if (proofArrived) {
+      toast("Customer uploaded online payment screenshot!");
+    }
     render();
   }
 }
@@ -1874,7 +1897,7 @@ function syncRidesRealtime() {
         table: "parcel_orders",
       },
       async () => {
-        if (!state.profile?.is_online) return;
+        if (!state.profile?.is_online && !riderParcelState.active) return;
         await loadIncomingRides();
         render();
       }
@@ -1956,7 +1979,7 @@ async function onLoggedIn() {
       }
       return;
     }
-    if (state.profile?.is_online) {
+    if (state.profile?.is_online || riderParcelState.active) {
       await loadIncomingRides();
       render();
     }
@@ -2100,6 +2123,18 @@ function bindEvents() {
 
   if (state.profile && state.tab === "home") {
     bindRiderParcelEvents(sb, state.profile, toast, render, stopIncomingBellRingtone);
+    if (state.activeRide) {
+      bindCaptainProofViewerEvents(
+        sb,
+        "rides",
+        state.activeRide,
+        (upd) => {
+          state.activeRide = upd;
+        },
+        toast,
+        render
+      );
+    }
   }
   if (state.profile && (state.tab === "home" || state.tab === "wallet")) {
     bindRiderFoodEvents(sb, state.profile, state.gps, toast, render, stopIncomingBellRingtone);
@@ -2314,7 +2349,15 @@ function bindEvents() {
     el.onclick = async () => {
       if (!state.profile || !el.dataset.acc) return;
       try {
-        const vchk = await sb.rpc("is_app_version_allowed", { p_app_key: "rider", p_version: APP_VERSION });
+        let realNativeVer = APP_VERSION;
+        if (isNative) {
+          try {
+            const info = await CapApp.getInfo();
+            if (info?.version) realNativeVer = info.version;
+          } catch {}
+        }
+        const effVer = getEffectiveVersion("rider", realNativeVer);
+        const vchk = await sb.rpc("is_app_version_allowed", { p_app_key: "rider", p_version: effVer });
         if (vchk.data === false) {
           stopIncomingBellRingtone();
           await checkAppUpdate();
@@ -2636,15 +2679,20 @@ function bindEvents() {
           }
         }
       }
+      const rideUpd: Record<string, any> = {
+        status: "completed",
+        completed_at: new Date().toISOString(),
+        actual_distance_km: actualKm,
+        original_fare_amount: origFare,
+        fare_amount: finalFare,
+      };
+      if (r.payment_proof_path || r.payment_mode === "online_paid") {
+        rideUpd.payment_verified_by_rider = true;
+        rideUpd.payment_verified_at = new Date().toISOString();
+      }
       const res = await sb
         .from("rides")
-        .update({
-          status: "completed",
-          completed_at: new Date().toISOString(),
-          actual_distance_km: actualKm,
-          original_fare_amount: origFare,
-          fare_amount: finalFare,
-        })
+        .update(rideUpd)
         .eq("id", r.id)
         .select("*")
         .single();
@@ -2792,7 +2840,7 @@ function bindEvents() {
   });
 }
 
-const APP_VERSION = "1.0.21";
+const APP_VERSION = (import.meta as any).env?.VITE_APP_VERSION || "1.0.50";
 const VERSION_MANIFEST_URL =
   "https://undercoverking360-svg.github.io/CRWO-RIDE/version.json";
 

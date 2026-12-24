@@ -1,4 +1,8 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
+import {
+  bindCustomerProofEvents,
+  renderCustomerProofPaySectionHtml,
+} from "./paymentProof";
 
 export type ParcelVehicle = "bike" | "auto" | "cab" | "van" | "truck" | "hyva" | "container";
 
@@ -97,7 +101,17 @@ export function startCustomerParcelPoll(sb: SupabaseClient, customerId: string, 
     const prev = parcelState.activeParcel;
     await loadActiveParcelCustomer(sb, customerId);
     const cur = parcelState.activeParcel;
-    if (!cur || cur.status !== prev.status || cur.rider_id !== prev.rider_id || cur.reached_drop_at !== prev.reached_drop_at || Boolean(cur.drop_otp_verified) !== Boolean(prev.drop_otp_verified)) {
+    if (
+      !cur ||
+      cur.status !== prev.status ||
+      cur.rider_id !== prev.rider_id ||
+      cur.reached_drop_at !== prev.reached_drop_at ||
+      Boolean(cur.drop_otp_verified) !== Boolean(prev.drop_otp_verified) ||
+      cur.payment_mode !== prev.payment_mode ||
+      cur.payment_utr !== prev.payment_utr ||
+      cur.payment_proof_path !== prev.payment_proof_path ||
+      Boolean(cur.payment_verified_by_rider) !== Boolean(prev.payment_verified_by_rider)
+    ) {
       onRender();
     }
   }, 2500);
@@ -226,7 +240,13 @@ export function renderActiveParcelCustomerHtml(profileId: string): string {
             ${own.phone ? `<a href="tel:${esc(own.phone)}" class="rounded-xl border border-emerald-500/30 bg-emerald-500/10 py-2 text-center text-xs font-bold text-emerald-400">📞 Call Rider</a>` : ""}
             ${own.upi_id ? `<button id="btn-ap-copyupi" data-upi="${esc(own.upi_id)}" type="button" class="rounded-xl border border-slate-700 bg-slate-950 py-2 text-xs font-semibold text-white">Copy UPI</button>` : ""}
           </div>
-          ${own.upi_id ? `<a href="upi://pay?pa=${encodeURIComponent(own.upi_id)}&pn=${encodeURIComponent(own.full_name || "Owner")}&am=${Number(p.fare_amount).toFixed(2)}&cu=INR" class="block w-full rounded-xl bg-emerald-500 py-2.5 text-center text-xs font-black text-slate-950">Direct UPI Pay ₹${esc(p.fare_amount)}</a>` : ""}
+          ${renderCustomerProofPaySectionHtml({
+            table: "parcel_orders",
+            row: p,
+            owner: own,
+            origFare: Number(p.fare_amount || 0),
+            allowPay: !isDelivered && p.status !== "cancelled",
+          })}
         </div>
         ${!isDelivered ? `
           <div class="surface-card rounded-2xl border border-slate-800 bg-slate-900 p-3 space-y-2">
@@ -281,75 +301,74 @@ export function bindCustomerParcelEvents(
   bindInp("apk-p-wt", (v) => (parcelState.weightKg = Number(v || 0)));
 
   document.getElementById("btn-apk-book-parcel")?.addEventListener("click", async () => {
-    if (!profile || !pickup || !drop || !routeInfo || !isParcelFormValid(true)) return;
+    if (!profile || !pickup || !drop || !routeInfo || !isParcelFormValid(true) || parcelState.busy) return;
     parcelState.busy = true;
     render();
-    // Shared slot lock: 1 active Ride OR 1 active Parcel (Food/Grocery can run simultaneously!)
-    const [exRide, exParcel] = await Promise.all([
-      sb
-        .from("rides")
-        .select("id")
-        .eq("customer_id", profile.id)
-        .in("status", ["searching", "accepted", "arrived", "started"])
-        .limit(1)
-        .maybeSingle(),
-      sb
+    try {
+      // Shared slot lock: 1 active Ride OR 1 active Parcel (Food/Grocery can run simultaneously!)
+      const [exRide, exParcel] = await Promise.all([
+        sb
+          .from("rides")
+          .select("id")
+          .eq("customer_id", profile.id)
+          .in("status", ["searching", "accepted", "arrived", "started"])
+          .limit(1)
+          .maybeSingle(),
+        sb
+          .from("parcel_orders")
+          .select("*")
+          .eq("customer_id", profile.id)
+          .in("status", ["searching", "accepted", "arrived_pickup", "picked_up", "started", "reached_drop"])
+          .limit(1)
+          .maybeSingle(),
+      ]);
+      if (exRide.data) {
+        toast("You already have an active ride. Complete or cancel it before booking a parcel.");
+        return;
+      }
+      if (exParcel.data) {
+        parcelState.activeParcel = exParcel.data;
+        toast("You already have an active parcel.");
+        return;
+      }
+      const fare = calcParcelFare(routeInfo.km, parcelState.vehicle, parcelState.weightKg);
+      const res = await sb
         .from("parcel_orders")
+        .insert({
+          customer_id: profile.id,
+          vehicle_type: parcelState.vehicle,
+          pickup_address: pickup.address,
+          pickup_lat: pickup.lat,
+          pickup_lng: pickup.lng,
+          drop_address: drop.address,
+          drop_lat: drop.lat,
+          drop_lng: drop.lng,
+          pickup_name: profile.full_name || "Sender",
+          pickup_phone: profile.phone || "",
+          drop_name: parcelState.dropName.trim(),
+          drop_phone: parcelState.dropPhone.trim(),
+          goods_description: parcelState.goodsDescription.trim(),
+          goods_qty: parcelState.goodsQty,
+          weight_kg: parcelState.weightKg,
+          distance_km: routeInfo.km,
+          fare_amount: fare,
+          company_commission: 0,
+          pickup_otp: String(Math.floor(1000 + Math.random() * 9000)),
+          drop_otp: String(Math.floor(1000 + Math.random() * 9000)),
+          status: "searching",
+        })
         .select("*")
-        .eq("customer_id", profile.id)
-        .in("status", ["searching", "accepted", "arrived_pickup", "picked_up", "started", "reached_drop"])
-        .limit(1)
-        .maybeSingle(),
-    ]);
-    if (exRide.data) {
+        .single();
+      if (res.error) { toast(res.error.message); return; }
+      parcelState.activeParcel = res.data;
+      parcelState.owner = null;
+      parcelState.msgs = [];
+      startCustomerParcelPoll(sb, profile.id, render);
+      toast("Parcel booked! Searching nearby riders...");
+    } finally {
       parcelState.busy = false;
-      toast("You already have an active ride. Complete or cancel it before booking a parcel.");
       render();
-      return;
     }
-    if (exParcel.data) {
-      parcelState.busy = false;
-      parcelState.activeParcel = exParcel.data;
-      toast("You already have an active parcel.");
-      render();
-      return;
-    }
-    const fare = calcParcelFare(routeInfo.km, parcelState.vehicle, parcelState.weightKg);
-    const res = await sb
-      .from("parcel_orders")
-      .insert({
-        customer_id: profile.id,
-        vehicle_type: parcelState.vehicle,
-        pickup_address: pickup.address,
-        pickup_lat: pickup.lat,
-        pickup_lng: pickup.lng,
-        drop_address: drop.address,
-        drop_lat: drop.lat,
-        drop_lng: drop.lng,
-        pickup_name: profile.full_name || "Sender",
-        pickup_phone: profile.phone || "",
-        drop_name: parcelState.dropName.trim(),
-        drop_phone: parcelState.dropPhone.trim(),
-        goods_description: parcelState.goodsDescription.trim(),
-        goods_qty: parcelState.goodsQty,
-        weight_kg: parcelState.weightKg,
-        distance_km: routeInfo.km,
-        fare_amount: fare,
-        company_commission: 0,
-        pickup_otp: String(Math.floor(1000 + Math.random() * 9000)),
-        drop_otp: String(Math.floor(1000 + Math.random() * 9000)),
-        status: "searching",
-      })
-      .select("*")
-      .single();
-    parcelState.busy = false;
-    if (res.error) { toast(res.error.message); render(); return; }
-    parcelState.activeParcel = res.data;
-    parcelState.owner = null;
-    parcelState.msgs = [];
-    startCustomerParcelPoll(sb, profile.id, render);
-    toast("Parcel booked! Searching nearby riders...");
-    render();
   });
 
   document.getElementById("btn-ap-copyupi")?.addEventListener("click", (e) => {
@@ -439,4 +458,18 @@ export function bindCustomerParcelEvents(
     const r = await sb.from("parcel_messages").insert({ parcel_id: parcelState.activeParcel.id, sender_id: profile.id, message: txt }).select("*").single();
     if (r.data) { parcelState.msgs.push(r.data); render(); }
   });
+
+  if (profile?.id && parcelState.activeParcel) {
+    bindCustomerProofEvents(
+      sb,
+      profile.id,
+      "parcel_orders",
+      parcelState.activeParcel,
+      (upd) => {
+        parcelState.activeParcel = upd;
+      },
+      toast,
+      render
+    );
+  }
 }
