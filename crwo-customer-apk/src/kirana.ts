@@ -202,19 +202,9 @@ function renderLiveKiranaOverlayHtml(ao: any): string {
                 .map((lbl, i) => `<div class="rounded-lg py-1.5 ${i <= sIdx ? "bg-red-600 text-white" : "bg-slate-800 text-slate-400"}">${lbl}</div>`)
                 .join("")}
             </div>
-            <div class="grid grid-cols-${ao.return_to_restaurant ? "2" : "1"} gap-2 text-center font-mono">
-              <div class="rounded-2xl border border-emerald-500/40 bg-emerald-950/30 p-2.5">
-                <p class="text-[9px] font-black uppercase text-emerald-300">Share With Rider at Delivery — DROP OTP</p>
-                <p class="text-xl font-black tracking-[0.25em] text-white">${esc(ao.drop_otp || "----")}</p>
-              </div>
-              ${
-                ao.return_to_restaurant && ao.return_otp
-                  ? `<div class="rounded-2xl border border-red-500/45 bg-red-950/35 p-2.5">
-                      <p class="text-[9px] font-black uppercase text-red-300">Return OTP</p>
-                      <p class="text-xl font-black tracking-[0.25em] text-red-200">${esc(ao.return_otp)}</p>
-                    </div>`
-                  : ""
-              }
+            <div class="rounded-2xl border border-emerald-500/40 bg-emerald-950/30 px-3 py-2 text-center font-mono">
+              <p class="text-[9px] font-black uppercase text-emerald-300">Share With Rider at Delivery — DROP OTP</p>
+              <p class="text-lg font-black tracking-[0.2em] text-white">${esc(ao.drop_otp || "----")}</p>
             </div>
             <p class="text-center text-[11px] font-black text-emerald-300">Status: ${esc(statusLabel)}</p>
           </div>
@@ -472,12 +462,9 @@ export function renderCustomerKiranaTabHtml(pickup: { lat: number; lng: number; 
                       }
                       ${
                         !isCanc && !isDone
-                          ? `<div class="grid grid-cols-${o.return_to_restaurant ? "2" : "1"} gap-1.5 text-center font-mono text-[10px]">
-                              <div class="rounded-xl border border-emerald-500/35 bg-slate-950 p-2">
-                                <p class="text-slate-400 text-[9px]">DROP OTP (Give to Rider)</p>
-                                <p class="text-base font-black tracking-[0.2em] text-emerald-400">${esc(o.drop_otp || "----")}</p>
-                              </div>
-                              ${o.return_to_restaurant ? `<div class="rounded-xl border border-red-500/35 bg-slate-950 p-2"><p class="text-slate-400 text-[9px]">RETURN OTP</p><p class="text-base font-black text-red-400">${esc(o.return_otp || "----")}</p></div>` : ""}
+                          ? `<div class="rounded-xl border border-emerald-500/35 bg-slate-950 px-3 py-2 text-center font-mono text-[10px]">
+                              <p class="text-slate-400 text-[9px]">DROP OTP (Give to Rider)</p>
+                              <p class="text-base font-black tracking-[0.2em] text-emerald-400">${esc(o.drop_otp || "----")}</p>
                             </div>`
                           : ""
                       }
