@@ -760,7 +760,7 @@ export function renderRiderFoodSectionHtml(
                               <span class="rounded-lg bg-red-500 px-2 py-0.5 text-[10px] font-black text-white">Camera</span>
                               <input id="rf-acc-cam" type="file" accept="image/*" capture="environment" class="hidden"/>
                             </label>
-                            <p class="text-[10px] text-sky-300">${riderFoodState.accidentGpsBusy ? "Fetching live GPS location..." : riderFoodState.accidentLat ? `✓ GPS Captured: ${riderFoodState.accidentLat.toFixed(5)}, ${riderFoodState.accidentLng?.toFixed(5)}` : "सब्मिट करने पर लाइव GPS ऑटो लॉक होगा।"}</p>
+                            <p class="text-[10px] text-sky-300">${riderFoodState.accidentGpsBusy ? "Fetching live GPS location..." : riderFoodState.accidentLat ? `✓ GPS Captured: ${riderFoodState.accidentLat.toFixed(5)}, ${riderFoodState.accidentLng?.toFixed(5)}` : "Live GPS will auto-lock when submitted."}</p>
                           </div>`
                         : riderFoodState.issueType === "vehicle_transfer"
                           ? `<p class="rounded-xl border border-sky-500/35 bg-sky-950/30 px-3 py-2 text-[11px] text-sky-200">The order stays on this screen with a <b>Searching animation</b>. Once another rider accepts, a <b>Transfer OTP</b> will appear — share it as their Pickup OTP. Customer Drop OTP stays unchanged.</p>`
