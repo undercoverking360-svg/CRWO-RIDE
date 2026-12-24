@@ -618,7 +618,7 @@ function authHtml(): string {
             <span class="inline-flex h-7 w-7 items-center justify-center rounded-xl bg-amber-500/15 text-amber-400 border border-amber-500/30">${ICONS.shield}</span>
             <div>
               <p class="text-xs font-extrabold text-white">Safe &amp; Slow Ride • Captain Care</p>
-              <p class="text-[10px] text-emerald-400 font-semibold">सुरक्षित सवारी • 100% कमाई आपकी</p>
+              <p class="text-[10px] text-emerald-400 font-semibold">Safe Rides • 100% Earnings Are Yours</p>
             </div>
           </div>
           <span class="rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-0.5 text-[10px] font-bold text-emerald-300">₹0 Comm.</span>
@@ -626,19 +626,19 @@ function authHtml(): string {
         <div class="grid grid-cols-2 gap-2 text-[10px]">
           <div class="surface-base rounded-2xl border border-slate-800 bg-slate-950/80 p-2.5">
             <p class="font-bold text-amber-300">Drive Slow &amp; Safe</p>
-            <p class="mt-0.5 text-slate-400">धीमी और सुरक्षित रफ्तार रखें — ट्रैफिक सिग्नल का पालन करें।</p>
+            <p class="mt-0.5 text-slate-400">Drive safely and steadily — always follow traffic signals.</p>
           </div>
           <div class="surface-base rounded-2xl border border-slate-800 bg-slate-950/80 p-2.5">
             <p class="font-bold text-emerald-300">Helmet &amp; Direct Pay</p>
-            <p class="mt-0.5 text-slate-400">हेलमेट पहनें और पूरा किराया सीधे Cash या अपने UPI पर लें।</p>
+            <p class="mt-0.5 text-slate-400">Wear a helmet and collect 100% fare directly via Cash or UPI.</p>
           </div>
           <div class="rounded-2xl border border-amber-500/40 bg-gradient-to-br from-amber-950/50 to-orange-950/30 p-2.5">
             <p class="font-bold text-amber-300">📦 Parcel Orders</p>
-            <p class="mt-0.5 text-amber-100/80">Bike, Auto, Cab, Van, Truck, Hyva &amp; Container — सुरक्षित OTP पार्सल डिलीवरी से एक्स्ट्रा कमाएं!</p>
+            <p class="mt-0.5 text-amber-100/80">Bike, Auto, Cab, Van, Truck, Hyva &amp; Container — Earn extra with secure OTP-verified parcel deliveries!</p>
           </div>
           <div class="rounded-2xl border border-sky-500/40 bg-gradient-to-br from-sky-950/50 to-emerald-950/30 p-2.5">
             <p class="font-bold text-sky-300">🍔 Food &amp; 🛒 Grocery</p>
-            <p class="mt-0.5 text-sky-100/80">आसपास के रेस्टोरेंट और किराना दुकान के ऑर्डर डिलीवर कर हर रोज़ ज़्यादा कमाई करें!</p>
+            <p class="mt-0.5 text-sky-100/80">Deliver nearby restaurant & Kirana orders to earn more every day!</p>
           </div>
         </div>
       </div>
@@ -844,7 +844,7 @@ function homeHtml(): string {
         <div class="surface-card rounded-3xl border border-amber-500/35 bg-slate-900 p-6 text-center space-y-3">
           <p class="text-2xl">⏳</p>
           <h2 class="text-base font-black text-white">KYC Verification Pending</h2>
-          <p class="text-xs text-slate-400">आपका KYC वेरिफिकेशन एडमिन चेक कर रहे हैं। अप्रूव होते ही आप ऑनलाइन जाकर राइड ले पाएंगे।</p>
+          <p class="text-xs text-slate-400">Your KYC verification is under admin review. Once approved, you can go online and accept orders.</p>
           <button id="btn-refresh-kyc" type="button" class="rounded-xl border border-emerald-500/40 bg-emerald-500/15 px-4 py-2 text-xs font-bold text-emerald-300">Check Status</button>
         </div>
       </div>
@@ -878,8 +878,8 @@ function homeHtml(): string {
           ? `<div class="rounded-2xl border border-red-500/45 bg-red-950/35 p-3.5 text-xs text-red-200 space-y-2">
               <p class="font-semibold">${
                 gate.blockedDue
-                  ? `⚠️ Maintenance Wallet ₹99 की लिमिट से ऊपर (₹${gate.due.toFixed(2)}) है। ऑनलाइन जाने के लिए कम से कम ₹${Math.max(1, Math.ceil(gate.due - 98))} पे करके वॉलेट ₹98 या ₹0 तक क्लियर करें!`
-                  : "⚠️ आपका ₹99 Monthly Subscription active नहीं है। ऑनलाइन जाने के लिए Support टैब में ₹99 पे करें या 2% Plan चुनें!"
+                  ? `⚠️ Maintenance Wallet exceeds the ₹99 limit (₹${gate.due.toFixed(2)}). Pay at least ₹${Math.max(1, Math.ceil(gate.due - 98))} to bring it down to ₹98 or ₹0 to go online.`
+                  : "⚠️ Your ₹99 Monthly Subscription is inactive. Pay ₹99 in the Support tab or switch to the 2% Plan to go online."
               }</p>
               <button id="btn-apk-go-sup" type="button" class="rounded-xl bg-amber-400 px-3 py-1.5 text-xs font-black text-slate-950">Go to Support &amp; Clear Now</button>
             </div>`
@@ -1312,7 +1312,7 @@ function profileHtml(): string {
       <div class="surface-card rounded-3xl border border-emerald-500/35 bg-slate-900 p-5 space-y-3">
         <div>
           <h3 class="text-sm font-black text-white">❤️ The Work You Love</h3>
-          <p class="text-[10px] text-slate-400">Sirf wahi orders aapke Home Radar par aayenge jo yahan ON hain.</p>
+          <p class="text-[10px] text-slate-400">Only order types turned ON here will appear on your Home Radar.</p>
         </div>
         <div class="space-y-2 text-xs">
           ${[
@@ -1919,7 +1919,7 @@ function subscribeChat(rideId: string) {
         }
         state.messages.push(msg);
         if (msg.sender_id !== state.profile?.id) {
-          void notifyNative("ग्राहक का संदेश", msg.message);
+          void notifyNative("Customer Message", msg.message);
         }
         appendCaptainChatBubble(msg);
       }
@@ -2862,8 +2862,8 @@ function bindEvents() {
           void notifyNative(
             "⚠️ Account Temporarily Offline",
             gate.blockedDue
-              ? `मेंटेनेंस वॉलेट ₹${gate.due.toFixed(2)} (₹99 सीमा से अधिक)। भुगतान करके ऑनलाइन आएं।`
-              : "मासिक सदस्यता (₹99) समाप्त हो गई है। नवीनीकरण करके ऑनलाइन आएं।"
+              ? `Maintenance wallet ₹${gate.due.toFixed(2)} exceeds ₹99 limit. Clear dues to go online.`
+              : "Monthly subscription (₹99) expired. Renew to go online."
           );
           openBillingLimitPopup(gate);
         } else {
@@ -2882,7 +2882,7 @@ function bindEvents() {
     const lat = Number(state.gps?.lat ?? state.profile?.current_lat);
     const lng = Number(state.gps?.lng ?? state.profile?.current_lng);
     if (!Number.isFinite(lat) || !Number.isFinite(lng) || (Math.abs(lat) < 0.001 && Math.abs(lng) < 0.001)) {
-      toast("जीपीएस लोकेशन उपलब्ध नहीं है — लोकेशन चालू करें।");
+      toast("GPS location unavailable — please enable Location Services.");
       return;
     }
     const url = `https://www.google.com/maps?q=${lat.toFixed(6)},${lng.toFixed(6)}`;
@@ -2898,7 +2898,7 @@ function bindEvents() {
     if (ins.data) {
       state.messages = state.messages.map((m) => (m.id === tmp.id ? ins.data : m));
     }
-    toast("लोकेशन लिंक भेज दिया गया! 📍");
+    toast("Location link sent! 📍");
   });
 
   document.getElementById("chat-form")?.addEventListener("submit", async (e) => {

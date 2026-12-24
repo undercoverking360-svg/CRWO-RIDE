@@ -1121,7 +1121,7 @@
         '<div class="mx-auto w-full max-w-2xl px-4 py-6 space-y-4">' + cTabs +
           '<form id="cust-prof-form" class="surface-card rounded-3xl border border-slate-800 bg-slate-900 p-5 space-y-3">' +
             '<div class="flex items-center justify-between"><h2 class="txt-main text-base font-bold text-white">Customer Profile</h2><span class="rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-0.5 text-[10px] font-bold text-emerald-300">0% Comm. Member</span></div>' +
-            '<div class="grid gap-3 sm:grid-cols-2"><input name="full_name" required="required" value="' + esc(state.profile.full_name) + '" placeholder="Full Name" class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white"/><input name="phone" value="' + esc(state.profile.phone || localStorage.getItem("crwo_saved_phone_" + state.profile.id) || "") + '" placeholder="Phone" class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white"/></div>' + '<label class="flex cursor-pointer items-start gap-3 rounded-2xl border border-emerald-500/25 bg-slate-950 p-3 text-xs"><input id="chk-cust-hide-phone" type="checkbox"' + (localStorage.getItem("crwo_hide_phone_" + state.profile.id) === "1" || !state.profile.phone ? ' checked="checked"' : '') + ' class="mt-0.5 h-4 w-4 accent-emerald-500"/><div><p class="font-bold text-white">Hide Mobile Number from Riders (Privacy Mode)</p><p class="text-[11px] text-slate-400">ON करने पर राइडर को आपका नंबर और Call बटन नहीं दिखेगा — सिर्फ इन-ऐप चैट काम करेगी।</p></div></label>' +
+            '<div class="grid gap-3 sm:grid-cols-2"><input name="full_name" required="required" value="' + esc(state.profile.full_name) + '" placeholder="Full Name" class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white"/><input name="phone" value="' + esc(state.profile.phone || localStorage.getItem("crwo_saved_phone_" + state.profile.id) || "") + '" placeholder="Phone" class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white"/></div>' + '<label class="flex cursor-pointer items-start gap-3 rounded-2xl border border-emerald-500/25 bg-slate-950 p-3 text-xs"><input id="chk-cust-hide-phone" type="checkbox"' + (localStorage.getItem("crwo_hide_phone_" + state.profile.id) === "1" || !state.profile.phone ? ' checked="checked"' : '') + ' class="mt-0.5 h-4 w-4 accent-emerald-500"/><div><p class="font-bold text-white">Hide Mobile Number from Riders (Privacy Mode)</p><p class="text-[11px] text-slate-400">When ON, your phone number and Call button stay hidden from riders — only In-App Chat works.</p></div></label>' +
             '<button type="submit" class="rounded-xl bg-emerald-500 px-4 py-2 text-xs font-bold text-slate-950">Save Profile</button>' +
           '</form>' +
           '<div class="surface-card rounded-3xl border border-amber-500/35 bg-slate-900 p-5 space-y-3 text-xs">' +
@@ -1322,9 +1322,9 @@
           '<button type="submit" class="w-full rounded-xl bg-emerald-500 py-3 text-sm font-black text-slate-950">Submit KYC for Verification</button>' +
         '</form>';
     } else if (kycPending) {
-      kycBlock = '<div class="rounded-3xl border border-amber-500/35 bg-amber-500/10 p-5 text-sm text-amber-200"><strong>⏳ आपका KYC वेरिफिकेशन एडमिन चेक कर रहे हैं</strong><p class="mt-1 text-xs">Submitted: ' + fmtDate(kyc.submitted_at) + ' · Approval milte hi aap ONLINE ho sakenge.</p></div>';
+      kycBlock = '<div class="rounded-3xl border border-amber-500/35 bg-amber-500/10 p-5 text-sm text-amber-200"><strong>⏳ Your KYC verification is under admin review</strong><p class="mt-1 text-xs">Submitted: ' + fmtDate(kyc.submitted_at) + ' · Once approved, you can go ONLINE.</p></div>';
     } else if (kycApproved && missing.length > 0) {
-      kycBlock = '<div class="rounded-2xl border border-amber-500/35 bg-amber-500/10 p-4 text-xs text-amber-200">⚠️ कृपया 12 महीनों के अंदर बचे हुए डॉक्यूमेंट (<strong>' + missing.join(", ") + '</strong>) अपडेट करें (Due: ' + fmtDate(kyc.optional_docs_due_at) + ')</div>';
+      kycBlock = '<div class="rounded-2xl border border-amber-500/35 bg-amber-500/10 p-4 text-xs text-amber-200">⚠️ Please upload remaining optional documents (<strong>' + missing.join(", ") + '</strong>) within 12 months (Due: ' + fmtDate(kyc.optional_docs_due_at) + ')</div>';
     }
 
     var rideBlock = "";
@@ -1471,7 +1471,7 @@
           '<div class="surface-card rounded-3xl border border-emerald-500/35 bg-slate-900 p-5 space-y-3">' +
             '<div>' +
               '<h3 class="txt-main text-sm font-black text-white">❤️ The Work You Love</h3>' +
-              '<p class="txt-sub text-[11px] text-slate-400">Sirf wahi orders aapke Home Radar par aayenge jo yahan ON hain.</p>' +
+              '<p class="txt-sub text-[11px] text-slate-400">Only order types turned ON here will appear on your Home Radar.</p>' +
             '</div>' +
             '<div class="grid gap-2 sm:grid-cols-2 text-xs">' +
               [
@@ -1497,7 +1497,7 @@
 
     return (
       '<div class="mx-auto w-full max-w-2xl px-4 py-6 space-y-4">' + capTabs + collectedBanner +
-        ((billBlockDue || billBlockSub) ? '<div class="rounded-2xl border border-red-500/45 bg-red-950/35 p-4 text-xs text-red-200 space-y-2"><p class="font-semibold">' + (billBlockDue ? '⚠️ Maintenance Wallet ₹99 की लिमिट से ऊपर (₹' + mDue.toFixed(2) + ') है। ऑनलाइन जाने के लिए कम से कम ₹' + Math.max(1, Math.ceil(mDue - 98)) + ' पे करके वॉलेट ₹98 या ₹0 तक क्लियर करें!' : '⚠️ आपका ₹99 Monthly Subscription अभी active नहीं है। ऑनलाइन जाने के लिए Support Us में ₹99 पे करें या 2% Plan चुनें!') + '</p><button id="btn-go-sup-tab" type="button" class="rounded-xl bg-amber-400 px-3.5 py-2 text-xs font-black text-slate-950">Go to Support Us &amp; Clear Now</button></div>' : '') +
+        ((billBlockDue || billBlockSub) ? '<div class="rounded-2xl border border-red-500/45 bg-red-950/35 p-4 text-xs text-red-200 space-y-2"><p class="font-semibold">' + (billBlockDue ? '⚠️ Maintenance Wallet exceeds the ₹99 limit (₹' + mDue.toFixed(2) + '). Pay at least ₹' + Math.max(1, Math.ceil(mDue - 98)) + ' to bring your wallet down to ₹98 or ₹0 and go online!' : '⚠️ Your ₹99 Monthly Subscription is inactive. Pay ₹99 in Support Us or switch to the 2% Plan to go online!') + '</p><button id="btn-go-sup-tab" type="button" class="rounded-xl bg-amber-400 px-3.5 py-2 text-xs font-black text-slate-950">Go to Support Us &amp; Clear Now</button></div>' : '') +
         '<div class="surface-card rounded-3xl border border-emerald-500/20 bg-slate-900 p-5">' +
           '<div class="flex flex-wrap items-start justify-between gap-3">' +
             '<div><h1 class="txt-main text-xl font-black text-white">' + esc(p.full_name) + (p.is_verified ? ' ✓' : '') + '</h1><p class="txt-sub text-xs text-slate-400">' + esc(p.vehicle_type || "") + ' · ' + esc(p.vehicle_number || "") + '</p></div>' +
@@ -2281,8 +2281,8 @@
           ? ('<section class="surface-card rounded-3xl border border-emerald-500/30 bg-slate-900/85 p-5 space-y-3">' +
           '<div class="flex flex-wrap items-center justify-between gap-2"><div><h2 class="txt-main text-lg font-bold text-white">🖨️ Print Poster Studio (A4 Super-HD • Auto-Sync QR)</h2><p class="txt-sub text-xs text-slate-400">QR codes auto-update with every latest APK release in version.json. Enter location &amp; contact below to print PDF.</p></div><button id="btn-poster-open" type="button" class="rounded-xl border border-emerald-500/40 bg-emerald-500/15 px-3.5 py-2 text-xs font-bold text-emerald-300 hover:bg-emerald-500 hover:text-slate-950">Open Full Studio ↗</button></div>' +
           '<div class="grid gap-2.5 sm:grid-cols-2">' +
-            '<input id="poster-city" value="Manesar • Gurugram • Delhi NCR" placeholder="City / Area (शहर का नाम)" class="rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2.5 text-xs text-white"/>' +
-            '<input id="poster-phone" value="ride.crwo.in | WhatsApp Support" placeholder="Helpline / WhatsApp (संपर्क नंबर)" class="rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2.5 text-xs text-white"/>' +
+            '<input id="poster-city" value="Manesar • Gurugram • Delhi NCR" placeholder="City / Area" class="rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2.5 text-xs text-white"/>' +
+            '<input id="poster-phone" value="ride.crwo.in | WhatsApp Support" placeholder="Helpline / WhatsApp" class="rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2.5 text-xs text-white"/>' +
           '</div>' +
           '<div class="grid gap-2 sm:grid-cols-3">' +
             '<button id="btn-print-rider" type="button" class="rounded-xl bg-emerald-500 py-2.5 text-xs font-black text-slate-950 hover:bg-emerald-400">🖨️ Print Rider PDF</button>' +

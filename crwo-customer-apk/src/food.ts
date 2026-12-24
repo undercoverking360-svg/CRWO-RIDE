@@ -91,16 +91,16 @@ interface CancelOptionDef {
 function getFoodCancelOptions(t: ReturnType<typeof getFoodCancelTiming>): CancelOptionDef[] {
   const instantActive = t.phase === "instant";
   const instantOpts: CancelOptionDef[] = [
-    { value: "Changed my mind", label: "Changed my mind", hint: "मन बदल गया", group: "instant", unlockAtSec: 0, active: instantActive, remSec: 0 },
-    { value: "Wrong delivery address", label: "Wrong delivery address", hint: "गलत डिलीवरी पता", group: "instant", unlockAtSec: 0, active: instantActive, remSec: 0 },
-    { value: "Ordered by mistake", label: "Ordered by mistake", hint: "गलती से ऑर्डर हो गया", group: "instant", unlockAtSec: 0, active: instantActive, remSec: 0 },
+    { value: "Changed my mind", label: "Changed my mind", hint: "No longer needed", group: "instant", unlockAtSec: 0, active: instantActive, remSec: 0 },
+    { value: "Wrong delivery address", label: "Wrong delivery address", hint: "Address entered incorrectly", group: "instant", unlockAtSec: 0, active: instantActive, remSec: 0 },
+    { value: "Ordered by mistake", label: "Ordered by mistake", hint: "Placed accidentally", group: "instant", unlockAtSec: 0, active: instantActive, remSec: 0 },
   ];
   const delayedOpts: CancelOptionDef[] = [];
   if (t.unlockMin < 60) {
     delayedOpts.push({
       value: "Order delayed (2x ETA exceeded)",
       label: `Order delayed (2× ETA · ${t.unlockMin}m+)`,
-      hint: "अनुमानित समय से दोगुनी देरी",
+      hint: "Delayed past 2× estimated time",
       group: "delayed",
       unlockAtSec: t.unlockSec,
       active: t.elapsedSec >= t.unlockSec,
@@ -112,7 +112,7 @@ function getFoodCancelOptions(t: ReturnType<typeof getFoodCancelTiming>): Cancel
     delayedOpts.push({
       value: `Delayed more than ${hr} hr`,
       label: `Delayed more than ${hr} hr`,
-      hint: `${hr} घंटे से ज़्यादा देरी`,
+      hint: `Delayed more than ${hr} hr`,
       group: "delayed",
       unlockAtSec: reqSec,
       active: t.elapsedSec >= reqSec,
@@ -1090,7 +1090,7 @@ export function renderCustomerFoodTabHtml(pickup: { lat: number; lng: number; ad
           const badgeHtml = o.active
             ? `<span class="ccm-badge ccm-badge-ok">ACTIVE · ₹0</span>`
             : o.group === "instant"
-              ? `<span class="ccm-badge ccm-badge-lock">🔒 1 मि. समाप्त</span>`
+              ? `<span class="ccm-badge ccm-badge-lock">🔒 1 min expired</span>`
               : `<span class="ccm-badge ccm-badge-lock" data-apf-opt-rem="${o.unlockAtSec}">🔒 ${formatCancelClock(o.remSec)}</span>`;
           return `<button type="button" data-apf-canc-opt="${esc(o.value)}" ${o.active ? "" : "disabled"} class="ccm-opt ${isSel ? "ccm-opt-selected" : ""} ${o.active ? "" : "ccm-opt-locked"}">
             <div style="display:flex;align-items:center;gap:10px;min-width:0;">
@@ -1105,7 +1105,7 @@ export function renderCustomerFoodTabHtml(pickup: { lat: number; lng: number; ad
         };
         const confirmDisabled = custFoodApkState.cancelBusy || !activeSel;
         const confirmLabel = custFoodApkState.cancelBusy
-          ? "रद्द हो रहा है..."
+          ? "Cancelling..."
           : t.phase === "locked"
             ? `🔒 Locked (${formatCancelClock(t.unlockRemSec)})`
             : activeSel
@@ -1140,23 +1140,23 @@ export function renderCustomerFoodTabHtml(pickup: { lat: number; lng: number; ad
               t.phase === "instant"
                 ? `<div class="ccm-banner ccm-banner-free">
                     <div style="font-size:11px;font-weight:700;color:#d1fae5;line-height:1.35;">
-                      <div style="font-weight:900;color:#6ee7b7;">⚡ 1 मिनट तुरंत रद्द विंडो सक्रिय</div>
-                      <div style="font-size:10px;opacity:0.9;">अभी रद्द करने पर कोई शुल्क नहीं (₹0)</div>
+                      <div style="font-weight:900;color:#6ee7b7;">⚡ 1-Minute Instant Cancel Window Active</div>
+                      <div style="font-size:10px;opacity:0.9;">Cancel now with zero fee (₹0)</div>
                     </div>
                     <div class="ccm-timer-pill ccm-timer-free" id="apf-canc-countdown">${formatCancelClock(t.graceRemSec)}</div>
                   </div>`
                 : t.phase === "locked"
                   ? `<div class="ccm-banner ccm-banner-lock">
                       <div style="font-size:11px;font-weight:700;color:#fef3c7;line-height:1.35;">
-                        <div style="font-weight:900;color:#fcd34d;">🔒 ऑर्डर रद्द करना अभी लॉक है</div>
-                        <div style="font-size:10px;opacity:0.9;">तैयारी + डिलीवरी का 2× समय (${t.unlockMin} मि.) पूरा होने के बाद ही रद्द होगा।</div>
+                        <div style="font-weight:900;color:#fcd34d;">🔒 Order Cancellation Temporarily Locked</div>
+                        <div style="font-size:10px;opacity:0.9;">Free cancellation unlocks after 2× prep + delivery time (${t.unlockMin} min).</div>
                       </div>
                       <div class="ccm-timer-pill ccm-timer-lock" id="apf-canc-countdown">${formatCancelClock(t.unlockRemSec)}</div>
                     </div>`
                   : `<div class="ccm-banner ccm-banner-free">
                       <div style="font-size:11px;font-weight:700;color:#d1fae5;line-height:1.35;">
-                        <div style="font-weight:900;color:#6ee7b7;">✅ 2× समय पूरा हो चुका है</div>
-                        <div style="font-size:10px;opacity:0.9;">देरी के कारण आप ₹0 शुल्क में रद्द कर सकते हैं।</div>
+                        <div style="font-weight:900;color:#6ee7b7;">✅ 2× Wait Time Exceeded</div>
+                        <div style="font-size:10px;opacity:0.9;">You can cancel now with ₹0 fee due to delay.</div>
                       </div>
                       <div class="ccm-timer-pill ccm-timer-free" id="apf-canc-countdown">₹0 FREE</div>
                     </div>`
@@ -1667,8 +1667,8 @@ export function bindCustomerFoodApkEvents(
     if (!validSel) {
       toast(
         t.phase === "locked"
-          ? `रद्द करना लॉक है — ${t.unlockMin} मिनट पूरे होने के बाद ही रद्द कर सकते हैं।`
-          : "कृपया कोई सक्रिय कारण चुनें।"
+          ? `Cancellation is locked — available after ${t.unlockMin} min.`
+          : "Please select an active cancellation reason."
       );
       return;
     }
@@ -1680,14 +1680,14 @@ export function bindCustomerFoodApkEvents(
         p_reason: validSel.value,
       });
       if (rpc.error || !rpc.data?.ok) {
-        toast(rpc.error?.message || rpc.data?.error || "रद्द नहीं किया जा सका।");
+        toast(rpc.error?.message || rpc.data?.error || "Could not cancel the order.");
         return;
       }
       stopCancelTimer();
       custFoodApkState.cancelOrderId = "";
       custFoodApkState.overlayDismissedOrderId = "";
       await refreshCustomerFoodApk(sb, profile.id);
-      toast("ऑर्डर सफलतापूर्वक रद्द हो गया — शुल्क ₹0!");
+      toast("Order cancelled successfully — ₹0 fee!");
     } finally {
       custFoodApkState.cancelBusy = false;
       render();

@@ -424,7 +424,7 @@ export function bindRiderParcelEvents(
     render();
     const r = await sb.from("parcel_messages").insert({ parcel_id: riderParcelState.active.id, sender_id: profile.id, message: text }).select("*").single();
     if (r.data) riderParcelState.msgs = riderParcelState.msgs.map((m) => (m.id === tmp.id ? r.data : m));
-    toast("लोकेशन लिंक भेज दिया गया! 📍");
+    toast("Location link sent! 📍");
   });
 
   document.getElementById("rp-chat-form")?.addEventListener("submit", async (e) => {

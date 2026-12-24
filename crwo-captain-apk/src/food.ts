@@ -645,7 +645,7 @@ export function renderRiderFoodSectionHtml(
                     <p class="text-xs font-black uppercase ${isTransferHandover ? "text-amber-300" : "text-emerald-300"}">${isTransferHandover ? "🤝 Transfer Handover OTP" : "📦 Order &amp; Customer Details"}</p>
                     <span class="rounded-full px-2.5 py-0.5 text-[10px] font-black ${isOnlinePaid ? "bg-emerald-500/20 text-emerald-300" : "bg-amber-400/20 text-amber-300"}">${isOnlinePaid ? "PAID ONLINE" : `COD ₹${esc(af.total_amount)}`}</span>
                   </div>
-                  ${isTransferHandover ? `<p class="rounded-xl border border-amber-400/35 bg-amber-950/35 px-3 py-2 text-[11px] font-semibold text-amber-100">पिछले राइडर से <b>Transfer OTP</b> लेकर नीचे दर्ज करें — वही नया Pickup OTP है। Drop OTP वही पुराना रहेगा।</p>` : ""}
+                  ${isTransferHandover ? `<p class="rounded-xl border border-amber-400/35 bg-amber-950/35 px-3 py-2 text-[11px] font-semibold text-amber-100">Ask the previous rider for the 4-digit <b>Transfer OTP</b> — that is your new Pickup OTP. Customer Drop OTP stays unchanged.</p>` : ""}
                   <div class="flex flex-wrap gap-1.5">${itemsHtml}</div>
                   <div class="flex items-center justify-between rounded-2xl bg-slate-950 p-3 text-xs">
                     <div class="min-w-0">
@@ -718,7 +718,7 @@ export function renderRiderFoodSectionHtml(
             af.return_to_restaurant
               ? `<div class="rounded-2xl border border-amber-400/50 bg-amber-950/35 p-3 text-xs space-y-2">
                   <p class="font-black text-amber-300">↩ Return Order to ${af.order_type === "grocery" ? "Kirana Store" : "Restaurant"} (${esc(String(af.rider_issue_type || "issue").replace(/_/g, " ").toUpperCase())})</p>
-                  <p class="text-[11px] text-amber-100/90">${af.order_type === "grocery" ? "कृपया ऑर्डर किराना स्टोर को वापस दें और Return OTP डालकर ऑर्डर पूरा करें।" : "कृपया ऑर्डर रेस्टोरेंट को वापस दें और Drop/Return OTP डालकर ऑर्डर पूरा करें।"}</p>
+                  <p class="text-[11px] text-amber-100/90">${af.order_type === "grocery" ? "Please return the order to the Kirana store and enter the Return OTP to complete." : "Please return the order to the restaurant and enter the Return/Drop OTP to complete."}</p>
                   <div class="flex gap-2">
                     <a href="${gUrl(af.pickup_lat, af.pickup_lng)}" class="flex-1 rounded-xl bg-sky-500 py-2 text-center font-black text-slate-950">${af.order_type === "grocery" ? "🧭 NAV Kirana" : "🧭 NAV Restaurant"}</a>
                     ${merc?.phone ? `<a href="tel:${esc(merc.phone)}" class="rounded-xl bg-amber-400 px-3 py-2 font-black text-slate-950">📞 Call</a>` : ""}
@@ -754,17 +754,17 @@ export function renderRiderFoodSectionHtml(
                     ${
                       riderFoodState.issueType === "accident"
                         ? `<div class="rounded-2xl border border-red-500/35 bg-red-950/30 p-3 space-y-2">
-                            <p class="text-[11px] font-bold text-red-200">केवल लाइव कैमरा फ़ोटो व वर्तमान GPS लोकेशन मान्य है:</p>
+                            <p class="text-[11px] font-bold text-red-200">Only a live camera photo and current GPS location are accepted:</p>
                             <label class="flex cursor-pointer items-center justify-between rounded-xl border border-red-400/50 bg-slate-950 px-3 py-2.5">
                               <span class="truncate ${riderFoodState.accidentFile ? "font-bold text-emerald-300" : "text-slate-300"}">${riderFoodState.accidentFile ? `✓ ${esc(riderFoodState.accidentFile.name)}` : "📷 Open Live Camera (Mandatory)"}</span>
                               <span class="rounded-lg bg-red-500 px-2 py-0.5 text-[10px] font-black text-white">Camera</span>
                               <input id="rf-acc-cam" type="file" accept="image/*" capture="environment" class="hidden"/>
                             </label>
-                            <p class="text-[10px] text-sky-300">${riderFoodState.accidentGpsBusy ? "लोकेशन प्राप्त हो रही है..." : riderFoodState.accidentLat ? `✓ GPS Captured: ${riderFoodState.accidentLat.toFixed(5)}, ${riderFoodState.accidentLng?.toFixed(5)}` : "सब्मिट करने पर लाइव GPS ऑटो लॉक होगा।"}</p>
+                            <p class="text-[10px] text-sky-300">${riderFoodState.accidentGpsBusy ? "Fetching live GPS location..." : riderFoodState.accidentLat ? `✓ GPS Captured: ${riderFoodState.accidentLat.toFixed(5)}, ${riderFoodState.accidentLng?.toFixed(5)}` : "सब्मिट करने पर लाइव GPS ऑटो लॉक होगा।"}</p>
                           </div>`
                         : riderFoodState.issueType === "vehicle_transfer"
-                          ? `<p class="rounded-xl border border-sky-500/35 bg-sky-950/30 px-3 py-2 text-[11px] text-sky-200">ऑर्डर इसी पेज पर <b>Searching animation</b> के साथ दिखेगा। जैसे ही दूसरा राइडर accept करेगा, आपको <b>Transfer OTP</b> दिखेगा — वही उसका नया Pickup OTP होगा। Drop OTP वही रहेगा।</p>`
-                          : `<p class="rounded-xl border border-amber-500/35 bg-amber-950/30 px-3 py-2 text-[11px] text-amber-200">यह ऑर्डर रेस्टोरेंट को वापस देना होगा और Drop OTP डालकर ही पूरा होगा।</p>`
+                          ? `<p class="rounded-xl border border-sky-500/35 bg-sky-950/30 px-3 py-2 text-[11px] text-sky-200">The order stays on this screen with a <b>Searching animation</b>. Once another rider accepts, a <b>Transfer OTP</b> will appear — share it as their Pickup OTP. Customer Drop OTP stays unchanged.</p>`
+                          : `<p class="rounded-xl border border-amber-500/35 bg-amber-950/30 px-3 py-2 text-[11px] text-amber-200">This order must be returned to the store/restaurant and completed using the Return/Drop OTP.</p>`
                     }
                     <button id="rf-iss-submit" type="button" ${riderFoodState.issueBusy ? "disabled" : ""} class="w-full rounded-xl bg-amber-400 py-3 text-sm font-black text-slate-950 disabled:opacity-50">${riderFoodState.issueBusy ? "Processing..." : riderFoodState.issueType === "vehicle_transfer" ? "Transfer Order Now" : "Submit Issue"}</button>
                   </div>
@@ -803,14 +803,14 @@ export function renderRiderFoodSectionHtml(
               </div>
               <div class="space-y-1">
                 <p class="text-sm font-black text-amber-200">Searching nearby replacement rider...</p>
-                <p class="text-[11px] text-slate-400">ऑर्डर अभी यही स्क्रीन पर है। जैसे ही दूसरा राइडर Accept करेगा, आपको <b>Transfer OTP</b> यहाँ दिख जाएगा।</p>
+                <p class="text-[11px] text-slate-400">Your order remains on this screen. Once another rider accepts, the <b>Transfer OTP</b> will appear here.</p>
               </div>
             </div>`
           : `<div class="rounded-2xl border border-emerald-400/50 bg-slate-950/90 p-4 text-center space-y-2.5">
               <p class="text-[10px] font-black uppercase tracking-widest text-emerald-300">TRANSFER OTP (NEW PICKUP OTP)</p>
               <div class="mx-auto inline-flex items-center justify-center rounded-xl border-2 border-emerald-400/70 bg-emerald-500/15 px-4 py-1.5 font-mono text-xl font-black tracking-[0.25em] text-white shadow-inner">${esc(otpDigits)}</div>
-              <p class="text-[11px] text-emerald-100/90">यह <b>Transfer OTP</b> नए राइडर को दें। जैसे ही वह इसे डालेगा, उसकी डिलीवरी शुरू हो जाएगी।</p>
-              <p class="text-[10px] font-bold text-amber-300">🔒 Customer का Drop OTP वही पुराना (unchanged) रहेगा।</p>
+              <p class="text-[11px] text-emerald-100/90">Share this <b>Transfer OTP</b> with the incoming rider. Once entered, their delivery starts immediately.</p>
+              <p class="text-[10px] font-bold text-amber-300">🔒 Customer's Drop OTP remains unchanged.</p>
             </div>
             ${nr ? `<div class="flex items-center justify-between gap-2 rounded-2xl border border-slate-700 bg-slate-950 p-3 text-xs">
               <div class="min-w-0">
@@ -830,7 +830,7 @@ export function renderRiderFoodSectionHtml(
 
         ${!isAccepted
           ? `<button id="btn-rf-cancel-transfer" type="button" ${riderFoodState.cancelTransferBusy ? "disabled" : ""} class="w-full rounded-2xl border border-red-500/45 bg-red-950/35 py-2.5 text-xs font-black text-red-200 disabled:opacity-50">${riderFoodState.cancelTransferBusy ? "Cancelling..." : "✕ Cancel Transfer (Keep Order)"}</button>`
-          : `<p class="text-center text-[10px] text-slate-400">नया राइडर OTP वेरिफाई करते ही यह कार्ड अपने-आप हट जाएगा।</p>`
+          : `<p class="text-center text-[10px] text-slate-400">This card will disappear automatically once the new rider verifies the OTP.</p>`
         }
       </div>`;
   }
@@ -1329,7 +1329,7 @@ export function bindRiderFoodEvents(
     if (!af || !profile || riderFoodState.issueBusy) return;
     const t = riderFoodState.issueType;
     if (t === "accident" && !riderFoodState.accidentFile) {
-      toast("कृपया लाइव कैमरे से फोटो लें।");
+      toast("Please capture a live camera photo.");
       return;
     }
     riderFoodState.issueBusy = true;
@@ -1341,7 +1341,7 @@ export function bindRiderFoodEvents(
           p_reason: "Vehicle issue - transferred to nearby rider",
         });
         if (rpc.error || !rpc.data?.ok) {
-          toast(rpc.error?.message || rpc.data?.error || "ट्रांसफ़र विफल रहा।");
+          toast(rpc.error?.message || rpc.data?.error || "Transfer failed.");
           return;
         }
         riderFoodState.issueModalOpen = false;
@@ -1370,7 +1370,7 @@ export function bindRiderFoodEvents(
         proofPath = `${profile.id}/accident-${Date.now()}.jpg`;
         const up = await sb.storage.from("payment-proofs").upload(proofPath, riderFoodState.accidentFile, { upsert: true });
         if (up.error) {
-          toast("फोटो अपलोड विफल: " + up.error.message);
+          toast("Photo upload failed: " + up.error.message);
           return;
         }
       }
@@ -1398,7 +1398,7 @@ export function bindRiderFoodEvents(
       if (upd.data) riderFoodState.active = upd.data;
       riderFoodState.issueModalOpen = false;
       riderFoodState.accidentFile = null;
-      toast("रेस्टोरेंट को ऑर्डर वापस करें और Drop OTP से पूरा करें।");
+      toast("Return the order to the store/restaurant and complete using the Return/Drop OTP.");
       render();
     } finally {
       riderFoodState.issueBusy = false;
@@ -1412,7 +1412,7 @@ export function bindRiderFoodEvents(
     if (!af) return;
     const expectedRetOtp = af.order_type === "grocery" && af.return_otp ? String(af.return_otp).trim() : String(af.drop_otp).trim();
     if (String(riderFoodState.dropOtp).trim() !== expectedRetOtp) {
-      toast(af.order_type === "grocery" && af.return_otp ? "सही 4-अंकों का Return OTP दर्ज करें (Kirana Store से लें)।" : "सही 4-अंकों का Drop OTP दर्ज करें।");
+      toast(af.order_type === "grocery" && af.return_otp ? "Enter the valid 4-digit Return OTP from the Kirana Store." : "Enter the valid 4-digit Drop OTP.");
       return;
     }
     const upd = await sb
@@ -1434,7 +1434,7 @@ export function bindRiderFoodEvents(
     riderFoodState.dropOtp = "";
     riderFoodState.active = null;
     riderFoodState.fullViewOpen = false;
-    toast(af.order_type === "grocery" ? "रिटर्न Return OTP के साथ पूरा हुआ।" : "रिटर्न Drop OTP के साथ पूरा हुआ।");
+    toast(af.order_type === "grocery" ? "Return completed with Return OTP." : "Return completed with Drop OTP.");
     await refreshRiderFood(sb, profile);
     render();
   });
