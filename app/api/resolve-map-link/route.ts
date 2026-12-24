@@ -8,6 +8,7 @@ const CORS_HEADERS: Record<string, string> = {
 };
 
 const CURL_UA = "curl/8.7.1";
+const WHATSAPP_UA = "WhatsApp/2.23.20.0 A";
 const CHROME_UA =
   "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36";
 
@@ -258,7 +259,7 @@ function extractCoordsFromHtml(html: string): ExtractedCoords | null {
   ];
   for (const mm of metaMatches) {
     const c = extractCoordsFromText(mm[1], "meta");
-    if (c) return c;
+    if (c && isIndiaLatLng(c.lat, c.lng)) return c;
   }
 
   // 2. Check !3d!4d and staticmap anywhere in HTML (strictly India bounds to avoid Google's London/US defaults)
@@ -703,14 +704,24 @@ async function handleResolve(rawInput: string) {
     coords = pass1.coords;
     placeLabel = pass1.placeLabel;
 
-    // Attempt 2: Desktop Chrome UA on final URL (or original short URL) if no exact pin yet
-    if (!coords) {
+    // Attempt 2: WhatsApp link-preview UA (Google returns clean staticmap og:image with exact pin!)
+    if (!coords || !isIndiaLatLng(coords.lat, coords.lng)) {
+      const passWa = await expandAndExtract(httpUrl, WHATSAPP_UA);
+      if (passWa.coords && isIndiaLatLng(passWa.coords.lat, passWa.coords.lng)) {
+        coords = passWa.coords;
+        expandedUrl = passWa.expandedUrl || expandedUrl;
+      }
+      if (!placeLabel && passWa.placeLabel) placeLabel = passWa.placeLabel;
+    }
+
+    // Attempt 3: Desktop Chrome UA on final URL (or original short URL) if no exact India pin yet
+    if (!coords || !isIndiaLatLng(coords.lat, coords.lng)) {
       const pass2Target =
         expandedUrl && safeAllowedUrl(expandedUrl) && expandedUrl !== httpUrl
           ? expandedUrl
           : httpUrl;
       const pass2 = await expandAndExtract(pass2Target, CHROME_UA);
-      if (pass2.coords) coords = pass2.coords;
+      if (pass2.coords && isIndiaLatLng(pass2.coords.lat, pass2.coords.lng)) coords = pass2.coords;
       if (pass2.expandedUrl) expandedUrl = pass2.expandedUrl;
       if (!placeLabel && pass2.placeLabel) placeLabel = pass2.placeLabel;
     }
