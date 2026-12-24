@@ -375,6 +375,7 @@
     showCapQr: false,
     lastCollected: null,
     adminTab: "pending",
+    adminMainTab: (function () { try { return sessionStorage.getItem("crwo_admin_main_tab") || "ride_parcel"; } catch (e) { return "ride_parcel"; } })(),
     adminCustCount: 0,
     riderSearch: "",
     riderState: "all",
@@ -2057,7 +2058,227 @@
           '<div class="surface-card rounded-2xl border border-slate-800 bg-slate-900/80 p-4"><span class="text-[11px] font-medium txt-sub text-slate-400">Pending KYC</span><p class="mt-2 text-xl font-black text-amber-300">' + pendCount + '</p></div>' +
         '</div>' +
 
-        '<section class="surface-card rounded-3xl border border-emerald-500/30 bg-slate-900/85 p-5 space-y-3">' +
+
+        (function () {
+          var mt = state.adminMainTab || "ride_parcel";
+          var allMerc = state.foodAdmMerchants || [];
+          var pendFoodM = allMerc.filter(function (m) { return m.service_type !== "grocery" && !m.is_approved; }).length;
+          var pendGrocM = allMerc.filter(function (m) { return m.service_type === "grocery" && !m.is_approved; }).length;
+          var allSup = state.adminSupport || [];
+          var qIsOpen = function (fn) { return allSup.filter(function (x) { return x.status === "open" && fn(x); }).length; };
+          var rpBadge = pendCount + qIsOpen(function (x) { var c = String(x.category || "").toLowerCase(); return c === "ride" || c === "parcel" || (!c && Boolean(x.ride_id)); });
+          var foodBadge = pendFoodM + qIsOpen(function (x) { return String(x.category || "").toLowerCase() === "food" || Boolean(x.restaurant_name); });
+          var kiranaBadge = pendGrocM + qIsOpen(function (x) { return String(x.category || "").toLowerCase() === "grocery"; });
+          var othBadge = qIsOpen(function (x) { var c = String(x.category || "").toLowerCase(); return c !== "ride" && c !== "parcel" && c !== "food" && c !== "grocery" && !x.ride_id && !x.restaurant_name; });
+          var tabs = [
+            { id: "ride_parcel", icon: "🏍️", lbl: "Bike / Parcel", sub: "KYC · Rates · Riders · Rides", badge: rpBadge, act: "bg-emerald-500 text-slate-950 border-emerald-400 shadow-lg shadow-emerald-500/20" },
+            { id: "food", icon: "🍔", lbl: "Food", sub: "Approvals · Rates · Payouts", badge: foodBadge, act: "bg-amber-400 text-slate-950 border-amber-300 shadow-lg shadow-amber-400/20" },
+            { id: "kirana", icon: "🛒", lbl: "Kirana", sub: "Stores · Rates · Payouts", badge: kiranaBadge, act: "bg-red-600 text-white border-red-400 shadow-lg shadow-red-600/25" },
+            { id: "others", icon: "⚙️", lbl: "Others", sub: "APKs · Posters · Ticker · Payments", badge: othBadge, act: "bg-sky-400 text-slate-950 border-sky-300 shadow-lg shadow-sky-400/20" }
+          ];
+          return '<div class="grid grid-cols-2 gap-2 sm:grid-cols-4 rounded-3xl border border-slate-800 bg-slate-900/90 p-2 shadow-xl">' +
+            tabs.map(function (t) {
+              var active = mt === t.id;
+              return '<button type="button" data-admtab="' + t.id + '" class="relative flex flex-col items-start rounded-2xl border p-3 text-left transition ' +
+                (active ? t.act : 'border-slate-800 bg-slate-950 text-slate-200 hover:border-slate-600') + '">' +
+                '<div class="flex w-full items-center justify-between gap-1">' +
+                  '<span class="text-sm font-black">' + t.icon + ' ' + t.lbl + '</span>' +
+                  (t.badge > 0 ? '<span class="rounded-full ' + (active ? 'bg-slate-950 text-white' : 'bg-red-600 text-white') + ' px-2 py-0.5 text-[9px] font-black">' + t.badge + '</span>' : '') +
+                '</div>' +
+                '<span class="mt-0.5 text-[10px] font-semibold ' + (active ? 'opacity-85' : 'text-slate-400') + '">' + t.sub + '</span>' +
+              '</button>';
+            }).join("") +
+          '</div>';
+        })() +
+
+        (state.adminMainTab === "food"
+          ? (foodAdminSectionHtml() +
+             
+        (function () {
+          var qMode = state.adminMainTab || "ride_parcel";
+          function qCat(tk) {
+            var c = String(tk.category || "").toLowerCase();
+            if (c === "food" || c === "parcel" || c === "ride" || c === "grocery") return c;
+            var tp = String(tk.topic || "").toLowerCase();
+            if (tp.indexOf("food") > -1 || tk.restaurant_name) return "food";
+            if (tp.indexOf("kirana") > -1 || tp.indexOf("grocery") > -1) return "grocery";
+            if (tp.indexOf("parcel") > -1) return "parcel";
+            if (tp.indexOf("ride") > -1 || tk.ride_id) return "ride";
+            return "general";
+          }
+          var allQ = state.adminSupport || [];
+          var rideQ = allQ.filter(function (x) { return qCat(x) === "ride"; });
+          var parcelQ = allQ.filter(function (x) { return qCat(x) === "parcel"; });
+          var foodQ = allQ.filter(function (x) { return qCat(x) === "food"; });
+          var grocQ = allQ.filter(function (x) { return qCat(x) === "grocery"; });
+          var genQ = allQ.filter(function (x) { return qCat(x) === "general"; });
+          var qPend = function (arr) { return arr.filter(function (x) { return x.status === "open"; }).length; };
+          var curSub = state.adminQueryTab || (qMode === "ride_parcel" ? "ride" : qMode === "food" ? "food" : qMode === "kirana" ? "grocery" : "general");
+          var shownQ = qMode === "food" ? foodQ : qMode === "kirana" ? grocQ : qMode === "others" ? genQ : (curSub === "parcel" ? parcelQ : curSub === "all_rp" ? rideQ.concat(parcelQ) : rideQ);
+          var titleMap = {
+            ride_parcel: "🛟 Ride &amp; Parcel Queries",
+            food: "🛟 Food Queries &amp; Disputes",
+            kirana: "🛟 Kirana / Grocery Queries &amp; Disputes",
+            others: "🛟 General Support &amp; Contact Messages"
+          };
+          var borderMap = {
+            ride_parcel: "border-emerald-500/35",
+            food: "border-amber-500/35",
+            kirana: "border-red-500/40",
+            others: "border-sky-500/35"
+          };
+          var tabBtn = function (id, lbl, arr, cls) {
+            var pend = qPend(arr);
+            var active = curSub === id;
+            return '<button type="button" data-qtab="' + id + '" class="rounded-2xl border px-3.5 py-2 text-xs font-black transition ' +
+              (active ? cls : 'border-slate-700 bg-slate-950 text-slate-300 hover:border-slate-500') + '">' +
+              lbl + ' (' + arr.length + ')' +
+              (pend > 0 ? ' <span class="ml-1 rounded-full bg-red-500 px-1.5 py-0.5 text-[9px] font-black text-white">' + pend + '</span>' : '') +
+              '</button>';
+          };
+          return '<section class="surface-card rounded-3xl border-2 ' + (borderMap[qMode] || 'border-slate-700') + ' bg-slate-900/90 p-5 space-y-4 shadow-xl">' +
+            '<div class="flex flex-wrap items-center justify-between gap-2">' +
+              '<div><h2 class="txt-main text-lg font-black text-white">' + (titleMap[qMode] || '🛟 Queries') + '</h2><p class="txt-sub text-xs text-slate-400">Verify details &amp; send direct reply to customer order screen</p></div>' +
+              '<span class="txt-em text-xs font-semibold text-emerald-400">' + CONFIG.SUPPORT_EMAIL + '</span>' +
+            '</div>' +
+            (qMode === "ride_parcel" ? ('<div class="flex flex-wrap gap-2">' +
+              tabBtn("ride", "🏍️ Ride Queries", rideQ, "border-emerald-400 bg-emerald-500 text-slate-950") +
+              tabBtn("parcel", "📦 Parcel Queries", parcelQ, "border-amber-400 bg-amber-400 text-slate-950") +
+              tabBtn("all_rp", "All Ride + Parcel", rideQ.concat(parcelQ), "border-sky-400 bg-sky-500 text-slate-950") +
+            '</div>') : '') +
+            (shownQ.length === 0
+              ? '<div class="rounded-2xl border border-slate-800 bg-slate-950 p-7 text-center text-xs txt-sub text-slate-400">No queries in this section right now.</div>'
+              : '<div class="space-y-3">' + shownQ.map(function (tk) {
+                  var rd = tk.ride_id && state.adminRideMap ? state.adminRideMap[tk.ride_id] : null;
+                  var cat = qCat(tk);
+                  var isReopened = tk.status === "open" && Number(tk.reopen_count || 0) > 0;
+                  var badgeTxt = isReopened ? ("REOPENED ×" + tk.reopen_count) : (tk.status === "replied" ? "VERIFIED & REPLIED" : "PENDING");
+                  var badgeCls = isReopened ? "bg-red-500/20 text-red-300 border border-red-500/40" : (tk.status === "replied" ? "bg-emerald-500/20 text-emerald-300 border border-emerald-500/35" : "bg-amber-500/20 text-amber-300 border border-amber-500/35");
+                  return '<div class="surface-base rounded-2xl border ' + (tk.status === "open" ? "border-amber-400/45" : "border-slate-800") + ' bg-slate-950 p-4 space-y-3">' +
+                    '<div class="flex flex-wrap items-center justify-between gap-2">' +
+                      '<div class="flex flex-wrap items-center gap-2">' +
+                        '<span class="rounded-full bg-slate-800 px-2.5 py-0.5 text-[10px] font-black uppercase text-white">' + esc(cat) + '</span>' +
+                        (tk.order_code ? '<span class="rounded-lg bg-amber-500/15 px-2 py-0.5 font-mono text-xs font-black text-amber-300">Order: ' + esc(tk.order_code) + '</span>' : (tk.order_id ? '<span class="font-mono text-xs font-bold text-amber-300">#' + esc(String(tk.order_id).slice(0, 8)) + '</span>' : '')) +
+                        '<span class="rounded-full px-2.5 py-0.5 text-[10px] font-black uppercase ' + badgeCls + '">' + esc(badgeTxt) + '</span>' +
+                        '<span class="text-[10px] text-slate-400">' + esc(new Date(tk.created_at).toLocaleString("en-IN")) + '</span>' +
+                      '</div>' +
+                      '<a href="mailto:' + esc(tk.email) + '" class="txt-em text-[11px] font-semibold text-emerald-400">' + esc(tk.email) + '</a>' +
+                    '</div>' +
+                    ((cat === "food" || cat === "grocery")
+                      ? '<div class="grid gap-2 sm:grid-cols-3 text-[11px]">' +
+                          '<div class="rounded-xl border ' + (cat === "grocery" ? "border-red-500/35" : "border-amber-500/25") + ' bg-slate-900 p-2.5"><p class="text-[9px] font-black uppercase ' + (cat === "grocery" ? "text-red-300" : "text-amber-300") + '">' + (cat === "grocery" ? "🛒 Kirana Store" : "🍽️ Restaurant") + '</p><p class="font-bold text-white">' + esc(tk.restaurant_name || "—") + '</p>' + (tk.restaurant_phone ? '<a href="tel:' + esc(tk.restaurant_phone) + '" class="text-sky-400 font-semibold">' + esc(tk.restaurant_phone) + '</a>' : '<span class="text-slate-500">No phone</span>') + '</div>' +
+                          '<div class="rounded-xl border border-emerald-500/25 bg-slate-900 p-2.5"><p class="text-[9px] font-black uppercase text-emerald-300">🛵 Rider</p><p class="font-bold text-white">' + esc(tk.rider_name || "Unassigned") + '</p>' + (tk.rider_phone ? '<a href="tel:' + esc(tk.rider_phone) + '" class="text-sky-400 font-semibold">' + esc(tk.rider_phone) + '</a>' : '<span class="text-slate-500">No phone</span>') + '</div>' +
+                          '<div class="rounded-xl border border-sky-500/25 bg-slate-900 p-2.5"><p class="text-[9px] font-black uppercase text-sky-300">👤 Customer</p><p class="font-bold text-white">' + esc(tk.name || "Customer") + '</p>' + (tk.customer_phone ? '<a href="tel:' + esc(tk.customer_phone) + '" class="text-sky-400 font-semibold">' + esc(tk.customer_phone) + '</a>' : '<span class="text-slate-500">No phone</span>') + '</div>' +
+                        '</div>'
+                      : '<div class="flex flex-wrap items-center gap-2 text-xs"><strong class="txt-main text-white">' + esc(tk.name) + '</strong><span class="rounded-full border border-slate-700 px-2 py-0.5 text-[10px] uppercase text-slate-400">' + esc(tk.sender_role) + '</span>' + (tk.customer_phone ? '<a href="tel:' + esc(tk.customer_phone) + '" class="text-sky-400 font-semibold">' + esc(tk.customer_phone) + '</a>' : '') + '</div>') +
+                    '<div class="rounded-xl border border-slate-800 bg-slate-900/90 p-3 space-y-1.5">' +
+                      '<p class="text-[11px] font-black text-red-300">' + esc(tk.reason || tk.topic) + '</p>' +
+                      '<p class="text-xs text-slate-100">' + esc(tk.message) + '</p>' +
+                      (tk.reopen_note ? '<p class="rounded-lg border border-red-500/35 bg-red-950/35 px-2.5 py-1.5 text-[11px] font-bold text-red-200">↺ Reopen Reason: ' + esc(tk.reopen_note) + '</p>' : '') +
+                      (tk.image_url ? '<a href="' + esc(tk.image_url) + '" target="_blank" rel="noopener" class="inline-flex items-center gap-2 rounded-xl border border-sky-500/40 bg-sky-500/10 p-1.5 text-[10px] font-bold text-sky-300"><img src="' + esc(tk.image_url) + '" class="h-14 w-14 rounded-lg object-cover"/><span>View Customer Proof ↗</span></a>' : '') +
+                    '</div>' +
+                    (rd ? '<div class="rounded-xl border border-amber-500/25 bg-amber-950/20 p-3 text-[11px] space-y-1"><p class="font-bold text-amber-300">Order #' + esc(tk.ride_id.slice(0, 8)) + ' · ₹' + esc(rd.ride.fare_amount) + ' (' + esc(rd.ride.distance_km) + ' km)</p><p class="text-slate-300">' + esc(rd.ride.pickup_address) + ' → ' + esc(rd.ride.drop_address) + '</p><p class="text-slate-200">👤 Customer: <strong>' + esc(rd.cust ? rd.cust.full_name : "—") + '</strong> (' + esc(rd.cust ? rd.cust.phone : "—") + ') · 🏍️ Rider: <strong>' + esc(rd.rid ? rd.rid.full_name : "Unassigned") + '</strong> (' + esc(rd.rid ? rd.rid.phone : "—") + (rd.rid && rd.rid.vehicle_number ? ' · ' + esc(rd.rid.vehicle_number) : '') + ')</p></div>' : '') +
+                    (tk.admin_reply ? '<div class="rounded-xl border border-emerald-500/30 bg-emerald-950/25 px-3 py-2 text-xs text-emerald-200"><strong>Verified Admin Reply:</strong> ' + esc(tk.admin_reply) + (tk.replied_at ? ' <span class="text-[10px] text-slate-400">(' + esc(new Date(tk.replied_at).toLocaleString("en-IN")) + ')</span>' : '') + '</div>' : '') +
+                    '<div class="flex flex-col sm:flex-row gap-2 pt-1"><input id="sup-rep-' + esc(tk.id) + '" placeholder="Verify &amp; write reply (shows directly on customer order + Gmail)..." class="flex-1 rounded-xl border border-slate-700 bg-slate-900 px-3 py-2.5 text-xs text-white"/><button type="button" data-supreply="' + esc(tk.id) + '" class="shrink-0 rounded-xl bg-emerald-500 px-4 py-2.5 text-xs font-black text-slate-950">✓ Verify &amp; Send Reply</button></div>' +
+                  '</div>';
+                }).join("") + '</div>') +
+          '</section>';
+        })())
+          : state.adminMainTab === "kirana"
+          ? (groceryAdminSectionHtml() +
+             
+        (function () {
+          var qMode = state.adminMainTab || "ride_parcel";
+          function qCat(tk) {
+            var c = String(tk.category || "").toLowerCase();
+            if (c === "food" || c === "parcel" || c === "ride" || c === "grocery") return c;
+            var tp = String(tk.topic || "").toLowerCase();
+            if (tp.indexOf("food") > -1 || tk.restaurant_name) return "food";
+            if (tp.indexOf("kirana") > -1 || tp.indexOf("grocery") > -1) return "grocery";
+            if (tp.indexOf("parcel") > -1) return "parcel";
+            if (tp.indexOf("ride") > -1 || tk.ride_id) return "ride";
+            return "general";
+          }
+          var allQ = state.adminSupport || [];
+          var rideQ = allQ.filter(function (x) { return qCat(x) === "ride"; });
+          var parcelQ = allQ.filter(function (x) { return qCat(x) === "parcel"; });
+          var foodQ = allQ.filter(function (x) { return qCat(x) === "food"; });
+          var grocQ = allQ.filter(function (x) { return qCat(x) === "grocery"; });
+          var genQ = allQ.filter(function (x) { return qCat(x) === "general"; });
+          var qPend = function (arr) { return arr.filter(function (x) { return x.status === "open"; }).length; };
+          var curSub = state.adminQueryTab || (qMode === "ride_parcel" ? "ride" : qMode === "food" ? "food" : qMode === "kirana" ? "grocery" : "general");
+          var shownQ = qMode === "food" ? foodQ : qMode === "kirana" ? grocQ : qMode === "others" ? genQ : (curSub === "parcel" ? parcelQ : curSub === "all_rp" ? rideQ.concat(parcelQ) : rideQ);
+          var titleMap = {
+            ride_parcel: "🛟 Ride &amp; Parcel Queries",
+            food: "🛟 Food Queries &amp; Disputes",
+            kirana: "🛟 Kirana / Grocery Queries &amp; Disputes",
+            others: "🛟 General Support &amp; Contact Messages"
+          };
+          var borderMap = {
+            ride_parcel: "border-emerald-500/35",
+            food: "border-amber-500/35",
+            kirana: "border-red-500/40",
+            others: "border-sky-500/35"
+          };
+          var tabBtn = function (id, lbl, arr, cls) {
+            var pend = qPend(arr);
+            var active = curSub === id;
+            return '<button type="button" data-qtab="' + id + '" class="rounded-2xl border px-3.5 py-2 text-xs font-black transition ' +
+              (active ? cls : 'border-slate-700 bg-slate-950 text-slate-300 hover:border-slate-500') + '">' +
+              lbl + ' (' + arr.length + ')' +
+              (pend > 0 ? ' <span class="ml-1 rounded-full bg-red-500 px-1.5 py-0.5 text-[9px] font-black text-white">' + pend + '</span>' : '') +
+              '</button>';
+          };
+          return '<section class="surface-card rounded-3xl border-2 ' + (borderMap[qMode] || 'border-slate-700') + ' bg-slate-900/90 p-5 space-y-4 shadow-xl">' +
+            '<div class="flex flex-wrap items-center justify-between gap-2">' +
+              '<div><h2 class="txt-main text-lg font-black text-white">' + (titleMap[qMode] || '🛟 Queries') + '</h2><p class="txt-sub text-xs text-slate-400">Verify details &amp; send direct reply to customer order screen</p></div>' +
+              '<span class="txt-em text-xs font-semibold text-emerald-400">' + CONFIG.SUPPORT_EMAIL + '</span>' +
+            '</div>' +
+            (qMode === "ride_parcel" ? ('<div class="flex flex-wrap gap-2">' +
+              tabBtn("ride", "🏍️ Ride Queries", rideQ, "border-emerald-400 bg-emerald-500 text-slate-950") +
+              tabBtn("parcel", "📦 Parcel Queries", parcelQ, "border-amber-400 bg-amber-400 text-slate-950") +
+              tabBtn("all_rp", "All Ride + Parcel", rideQ.concat(parcelQ), "border-sky-400 bg-sky-500 text-slate-950") +
+            '</div>') : '') +
+            (shownQ.length === 0
+              ? '<div class="rounded-2xl border border-slate-800 bg-slate-950 p-7 text-center text-xs txt-sub text-slate-400">No queries in this section right now.</div>'
+              : '<div class="space-y-3">' + shownQ.map(function (tk) {
+                  var rd = tk.ride_id && state.adminRideMap ? state.adminRideMap[tk.ride_id] : null;
+                  var cat = qCat(tk);
+                  var isReopened = tk.status === "open" && Number(tk.reopen_count || 0) > 0;
+                  var badgeTxt = isReopened ? ("REOPENED ×" + tk.reopen_count) : (tk.status === "replied" ? "VERIFIED & REPLIED" : "PENDING");
+                  var badgeCls = isReopened ? "bg-red-500/20 text-red-300 border border-red-500/40" : (tk.status === "replied" ? "bg-emerald-500/20 text-emerald-300 border border-emerald-500/35" : "bg-amber-500/20 text-amber-300 border border-amber-500/35");
+                  return '<div class="surface-base rounded-2xl border ' + (tk.status === "open" ? "border-amber-400/45" : "border-slate-800") + ' bg-slate-950 p-4 space-y-3">' +
+                    '<div class="flex flex-wrap items-center justify-between gap-2">' +
+                      '<div class="flex flex-wrap items-center gap-2">' +
+                        '<span class="rounded-full bg-slate-800 px-2.5 py-0.5 text-[10px] font-black uppercase text-white">' + esc(cat) + '</span>' +
+                        (tk.order_code ? '<span class="rounded-lg bg-amber-500/15 px-2 py-0.5 font-mono text-xs font-black text-amber-300">Order: ' + esc(tk.order_code) + '</span>' : (tk.order_id ? '<span class="font-mono text-xs font-bold text-amber-300">#' + esc(String(tk.order_id).slice(0, 8)) + '</span>' : '')) +
+                        '<span class="rounded-full px-2.5 py-0.5 text-[10px] font-black uppercase ' + badgeCls + '">' + esc(badgeTxt) + '</span>' +
+                        '<span class="text-[10px] text-slate-400">' + esc(new Date(tk.created_at).toLocaleString("en-IN")) + '</span>' +
+                      '</div>' +
+                      '<a href="mailto:' + esc(tk.email) + '" class="txt-em text-[11px] font-semibold text-emerald-400">' + esc(tk.email) + '</a>' +
+                    '</div>' +
+                    ((cat === "food" || cat === "grocery")
+                      ? '<div class="grid gap-2 sm:grid-cols-3 text-[11px]">' +
+                          '<div class="rounded-xl border ' + (cat === "grocery" ? "border-red-500/35" : "border-amber-500/25") + ' bg-slate-900 p-2.5"><p class="text-[9px] font-black uppercase ' + (cat === "grocery" ? "text-red-300" : "text-amber-300") + '">' + (cat === "grocery" ? "🛒 Kirana Store" : "🍽️ Restaurant") + '</p><p class="font-bold text-white">' + esc(tk.restaurant_name || "—") + '</p>' + (tk.restaurant_phone ? '<a href="tel:' + esc(tk.restaurant_phone) + '" class="text-sky-400 font-semibold">' + esc(tk.restaurant_phone) + '</a>' : '<span class="text-slate-500">No phone</span>') + '</div>' +
+                          '<div class="rounded-xl border border-emerald-500/25 bg-slate-900 p-2.5"><p class="text-[9px] font-black uppercase text-emerald-300">🛵 Rider</p><p class="font-bold text-white">' + esc(tk.rider_name || "Unassigned") + '</p>' + (tk.rider_phone ? '<a href="tel:' + esc(tk.rider_phone) + '" class="text-sky-400 font-semibold">' + esc(tk.rider_phone) + '</a>' : '<span class="text-slate-500">No phone</span>') + '</div>' +
+                          '<div class="rounded-xl border border-sky-500/25 bg-slate-900 p-2.5"><p class="text-[9px] font-black uppercase text-sky-300">👤 Customer</p><p class="font-bold text-white">' + esc(tk.name || "Customer") + '</p>' + (tk.customer_phone ? '<a href="tel:' + esc(tk.customer_phone) + '" class="text-sky-400 font-semibold">' + esc(tk.customer_phone) + '</a>' : '<span class="text-slate-500">No phone</span>') + '</div>' +
+                        '</div>'
+                      : '<div class="flex flex-wrap items-center gap-2 text-xs"><strong class="txt-main text-white">' + esc(tk.name) + '</strong><span class="rounded-full border border-slate-700 px-2 py-0.5 text-[10px] uppercase text-slate-400">' + esc(tk.sender_role) + '</span>' + (tk.customer_phone ? '<a href="tel:' + esc(tk.customer_phone) + '" class="text-sky-400 font-semibold">' + esc(tk.customer_phone) + '</a>' : '') + '</div>') +
+                    '<div class="rounded-xl border border-slate-800 bg-slate-900/90 p-3 space-y-1.5">' +
+                      '<p class="text-[11px] font-black text-red-300">' + esc(tk.reason || tk.topic) + '</p>' +
+                      '<p class="text-xs text-slate-100">' + esc(tk.message) + '</p>' +
+                      (tk.reopen_note ? '<p class="rounded-lg border border-red-500/35 bg-red-950/35 px-2.5 py-1.5 text-[11px] font-bold text-red-200">↺ Reopen Reason: ' + esc(tk.reopen_note) + '</p>' : '') +
+                      (tk.image_url ? '<a href="' + esc(tk.image_url) + '" target="_blank" rel="noopener" class="inline-flex items-center gap-2 rounded-xl border border-sky-500/40 bg-sky-500/10 p-1.5 text-[10px] font-bold text-sky-300"><img src="' + esc(tk.image_url) + '" class="h-14 w-14 rounded-lg object-cover"/><span>View Customer Proof ↗</span></a>' : '') +
+                    '</div>' +
+                    (rd ? '<div class="rounded-xl border border-amber-500/25 bg-amber-950/20 p-3 text-[11px] space-y-1"><p class="font-bold text-amber-300">Order #' + esc(tk.ride_id.slice(0, 8)) + ' · ₹' + esc(rd.ride.fare_amount) + ' (' + esc(rd.ride.distance_km) + ' km)</p><p class="text-slate-300">' + esc(rd.ride.pickup_address) + ' → ' + esc(rd.ride.drop_address) + '</p><p class="text-slate-200">👤 Customer: <strong>' + esc(rd.cust ? rd.cust.full_name : "—") + '</strong> (' + esc(rd.cust ? rd.cust.phone : "—") + ') · 🏍️ Rider: <strong>' + esc(rd.rid ? rd.rid.full_name : "Unassigned") + '</strong> (' + esc(rd.rid ? rd.rid.phone : "—") + (rd.rid && rd.rid.vehicle_number ? ' · ' + esc(rd.rid.vehicle_number) : '') + ')</p></div>' : '') +
+                    (tk.admin_reply ? '<div class="rounded-xl border border-emerald-500/30 bg-emerald-950/25 px-3 py-2 text-xs text-emerald-200"><strong>Verified Admin Reply:</strong> ' + esc(tk.admin_reply) + (tk.replied_at ? ' <span class="text-[10px] text-slate-400">(' + esc(new Date(tk.replied_at).toLocaleString("en-IN")) + ')</span>' : '') + '</div>' : '') +
+                    '<div class="flex flex-col sm:flex-row gap-2 pt-1"><input id="sup-rep-' + esc(tk.id) + '" placeholder="Verify &amp; write reply (shows directly on customer order + Gmail)..." class="flex-1 rounded-xl border border-slate-700 bg-slate-900 px-3 py-2.5 text-xs text-white"/><button type="button" data-supreply="' + esc(tk.id) + '" class="shrink-0 rounded-xl bg-emerald-500 px-4 py-2.5 text-xs font-black text-slate-950">✓ Verify &amp; Send Reply</button></div>' +
+                  '</div>';
+                }).join("") + '</div>') +
+          '</section>';
+        })())
+          : state.adminMainTab === "others"
+          ? ('<section class="surface-card rounded-3xl border border-emerald-500/30 bg-slate-900/85 p-5 space-y-3">' +
           '<div class="flex flex-wrap items-center justify-between gap-2"><div><h2 class="txt-main text-lg font-bold text-white">🖨️ Print Poster Studio (A4 Super-HD • Auto-Sync QR)</h2><p class="txt-sub text-xs text-slate-400">QR codes auto-update with every latest APK release in version.json. Enter location &amp; contact below to print PDF.</p></div><button id="btn-poster-open" type="button" class="rounded-xl border border-emerald-500/40 bg-emerald-500/15 px-3.5 py-2 text-xs font-bold text-emerald-300 hover:bg-emerald-500 hover:text-slate-950">Open Full Studio ↗</button></div>' +
           '<div class="grid gap-2.5 sm:grid-cols-2">' +
             '<input id="poster-city" value="Manesar • Gurugram • Delhi NCR" placeholder="City / Area (शहर का नाम)" class="rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2.5 text-xs text-white"/>' +
@@ -2072,11 +2293,12 @@
 
         '<section class="surface-card rounded-3xl border border-sky-500/30 bg-slate-900/85 p-5 space-y-3">' +
           '<div class="flex flex-wrap items-center justify-between gap-2"><div><h2 class="txt-main text-lg font-bold text-white">🚀 App Version &amp; Force Update Control</h2><p class="txt-sub text-xs text-slate-400">1-click sync from GitHub <code class="text-sky-300">version.json</code> or manual push to Supabase <code class="text-sky-300">app_config</code>.</p></div><button id="btn-sync-gh-ver" type="button" class="rounded-xl bg-emerald-500 px-3.5 py-2 text-xs font-black text-slate-950 hover:bg-emerald-400">🔄 Sync All from GitHub</button></div>' +
-          '<div class="grid gap-3 md:grid-cols-3">' +
+          '<div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">' +
             [
               { k: "rider", lbl: "🛵 Rider APK", ver: "1.0.6", url: "https://github.com/undercoverking360-svg/CRWO-RIDE/releases/download/v1.0-rider/CRWO-Rider.apk" },
               { k: "customer", lbl: "🙋 Customer APK", ver: "1.0.2", url: "https://github.com/undercoverking360-svg/CRWO-RIDE/releases/download/v1.0-customer/CRWO-Customer.apk" },
-              { k: "merchant", lbl: "🏪 Merchant APK", ver: "1.0.0", url: "https://github.com/undercoverking360-svg/CRWO-RIDE/releases/download/v1.0-merchant/CRWO-Merchant.apk" }
+              { k: "food", lbl: "🍔 Food Partner APK", ver: "1.0.29", url: "https://github.com/undercoverking360-svg/CRWO-RIDE/releases/download/v1.0-food/CRWO-Food.apk" },
+              { k: "kirana", lbl: "🛒 Kirana Partner APK", ver: "1.0.11", url: "https://github.com/undercoverking360-svg/CRWO-RIDE/releases/download/v1.0-kirana/CRWO-Kirana.apk" }
             ].map(function (ap) {
               return '<div class="surface-base rounded-2xl border border-slate-800 bg-slate-950 p-3.5 space-y-2 text-xs">' +
                 '<p class="font-black text-white">' + ap.lbl + '</p>' +
@@ -2106,8 +2328,108 @@
             '<button id="btn-ticker-del" type="button" class="rounded-xl border border-red-500/35 bg-red-500/10 px-4 py-2 text-xs font-bold text-red-300 hover:bg-red-500/20">Delete &amp; Restore Welcome</button>' +
           '</div>' +
         '</section>' +
-
-        '<section class="surface-card rounded-3xl border border-emerald-500/25 bg-slate-900/85 p-5 space-y-4">' +
+             '<section class="surface-card rounded-3xl border border-emerald-500/25 bg-slate-900/80 p-5 space-y-3">' +
+          '<h2 class="txt-main text-lg font-bold text-white">🛡️ Verified Razorpay Payments Ledger (' + (state.adminPayments || []).length + ')</h2>' +
+          ((state.adminPayments || []).length === 0 ? '<div class="rounded-2xl border border-dashed border-slate-800 p-6 text-center text-xs txt-sub text-slate-500">No verified Razorpay payments yet.</div>' :
+            '<div class="overflow-x-auto"><table class="w-full min-w-[600px] text-left text-xs"><thead><tr class="border-b border-slate-800 text-[11px] uppercase txt-sub text-slate-400"><th class="pb-2 pr-3">Captain</th><th class="pb-2 pr-3">Label</th><th class="pb-2 pr-3">Amount</th><th class="pb-2 pr-3">Payment ID</th><th class="pb-2">Paid At (IST)</th></tr></thead><tbody class="divide-y divide-slate-800/70">' +
+              state.adminPayments.map(function (pay) {
+                var cap = state.adminOwners.find(function (x) { return x.id === pay.user_id; });
+                return '<tr><td class="py-2.5 pr-3 font-semibold text-white">' + esc(cap ? cap.full_name : pay.user_id.slice(0, 8)) + '</td><td class="py-2.5 pr-3"><span class="rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10px] font-bold text-emerald-300">' + esc(pay.display_label) + '</span></td><td class="py-2.5 pr-3 font-mono font-bold text-white">₹' + Number(pay.amount_inr).toFixed(2) + '</td><td class="py-2.5 pr-3 font-mono text-[11px] text-slate-400">' + esc(pay.razorpay_payment_id) + '</td><td class="py-2.5 text-slate-400">' + new Date(pay.paid_at).toLocaleString("en-IN", { timeZone: "Asia/Kolkata", dateStyle: "short", timeStyle: "short" }) + '</td></tr>';
+              }).join("") +
+            '</tbody></table></div>') +
+        '</section>' +
+             
+        (function () {
+          var qMode = state.adminMainTab || "ride_parcel";
+          function qCat(tk) {
+            var c = String(tk.category || "").toLowerCase();
+            if (c === "food" || c === "parcel" || c === "ride" || c === "grocery") return c;
+            var tp = String(tk.topic || "").toLowerCase();
+            if (tp.indexOf("food") > -1 || tk.restaurant_name) return "food";
+            if (tp.indexOf("kirana") > -1 || tp.indexOf("grocery") > -1) return "grocery";
+            if (tp.indexOf("parcel") > -1) return "parcel";
+            if (tp.indexOf("ride") > -1 || tk.ride_id) return "ride";
+            return "general";
+          }
+          var allQ = state.adminSupport || [];
+          var rideQ = allQ.filter(function (x) { return qCat(x) === "ride"; });
+          var parcelQ = allQ.filter(function (x) { return qCat(x) === "parcel"; });
+          var foodQ = allQ.filter(function (x) { return qCat(x) === "food"; });
+          var grocQ = allQ.filter(function (x) { return qCat(x) === "grocery"; });
+          var genQ = allQ.filter(function (x) { return qCat(x) === "general"; });
+          var qPend = function (arr) { return arr.filter(function (x) { return x.status === "open"; }).length; };
+          var curSub = state.adminQueryTab || (qMode === "ride_parcel" ? "ride" : qMode === "food" ? "food" : qMode === "kirana" ? "grocery" : "general");
+          var shownQ = qMode === "food" ? foodQ : qMode === "kirana" ? grocQ : qMode === "others" ? genQ : (curSub === "parcel" ? parcelQ : curSub === "all_rp" ? rideQ.concat(parcelQ) : rideQ);
+          var titleMap = {
+            ride_parcel: "🛟 Ride &amp; Parcel Queries",
+            food: "🛟 Food Queries &amp; Disputes",
+            kirana: "🛟 Kirana / Grocery Queries &amp; Disputes",
+            others: "🛟 General Support &amp; Contact Messages"
+          };
+          var borderMap = {
+            ride_parcel: "border-emerald-500/35",
+            food: "border-amber-500/35",
+            kirana: "border-red-500/40",
+            others: "border-sky-500/35"
+          };
+          var tabBtn = function (id, lbl, arr, cls) {
+            var pend = qPend(arr);
+            var active = curSub === id;
+            return '<button type="button" data-qtab="' + id + '" class="rounded-2xl border px-3.5 py-2 text-xs font-black transition ' +
+              (active ? cls : 'border-slate-700 bg-slate-950 text-slate-300 hover:border-slate-500') + '">' +
+              lbl + ' (' + arr.length + ')' +
+              (pend > 0 ? ' <span class="ml-1 rounded-full bg-red-500 px-1.5 py-0.5 text-[9px] font-black text-white">' + pend + '</span>' : '') +
+              '</button>';
+          };
+          return '<section class="surface-card rounded-3xl border-2 ' + (borderMap[qMode] || 'border-slate-700') + ' bg-slate-900/90 p-5 space-y-4 shadow-xl">' +
+            '<div class="flex flex-wrap items-center justify-between gap-2">' +
+              '<div><h2 class="txt-main text-lg font-black text-white">' + (titleMap[qMode] || '🛟 Queries') + '</h2><p class="txt-sub text-xs text-slate-400">Verify details &amp; send direct reply to customer order screen</p></div>' +
+              '<span class="txt-em text-xs font-semibold text-emerald-400">' + CONFIG.SUPPORT_EMAIL + '</span>' +
+            '</div>' +
+            (qMode === "ride_parcel" ? ('<div class="flex flex-wrap gap-2">' +
+              tabBtn("ride", "🏍️ Ride Queries", rideQ, "border-emerald-400 bg-emerald-500 text-slate-950") +
+              tabBtn("parcel", "📦 Parcel Queries", parcelQ, "border-amber-400 bg-amber-400 text-slate-950") +
+              tabBtn("all_rp", "All Ride + Parcel", rideQ.concat(parcelQ), "border-sky-400 bg-sky-500 text-slate-950") +
+            '</div>') : '') +
+            (shownQ.length === 0
+              ? '<div class="rounded-2xl border border-slate-800 bg-slate-950 p-7 text-center text-xs txt-sub text-slate-400">No queries in this section right now.</div>'
+              : '<div class="space-y-3">' + shownQ.map(function (tk) {
+                  var rd = tk.ride_id && state.adminRideMap ? state.adminRideMap[tk.ride_id] : null;
+                  var cat = qCat(tk);
+                  var isReopened = tk.status === "open" && Number(tk.reopen_count || 0) > 0;
+                  var badgeTxt = isReopened ? ("REOPENED ×" + tk.reopen_count) : (tk.status === "replied" ? "VERIFIED & REPLIED" : "PENDING");
+                  var badgeCls = isReopened ? "bg-red-500/20 text-red-300 border border-red-500/40" : (tk.status === "replied" ? "bg-emerald-500/20 text-emerald-300 border border-emerald-500/35" : "bg-amber-500/20 text-amber-300 border border-amber-500/35");
+                  return '<div class="surface-base rounded-2xl border ' + (tk.status === "open" ? "border-amber-400/45" : "border-slate-800") + ' bg-slate-950 p-4 space-y-3">' +
+                    '<div class="flex flex-wrap items-center justify-between gap-2">' +
+                      '<div class="flex flex-wrap items-center gap-2">' +
+                        '<span class="rounded-full bg-slate-800 px-2.5 py-0.5 text-[10px] font-black uppercase text-white">' + esc(cat) + '</span>' +
+                        (tk.order_code ? '<span class="rounded-lg bg-amber-500/15 px-2 py-0.5 font-mono text-xs font-black text-amber-300">Order: ' + esc(tk.order_code) + '</span>' : (tk.order_id ? '<span class="font-mono text-xs font-bold text-amber-300">#' + esc(String(tk.order_id).slice(0, 8)) + '</span>' : '')) +
+                        '<span class="rounded-full px-2.5 py-0.5 text-[10px] font-black uppercase ' + badgeCls + '">' + esc(badgeTxt) + '</span>' +
+                        '<span class="text-[10px] text-slate-400">' + esc(new Date(tk.created_at).toLocaleString("en-IN")) + '</span>' +
+                      '</div>' +
+                      '<a href="mailto:' + esc(tk.email) + '" class="txt-em text-[11px] font-semibold text-emerald-400">' + esc(tk.email) + '</a>' +
+                    '</div>' +
+                    ((cat === "food" || cat === "grocery")
+                      ? '<div class="grid gap-2 sm:grid-cols-3 text-[11px]">' +
+                          '<div class="rounded-xl border ' + (cat === "grocery" ? "border-red-500/35" : "border-amber-500/25") + ' bg-slate-900 p-2.5"><p class="text-[9px] font-black uppercase ' + (cat === "grocery" ? "text-red-300" : "text-amber-300") + '">' + (cat === "grocery" ? "🛒 Kirana Store" : "🍽️ Restaurant") + '</p><p class="font-bold text-white">' + esc(tk.restaurant_name || "—") + '</p>' + (tk.restaurant_phone ? '<a href="tel:' + esc(tk.restaurant_phone) + '" class="text-sky-400 font-semibold">' + esc(tk.restaurant_phone) + '</a>' : '<span class="text-slate-500">No phone</span>') + '</div>' +
+                          '<div class="rounded-xl border border-emerald-500/25 bg-slate-900 p-2.5"><p class="text-[9px] font-black uppercase text-emerald-300">🛵 Rider</p><p class="font-bold text-white">' + esc(tk.rider_name || "Unassigned") + '</p>' + (tk.rider_phone ? '<a href="tel:' + esc(tk.rider_phone) + '" class="text-sky-400 font-semibold">' + esc(tk.rider_phone) + '</a>' : '<span class="text-slate-500">No phone</span>') + '</div>' +
+                          '<div class="rounded-xl border border-sky-500/25 bg-slate-900 p-2.5"><p class="text-[9px] font-black uppercase text-sky-300">👤 Customer</p><p class="font-bold text-white">' + esc(tk.name || "Customer") + '</p>' + (tk.customer_phone ? '<a href="tel:' + esc(tk.customer_phone) + '" class="text-sky-400 font-semibold">' + esc(tk.customer_phone) + '</a>' : '<span class="text-slate-500">No phone</span>') + '</div>' +
+                        '</div>'
+                      : '<div class="flex flex-wrap items-center gap-2 text-xs"><strong class="txt-main text-white">' + esc(tk.name) + '</strong><span class="rounded-full border border-slate-700 px-2 py-0.5 text-[10px] uppercase text-slate-400">' + esc(tk.sender_role) + '</span>' + (tk.customer_phone ? '<a href="tel:' + esc(tk.customer_phone) + '" class="text-sky-400 font-semibold">' + esc(tk.customer_phone) + '</a>' : '') + '</div>') +
+                    '<div class="rounded-xl border border-slate-800 bg-slate-900/90 p-3 space-y-1.5">' +
+                      '<p class="text-[11px] font-black text-red-300">' + esc(tk.reason || tk.topic) + '</p>' +
+                      '<p class="text-xs text-slate-100">' + esc(tk.message) + '</p>' +
+                      (tk.reopen_note ? '<p class="rounded-lg border border-red-500/35 bg-red-950/35 px-2.5 py-1.5 text-[11px] font-bold text-red-200">↺ Reopen Reason: ' + esc(tk.reopen_note) + '</p>' : '') +
+                      (tk.image_url ? '<a href="' + esc(tk.image_url) + '" target="_blank" rel="noopener" class="inline-flex items-center gap-2 rounded-xl border border-sky-500/40 bg-sky-500/10 p-1.5 text-[10px] font-bold text-sky-300"><img src="' + esc(tk.image_url) + '" class="h-14 w-14 rounded-lg object-cover"/><span>View Customer Proof ↗</span></a>' : '') +
+                    '</div>' +
+                    (rd ? '<div class="rounded-xl border border-amber-500/25 bg-amber-950/20 p-3 text-[11px] space-y-1"><p class="font-bold text-amber-300">Order #' + esc(tk.ride_id.slice(0, 8)) + ' · ₹' + esc(rd.ride.fare_amount) + ' (' + esc(rd.ride.distance_km) + ' km)</p><p class="text-slate-300">' + esc(rd.ride.pickup_address) + ' → ' + esc(rd.ride.drop_address) + '</p><p class="text-slate-200">👤 Customer: <strong>' + esc(rd.cust ? rd.cust.full_name : "—") + '</strong> (' + esc(rd.cust ? rd.cust.phone : "—") + ') · 🏍️ Rider: <strong>' + esc(rd.rid ? rd.rid.full_name : "Unassigned") + '</strong> (' + esc(rd.rid ? rd.rid.phone : "—") + (rd.rid && rd.rid.vehicle_number ? ' · ' + esc(rd.rid.vehicle_number) : '') + ')</p></div>' : '') +
+                    (tk.admin_reply ? '<div class="rounded-xl border border-emerald-500/30 bg-emerald-950/25 px-3 py-2 text-xs text-emerald-200"><strong>Verified Admin Reply:</strong> ' + esc(tk.admin_reply) + (tk.replied_at ? ' <span class="text-[10px] text-slate-400">(' + esc(new Date(tk.replied_at).toLocaleString("en-IN")) + ')</span>' : '') + '</div>' : '') +
+                    '<div class="flex flex-col sm:flex-row gap-2 pt-1"><input id="sup-rep-' + esc(tk.id) + '" placeholder="Verify &amp; write reply (shows directly on customer order + Gmail)..." class="flex-1 rounded-xl border border-slate-700 bg-slate-900 px-3 py-2.5 text-xs text-white"/><button type="button" data-supreply="' + esc(tk.id) + '" class="shrink-0 rounded-xl bg-emerald-500 px-4 py-2.5 text-xs font-black text-slate-950">✓ Verify &amp; Send Reply</button></div>' +
+                  '</div>';
+                }).join("") + '</div>') +
+          '</section>';
+        })())
+          : ('<section class="surface-card rounded-3xl border border-emerald-500/25 bg-slate-900/85 p-5 space-y-4">' +
           '<div class="flex flex-wrap items-center justify-between gap-3"><div><h2 class="txt-main text-lg font-bold text-white">🛡️ KYC Approval Queue</h2><p class="txt-sub text-xs text-slate-400">Compulsory: Aadhaar + PAN + RC · Optional (12m): DL / Insurance / PUC</p></div>' +
             '<div class="surface-base flex rounded-xl border border-slate-800 bg-slate-950 p-1">' +
               ["pending", "approved", "rejected"].map(function (tab) {
@@ -2187,22 +2509,7 @@
               '</div>';
             }).join("")) +
         '</section>' +
-
-        '<section class="surface-card rounded-3xl border border-emerald-500/25 bg-slate-900/80 p-5 space-y-3">' +
-          '<h2 class="txt-main text-lg font-bold text-white">🛡️ Verified Razorpay Payments Ledger (' + (state.adminPayments || []).length + ')</h2>' +
-          ((state.adminPayments || []).length === 0 ? '<div class="rounded-2xl border border-dashed border-slate-800 p-6 text-center text-xs txt-sub text-slate-500">No verified Razorpay payments yet.</div>' :
-            '<div class="overflow-x-auto"><table class="w-full min-w-[600px] text-left text-xs"><thead><tr class="border-b border-slate-800 text-[11px] uppercase txt-sub text-slate-400"><th class="pb-2 pr-3">Captain</th><th class="pb-2 pr-3">Label</th><th class="pb-2 pr-3">Amount</th><th class="pb-2 pr-3">Payment ID</th><th class="pb-2">Paid At (IST)</th></tr></thead><tbody class="divide-y divide-slate-800/70">' +
-              state.adminPayments.map(function (pay) {
-                var cap = state.adminOwners.find(function (x) { return x.id === pay.user_id; });
-                return '<tr><td class="py-2.5 pr-3 font-semibold text-white">' + esc(cap ? cap.full_name : pay.user_id.slice(0, 8)) + '</td><td class="py-2.5 pr-3"><span class="rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10px] font-bold text-emerald-300">' + esc(pay.display_label) + '</span></td><td class="py-2.5 pr-3 font-mono font-bold text-white">₹' + Number(pay.amount_inr).toFixed(2) + '</td><td class="py-2.5 pr-3 font-mono text-[11px] text-slate-400">' + esc(pay.razorpay_payment_id) + '</td><td class="py-2.5 text-slate-400">' + new Date(pay.paid_at).toLocaleString("en-IN", { timeZone: "Asia/Kolkata", dateStyle: "short", timeStyle: "short" }) + '</td></tr>';
-              }).join("") +
-            '</tbody></table></div>') +
-        '</section>' +
-
-        foodAdminSectionHtml() +
-        groceryAdminSectionHtml() +
-
-        '<section class="surface-card rounded-3xl border border-slate-800 bg-slate-900/80 p-5 space-y-3">' +
+             '<section class="surface-card rounded-3xl border border-slate-800 bg-slate-900/80 p-5 space-y-3">' +
           '<h2 class="txt-main text-lg font-bold text-white">Recent &amp; Active Rides (' + state.adminRides.length + ')</h2>' +
           (state.adminRides.length === 0 ? '<div class="rounded-2xl border border-dashed border-slate-800 p-8 text-center text-xs txt-sub text-slate-500">No rides recorded yet.</div>' :
             '<div class="overflow-x-auto"><table class="w-full min-w-[700px] text-left text-xs"><thead><tr class="border-b border-slate-800 text-[11px] uppercase txt-sub text-slate-400"><th class="pb-2 pr-3">Vehicle</th><th class="pb-2 pr-3">Rider</th><th class="pb-2 pr-3">Route</th><th class="pb-2 pr-3">Dist.</th><th class="pb-2 pr-3">Fare</th><th class="pb-2 pr-3">Comm.</th><th class="pb-2 pr-3">Status</th><th class="pb-2">Time</th></tr></thead><tbody class="divide-y divide-slate-800/70">' +
@@ -2215,23 +2522,97 @@
               }).join("") +
             '</tbody></table></div>') +
         '</section>' +
-
-        '<section class="surface-card rounded-3xl border border-slate-800 bg-slate-900/80 p-5 space-y-3">' +
-          '<div class="flex flex-wrap items-center justify-between gap-2"><h2 class="txt-main text-lg font-bold text-white">✉️ Support &amp; Gmail Reply Inbox (' + state.adminSupport.length + ')</h2><span class="txt-em text-xs font-semibold text-emerald-400">' + CONFIG.SUPPORT_EMAIL + '</span></div>' +
-          (state.adminSupport.length === 0
-            ? '<div class="rounded-2xl border border-emerald-500/20 bg-emerald-950/20 p-5 text-center text-xs txt-sub text-slate-300">Messages from Help &amp; Support / Contact Us appear here &amp; at <strong class="txt-em text-emerald-400">' + CONFIG.SUPPORT_EMAIL + '</strong>.</div>'
-            : state.adminSupport.map(function (tk) {
-                var rd = tk.ride_id && state.adminRideMap ? state.adminRideMap[tk.ride_id] : null;
-                return '<div class="surface-base rounded-2xl border border-slate-800 bg-slate-950 p-4 space-y-2">' +
-                  '<div class="flex flex-wrap items-center justify-between gap-2"><div class="flex items-center gap-2"><strong class="txt-main text-xs text-white">' + esc(tk.name) + '</strong><span class="rounded-full border border-slate-700 px-2 py-0.5 text-[10px] uppercase text-slate-400">' + esc(tk.sender_role) + '</span><span class="rounded-full px-2 py-0.5 text-[10px] font-bold uppercase ' + (tk.status === "replied" ? 'bg-emerald-500/15 text-emerald-300' : 'bg-amber-500/15 text-amber-300') + '">' + esc(tk.status) + '</span></div><a href="mailto:' + esc(tk.email) + '" class="txt-em text-[11px] font-semibold text-emerald-400">' + esc(tk.email) + '</a></div>' +
-                  '<p class="txt-em text-[11px] font-semibold text-emerald-300">' + esc(tk.topic) + '</p>' +
-                  '<p class="txt-sub text-xs text-slate-300">' + esc(tk.message) + '</p>' +
-                  (rd ? '<div class="rounded-xl border border-amber-500/25 bg-amber-950/20 p-3 text-[11px] space-y-1"><p class="font-bold text-amber-300">Order #' + esc(tk.ride_id.slice(0, 8)) + ' · ₹' + esc(rd.ride.fare_amount) + ' (' + esc(rd.ride.distance_km) + ' km)</p><p class="text-slate-300">' + esc(rd.ride.pickup_address) + ' → ' + esc(rd.ride.drop_address) + '</p><p class="text-slate-200">👤 Customer: <strong>' + esc(rd.cust ? rd.cust.full_name : "—") + '</strong> (' + esc(rd.cust ? rd.cust.phone : "—") + ') · 🏍️ Rider: <strong>' + esc(rd.rid ? rd.rid.full_name : "Unassigned") + '</strong> (' + esc(rd.rid ? rd.rid.phone : "—") + (rd.rid && rd.rid.vehicle_number ? ' · ' + esc(rd.rid.vehicle_number) : '') + ')</p></div>' : '') +
-                  (tk.admin_reply ? '<div class="rounded-xl border border-emerald-500/20 bg-emerald-950/25 px-3 py-2 text-xs text-emerald-200"><strong>Admin Reply:</strong> ' + esc(tk.admin_reply) + '</div>' : '') +
-                  '<div class="flex gap-2 pt-1"><input id="sup-rep-' + esc(tk.id) + '" placeholder="Write reply to send via Gmail..." class="flex-1 rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-white"/><button type="button" data-supreply="' + esc(tk.id) + '" class="rounded-xl bg-emerald-500 px-3.5 py-2 text-xs font-bold text-slate-950">Send Gmail Reply</button></div>' +
-                '</div>';
-              }).join("")) +
-        '</section>' +
+             
+        (function () {
+          var qMode = state.adminMainTab || "ride_parcel";
+          function qCat(tk) {
+            var c = String(tk.category || "").toLowerCase();
+            if (c === "food" || c === "parcel" || c === "ride" || c === "grocery") return c;
+            var tp = String(tk.topic || "").toLowerCase();
+            if (tp.indexOf("food") > -1 || tk.restaurant_name) return "food";
+            if (tp.indexOf("kirana") > -1 || tp.indexOf("grocery") > -1) return "grocery";
+            if (tp.indexOf("parcel") > -1) return "parcel";
+            if (tp.indexOf("ride") > -1 || tk.ride_id) return "ride";
+            return "general";
+          }
+          var allQ = state.adminSupport || [];
+          var rideQ = allQ.filter(function (x) { return qCat(x) === "ride"; });
+          var parcelQ = allQ.filter(function (x) { return qCat(x) === "parcel"; });
+          var foodQ = allQ.filter(function (x) { return qCat(x) === "food"; });
+          var grocQ = allQ.filter(function (x) { return qCat(x) === "grocery"; });
+          var genQ = allQ.filter(function (x) { return qCat(x) === "general"; });
+          var qPend = function (arr) { return arr.filter(function (x) { return x.status === "open"; }).length; };
+          var curSub = state.adminQueryTab || (qMode === "ride_parcel" ? "ride" : qMode === "food" ? "food" : qMode === "kirana" ? "grocery" : "general");
+          var shownQ = qMode === "food" ? foodQ : qMode === "kirana" ? grocQ : qMode === "others" ? genQ : (curSub === "parcel" ? parcelQ : curSub === "all_rp" ? rideQ.concat(parcelQ) : rideQ);
+          var titleMap = {
+            ride_parcel: "🛟 Ride &amp; Parcel Queries",
+            food: "🛟 Food Queries &amp; Disputes",
+            kirana: "🛟 Kirana / Grocery Queries &amp; Disputes",
+            others: "🛟 General Support &amp; Contact Messages"
+          };
+          var borderMap = {
+            ride_parcel: "border-emerald-500/35",
+            food: "border-amber-500/35",
+            kirana: "border-red-500/40",
+            others: "border-sky-500/35"
+          };
+          var tabBtn = function (id, lbl, arr, cls) {
+            var pend = qPend(arr);
+            var active = curSub === id;
+            return '<button type="button" data-qtab="' + id + '" class="rounded-2xl border px-3.5 py-2 text-xs font-black transition ' +
+              (active ? cls : 'border-slate-700 bg-slate-950 text-slate-300 hover:border-slate-500') + '">' +
+              lbl + ' (' + arr.length + ')' +
+              (pend > 0 ? ' <span class="ml-1 rounded-full bg-red-500 px-1.5 py-0.5 text-[9px] font-black text-white">' + pend + '</span>' : '') +
+              '</button>';
+          };
+          return '<section class="surface-card rounded-3xl border-2 ' + (borderMap[qMode] || 'border-slate-700') + ' bg-slate-900/90 p-5 space-y-4 shadow-xl">' +
+            '<div class="flex flex-wrap items-center justify-between gap-2">' +
+              '<div><h2 class="txt-main text-lg font-black text-white">' + (titleMap[qMode] || '🛟 Queries') + '</h2><p class="txt-sub text-xs text-slate-400">Verify details &amp; send direct reply to customer order screen</p></div>' +
+              '<span class="txt-em text-xs font-semibold text-emerald-400">' + CONFIG.SUPPORT_EMAIL + '</span>' +
+            '</div>' +
+            (qMode === "ride_parcel" ? ('<div class="flex flex-wrap gap-2">' +
+              tabBtn("ride", "🏍️ Ride Queries", rideQ, "border-emerald-400 bg-emerald-500 text-slate-950") +
+              tabBtn("parcel", "📦 Parcel Queries", parcelQ, "border-amber-400 bg-amber-400 text-slate-950") +
+              tabBtn("all_rp", "All Ride + Parcel", rideQ.concat(parcelQ), "border-sky-400 bg-sky-500 text-slate-950") +
+            '</div>') : '') +
+            (shownQ.length === 0
+              ? '<div class="rounded-2xl border border-slate-800 bg-slate-950 p-7 text-center text-xs txt-sub text-slate-400">No queries in this section right now.</div>'
+              : '<div class="space-y-3">' + shownQ.map(function (tk) {
+                  var rd = tk.ride_id && state.adminRideMap ? state.adminRideMap[tk.ride_id] : null;
+                  var cat = qCat(tk);
+                  var isReopened = tk.status === "open" && Number(tk.reopen_count || 0) > 0;
+                  var badgeTxt = isReopened ? ("REOPENED ×" + tk.reopen_count) : (tk.status === "replied" ? "VERIFIED & REPLIED" : "PENDING");
+                  var badgeCls = isReopened ? "bg-red-500/20 text-red-300 border border-red-500/40" : (tk.status === "replied" ? "bg-emerald-500/20 text-emerald-300 border border-emerald-500/35" : "bg-amber-500/20 text-amber-300 border border-amber-500/35");
+                  return '<div class="surface-base rounded-2xl border ' + (tk.status === "open" ? "border-amber-400/45" : "border-slate-800") + ' bg-slate-950 p-4 space-y-3">' +
+                    '<div class="flex flex-wrap items-center justify-between gap-2">' +
+                      '<div class="flex flex-wrap items-center gap-2">' +
+                        '<span class="rounded-full bg-slate-800 px-2.5 py-0.5 text-[10px] font-black uppercase text-white">' + esc(cat) + '</span>' +
+                        (tk.order_code ? '<span class="rounded-lg bg-amber-500/15 px-2 py-0.5 font-mono text-xs font-black text-amber-300">Order: ' + esc(tk.order_code) + '</span>' : (tk.order_id ? '<span class="font-mono text-xs font-bold text-amber-300">#' + esc(String(tk.order_id).slice(0, 8)) + '</span>' : '')) +
+                        '<span class="rounded-full px-2.5 py-0.5 text-[10px] font-black uppercase ' + badgeCls + '">' + esc(badgeTxt) + '</span>' +
+                        '<span class="text-[10px] text-slate-400">' + esc(new Date(tk.created_at).toLocaleString("en-IN")) + '</span>' +
+                      '</div>' +
+                      '<a href="mailto:' + esc(tk.email) + '" class="txt-em text-[11px] font-semibold text-emerald-400">' + esc(tk.email) + '</a>' +
+                    '</div>' +
+                    ((cat === "food" || cat === "grocery")
+                      ? '<div class="grid gap-2 sm:grid-cols-3 text-[11px]">' +
+                          '<div class="rounded-xl border ' + (cat === "grocery" ? "border-red-500/35" : "border-amber-500/25") + ' bg-slate-900 p-2.5"><p class="text-[9px] font-black uppercase ' + (cat === "grocery" ? "text-red-300" : "text-amber-300") + '">' + (cat === "grocery" ? "🛒 Kirana Store" : "🍽️ Restaurant") + '</p><p class="font-bold text-white">' + esc(tk.restaurant_name || "—") + '</p>' + (tk.restaurant_phone ? '<a href="tel:' + esc(tk.restaurant_phone) + '" class="text-sky-400 font-semibold">' + esc(tk.restaurant_phone) + '</a>' : '<span class="text-slate-500">No phone</span>') + '</div>' +
+                          '<div class="rounded-xl border border-emerald-500/25 bg-slate-900 p-2.5"><p class="text-[9px] font-black uppercase text-emerald-300">🛵 Rider</p><p class="font-bold text-white">' + esc(tk.rider_name || "Unassigned") + '</p>' + (tk.rider_phone ? '<a href="tel:' + esc(tk.rider_phone) + '" class="text-sky-400 font-semibold">' + esc(tk.rider_phone) + '</a>' : '<span class="text-slate-500">No phone</span>') + '</div>' +
+                          '<div class="rounded-xl border border-sky-500/25 bg-slate-900 p-2.5"><p class="text-[9px] font-black uppercase text-sky-300">👤 Customer</p><p class="font-bold text-white">' + esc(tk.name || "Customer") + '</p>' + (tk.customer_phone ? '<a href="tel:' + esc(tk.customer_phone) + '" class="text-sky-400 font-semibold">' + esc(tk.customer_phone) + '</a>' : '<span class="text-slate-500">No phone</span>') + '</div>' +
+                        '</div>'
+                      : '<div class="flex flex-wrap items-center gap-2 text-xs"><strong class="txt-main text-white">' + esc(tk.name) + '</strong><span class="rounded-full border border-slate-700 px-2 py-0.5 text-[10px] uppercase text-slate-400">' + esc(tk.sender_role) + '</span>' + (tk.customer_phone ? '<a href="tel:' + esc(tk.customer_phone) + '" class="text-sky-400 font-semibold">' + esc(tk.customer_phone) + '</a>' : '') + '</div>') +
+                    '<div class="rounded-xl border border-slate-800 bg-slate-900/90 p-3 space-y-1.5">' +
+                      '<p class="text-[11px] font-black text-red-300">' + esc(tk.reason || tk.topic) + '</p>' +
+                      '<p class="text-xs text-slate-100">' + esc(tk.message) + '</p>' +
+                      (tk.reopen_note ? '<p class="rounded-lg border border-red-500/35 bg-red-950/35 px-2.5 py-1.5 text-[11px] font-bold text-red-200">↺ Reopen Reason: ' + esc(tk.reopen_note) + '</p>' : '') +
+                      (tk.image_url ? '<a href="' + esc(tk.image_url) + '" target="_blank" rel="noopener" class="inline-flex items-center gap-2 rounded-xl border border-sky-500/40 bg-sky-500/10 p-1.5 text-[10px] font-bold text-sky-300"><img src="' + esc(tk.image_url) + '" class="h-14 w-14 rounded-lg object-cover"/><span>View Customer Proof ↗</span></a>' : '') +
+                    '</div>' +
+                    (rd ? '<div class="rounded-xl border border-amber-500/25 bg-amber-950/20 p-3 text-[11px] space-y-1"><p class="font-bold text-amber-300">Order #' + esc(tk.ride_id.slice(0, 8)) + ' · ₹' + esc(rd.ride.fare_amount) + ' (' + esc(rd.ride.distance_km) + ' km)</p><p class="text-slate-300">' + esc(rd.ride.pickup_address) + ' → ' + esc(rd.ride.drop_address) + '</p><p class="text-slate-200">👤 Customer: <strong>' + esc(rd.cust ? rd.cust.full_name : "—") + '</strong> (' + esc(rd.cust ? rd.cust.phone : "—") + ') · 🏍️ Rider: <strong>' + esc(rd.rid ? rd.rid.full_name : "Unassigned") + '</strong> (' + esc(rd.rid ? rd.rid.phone : "—") + (rd.rid && rd.rid.vehicle_number ? ' · ' + esc(rd.rid.vehicle_number) : '') + ')</p></div>' : '') +
+                    (tk.admin_reply ? '<div class="rounded-xl border border-emerald-500/30 bg-emerald-950/25 px-3 py-2 text-xs text-emerald-200"><strong>Verified Admin Reply:</strong> ' + esc(tk.admin_reply) + (tk.replied_at ? ' <span class="text-[10px] text-slate-400">(' + esc(new Date(tk.replied_at).toLocaleString("en-IN")) + ')</span>' : '') + '</div>' : '') +
+                    '<div class="flex flex-col sm:flex-row gap-2 pt-1"><input id="sup-rep-' + esc(tk.id) + '" placeholder="Verify &amp; write reply (shows directly on customer order + Gmail)..." class="flex-1 rounded-xl border border-slate-700 bg-slate-900 px-3 py-2.5 text-xs text-white"/><button type="button" data-supreply="' + esc(tk.id) + '" class="shrink-0 rounded-xl bg-emerald-500 px-4 py-2.5 text-xs font-black text-slate-950">✓ Verify &amp; Send Reply</button></div>' +
+                  '</div>';
+                }).join("") + '</div>') +
+          '</section>';
+        })())) +
       '</div>'
     );
   }
@@ -4100,6 +4481,8 @@
     // Admin actions
     var bAdmRef = document.getElementById("btn-adm-refresh");
     if (bAdmRef) bAdmRef.onclick = function () { loadAdminData().then(render); };
+    document.querySelectorAll("[data-admtab]").forEach(function (b) { b.onclick = function () { var t = b.getAttribute("data-admtab") || "ride_parcel"; state.adminMainTab = t; state.adminQueryTab = t === "ride_parcel" ? "ride" : t === "food" ? "food" : t === "kirana" ? "grocery" : "general"; try { sessionStorage.setItem("crwo_admin_main_tab", t); } catch (e) {} render(); }; });
+    document.querySelectorAll("[data-qtab]").forEach(function (b) { b.onclick = function () { state.adminQueryTab = b.getAttribute("data-qtab") || "ride"; render(); }; });
     document.querySelectorAll("[data-ktab]").forEach(function (b) { b.onclick = function () { state.adminTab = b.getAttribute("data-ktab"); render(); }; });
     document.querySelectorAll("[data-vdoc]").forEach(function (b) { b.onclick = function () { openDocPreview(b.getAttribute("data-vdoc"), b.getAttribute("data-vtitle")); }; });
     document.querySelectorAll("[data-kapp]").forEach(function (b) { b.onclick = function () { approveKyc(b.getAttribute("data-kapp")); }; });
