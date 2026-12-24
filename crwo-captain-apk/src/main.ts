@@ -700,9 +700,9 @@ function activeRideHtml(): string {
         </div>
 
         <div class="surface-base rounded-2xl border border-slate-800 bg-slate-950 p-3 space-y-1.5 text-xs">
-          <p class="text-emerald-300 font-bold">Pickup ${pickKm ? `(${pickKm} km away)` : ""}</p>
+          <p class="text-emerald-300 font-bold">Pickup ${pickKm ? `(${pickKm} km away)` : ""} ${r.pickup_map_url ? `<span class="ml-1 rounded-full bg-sky-500/20 px-1.5 py-0.5 text-[9px] text-sky-300">🔗 Direct Link</span>` : ""}</p>
           <p class="text-white">${esc(r.pickup_address)}</p>
-          <p class="pt-1 text-red-300 font-bold">Drop (${Number(r.distance_km || 0).toFixed(2)} km trip)</p>
+          <p class="pt-1 text-red-300 font-bold">Drop (${Number(r.distance_km || 0).toFixed(2)} km trip) ${r.drop_map_url ? `<span class="ml-1 rounded-full bg-sky-500/20 px-1.5 py-0.5 text-[9px] text-sky-300">🔗 Direct Link</span>` : ""}</p>
           <p class="text-white">${esc(r.drop_address)}</p>
         </div>
 
@@ -719,8 +719,8 @@ function activeRideHtml(): string {
         </div>
 
         <div class="grid grid-cols-2 gap-2">
-          <a href="${navUrl(Number(r.pickup_lat), Number(r.pickup_lng))}" target="_blank" rel="noopener" class="flex items-center justify-center gap-1.5 rounded-xl border border-sky-500/40 bg-sky-500/15 py-2.5 text-xs font-bold text-sky-300">${ICONS.nav} Nav Pickup</a>
-          <a href="${navUrl(Number(r.drop_lat), Number(r.drop_lng))}" target="_blank" rel="noopener" class="flex items-center justify-center gap-1.5 rounded-xl border border-emerald-500/40 bg-emerald-500/15 py-2.5 text-xs font-bold text-emerald-300">${ICONS.nav} Nav Drop</a>
+          <a href="${r.pickup_map_url && /^https?:\/\//i.test(String(r.pickup_map_url)) ? esc(r.pickup_map_url) : navUrl(Number(r.pickup_lat), Number(r.pickup_lng))}" target="_blank" rel="noopener" class="flex items-center justify-center gap-1.5 rounded-xl border border-sky-500/40 bg-sky-500/15 py-2.5 text-xs font-bold text-sky-300">${ICONS.nav} Nav Pickup</a>
+          <a href="${r.drop_map_url && /^https?:\/\//i.test(String(r.drop_map_url)) ? esc(r.drop_map_url) : navUrl(Number(r.drop_lat), Number(r.drop_lng))}" target="_blank" rel="noopener" class="flex items-center justify-center gap-1.5 rounded-xl border border-emerald-500/40 bg-emerald-500/15 py-2.5 text-xs font-bold text-emerald-300">${ICONS.nav} Nav Drop</a>
         </div>
 
         ${

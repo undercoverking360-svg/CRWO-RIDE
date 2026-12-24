@@ -154,7 +154,7 @@ export function renderRiderParcelSectionHtml(
 
         <div class="grid grid-cols-2 gap-2">
           <a href="tel:112" class="rounded-xl border border-red-500/40 bg-red-500/15 py-2 text-center text-xs font-bold text-red-300">🚨 SOS 112</a>
-          <a href="${gUrl(isPickedUp ? ap.drop_lat : ap.pickup_lat, isPickedUp ? ap.drop_lng : ap.pickup_lng)}" class="rounded-xl border border-sky-500/40 bg-sky-500/15 py-2 text-center text-xs font-bold text-sky-300">🧭 ${isPickedUp ? "Nav to Drop" : "Nav to Pickup"}</a>
+          <a href="${(isPickedUp ? (ap.drop_map_url && /^https?:\/\//i.test(String(ap.drop_map_url)) ? esc(ap.drop_map_url) : gUrl(ap.drop_lat, ap.drop_lng)) : (ap.pickup_map_url && /^https?:\/\//i.test(String(ap.pickup_map_url)) ? esc(ap.pickup_map_url) : gUrl(ap.pickup_lat, ap.pickup_lng)))}" target="_blank" rel="noopener" class="rounded-xl border border-sky-500/40 bg-sky-500/15 py-2 text-center text-xs font-bold text-sky-300">🧭 ${isPickedUp ? "Nav to Drop" : "Nav to Pickup"}</a>
         </div>
 
         ${renderCaptainOnlineProofBox(ap, "parcel_orders")}

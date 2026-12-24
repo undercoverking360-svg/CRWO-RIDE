@@ -41,6 +41,22 @@ function isValidLatLng(lat: unknown, lng: unknown): boolean {
   return !(Math.abs(la) < 0.001 && Math.abs(ln) < 0.001);
 }
 
+function isIndiaLatLng(lat: unknown, lng: unknown): boolean {
+  if (!isValidLatLng(lat, lng)) return false;
+  const la = Number(lat);
+  const ln = Number(lng);
+  return la >= 6.0 && la <= 38.0 && ln >= 68.0 && ln <= 98.0;
+}
+
+function stripPlusCodes(s: string): string {
+  return s
+    .replace(/\b[2-9CFGHJMPQRVWX]{4,8}\+[2-9CFGHJMPQRVWX]{2,3}\b,?\s*/gi, "")
+    .replace(/\+=[a-z0-9_-]+/gi, "")
+    .replace(/\s{2,}/g, " ")
+    .replace(/^,\s*|,\s*$/g, "")
+    .trim();
+}
+
 function isCoordLikeText(s: unknown): boolean {
   const t = String(s ?? "").trim();
   if (!t) return true;
@@ -245,10 +261,10 @@ function extractCoordsFromHtml(html: string): ExtractedCoords | null {
     if (c) return c;
   }
 
-  // 2. Check !3d!4d and staticmap anywhere in HTML (including escaped JSON / scripts)
+  // 2. Check !3d!4d and staticmap anywhere in HTML (strictly India bounds to avoid Google's London/US defaults)
   const unesc = unescapeHtmlAndJson(html);
   const exactInHtml = unesc.match(/!3d(-?\d{1,2}\.\d{4,})!4d(-?\d{1,3}\.\d{4,})/i);
-  if (exactInHtml && isValidLatLng(exactInHtml[1], exactInHtml[2])) {
+  if (exactInHtml && isIndiaLatLng(exactInHtml[1], exactInHtml[2])) {
     return {
       lat: Number(exactInHtml[1]),
       lng: Number(exactInHtml[2]),
@@ -259,7 +275,7 @@ function extractCoordsFromHtml(html: string): ExtractedCoords | null {
   const staticInHtml = unesc.match(
     /staticmap\?[^"'\s<>]*?(?:center|markers)=[^&"'\s<>]*?(-?\d{1,2}\.\d{4,})(?:,|%2C)\s*(-?\d{1,3}\.\d{4,})/i
   );
-  if (staticInHtml && isValidLatLng(staticInHtml[1], staticInHtml[2])) {
+  if (staticInHtml && isIndiaLatLng(staticInHtml[1], staticInHtml[2])) {
     return {
       lat: Number(staticInHtml[1]),
       lng: Number(staticInHtml[2]),
@@ -267,9 +283,9 @@ function extractCoordsFromHtml(html: string): ExtractedCoords | null {
     };
   }
 
-  // 3. Google APP_INITIALIZATION_STATE arrays: [null,null,LAT,LNG] or [[dist,LNG,LAT]]
+  // 3. Google APP_INITIALIZATION_STATE arrays — ONLY accept India coordinates (never London/Mountain View!)
   const nullPair = unesc.match(/\[null,\s*null,\s*(-?\d{1,2}\.\d{4,}),\s*(-?\d{1,3}\.\d{4,})\]/);
-  if (nullPair && isValidLatLng(nullPair[1], nullPair[2])) {
+  if (nullPair && isIndiaLatLng(nullPair[1], nullPair[2])) {
     return {
       lat: Number(nullPair[1]),
       lng: Number(nullPair[2]),
@@ -280,7 +296,7 @@ function extractCoordsFromHtml(html: string): ExtractedCoords | null {
   const jsonLatLng = unesc.match(
     /"lat(?:itude)?"\s*:\s*(-?\d{1,2}\.\d{4,})\s*,\s*"l(?:ng|on|ongitude)"\s*:\s*(-?\d{1,3}\.\d{4,})/i
   );
-  if (jsonLatLng && isValidLatLng(jsonLatLng[1], jsonLatLng[2])) {
+  if (jsonLatLng && isIndiaLatLng(jsonLatLng[1], jsonLatLng[2])) {
     return {
       lat: Number(jsonLatLng[1]),
       lng: Number(jsonLatLng[2]),
@@ -289,7 +305,7 @@ function extractCoordsFromHtml(html: string): ExtractedCoords | null {
   }
 
   const atInHtml = unesc.match(/@(-?\d{1,2}\.\d{5,}),(-?\d{1,3}\.\d{5,}),\d+/);
-  if (atInHtml && isValidLatLng(atInHtml[1], atInHtml[2])) {
+  if (atInHtml && isIndiaLatLng(atInHtml[1], atInHtml[2])) {
     return {
       lat: Number(atInHtml[1]),
       lng: Number(atInHtml[2]),
@@ -653,8 +669,9 @@ async function reverseGeocode(lat: number, lng: number, fallbackLabel: string): 
     }
   }
 
-  const safeFallback = !isCoordLikeText(fallbackLabel) ? fallbackLabel.trim() : "";
-  const finalLabel = !isCoordLikeText(label) ? label : safeFallback || "Pinned Location";
+  const safeFallback = !isCoordLikeText(fallbackLabel) ? stripPlusCodes(fallbackLabel) : "";
+  const cleanLabel = stripPlusCodes(label);
+  const finalLabel = !isCoordLikeText(cleanLabel) ? cleanLabel : safeFallback || "Pinned Location";
   return { label: finalLabel, state, city, road_colony };
 }
 
@@ -722,13 +739,13 @@ async function handleResolve(rawInput: string) {
     }
   }
 
-  if (!coords || !isValidLatLng(coords.lat, coords.lng)) {
+  if (!coords || !isValidLatLng(coords.lat, coords.lng) || (httpUrl && !isIndiaLatLng(coords.lat, coords.lng))) {
     return jsonWithCors(
       {
         ok: false,
-        error: "Could not extract exact GPS pin from this link. Try copying the full Share link from Google Maps.",
+        error: "Could not verify exact India GPS pin from this link.",
         expandedUrl,
-        placeLabel,
+        placeLabel: stripPlusCodes(placeLabel || ""),
       },
       422
     );
