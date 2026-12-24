@@ -146,6 +146,8 @@ const state = {
   gpsError: "",
   editPickup: false,
   drop: null as PlacePoint | null,
+  pendingPickupMapUrl: "",
+  pendingDropMapUrl: "",
   routeInfo: null as { km: number; min: number; src: string } | null,
   vehicle: "bike" as VehicleType,
   activeRide: null as any,
@@ -464,11 +466,13 @@ async function applyResolvedMapPin(
   if (target === "pickup") {
     gpsRunSeq++;
     lastPickupAccuracy = null;
+    state.pendingPickupMapUrl = "";
     state.pickup = { lat: pin.lat, lng: pin.lng, address: addr, mapUrl: pin.mapUrl };
     state.gpsStatus = "ready";
     state.gpsError = "";
     state.editPickup = false;
   } else {
+    state.pendingDropMapUrl = "";
     state.drop = { lat: pin.lat, lng: pin.lng, address: addr, mapUrl: pin.mapUrl };
   }
   state.tab = "book";
@@ -508,6 +512,11 @@ function openPasteMapLinkModal(defaultTarget: "pickup" | "drop" = "pickup") {
     <div class="space-y-1.5">
       <textarea id="ml-input" rows="2" placeholder="https://maps.app.goo.gl/..." class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white focus:border-sky-400 focus:outline-none"></textarea>
       <input id="ml-label" placeholder="Short name (Optional, e.g. Home Gate)" class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white focus:border-sky-400 focus:outline-none"/>
+      <div id="ml-area-wrap" class="hidden space-y-1">
+        <p class="text-[10px] font-bold text-amber-300">Distance (km) ke liye nearby area/city select karein (link direct wahi rahega):</p>
+        <input id="ml-area" placeholder="Type city or area (e.g. Mirzapur, Tarkapur)..." class="w-full rounded-xl border border-amber-400/50 bg-slate-950 px-3 py-2 text-xs text-white focus:border-amber-300 focus:outline-none"/>
+        <div id="ml-area-res" class="max-h-36 overflow-y-auto space-y-1"></div>
+      </div>
       <button id="ml-paste" type="button" class="w-full rounded-xl border border-slate-700 bg-slate-800 py-1.5 text-[11px] font-bold text-sky-300">📋 Paste from Clipboard</button>
     </div>
     <label class="flex items-center gap-2 text-[11px] text-slate-300">
@@ -521,13 +530,43 @@ function openPasteMapLinkModal(defaultTarget: "pickup" | "drop" = "pickup") {
 
   const inp = ov.querySelector("#ml-input") as HTMLTextAreaElement;
   const lblInp = ov.querySelector("#ml-label") as HTMLInputElement;
+  const areaWrap = ov.querySelector("#ml-area-wrap") as HTMLElement;
+  const areaInp = ov.querySelector("#ml-area") as HTMLInputElement;
+  const areaRes = ov.querySelector("#ml-area-res") as HTMLElement;
   const errEl = ov.querySelector("#ml-err") as HTMLElement;
   const goBtn = ov.querySelector("#ml-go") as HTMLButtonElement;
   const saveChk = ov.querySelector("#ml-save-chk") as HTMLInputElement;
+  let pickedArea: { lat: number; lng: number; label: string } | null = null;
+  let areaTimer: ReturnType<typeof setTimeout>;
   const showErr = (msg: string) => {
     errEl.textContent = msg;
     errEl.classList.remove("hidden");
   };
+  areaInp?.addEventListener("input", () => {
+    clearTimeout(areaTimer);
+    pickedArea = null;
+    const q = areaInp.value.trim();
+    if (q.length < 3) { areaRes.innerHTML = ""; return; }
+    areaTimer = setTimeout(async () => {
+      const hits = await searchPlaces(q);
+      areaRes.innerHTML = hits
+        .slice(0, 4)
+        .map((it) => `<button type="button" data-ml-alat="${it.lat}" data-ml-alng="${it.lng}" data-ml-albl="${esc(it.label)}" class="w-full rounded-lg border border-slate-800 bg-slate-950 px-2.5 py-1.5 text-left text-[11px] text-white"><strong class="block truncate">${esc(it.mainText)}</strong><span class="block truncate text-[10px] text-slate-400">${esc(it.subText || it.label)}</span></button>`)
+        .join("");
+      areaRes.querySelectorAll<HTMLButtonElement>("[data-ml-alat]").forEach((ab) => {
+        ab.onclick = () => {
+          pickedArea = {
+            lat: Number(ab.dataset.mlAlat),
+            lng: Number(ab.dataset.mlAlng),
+            label: safeAddrText(ab.dataset.mlAlbl, "Google Maps Link"),
+          };
+          areaInp.value = pickedArea.label;
+          areaRes.innerHTML = "";
+          errEl.classList.add("hidden");
+        };
+      });
+    }, 220);
+  });
 
   ov.querySelector("#ml-close")?.addEventListener("click", () => ov.remove());
   ov.addEventListener("click", (e) => { if (e.target === ov) ov.remove(); });
@@ -573,20 +612,29 @@ function openPasteMapLinkModal(defaultTarget: "pickup" | "drop" = "pickup") {
       if (directUrl) {
         const resolved = await resolveMapLink(directUrl);
         const existingPt = target === "pickup" ? state.pickup : state.drop;
-        const lat = resolved?.lat ?? (existingPt && isValidLatLng(existingPt.lat, existingPt.lng) ? existingPt.lat : null);
-        const lng = resolved?.lng ?? (existingPt && isValidLatLng(existingPt.lat, existingPt.lng) ? existingPt.lng : null);
-        if (!isValidLatLng(lat, lng)) {
-          showErr("Direct link valid hai, par approximate distance ke liye pehle GPS Refresh karein ya area search select karein.");
+        const chosenLat = pickedArea?.lat ?? resolved?.lat ?? (target === "pickup" && existingPt && isValidLatLng(existingPt.lat, existingPt.lng) ? existingPt.lat : null);
+        const chosenLng = pickedArea?.lng ?? resolved?.lng ?? (target === "pickup" && existingPt && isValidLatLng(existingPt.lat, existingPt.lng) ? existingPt.lng : null);
+        if (!isValidLatLng(chosenLat, chosenLng)) {
+          // Keep the link saved in pending state AND show inline area picker so user can finish in 1 tap!
+          if (target === "pickup") state.pendingPickupMapUrl = directUrl;
+          else state.pendingDropMapUrl = directUrl;
+          areaWrap.classList.remove("hidden");
+          areaInp.focus();
+          showErr("Link mil gaya! Distance (km) ke liye neeche area/city search karke select karein aur Save dabayein.");
           return;
         }
-        const displayAddr = customLabel || resolved?.address || (existingPt?.address ? safeAddrText(existingPt.address, "Google Maps Link") : "Google Maps Link");
+        const displayAddr =
+          customLabel ||
+          pickedArea?.label ||
+          resolved?.address ||
+          (existingPt?.address ? safeAddrText(existingPt.address, "Google Maps Link") : "Google Maps Link");
         const openSave = Boolean(saveChk.checked);
         ov.remove();
         await applyResolvedMapPin(
           target,
           {
-            lat: Number(lat),
-            lng: Number(lng),
+            lat: Number(chosenLat),
+            lng: Number(chosenLng),
             address: displayAddr,
             mapUrl: directUrl,
             state: resolved?.state,
@@ -1500,7 +1548,13 @@ function mountMap() {
       const { lat, lng } = ev.lngLat;
       toast("Setting Drop...");
       const lbl = await reverseAddr(lat, lng);
-      state.drop = { lat, lng, address: lbl };
+      state.drop = {
+        lat,
+        lng,
+        address: lbl,
+        mapUrl: state.pendingDropMapUrl || state.drop?.mapUrl,
+      };
+      state.pendingDropMapUrl = "";
       if (state.pickup) await calcRoute();
       render();
     });
@@ -1940,8 +1994,12 @@ function mainTabsHtml(): string {
           ${formatGpsBadge() ? `<div class="mt-1 px-0.5">${formatGpsBadge()}</div>` : ""}
         </div>
         <div>
-          <span class="inline-flex items-center gap-1 text-[11px] font-bold uppercase text-red-400">${ICONS.pin} ${esc(t.drop)}</span>
+          <div class="flex items-center justify-between gap-1">
+            <span class="inline-flex items-center gap-1 text-[10px] font-bold uppercase text-red-400 whitespace-nowrap">${ICONS.pin} ${esc(t.drop)}</span>
+            <button id="btn-drop-link" type="button" class="whitespace-nowrap rounded-md border border-sky-400/40 bg-sky-500/10 px-1.5 py-0.5 text-[9px] font-bold text-sky-300">🔗 Link</button>
+          </div>
           <input id="inp-drop" value="${esc(state.drop ? state.drop.address : "")}" placeholder="Search destination or paste Map link..." class="mt-1 w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 text-sm text-white"/>
+          ${state.drop?.mapUrl || state.pendingDropMapUrl ? `<p class="mt-1 px-0.5 text-[10px] font-bold text-sky-300">🔗 Direct Drop Link attached${state.pendingDropMapUrl && !state.drop ? " — pick area on map/search for km" : ""}</p>` : ""}
           <div id="drop-res" class="mt-1 space-y-1"></div>
         </div>
       </div>
@@ -2193,6 +2251,9 @@ function bindEvents() {
   const bml = document.getElementById("btn-map-link");
   if (bml) bml.onclick = () => openPasteMapLinkModal("pickup");
 
+  const bdl = document.getElementById("btn-drop-link");
+  if (bdl) bdl.onclick = () => openPasteMapLinkModal("drop");
+
   const bsg = document.getElementById("btn-save-gps");
   if (bsg) {
     bsg.onclick = () => {
@@ -2309,7 +2370,9 @@ function bindEvents() {
               lat: Number(b.getAttribute("data-plat")),
               lng: Number(b.getAttribute("data-plng")),
               address: safeAddrText(b.getAttribute("data-plbl"), "Pickup Location"),
+              mapUrl: state.pendingPickupMapUrl || undefined,
             };
+            state.pendingPickupMapUrl = "";
             state.gpsStatus = "ready";
             state.editPickup = false;
             if (state.drop) await calcRoute();
@@ -2380,7 +2443,9 @@ function bindEvents() {
               lat: Number(b.getAttribute("data-dlat")),
               lng: Number(b.getAttribute("data-dlng")),
               address: b.getAttribute("data-dlbl") || "",
+              mapUrl: state.pendingDropMapUrl || undefined,
             };
+            state.pendingDropMapUrl = "";
             if (state.pickup) await calcRoute();
             render();
           };
