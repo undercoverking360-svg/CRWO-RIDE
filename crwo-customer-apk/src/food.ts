@@ -28,7 +28,52 @@ export const custFoodApkState = {
   overlayDismissedOrderId: "",
   pendingSwitchItemId: "",
   ratingBusyId: "",
+  viewMode: "menu" as "menu" | "history" | "report",
+  queryMap: {} as Record<string, any>,
+  reportOrderId: "",
+  reportReason: "Missing / Wrong item",
+  reportDesc: "",
+  reportFile: null as File | null,
+  reportBusy: false,
+  reopenOrderId: "",
+  reopenNote: "",
 };
+
+const HOUR_MS = 60 * 60 * 1000;
+const DAY_MS = 24 * HOUR_MS;
+
+function formatOrderDateTime(iso?: string | null): string {
+  if (!iso) return "";
+  try {
+    return new Date(iso).toLocaleString("en-IN", {
+      day: "2-digit",
+      month: "short",
+      year: "numeric",
+      hour: "2-digit",
+      minute: "2-digit",
+    });
+  } catch {
+    return String(iso);
+  }
+}
+
+function getPostDeliveryStage(o: any): "active" | "cancelled" | "call" | "report" | "done" {
+  const st = String(o?.status || "");
+  if (st === "cancelled") return "cancelled";
+  if (st !== "delivered" && st !== "completed") return "active";
+  const refIso = o.delivered_at || o.created_at;
+  const elapsed = Date.now() - new Date(refIso).getTime();
+  if (!Number.isFinite(elapsed) || elapsed < HOUR_MS) return "call";
+  if (elapsed < DAY_MS) return "report";
+  return "done";
+}
+
+function isReplyVisible24h(q: any): boolean {
+  if (!q || !q.admin_reply) return false;
+  const ref = q.replied_at || q.created_at;
+  const elapsed = Date.now() - new Date(ref).getTime();
+  return Number.isFinite(elapsed) && elapsed < DAY_MS;
+}
 
 function calcFoodGst(sub: number, merc?: any | null): { rate: number; amount: number } {
   const hasGstin = Boolean(merc && String(merc.gstin || "").trim().length >= 5);
@@ -119,8 +164,9 @@ export async function refreshCustomerFoodApk(sb: SupabaseClient, customerId?: st
     sb.from("food_settings").select("pickup_per_km, drop_per_km").eq("id", "default").maybeSingle(),
   ];
   if (customerId) {
-    tasks.push(sb.from("commerce_orders").select("*").eq("order_type", "food").eq("customer_id", customerId).order("created_at", { ascending: false }).limit(20));
+    tasks.push(sb.from("commerce_orders").select("*").eq("order_type", "food").eq("customer_id", customerId).order("created_at", { ascending: false }).limit(25));
     tasks.push(sb.from("customer_addresses").select("*").eq("customer_id", customerId).order("created_at", { ascending: false }));
+    tasks.push(sb.from("support_messages").select("*").eq("user_id", customerId).eq("category", "food").order("created_at", { ascending: false }).limit(40));
   }
   const res = await Promise.all(tasks);
   custFoodApkState.restaurants = res[0]?.data || [];
@@ -133,6 +179,13 @@ export async function refreshCustomerFoodApk(sb: SupabaseClient, customerId?: st
   }
   if (res[3]?.data) custFoodApkState.orders = res[3].data;
   if (res[4]?.data) custFoodApkState.savedAddresses = res[4].data;
+  if (res[5]?.data) {
+    const qMap: Record<string, any> = {};
+    (res[5].data as any[]).forEach((q: any) => {
+      if (q?.order_id && !qMap[q.order_id]) qMap[q.order_id] = q;
+    });
+    custFoodApkState.queryMap = qMap;
+  }
 
   const rIds = Array.from(new Set(custFoodApkState.orders.map((o) => o.rider_id).filter(Boolean)));
   if (rIds.length > 0) {
@@ -290,12 +343,177 @@ export function renderCustomerFoodTabHtml(pickup: { lat: number; lng: number; ad
     custFoodApkState.qrDataUrl = `https://api.qrserver.com/v1/create-qr-code/?size=200x200&data=${encodeURIComponent(uri)}`;
   }
 
+  const activeOrderCnt = custFoodApkState.orders.filter((o) => !["delivered", "completed", "cancelled"].includes(o.status)).length;
+  const openQueryCnt = Object.values(custFoodApkState.queryMap).filter((q: any) => q?.status === "open" || isReplyVisible24h(q)).length;
+
+  const renderHistoryListHtml = () => {
+    if (custFoodApkState.orders.length === 0) {
+      return `<div class="rounded-3xl border border-slate-800 bg-slate-900 p-8 text-center space-y-2">
+        <div class="text-3xl">🍽️</div>
+        <p class="text-sm font-black text-white">No Food Orders Yet</p>
+        <p class="text-xs text-slate-400">Your food orders, delivery time &amp; support updates will appear here.</p>
+      </div>`;
+    }
+    return `<div class="space-y-3">
+      ${custFoodApkState.orders
+        .map((o) => {
+          const rdr = o.rider_id ? custFoodApkState.riderMap[o.rider_id] : null;
+          const restO = mMap[o.merchant_id];
+          const oCode = foodOrderCode(o, restO?.phone);
+          const stage = getPostDeliveryStage(o);
+          const isAct = stage === "active";
+          const dtText = formatOrderDateTime(o.delivered_at || o.created_at);
+          const q = custFoodApkState.queryMap[o.id] || null;
+          const showReply = q && isReplyVisible24h(q);
+          const isQueryOpen = q && q.status === "open";
+          return `<div class="surface-card rounded-2xl border ${isAct ? "border-amber-400/50" : "border-slate-800"} bg-slate-900 p-3.5 text-xs space-y-2.5">
+            <div class="flex items-start justify-between gap-2">
+              <div class="min-w-0">
+                <p class="font-mono font-black text-amber-300">${esc(oCode)} • ${esc(o.status.toUpperCase())}</p>
+                <p class="truncate text-[11px] font-bold text-white">${esc(restO?.shop_name || "Restaurant")}</p>
+                <p class="text-[10px] text-slate-400">🕒 ${esc(dtText)}${o.delivered_at ? " (Delivered)" : ""}</p>
+              </div>
+              <span class="shrink-0 font-mono text-sm font-black text-emerald-400">₹${esc(o.total_amount)}</span>
+            </div>
+            <p class="text-slate-200">${(o.items_json || []).map((i: any) => `${esc(i.name)} ×${esc(i.qty)}`).join(", ")}</p>
+            <p class="text-[11px] text-slate-400">${o.payment_mode === "online_paid" ? "PAID ALREADY ✓" : "COD"} • Drop OTP: <b class="text-white">${esc(o.drop_otp)}</b></p>
+            ${o.cooking_note ? `<p class="rounded-lg bg-slate-950 px-2.5 py-1 text-[10px] text-amber-200">📝 ${esc(o.cooking_note)}</p>` : ""}
+            ${isAct ? `<button type="button" data-apf-track="${esc(o.id)}" class="w-full rounded-xl bg-gradient-to-r from-amber-400 to-emerald-400 py-2 font-black text-slate-950">Track Live Order</button>` : ""}
+
+            ${
+              o.status === "delivered" || o.status === "completed"
+                ? `<div class="flex items-center justify-between gap-2 pt-0.5">
+                    <div class="flex items-center gap-0.5">
+                      ${[1, 2, 3, 4, 5]
+                        .map(
+                          (st) =>
+                            `<button type="button" data-apf-rate="${esc(o.id)}" data-stars="${st}" class="text-base leading-none ${
+                              Number(o.customer_rating || 0) >= st ? "text-amber-400" : "text-slate-600"
+                            }">★</button>`
+                        )
+                        .join("")}
+                    </div>
+                    <button type="button" data-apf-reorder="${esc(o.id)}" class="rounded-xl border border-emerald-500/40 bg-emerald-500/15 px-3 py-1.5 text-[10px] font-black text-emerald-300">↻ Reorder</button>
+                  </div>`
+                : stage === "cancelled"
+                ? `<button type="button" data-apf-reorder="${esc(o.id)}" class="w-full rounded-xl border border-slate-700 bg-slate-950 py-1.5 text-[10px] font-bold text-slate-300">↻ Order Again</button>`
+                : ""
+            }
+
+            ${
+              stage === "call" || stage === "active"
+                ? rdr
+                  ? `<div class="flex items-center justify-between rounded-xl bg-slate-950 p-2.5"><span class="font-bold text-white">🛵 ${esc(rdr.full_name)} ${rdr.vehicle_number ? `(${esc(rdr.vehicle_number)})` : ""}</span>${rdr.phone ? `<a href="tel:${esc(rdr.phone)}" class="rounded-lg bg-emerald-500 px-3 py-1 font-black text-slate-950">📞 Call</a>` : ""}</div>`
+                  : ""
+                : stage === "report"
+                ? `<div class="flex items-center justify-between rounded-xl border border-amber-500/30 bg-slate-950 p-2.5 gap-2">
+                    <span class="truncate text-[11px] font-semibold text-slate-300">🛵 ${esc(rdr?.full_name || "Delivery Partner")}</span>
+                    ${
+                      isQueryOpen
+                        ? `<span class="shrink-0 rounded-lg bg-amber-500/20 px-2.5 py-1 text-[10px] font-black text-amber-300">⏳ ${Number(q.reopen_count || 0) > 0 ? "Reopened" : "Query Pending"}</span>`
+                        : `<button type="button" data-apf-report="${esc(o.id)}" class="shrink-0 rounded-lg border border-red-500/45 bg-red-500/15 px-3 py-1.5 text-[10px] font-black text-red-300">⚠ Help / Report</button>`
+                    }
+                  </div>`
+                : stage === "done"
+                ? `<div class="rounded-xl border border-emerald-500/20 bg-emerald-950/20 px-3 py-2 text-center text-[11px] font-semibold text-emerald-300">🙏 Thank you for your order!</div>`
+                : ""
+            }
+
+            ${
+              isQueryOpen && !showReply && stage !== "report"
+                ? `<div class="rounded-xl border border-amber-500/35 bg-amber-950/25 px-3 py-2 text-[10px] text-amber-200">⏳ <b>Support Query ${Number(q.reopen_count || 0) > 0 ? "Reopened" : "Pending"}:</b> ${esc(q.reason || "Under review")}</div>`
+                : ""
+            }
+
+            ${
+              showReply
+                ? `<div class="rounded-xl border border-emerald-500/40 bg-emerald-950/30 p-3 space-y-2">
+                    <div class="flex items-center justify-between gap-2">
+                      <p class="text-[10px] font-black uppercase text-emerald-300">✓ CRWO Admin Reply (Verified)</p>
+                      <span class="text-[9px] text-slate-400">${esc(formatOrderDateTime(q.replied_at))}</span>
+                    </div>
+                    <p class="text-xs text-white font-semibold">${esc(q.admin_reply)}</p>
+                    ${
+                      custFoodApkState.reopenOrderId === o.id
+                        ? `<div class="space-y-1.5 pt-1">
+                            <input id="apf-reopen-note" value="${esc(custFoodApkState.reopenNote)}" placeholder="Not satisfied? Write why to reopen..." class="w-full rounded-lg border border-amber-400/50 bg-slate-950 px-2.5 py-2 text-[11px] text-white"/>
+                            <div class="flex gap-1.5">
+                              <button type="button" id="apf-reopen-cancel" class="flex-1 rounded-lg border border-slate-700 bg-slate-900 py-1.5 text-[10px] font-bold text-slate-300">Cancel</button>
+                              <button type="button" data-apf-reopen-send="${esc(o.id)}" class="flex-1 rounded-lg bg-amber-400 py-1.5 text-[10px] font-black text-slate-950">Send Reopen</button>
+                            </div>
+                          </div>`
+                        : `<button type="button" data-apf-reopen="${esc(o.id)}" class="rounded-lg border border-amber-400/45 bg-amber-500/15 px-3 py-1 text-[10px] font-black text-amber-300">↺ Not satisfied? Reopen</button>`
+                    }
+                  </div>`
+                : ""
+            }
+          </div>`;
+        })
+        .join("")}
+    </div>`;
+  };
+
+  const renderReportPageHtml = () => {
+    const o = custFoodApkState.orders.find((x) => x.id === custFoodApkState.reportOrderId);
+    if (!o) return renderHistoryListHtml();
+    const restO = mMap[o.merchant_id];
+    const rdr = o.rider_id ? custFoodApkState.riderMap[o.rider_id] : null;
+    const oCode = foodOrderCode(o, restO?.phone);
+    const reasons = [
+      "Missing / Wrong item",
+      "Cold / Damaged food",
+      "Late delivery",
+      "Payment / Overcharge issue",
+      "Rider behaviour",
+      "Other",
+    ];
+    return `<form id="apf-report-form" class="space-y-3 rounded-3xl border border-red-500/35 bg-slate-900 p-4 text-xs shadow-xl">
+      <div class="flex items-center justify-between">
+        <div>
+          <p class="text-[10px] font-black uppercase tracking-wider text-red-300">⚠ Help / Report Issue</p>
+          <h3 class="text-sm font-black text-white">Submit Food Order Query</h3>
+        </div>
+        <button id="apf-rep-back" type="button" class="rounded-xl border border-slate-700 bg-slate-950 px-3 py-1.5 text-[11px] font-bold text-slate-200">← Back</button>
+      </div>
+      <div class="grid grid-cols-2 gap-2">
+        <div>
+          <label class="mb-1 block text-[10px] font-bold uppercase text-slate-400">Order ID</label>
+          <input value="${esc(oCode)}" readonly class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 font-mono font-black text-amber-300"/>
+        </div>
+        <div>
+          <label class="mb-1 block text-[10px] font-bold uppercase text-slate-400">Rider Name</label>
+          <input value="${esc(rdr?.full_name || "Unassigned")}" readonly class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 font-bold text-white"/>
+        </div>
+      </div>
+      <div>
+        <label class="mb-1 block text-[10px] font-bold uppercase text-slate-400">Restaurant</label>
+        <input value="${esc(restO?.shop_name || "Restaurant")}${restO?.phone ? ` (${esc(restO.phone)})` : ""}" readonly class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 font-bold text-emerald-300"/>
+      </div>
+      <div>
+        <label class="mb-1 block text-[10px] font-bold uppercase text-slate-400">Reason *</label>
+        <select id="apf-rep-reason" class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 font-bold text-white">
+          ${reasons.map((r) => `<option value="${esc(r)}"${custFoodApkState.reportReason === r ? " selected" : ""}>${esc(r)}</option>`).join("")}
+        </select>
+      </div>
+      <div>
+        <label class="mb-1 block text-[10px] font-bold uppercase text-slate-400">Description *</label>
+        <textarea id="apf-rep-desc" rows="3" required placeholder="Describe the issue clearly..." class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 text-white">${esc(custFoodApkState.reportDesc)}</textarea>
+      </div>
+      <label class="flex cursor-pointer items-center justify-between rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 text-[11px]">
+        <span class="truncate text-slate-300">${custFoodApkState.reportFile ? `✓ ${esc(custFoodApkState.reportFile.name)}` : "📷 Upload Photo Proof (Optional)"}</span>
+        <span class="rounded-lg bg-amber-400 px-2.5 py-1 text-[10px] font-black text-slate-950">Browse</span>
+        <input id="apf-rep-file" type="file" accept="image/*" class="hidden"/>
+      </label>
+      <button type="submit" ${custFoodApkState.reportBusy ? "disabled" : ""} class="w-full rounded-xl bg-red-500 py-3 text-sm font-black text-white disabled:opacity-50">${custFoodApkState.reportBusy ? "Submitting..." : "Submit Request"}</button>
+    </form>`;
+  };
+
   return `
     <div class="mx-auto w-full max-w-xl px-3 py-4 space-y-4">
       <div class="flex items-center gap-1 flex-nowrap">
         <button id="apf-nearby" type="button" title="Nearby 30 km" class="shrink-0 rounded-xl border border-sky-500/40 bg-sky-500/15 px-2 py-2 text-[11px] font-bold text-sky-300">📍</button>
         <input id="apf-search" value="${esc(custFoodApkState.search)}" placeholder="Search..." class="min-w-0 flex-1 rounded-xl border border-slate-700 bg-slate-900 px-2.5 py-2 text-[11px] text-white placeholder-slate-400"/>
-        <select id="apf-city" class="shrink-0 max-w-[92px] rounded-xl border border-emerald-500/40 bg-slate-900 px-1.5 py-2 text-[10px] font-bold text-emerald-300">
+        <select id="apf-city" class="shrink-0 max-w-[80px] rounded-xl border border-emerald-500/40 bg-slate-900 px-1 py-2 text-[10px] font-bold text-emerald-300">
           <option value="all"${custFoodApkState.cityFilter === "all" ? " selected" : ""}>All Cities</option>
           ${cities.map((c) => `<option value="${esc(c)}"${custFoodApkState.cityFilter.toLowerCase() === c.toLowerCase() ? " selected" : ""}>${esc(c)}</option>`).join("")}
         </select>
@@ -315,10 +533,29 @@ export function renderCustomerFoodTabHtml(pickup: { lat: number; lng: number; ad
             )
             .join("")}
         </div>
+        <button id="apf-hist-btn" type="button" title="Food Order History" class="relative shrink-0 rounded-xl border px-2 py-2 text-[10px] font-black ${
+          custFoodApkState.viewMode !== "menu"
+            ? "border-amber-400 bg-amber-400 text-slate-950"
+            : "border-amber-500/40 bg-amber-500/15 text-amber-300"
+        }">🕒${
+          activeOrderCnt + openQueryCnt > 0
+            ? `<span class="ml-0.5 inline-block rounded-full bg-red-500 px-1 text-[8px] font-black text-white">${activeOrderCnt + openQueryCnt}</span>`
+            : ""
+        }</button>
       </div>
 
       ${
-        !selectedRest
+        custFoodApkState.viewMode === "report"
+          ? renderReportPageHtml()
+          : custFoodApkState.viewMode === "history"
+          ? `<div class="space-y-3">
+              <div class="flex items-center justify-between">
+                <span class="text-xs font-black uppercase tracking-wider text-amber-300">🕒 Food Order History (${custFoodApkState.orders.length})</span>
+                <button id="apf-back-menu" type="button" class="rounded-xl border border-slate-700 bg-slate-900 px-3 py-1.5 text-[11px] font-black text-white">← Menu</button>
+              </div>
+              ${renderHistoryListHtml()}
+            </div>`
+          : !selectedRest
           ? `<div class="space-y-3">
               <div class="flex items-center justify-between px-1">
                 <span class="text-[11px] font-black uppercase tracking-wider text-amber-300">🍽️ Restaurants (${visibleRests.length})</span>
@@ -433,7 +670,7 @@ export function renderCustomerFoodTabHtml(pickup: { lat: number; lng: number; ad
       }
 
       ${
-        custFoodApkState.cart.length > 0 && cartMerc
+        custFoodApkState.viewMode === "menu" && custFoodApkState.cart.length > 0 && cartMerc
           ? `<div class="surface-card space-y-3 rounded-3xl border-2 border-amber-400/55 bg-slate-900 p-4 text-xs">
               <div class="flex items-center justify-between"><h3 class="text-sm font-black text-white">🛒 Cart — ${esc(cartMerc.shop_name)}</h3><button id="apf-clear" type="button" class="font-bold text-red-300">Clear</button></div>
               ${custFoodApkState.cart.map((c) => `<div class="flex justify-between"><span>${esc(c.name)} × ${c.qty}</span><span class="font-mono font-bold text-emerald-300">₹${c.price * c.qty}</span></div>`).join("")}
@@ -465,46 +702,6 @@ export function renderCustomerFoodTabHtml(pickup: { lat: number; lng: number; ad
               }
               <button id="apf-place" type="button" ${custFoodApkState.busy || over30 ? "disabled" : ""} class="w-full rounded-xl bg-emerald-500 py-3 text-sm font-black text-slate-950 disabled:opacity-50">${custFoodApkState.busy ? "Placing..." : `Place Order (₹${grand})`}</button>
             </div>`
-          : ""
-      }
-
-      ${
-        custFoodApkState.orders.length > 0
-          ? `<div class="space-y-2.5"><p class="text-[11px] font-black uppercase text-slate-400">Live Food Orders (${custFoodApkState.orders.length})</p>${custFoodApkState.orders
-              .map((o) => {
-                const rdr = o.rider_id ? custFoodApkState.riderMap[o.rider_id] : null;
-                const restO = mMap[o.merchant_id];
-                const oCode = foodOrderCode(o, restO?.phone);
-                const isAct = !["delivered", "completed", "cancelled"].includes(o.status);
-                return `<div class="surface-card rounded-2xl border ${isAct ? "border-amber-400/50" : "border-slate-800"} bg-slate-900 p-3.5 text-xs space-y-2">
-                  <div class="flex justify-between font-bold"><span class="font-mono text-amber-300">${esc(oCode)} • ${esc(o.status.toUpperCase())}</span><span class="font-mono text-emerald-400">₹${esc(o.total_amount)}</span></div>
-                  <p class="text-slate-200">${(o.items_json || []).map((i: any) => `${esc(i.name)} ×${esc(i.qty)}`).join(", ")}</p>
-                  <p class="text-[11px] text-slate-400">${o.payment_mode === "online_paid" ? "PAID ALREADY ✓" : "COD"} • Drop OTP: <b class="text-white">${esc(o.drop_otp)}</b></p>
-                  ${o.cooking_note ? `<p class="rounded-lg bg-slate-950 px-2.5 py-1 text-[10px] text-amber-200">📝 ${esc(o.cooking_note)}</p>` : ""}
-                  ${isAct ? `<button type="button" data-apf-track="${esc(o.id)}" class="w-full rounded-xl bg-gradient-to-r from-amber-400 to-emerald-400 py-2 font-black text-slate-950">Track Live Order</button>` : ""}
-                  ${
-                    o.status === "delivered"
-                      ? `<div class="flex items-center justify-between gap-2 pt-1">
-                          <div class="flex items-center gap-0.5">
-                            ${[1, 2, 3, 4, 5]
-                              .map(
-                                (st) =>
-                                  `<button type="button" data-apf-rate="${esc(o.id)}" data-stars="${st}" class="text-base leading-none ${
-                                    Number(o.customer_rating || 0) >= st ? "text-amber-400" : "text-slate-600"
-                                  }">★</button>`
-                              )
-                              .join("")}
-                          </div>
-                          <button type="button" data-apf-reorder="${esc(o.id)}" class="rounded-xl border border-emerald-500/40 bg-emerald-500/15 px-3 py-1.5 text-[10px] font-black text-emerald-300">↻ Reorder</button>
-                        </div>`
-                      : o.status === "cancelled"
-                      ? `<button type="button" data-apf-reorder="${esc(o.id)}" class="w-full rounded-xl border border-slate-700 bg-slate-950 py-1.5 text-[10px] font-bold text-slate-300">↻ Order Again</button>`
-                      : ""
-                  }
-                  ${rdr ? `<div class="flex items-center justify-between rounded-xl bg-slate-950 p-2.5"><span class="font-bold text-white">${esc(rdr.full_name)} (${esc(rdr.vehicle_number || "")})</span>${rdr.phone ? `<a href="tel:${esc(rdr.phone)}" class="rounded-lg bg-emerald-500 px-3 py-1 font-black text-slate-950">Call</a>` : ""}</div>` : ""}
-                </div>`;
-              })
-              .join("")}</div>`
           : ""
       }
 
@@ -923,11 +1120,146 @@ export function bindCustomerFoodApkEvents(
       custFoodApkState.cookingNote = "";
       custFoodApkState.utr = "";
       custFoodApkState.proofFile = null;
+      custFoodApkState.viewMode = "history";
       toast("Order placed! Restaurant has received it.");
       await refreshCustomerFoodApk(sb, profile.id);
     } finally {
       custFoodApkState.busy = false;
       render();
     }
+  });
+
+  document.getElementById("apf-hist-btn")?.addEventListener("click", () => {
+    custFoodApkState.viewMode = custFoodApkState.viewMode === "menu" ? "history" : "menu";
+    custFoodApkState.reportOrderId = "";
+    render();
+    if (custFoodApkState.viewMode === "history") {
+      void refreshCustomerFoodApk(sb, profile?.id).then(render);
+    }
+  });
+  document.getElementById("apf-back-menu")?.addEventListener("click", () => {
+    custFoodApkState.viewMode = "menu";
+    render();
+  });
+  document.querySelectorAll<HTMLElement>("[data-apf-report]").forEach((b) => {
+    b.onclick = () => {
+      custFoodApkState.reportOrderId = b.dataset.apfReport || "";
+      custFoodApkState.reportReason = "Missing / Wrong item";
+      custFoodApkState.reportDesc = "";
+      custFoodApkState.reportFile = null;
+      custFoodApkState.viewMode = "report";
+      render();
+    };
+  });
+  document.getElementById("apf-rep-back")?.addEventListener("click", () => {
+    custFoodApkState.viewMode = "history";
+    custFoodApkState.reportOrderId = "";
+    render();
+  });
+  document.getElementById("apf-rep-reason")?.addEventListener("change", (e) => {
+    custFoodApkState.reportReason = (e.target as HTMLSelectElement).value;
+  });
+  document.getElementById("apf-rep-desc")?.addEventListener("input", (e) => {
+    custFoodApkState.reportDesc = (e.target as HTMLTextAreaElement).value;
+  });
+  document.getElementById("apf-rep-file")?.addEventListener("change", (e) => {
+    custFoodApkState.reportFile = (e.target as HTMLInputElement).files?.[0] || null;
+    render();
+  });
+  document.getElementById("apf-report-form")?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    if (!profile) return;
+    const o = custFoodApkState.orders.find((x) => x.id === custFoodApkState.reportOrderId);
+    if (!o) return;
+    const desc = custFoodApkState.reportDesc.trim();
+    if (!desc) { toast("Please describe the issue."); return; }
+    custFoodApkState.reportBusy = true;
+    render();
+    try {
+      let imageUrl: string | null = null;
+      if (custFoodApkState.reportFile) {
+        const ext = (custFoodApkState.reportFile.name.split(".").pop() || "jpg").toLowerCase().replace(/[^a-z0-9]/g, "") || "jpg";
+        const fPath = `queries/${profile.id}/${Date.now()}.${ext}`;
+        const up = await sb.storage.from("food-images").upload(fPath, custFoodApkState.reportFile, { upsert: true });
+        if (!up.error) {
+          const pub = sb.storage.from("food-images").getPublicUrl(fPath);
+          imageUrl = pub.data?.publicUrl || null;
+        }
+      }
+      const restO = custFoodApkState.restaurants.find((m) => m.id === o.merchant_id) || null;
+      const rdr = o.rider_id ? custFoodApkState.riderMap[o.rider_id] : null;
+      const oCode = foodOrderCode(o, restO?.phone);
+      const ins = await sb.from("support_messages").insert({
+        user_id: profile.id,
+        sender_role: "customer",
+        name: profile.full_name || "Customer",
+        email: profile.email || "customer@crwo.in",
+        customer_phone: profile.phone || null,
+        category: "food",
+        topic: `Food Query • ${oCode}`,
+        reason: custFoodApkState.reportReason,
+        message: desc,
+        image_url: imageUrl,
+        order_id: o.id,
+        order_code: oCode,
+        rider_id: o.rider_id || null,
+        rider_name: rdr?.full_name || null,
+        rider_phone: rdr?.phone || null,
+        merchant_id: o.merchant_id || null,
+        restaurant_name: restO?.shop_name || null,
+        restaurant_phone: restO?.phone || null,
+        status: "open",
+        verified_by_admin: false,
+      });
+      if (ins.error) { toast(ins.error.message); return; }
+      toast("Query submitted! Admin will verify & reply shortly.");
+      custFoodApkState.viewMode = "history";
+      custFoodApkState.reportOrderId = "";
+      custFoodApkState.reportDesc = "";
+      custFoodApkState.reportFile = null;
+      await refreshCustomerFoodApk(sb, profile.id);
+    } finally {
+      custFoodApkState.reportBusy = false;
+      render();
+    }
+  });
+  document.querySelectorAll<HTMLElement>("[data-apf-reopen]").forEach((b) => {
+    b.onclick = () => {
+      custFoodApkState.reopenOrderId = b.dataset.apfReopen || "";
+      custFoodApkState.reopenNote = "";
+      render();
+    };
+  });
+  document.getElementById("apf-reopen-cancel")?.addEventListener("click", () => {
+    custFoodApkState.reopenOrderId = "";
+    custFoodApkState.reopenNote = "";
+    render();
+  });
+  document.getElementById("apf-reopen-note")?.addEventListener("input", (e) => {
+    custFoodApkState.reopenNote = (e.target as HTMLInputElement).value;
+  });
+  document.querySelectorAll<HTMLElement>("[data-apf-reopen-send]").forEach((b) => {
+    b.onclick = async () => {
+      const oid = b.dataset.apfReopenSend || "";
+      const q = custFoodApkState.queryMap[oid];
+      if (!q) return;
+      const note = custFoodApkState.reopenNote.trim() || "Customer not satisfied — reopened for review.";
+      const up = await sb
+        .from("support_messages")
+        .update({
+          status: "open",
+          reopen_count: Number(q.reopen_count || 0) + 1,
+          reopened_at: new Date().toISOString(),
+          reopen_note: note,
+          verified_by_admin: false,
+        })
+        .eq("id", q.id);
+      if (up.error) { toast(up.error.message); return; }
+      custFoodApkState.reopenOrderId = "";
+      custFoodApkState.reopenNote = "";
+      toast("Query reopened! Sent back to Admin.");
+      await refreshCustomerFoodApk(sb, profile?.id);
+      render();
+    };
   });
 }
