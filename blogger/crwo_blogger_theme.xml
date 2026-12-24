@@ -614,8 +614,9 @@
     var nav = [
       { p: "/ride", l: t.ride },
       { p: "/captain", l: t.captain },
+      { p: "/admin", l: t.admin },
       { p: "/food", l: "Food" },
-      { p: "/admin", l: t.admin }
+      { p: "/kirana", l: "🛒 Kirana" }
     ];
     return (
       '<header class="surface-base sticky top-0 z-50 overflow-x-hidden border-b border-emerald-500/15 bg-slate-950/90 backdrop-blur-lg">' +
@@ -627,7 +628,7 @@
           '<nav class="surface-card order-3 flex w-full items-center justify-around gap-0.5 rounded-xl border border-slate-800 bg-slate-900 p-0.5 sm:order-none sm:w-auto sm:justify-center sm:p-1">' +
             nav.map(function (i) {
               var act = r === i.p;
-              return '<a href="#' + i.p + '" class="flex-1 text-center whitespace-nowrap rounded-lg px-2 py-1 text-[11px] font-semibold transition sm:flex-none sm:px-3 sm:text-xs ' + (act ? 'bg-emerald-500 text-slate-950' : 'txt-sub text-slate-300 hover:text-white') + '">' + esc(i.l) + '</a>';
+              return '<a href="#' + i.p + '" class="flex-1 text-center whitespace-nowrap rounded-lg px-2 py-1 text-[11px] font-semibold transition sm:flex-none sm:px-3 sm:text-xs ' + (act ? (i.p === "/kirana" ? 'bg-red-600 text-white shadow' : i.p === "/food" ? 'bg-amber-400 text-slate-950' : 'bg-emerald-500 text-slate-950') : (i.p === "/kirana" ? 'text-red-300 hover:text-red-200' : 'txt-sub text-slate-300 hover:text-white')) + '">' + esc(i.l) + '</a>';
             }).join("") +
           '</nav>' +
           '<div class="flex items-center gap-1 sm:gap-1.5 shrink-0">' +
@@ -2198,6 +2199,7 @@
         '</section>' +
 
         foodAdminSectionHtml() +
+        groceryAdminSectionHtml() +
 
         '<section class="surface-card rounded-3xl border border-slate-800 bg-slate-900/80 p-5 space-y-3">' +
           '<h2 class="txt-main text-lg font-bold text-white">Recent &amp; Active Rides (' + state.adminRides.length + ')</h2>' +
@@ -3586,6 +3588,7 @@
     else if (state.route === "/ride") body = rideView();
     else if (state.route === "/captain") body = captainView();
     else if (state.route === "/food") body = foodPortalView();
+    else if (state.route === "/kirana") body = kiranaView();
     else if (state.route === "/admin") body = adminView();
     else if (state.route === "/about") body = infoPageView("about");
     else if (state.route === "/contact") body = infoPageView("contact");
@@ -5357,6 +5360,8 @@
       };
     });
     bindFoodAdminEvents();
+    bindGroceryAdminEvents();
+    if (state.route === "/kirana") bindKiranaEvents();
     bindRpProofEvents();
   }
 
@@ -5368,7 +5373,8 @@
         sb.from("rider_kyc").select("*").order("submitted_at", { ascending: false }),
         sb.from("rides").select("*").order("created_at", { ascending: false }).limit(30),
         sb.from("support_messages").select("*").order("created_at", { ascending: false }).limit(40),
-        loadFoodAdminData()
+        loadFoodAdminData(),
+      loadGroceryAdminData()
       ]);
       if (base[0] && base[0].data) state.adminOwners = base[0].data;
       if (base[1]) state.adminCustCount = base[1].count || 0;
@@ -5447,6 +5453,10 @@
   async function onRouteDataLoad() {
     clearChannels();
     await loadRates();
+    if (state.route === "/kirana") {
+      await loadKiranaData();
+      return;
+    }
     if (!state.profile) return;
     if (state.route === "/ride") {
       var pActC = await sb.from("parcel_orders").select("*").eq("customer_id", state.profile.id).in("status", ["searching", "accepted", "arrived_pickup", "picked_up", "started", "reached_drop"]).order("created_at", { ascending: false }).limit(1).maybeSingle();
@@ -5496,6 +5506,12 @@
           });
         }, 3000);
       }
+    } else if (state.route === "/kirana") {
+      await loadKiranaData();
+      var kc = sb.channel("kirana-live-" + (state.profile ? state.profile.id : "anon"))
+        .on("postgres_changes", { event: "*", schema: "public", table: "commerce_orders", filter: "order_type=eq.grocery" }, function () { loadKiranaData().then(render); })
+        .subscribe();
+      state.activeChannels.push(kc);
     } else if (state.route === "/food") {
       await loadFoodPortalData();
     } else if (state.route === "/admin") {
@@ -5503,6 +5519,897 @@
         await loadAdminData();
       }
     }
+  }
+
+  // ===================== CRWO KIRANA (GROCERY) — RED THEME MODULE =====================
+  state.groceryAdmSettings = state.groceryAdmSettings || { pickup_per_km: 5, drop_per_km: 10, base_delivery_fee: 15, min_delivery_fee: 25, floating_cash_limit: 500, cod_deadline_days: 3, max_radius_km: 10 };
+  state.groceryAdmMerchants = state.groceryAdmMerchants || [];
+  state.groceryAdmOrders = state.groceryAdmOrders || [];
+  state.kiranaMode = state.kiranaMode || "shop"; // "shop" (customer) | "partner" (merchant)
+  state.kiranaTab = state.kiranaTab || "radar"; // radar|orders|delivery|wallet|catalog|history|profile|support
+  state.kiranaAuthMode = state.kiranaAuthMode || "signin";
+  state.kiranaOrderSub = state.kiranaOrderSub || "ongoing"; // ongoing|pending|delivered|cancelled
+  state.kiranaHistFilt = state.kiranaHistFilt || "day"; // day|week|month|year|cod|paid
+  state.kiranaCodFilt = state.kiranaCodFilt || "newest"; // newest|older|low|high|pending|paid
+  state.kiranaMerchant = state.kiranaMerchant || null;
+  state.kiranaOrders = state.kiranaOrders || [];
+  state.kiranaItems = state.kiranaItems || [];
+  state.kiranaLedger = state.kiranaLedger || [];
+  state.kiranaRiderMap = state.kiranaRiderMap || {};
+  state.kiranaCustMap = state.kiranaCustMap || {};
+  state.kiranaPayOrderId = state.kiranaPayOrderId || "";
+  state.kiranaEditingItemId = state.kiranaEditingItemId || "";
+  state.kiranaSignupGps = state.kiranaSignupGps || null;
+  state.kiranaBusy = false;
+  state.kiranaRejIds = state.kiranaRejIds || [];
+  state.kiranaCustShops = state.kiranaCustShops || [];
+  state.kiranaCustShopId = state.kiranaCustShopId || "";
+  state.kiranaCustItems = state.kiranaCustItems || [];
+  state.kiranaCustCart = state.kiranaCustCart || {};
+  state.kiranaCustOrders = state.kiranaCustOrders || [];
+  state.kiranaCustPayMode = state.kiranaCustPayMode || "cod";
+  state.kiranaCustNote = state.kiranaCustNote || "";
+  state.kiranaCustUtr = state.kiranaCustUtr || "";
+  state.kiranaCustSub = state.kiranaCustSub || "browse"; // browse|orders
+  state.kiranaCustGps = state.kiranaCustGps || null;
+  state.kiranaCustAddr = state.kiranaCustAddr || "";
+  state.kiranaCustQ = state.kiranaCustQ || "";
+  state.kiranaCustCat = state.kiranaCustCat || "All";
+  state.kiranaLastRingId = state.kiranaLastRingId || "";
+
+  function kFmtT(iso) {
+    if (!iso) return "—";
+    try { return new Date(iso).toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit" }); } catch (e) { return "—"; }
+  }
+  function kFmtDT(iso) {
+    if (!iso) return "—";
+    try { return new Date(iso).toLocaleString("en-IN", { day: "2-digit", month: "short", year: "2-digit", hour: "2-digit", minute: "2-digit" }); } catch (e) { return "—"; }
+  }
+  function kOrderCode(o) {
+    if (o && o.order_code) return String(o.order_code);
+    return "CRWO" + String((o && o.id) || "0000").slice(0, 6).toUpperCase();
+  }
+  function kCalcCustDelivery(km) {
+    var s = state.groceryAdmSettings || { base_delivery_fee: 15, drop_per_km: 10, min_delivery_fee: 25 };
+    var dKm = Math.max(0, Number(km || 0));
+    var raw = Math.round(Number(s.base_delivery_fee || 15) + dKm * Number(s.drop_per_km || 10));
+    return Math.max(Number(s.min_delivery_fee || 25), raw);
+  }
+  function kPlayAlert() {
+    try {
+      var AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return;
+      var ctx = new AC();
+      [0, 0.25, 0.5].forEach(function (t) {
+        var o = ctx.createOscillator(), g = ctx.createGain();
+        o.type = "triangle"; o.frequency.value = t === 0.25 ? 880 : 660;
+        g.gain.setValueAtTime(0.18, ctx.currentTime + t);
+        g.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + t + 0.2);
+        o.connect(g); g.connect(ctx.destination);
+        o.start(ctx.currentTime + t); o.stop(ctx.currentTime + t + 0.22);
+      });
+    } catch (e) {}
+  }
+  function kPrintBill(o, shop) {
+    try {
+      var items = Array.isArray(o.items_json) ? o.items_json : [];
+      var w = window.open("", "_blank", "width=420,height=640");
+      if (!w) { toast("Allow popups to print bill."); return; }
+      var rows = items.map(function (it) {
+        var qty = Number(it.qty || 1), amt = Number(it.price || 0) * qty;
+        return '<tr><td style="padding:6px 4px;border-bottom:1px dashed #ccc;">' + esc(it.name) + '</td><td style="padding:6px 4px;text-align:center;border-bottom:1px dashed #ccc;">' + qty + '</td><td style="padding:6px 4px;text-align:right;border-bottom:1px dashed #ccc;">₹' + amt.toFixed(0) + '</td></tr>';
+      }).join("");
+      w.document.write('<!doctype html><html><head><title>CRWO Kirana Bill ' + esc(kOrderCode(o)) + '</title></head><body style="font-family:system-ui,sans-serif;max-width:340px;margin:0 auto;padding:16px;color:#111;">' +
+        '<div style="text-align:center;border-bottom:2px solid #dc2626;padding-bottom:10px;margin-bottom:10px;">' +
+          '<h2 style="margin:0;color:#dc2626;font-size:20px;">CRWO KIRANA</h2>' +
+          '<p style="margin:2px 0;font-weight:700;font-size:13px;">' + esc((shop && shop.shop_name) || "Kirana Store") + '</p>' +
+          '<p style="margin:0;font-size:11px;color:#555;">' + esc((shop && shop.phone) || "") + ' · ' + esc([shop && shop.city_village, shop && shop.pin_code].filter(Boolean).join(" - ")) + '</p>' +
+        '</div>' +
+        '<p style="font-size:12px;margin:4px 0;"><b>Order ID:</b> ' + esc(kOrderCode(o)) + '<br/><b>Date:</b> ' + esc(kFmtDT(o.created_at)) + '<br/><b>Mode:</b> ' + esc(String(o.payment_mode || "cod").toUpperCase()) + '</p>' +
+        '<table style="width:100%;border-collapse:collapse;font-size:12px;margin-top:8px;"><thead><tr style="border-bottom:2px solid #111;"><th style="text-align:left;padding:4px;">Particular</th><th style="text-align:center;padding:4px;">Qty</th><th style="text-align:right;padding:4px;">Amt</th></tr></thead><tbody>' + rows + '</tbody></table>' +
+        '<div style="margin-top:10px;font-size:12px;border-top:2px solid #111;padding-top:6px;">' +
+          '<div style="display:flex;justify-content:space-between;"><span>Items Subtotal</span><b>₹' + Number(o.items_total || 0).toFixed(0) + '</b></div>' +
+          '<div style="display:flex;justify-content:space-between;"><span>Delivery Fee (Customer)</span><b>₹' + Number(o.customer_delivery_fee || o.delivery_fee || 0).toFixed(0) + '</b></div>' +
+          '<div style="display:flex;justify-content:space-between;font-size:15px;margin-top:6px;color:#dc2626;"><b>TOTAL BILL</b><b>₹' + Number(o.total_amount || 0).toFixed(0) + '</b></div>' +
+        '</div>' +
+        '<p style="text-align:center;font-size:10px;color:#666;margin-top:14px;">Thank you for ordering with CRWO Kirana · 0% Commission</p>' +
+        '<script>window.onload=function(){window.print();}<\/script></body></html>');
+      w.document.close();
+    } catch (e) { toast("Print error: " + e.message); }
+  }
+
+  async function loadGroceryAdminData() {
+    try {
+      var res = await Promise.all([
+        sb.from("grocery_settings").select("*").eq("id", "default").maybeSingle(),
+        sb.from("merchants").select("*").eq("service_type", "grocery").order("created_at", { ascending: false }),
+        sb.from("commerce_orders").select("*").eq("order_type", "grocery").order("created_at", { ascending: false }).limit(150)
+      ]);
+      if (res[0] && res[0].data) state.groceryAdmSettings = res[0].data;
+      if (res[1] && res[1].data) state.groceryAdmMerchants = res[1].data;
+      if (res[2] && res[2].data) state.groceryAdmOrders = res[2].data;
+    } catch (e) {}
+  }
+
+  function groceryAdminSectionHtml() {
+    var gs = state.groceryAdmSettings || { pickup_per_km: 5, drop_per_km: 10, base_delivery_fee: 15, min_delivery_fee: 25, floating_cash_limit: 500, cod_deadline_days: 3, max_radius_km: 10 };
+    var shops = state.groceryAdmMerchants || [];
+    var ords = state.groceryAdmOrders || [];
+    var mMap = {}; shops.forEach(function (m) { mMap[m.id] = m; });
+    var rMap = {}; (state.adminOwners || []).forEach(function (r) { rMap[r.id] = r; });
+    var totalRev = ords.filter(function (x) { return x.status === "delivered" || x.status === "completed"; }).reduce(function (s, x) { return s + Number(x.total_amount || 0); }, 0);
+    return (
+      '<section class="surface-card rounded-3xl border-2 border-red-500/45 bg-gradient-to-br from-red-950/35 via-slate-900 to-slate-950 p-5 space-y-5">' +
+        '<div class="flex flex-wrap items-center justify-between gap-3">' +
+          '<div>' +
+            '<h2 class="text-lg font-black text-red-400">🛒 Grocery / Kirana Control Panel</h2>' +
+            '<p class="text-xs text-slate-400">Delivery Fare, Pickup Fare &amp; Kirana Rates — live applies to Customer Kirana &amp; Rider App.</p>' +
+          '</div>' +
+          '<div class="flex items-center gap-2">' +
+            '<span class="rounded-full border border-red-500/40 bg-red-500/15 px-3 py-1 text-[10px] font-black text-red-300">Shops: ' + shops.length + ' · Orders: ' + ords.length + ' · GMV ₹' + Math.round(totalRev) + '</span>' +
+            '<button id="btn-ga-refresh" type="button" class="rounded-xl border border-red-500/40 bg-red-500/15 px-3 py-1.5 text-xs font-bold text-red-200">Refresh</button>' +
+          '</div>' +
+        '</div>' +
+
+        '<div class="rounded-2xl border border-red-500/35 bg-slate-950/85 p-4 space-y-3">' +
+          '<p class="text-xs font-black uppercase tracking-wider text-red-300">Live Grocery Fare Settings (Customer Pays Delivery Fee)</p>' +
+          '<div class="grid gap-2.5 sm:grid-cols-4 text-xs">' +
+            '<label class="space-y-1"><span class="text-[10px] font-bold text-slate-400">Pickup Fare (₹/km)</span><input id="ga-set-pk" type="number" step="0.5" value="' + esc(gs.pickup_per_km) + '" class="w-full rounded-xl border border-red-500/35 bg-slate-900 px-3 py-2 font-mono font-bold text-white"/></label>' +
+            '<label class="space-y-1"><span class="text-[10px] font-bold text-slate-400">Delivery Fare (₹/km)</span><input id="ga-set-dr" type="number" step="0.5" value="' + esc(gs.drop_per_km) + '" class="w-full rounded-xl border border-red-500/35 bg-slate-900 px-3 py-2 font-mono font-bold text-white"/></label>' +
+            '<label class="space-y-1"><span class="text-[10px] font-bold text-slate-400">Base Delivery Fee (₹)</span><input id="ga-set-base" type="number" step="1" value="' + esc(gs.base_delivery_fee) + '" class="w-full rounded-xl border border-red-500/35 bg-slate-900 px-3 py-2 font-mono font-bold text-white"/></label>' +
+            '<label class="space-y-1"><span class="text-[10px] font-bold text-slate-400">Min Delivery Fee (₹)</span><input id="ga-set-min" type="number" step="1" value="' + esc(gs.min_delivery_fee) + '" class="w-full rounded-xl border border-red-500/35 bg-slate-900 px-3 py-2 font-mono font-bold text-white"/></label>' +
+            '<label class="space-y-1"><span class="text-[10px] font-bold text-slate-400">Floating Cash Limit (₹)</span><input id="ga-set-lim" type="number" step="50" value="' + esc(gs.floating_cash_limit) + '" class="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 font-mono font-bold text-white"/></label>' +
+            '<label class="space-y-1"><span class="text-[10px] font-bold text-slate-400">COD Deadline (days)</span><input id="ga-set-dy" type="number" step="1" value="' + esc(gs.cod_deadline_days) + '" class="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 font-mono font-bold text-white"/></label>' +
+            '<label class="space-y-1"><span class="text-[10px] font-bold text-slate-400">Max Radius (km)</span><input id="ga-set-rad" type="number" step="1" value="' + esc(gs.max_radius_km || 10) + '" class="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 font-mono font-bold text-white"/></label>' +
+            '<div class="flex items-end"><button id="btn-ga-saveset" type="button" class="w-full rounded-xl bg-red-600 py-2.5 text-xs font-black text-white hover:bg-red-500">Save Grocery Rates</button></div>' +
+          '</div>' +
+        '</div>' +
+
+        '<div class="space-y-2">' +
+          '<h3 class="text-xs font-black uppercase tracking-wider text-red-300">Registered Kirana Shops (' + shops.length + ')</h3>' +
+          (shops.length === 0 ? '<p class="rounded-2xl border border-dashed border-red-500/30 p-4 text-center text-xs text-slate-400">No Kirana stores registered yet. Stores sign up at #/kirana.</p>' :
+            '<div class="grid gap-2.5 sm:grid-cols-2">' + shops.map(function (m) {
+              return '<div class="rounded-2xl border border-red-500/30 bg-slate-950 p-3.5 text-xs space-y-2">' +
+                '<div class="flex items-start justify-between gap-2">' +
+                  '<div class="flex items-center gap-2.5 min-w-0">' +
+                    (m.shop_image_url ? '<img src="' + esc(m.shop_image_url) + '" class="h-10 w-10 rounded-xl object-cover border border-red-500/35 shrink-0"/>' : '<div class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-red-600/20 text-lg">🛒</div>') +
+                    '<div class="min-w-0"><p class="truncate font-black text-white">' + esc(m.shop_name || "Kirana Shop") + '</p><p class="truncate text-[10px] text-slate-400">' + esc(m.owner_name || "") + ' · ' + esc(m.phone || "") + '</p><p class="truncate text-[10px] text-red-300">' + esc([m.city_village, m.district, m.state, m.pin_code].filter(Boolean).join(", ")) + '</p></div>' +
+                  '</div>' +
+                  '<span class="shrink-0 rounded-full px-2 py-0.5 text-[9px] font-black ' + (m.is_approved ? 'bg-emerald-500/20 text-emerald-300' : 'bg-amber-500/20 text-amber-300') + '">' + (m.is_approved ? 'APPROVED' : 'PENDING') + '</span>' +
+                '</div>' +
+                '<div class="flex items-center justify-between gap-2 border-t border-slate-800 pt-2">' +
+                  '<span class="font-mono text-[10px] text-slate-400">UPI: ' + esc(m.upi_id || "—") + (m.is_online ? ' · <b class="text-emerald-400">● Online</b>' : ' · Offline') + '</span>' +
+                  '<button type="button" data-gatog="' + esc(m.id) + '" data-gacur="' + (m.is_approved ? '1' : '0') + '" class="rounded-lg px-3 py-1 text-[10px] font-black ' + (m.is_approved ? 'border border-red-500/40 bg-red-500/15 text-red-300' : 'bg-emerald-500 text-slate-950') + '">' + (m.is_approved ? 'Block' : 'Approve') + '</button>' +
+                '</div>' +
+              '</div>';
+            }).join("") + '</div>') +
+        '</div>' +
+
+        '<div class="space-y-2">' +
+          '<h3 class="text-xs font-black uppercase tracking-wider text-red-300">Recent Kirana Orders (' + ords.length + ')</h3>' +
+          (ords.length === 0 ? '<p class="rounded-2xl border border-dashed border-slate-800 p-4 text-center text-xs text-slate-500">No Kirana orders yet.</p>' :
+            '<div class="overflow-x-auto"><table class="w-full min-w-[680px] text-left text-xs"><thead><tr class="border-b border-slate-800 text-[10px] uppercase text-slate-400"><th class="pb-2 pr-2">Order ID</th><th class="pb-2 pr-2">Shop</th><th class="pb-2 pr-2">Rider</th><th class="pb-2 pr-2">Mode</th><th class="pb-2 pr-2">Items</th><th class="pb-2 pr-2">Cust. Deliv</th><th class="pb-2 pr-2">Total</th><th class="pb-2">Status</th></tr></thead><tbody class="divide-y divide-slate-800/70">' +
+              ords.slice(0, 40).map(function (o) {
+                var sh = mMap[o.merchant_id];
+                var rr = rMap[o.rider_id];
+                return '<tr><td class="py-2 pr-2 font-mono font-bold text-red-300">' + esc(kOrderCode(o)) + '</td><td class="py-2 pr-2 text-white">' + esc(sh ? sh.shop_name : "—") + '</td><td class="py-2 pr-2 text-slate-300">' + esc(rr ? rr.full_name : "—") + '</td><td class="py-2 pr-2 uppercase text-[10px]">' + esc(o.payment_mode || "cod") + '</td><td class="py-2 pr-2 font-mono">₹' + Number(o.items_total || 0).toFixed(0) + '</td><td class="py-2 pr-2 font-mono text-amber-300">₹' + Number(o.customer_delivery_fee || o.delivery_fee || 0).toFixed(0) + '</td><td class="py-2 pr-2 font-mono font-bold text-emerald-400">₹' + Number(o.total_amount || 0).toFixed(0) + '</td><td class="py-2"><span class="rounded-full border border-red-500/35 bg-red-500/10 px-2 py-0.5 text-[10px] font-bold uppercase text-red-200">' + esc(o.status) + '</span></td></tr>';
+              }).join("") +
+            '</tbody></table></div>') +
+        '</div>' +
+      '</section>'
+    );
+  }
+
+  function bindGroceryAdminEvents() {
+    var bRef = document.getElementById("btn-ga-refresh");
+    if (bRef) bRef.onclick = function () { loadGroceryAdminData().then(render); };
+    var bSave = document.getElementById("btn-ga-saveset");
+    if (bSave) bSave.onclick = async function () {
+      var up = await sb.from("grocery_settings").upsert({
+        id: "default",
+        pickup_per_km: Number(document.getElementById("ga-set-pk").value) || 5,
+        drop_per_km: Number(document.getElementById("ga-set-dr").value) || 10,
+        base_delivery_fee: Number(document.getElementById("ga-set-base").value) || 15,
+        min_delivery_fee: Number(document.getElementById("ga-set-min").value) || 25,
+        floating_cash_limit: Number(document.getElementById("ga-set-lim").value) || 500,
+        cod_deadline_days: Number(document.getElementById("ga-set-dy").value) || 3,
+        max_radius_km: Number(document.getElementById("ga-set-rad").value) || 10,
+        updated_at: new Date().toISOString()
+      });
+      if (up.error) { toast(up.error.message); return; }
+      toast("Grocery / Kirana fare settings saved!");
+      await loadGroceryAdminData(); render();
+    };
+    document.querySelectorAll("[data-gatog]").forEach(function (b) {
+      b.onclick = async function () {
+        var id = b.getAttribute("data-gatog");
+        var next = b.getAttribute("data-gacur") !== "1";
+        var up = await sb.from("merchants").update({ is_approved: next, is_online: next ? undefined : false }).eq("id", id);
+        if (up.error) { toast(up.error.message); return; }
+        toast(next ? "Kirana shop approved!" : "Kirana shop blocked.");
+        await loadGroceryAdminData(); render();
+      };
+    });
+  }
+
+  async function loadKiranaData() {
+    try {
+      var gs = await sb.from("grocery_settings").select("*").eq("id", "default").maybeSingle();
+      if (gs.data) state.groceryAdmSettings = gs.data;
+    } catch (e) {}
+    if (!state.profile) return;
+    // Customer browse data
+    try {
+      var [shRes, coRes] = await Promise.all([
+        sb.from("merchants").select("*").eq("service_type", "grocery").eq("is_approved", true).order("is_online", { ascending: false }),
+        sb.from("commerce_orders").select("*").eq("order_type", "grocery").eq("customer_id", state.profile.id).order("created_at", { ascending: false }).limit(30)
+      ]);
+      if (shRes.data) state.kiranaCustShops = shRes.data;
+      if (coRes.data) state.kiranaCustOrders = coRes.data;
+      if (state.kiranaCustShopId) {
+        var ciRes = await sb.from("merchant_items").select("*").eq("service_type", "grocery").eq("merchant_id", state.kiranaCustShopId).eq("is_published", true).order("created_at", { ascending: false });
+        if (ciRes.data) state.kiranaCustItems = ciRes.data;
+      }
+    } catch (e) {}
+    // Partner merchant data
+    try {
+      var mRes = await sb.from("merchants").select("*").eq("id", state.profile.id).eq("service_type", "grocery").maybeSingle();
+      state.kiranaMerchant = mRes.data || null;
+      if (state.kiranaMerchant) {
+        var [oRes, iRes, lRes] = await Promise.all([
+          sb.from("commerce_orders").select("*").eq("order_type", "grocery").eq("merchant_id", state.profile.id).order("created_at", { ascending: false }).limit(200),
+          sb.from("merchant_items").select("*").eq("service_type", "grocery").eq("merchant_id", state.profile.id).order("created_at", { ascending: false }),
+          sb.from("food_floating_cash_ledger").select("*").eq("merchant_id", state.profile.id).order("created_at", { ascending: false }).limit(200)
+        ]);
+        state.kiranaOrders = oRes.data || [];
+        state.kiranaItems = iRes.data || [];
+        state.kiranaLedger = lRes.data || [];
+        var rIds = [];
+        var cIds = [];
+        state.kiranaOrders.forEach(function (o) {
+          if (o.rider_id && rIds.indexOf(o.rider_id) === -1) rIds.push(o.rider_id);
+          if (o.customer_id && cIds.indexOf(o.customer_id) === -1) cIds.push(o.customer_id);
+        });
+        var allPIds = rIds.concat(cIds.filter(function (x) { return rIds.indexOf(x) === -1; }));
+        if (allPIds.length > 0) {
+          var pRes = await sb.from("profiles").select("id, full_name, phone, vehicle_type, vehicle_number, upi_id").in("id", allPIds);
+          (pRes.data || []).forEach(function (pp) {
+            state.kiranaRiderMap[pp.id] = pp;
+            state.kiranaCustMap[pp.id] = pp;
+          });
+        }
+        var pendNew = state.kiranaOrders.filter(function (o) { return (o.status === "placed" || o.status === "received") && state.kiranaRejIds.indexOf(o.id) === -1; });
+        if (pendNew.length > 0 && state.kiranaMerchant.is_online && pendNew[0].id !== state.kiranaLastRingId) {
+          state.kiranaLastRingId = pendNew[0].id;
+          kPlayAlert();
+        }
+      }
+    } catch (e) {}
+  }
+
+  function foodInfoView() {
+    return (
+      '<div class="mx-auto max-w-xl px-4 py-10 space-y-5 text-center">' +
+        '<div class="surface-card rounded-3xl border border-amber-500/40 bg-gradient-to-br from-amber-950/35 via-slate-900 to-slate-950 p-6 space-y-4 shadow-2xl">' +
+          '<img src="https://undercoverking360-svg.github.io/CRWO-RIDE/crwo-food-logo.png" alt="CRWO Food" class="mx-auto h-20 w-20 rounded-2xl border border-amber-400/50 object-cover"/>' +
+          '<div><h1 class="text-2xl font-black text-white">CRWO Food</h1><p class="mt-1 text-xs text-amber-300 font-semibold">0% Commission Restaurant Ordering &amp; Partner App</p></div>' +
+          '<div class="grid gap-2.5 sm:grid-cols-2">' +
+            '<a href="https://github.com/undercoverking360-svg/CRWO-RIDE/releases/download/v1.0-customer/CRWO-Customer.apk" target="_blank" rel="noopener" class="rounded-2xl bg-emerald-500 py-3 text-xs font-black text-slate-950">⬇ Customer App (Order Food)</a>' +
+            '<a href="https://github.com/undercoverking360-svg/CRWO-RIDE/releases/download/v1.0-food/CRWO-Food.apk" target="_blank" rel="noopener" class="rounded-2xl bg-gradient-to-r from-amber-400 to-emerald-400 py-3 text-xs font-black text-slate-950">⬇ Restaurant Partner App</a>' +
+          '</div>' +
+          '<a href="#/kirana" class="inline-block rounded-xl border border-red-500/40 bg-red-600/20 px-4 py-2 text-xs font-bold text-red-300 hover:bg-red-600 hover:text-white">Looking for Daily Groceries? Open CRWO Kirana →</a>' +
+        '</div>' +
+      '</div>'
+    );
+  }
+
+  function kiranaCustomerHtml() {
+    var shops = state.kiranaCustShops || [];
+    var selShop = shops.find(function (s) { return s.id === state.kiranaCustShopId; });
+    var gs = state.groceryAdmSettings || { max_radius_km: 10, base_delivery_fee: 15, drop_per_km: 10, min_delivery_fee: 25 };
+    var myOrds = state.kiranaCustOrders || [];
+    var subBar = '<div class="flex gap-2 rounded-2xl border border-red-500/30 bg-slate-950 p-1">' +
+      '<button type="button" data-kcsub="browse" class="flex-1 rounded-xl py-2 text-xs font-black ' + (state.kiranaCustSub === "browse" ? "bg-red-600 text-white" : "text-slate-400") + '">🛒 Browse Stores</button>' +
+      '<button type="button" data-kcsub="orders" class="flex-1 rounded-xl py-2 text-xs font-black ' + (state.kiranaCustSub === "orders" ? "bg-red-600 text-white" : "text-slate-400") + '">📦 My Orders (' + myOrds.length + ')</button>' +
+    '</div>';
+
+    if (state.kiranaCustSub === "orders") {
+      return subBar + (myOrds.length === 0 ? '<div class="rounded-3xl border border-dashed border-red-500/30 p-8 text-center text-xs text-slate-400">No Kirana orders yet. Order fresh groceries from nearby stores!</div>' :
+        '<div class="space-y-3">' + myOrds.map(function (o) {
+          var steps = ["received", "merchant_accepted", "preparing", "ready", "assigned", "picked_up", "delivered"];
+          var idx = Math.max(0, steps.indexOf(o.status));
+          var isCanc = o.status === "cancelled";
+          var canCancel = ["placed", "received", "merchant_accepted", "preparing"].indexOf(o.status) !== -1;
+          var sh = shops.find(function (x) { return x.id === o.merchant_id; });
+          return '<div class="rounded-3xl border border-red-500/35 bg-slate-900 p-4 space-y-2.5 text-xs">' +
+            '<div class="flex items-center justify-between"><span class="font-mono font-black text-red-400">' + esc(kOrderCode(o)) + '</span><span class="rounded-full px-2.5 py-0.5 text-[10px] font-black uppercase ' + (isCanc ? "bg-red-500/20 text-red-300" : o.status === "delivered" ? "bg-emerald-500/20 text-emerald-300" : "bg-amber-500/20 text-amber-300") + '">' + esc(String(o.status).replace(/_/g, " ")) + '</span></div>' +
+            '<p class="font-bold text-white">' + esc(sh ? sh.shop_name : "Kirana Store") + ' · ' + esc(kFmtDT(o.created_at)) + '</p>' +
+            '<div class="flex flex-wrap gap-1">' + (Array.isArray(o.items_json) ? o.items_json : []).map(function (i) { return '<span class="rounded-lg border border-slate-700 bg-slate-950 px-2 py-0.5 text-[10px]">' + esc(i.name) + ' × ' + esc(i.qty) + '</span>'; }).join("") + '</div>' +
+            '<div class="grid grid-cols-3 gap-1.5 text-center font-mono text-[10px]">' +
+              '<div class="rounded-xl bg-slate-950 p-2"><p class="text-slate-400">PICKUP OTP</p><p class="text-sm font-black text-amber-300">' + esc(o.pickup_otp || "----") + '</p></div>' +
+              '<div class="rounded-xl bg-slate-950 p-2"><p class="text-slate-400">DROP OTP</p><p class="text-sm font-black text-emerald-400">' + esc(o.drop_otp || "----") + '</p></div>' +
+              '<div class="rounded-xl bg-slate-950 p-2"><p class="text-slate-400">RETURN OTP</p><p class="text-sm font-black text-red-400">' + esc(o.return_otp || "----") + '</p></div>' +
+            '</div>' +
+            '<div class="flex items-center justify-between border-t border-slate-800 pt-2"><span>Items ₹' + Number(o.items_total || 0).toFixed(0) + ' + Delivery ₹' + Number(o.customer_delivery_fee || o.delivery_fee || 0).toFixed(0) + '</span><b class="font-mono text-sm text-emerald-400">₹' + Number(o.total_amount || 0).toFixed(0) + '</b></div>' +
+            '<div class="grid grid-cols-5 gap-1 pt-1">' + ["Recv", "Pack", "Ready", "Way", "Done"].map(function (lbl, i) { return '<div class="h-1.5 rounded-full ' + (!isCanc && i <= Math.min(4, Math.floor((idx / 6) * 5)) ? "bg-red-500" : "bg-slate-800") + '"></div>'; }).join("") + '</div>' +
+            (canCancel ? '<button type="button" data-kccancel="' + esc(o.id) + '" class="w-full rounded-xl border border-red-500/40 bg-red-950/30 py-2 text-[11px] font-bold text-red-300">Cancel Order</button>' : '') +
+          '</div>';
+        }).join("") + '</div>');
+    }
+
+    if (!selShop) {
+      return subBar +
+        '<div class="flex items-center gap-2"><button id="btn-kc-gps" type="button" class="rounded-xl border border-red-500/40 bg-red-500/15 px-3 py-2 text-xs font-bold text-red-300">📍 Detect GPS</button><span class="truncate text-[11px] text-slate-400">' + (state.kiranaCustGps ? state.kiranaCustGps.lat.toFixed(4) + ", " + state.kiranaCustGps.lng.toFixed(4) : "Showing all approved stores (≤ " + esc(gs.max_radius_km || 10) + " km)") + '</span></div>' +
+        (shops.length === 0 ? '<div class="rounded-3xl border border-dashed border-red-500/35 p-10 text-center text-xs text-slate-400">No Kirana stores live yet. Are you a Kirana owner? Switch to <b>Kirana Store (Partner)</b> above to register!</div>' :
+          '<div class="grid gap-3 sm:grid-cols-2">' + shops.map(function (m) {
+            var km = (state.kiranaCustGps && m.shop_lat && m.shop_lng) ? haversineKm(state.kiranaCustGps.lat, state.kiranaCustGps.lng, m.shop_lat, m.shop_lng) : null;
+            var dFee = kCalcCustDelivery(km || 1);
+            return '<button type="button" data-kcshop="' + esc(m.id) + '" class="flex items-center gap-3 rounded-3xl border border-red-500/35 bg-slate-900 p-4 text-left hover:border-red-400 transition">' +
+              (m.shop_image_url ? '<img src="' + esc(m.shop_image_url) + '" class="h-16 w-16 shrink-0 rounded-2xl object-cover border border-red-500/40"/>' : '<div class="flex h-16 w-16 shrink-0 items-center justify-center rounded-2xl bg-red-600/20 text-3xl">🛒</div>') +
+              '<div class="min-w-0 flex-1 space-y-0.5">' +
+                '<div class="flex items-center justify-between gap-2"><p class="truncate font-black text-white">' + esc(m.shop_name) + '</p><span class="shrink-0 rounded-full px-2 py-0.5 text-[9px] font-black ' + (m.is_online ? "bg-emerald-500/20 text-emerald-300" : "bg-slate-800 text-slate-400") + '">' + (m.is_online ? "OPEN" : "CLOSED") + '</span></div>' +
+                '<p class="truncate text-[11px] text-slate-400">' + esc([m.area_locality, m.city_village, m.pin_code].filter(Boolean).join(", ")) + '</p>' +
+                '<p class="text-[11px] font-bold text-red-300">' + (km != null ? km + ' km · ' : '') + 'Delivery ₹' + dFee + ' (Customer Pays)</p>' +
+              '</div>' +
+            '</button>';
+          }).join("") + '</div>');
+    }
+
+    var items = (state.kiranaCustItems || []).filter(function (it) {
+      var q = String(state.kiranaCustQ || "").toLowerCase().trim();
+      var okQ = !q || String(it.name || "").toLowerCase().indexOf(q) > -1;
+      var okC = state.kiranaCustCat === "All" || (it.category || "Grocery") === state.kiranaCustCat;
+      return okQ && okC;
+    });
+    var cats = ["All"]; (state.kiranaCustItems || []).forEach(function (it) { var c = it.category || "Grocery"; if (cats.indexOf(c) === -1) cats.push(c); });
+    var cart = state.kiranaCustCart || {};
+    var cartRows = (state.kiranaCustItems || []).filter(function (it) { return Number(cart[it.id] || 0) > 0; });
+    var itemsTotal = cartRows.reduce(function (s, it) { return s + Number(it.price || 0) * Number(cart[it.id] || 0); }, 0);
+    var distKm = (state.kiranaCustGps && selShop.shop_lat && selShop.shop_lng) ? haversineKm(state.kiranaCustGps.lat, state.kiranaCustGps.lng, selShop.shop_lat, selShop.shop_lng) : 1.5;
+    var custDelivFee = cartRows.length > 0 ? kCalcCustDelivery(distKm) : 0;
+    var grandTotal = itemsTotal + custDelivFee;
+
+    return subBar +
+      '<div class="flex items-center justify-between gap-2 rounded-2xl border border-red-500/40 bg-red-950/25 p-3">' +
+        '<div class="min-w-0"><p class="truncate font-black text-white">' + esc(selShop.shop_name) + '</p><p class="text-[10px] text-red-300">' + distKm + ' km · Delivery fee ₹' + kCalcCustDelivery(distKm) + ' paid by customer</p></div>' +
+        '<button type="button" id="btn-kc-back" class="shrink-0 rounded-xl border border-slate-700 px-3 py-1.5 text-xs font-bold text-slate-300">← Stores</button>' +
+      '</div>' +
+      '<input id="kc-search" value="' + esc(state.kiranaCustQ) + '" placeholder="Search atta, dal, milk, oil..." class="w-full rounded-xl border border-red-500/30 bg-slate-950 px-3.5 py-2 text-xs text-white"/>' +
+      '<div class="flex gap-1.5 overflow-x-auto pb-1">' + cats.map(function (c) { return '<button type="button" data-kccat="' + esc(c) + '" class="shrink-0 rounded-full px-3 py-1 text-[10px] font-bold ' + (state.kiranaCustCat === c ? "bg-red-600 text-white" : "border border-slate-700 bg-slate-900 text-slate-300") + '">' + esc(c) + '</button>'; }).join("") + '</div>' +
+      '<div class="grid gap-2.5 sm:grid-cols-2">' + (items.length === 0 ? '<p class="col-span-2 py-6 text-center text-xs text-slate-500">No items listed yet.</p>' : items.map(function (it) {
+        var qty = Number(cart[it.id] || 0);
+        var minQ = Math.max(1, Number(it.min_qty || 1));
+        var oos = Boolean(it.is_out_of_stock);
+        return '<div class="flex items-center gap-3 rounded-2xl border ' + (oos ? "border-slate-800 opacity-55" : "border-red-500/25") + ' bg-slate-900 p-3">' +
+          (it.image_url ? '<img src="' + esc(it.image_url) + '" class="h-14 w-14 shrink-0 rounded-xl object-cover border border-slate-700"/>' : '<div class="flex h-14 w-14 shrink-0 items-center justify-center rounded-xl bg-red-600/15 text-2xl">🛍️</div>') +
+          '<div class="min-w-0 flex-1">' +
+            '<p class="truncate text-xs font-black text-white">' + esc(it.name) + '</p>' +
+            '<p class="text-[10px] text-slate-400">' + esc(it.unit || "1 pc") + ' · Min Qty: ' + minQ + '</p>' +
+            '<p class="font-mono text-sm font-black text-red-400">₹' + Number(it.price || 0).toFixed(0) + '</p>' +
+          '</div>' +
+          (oos ? '<span class="rounded-lg bg-slate-800 px-2 py-1 text-[10px] font-bold text-slate-400">OOS</span>' :
+            qty === 0 ? '<button type="button" data-kcadd="' + esc(it.id) + '" data-minq="' + minQ + '" class="shrink-0 rounded-xl bg-red-600 px-3 py-2 text-xs font-black text-white">Add</button>' :
+            '<div class="flex shrink-0 items-center gap-1.5 rounded-xl bg-red-600 px-2 py-1 text-xs font-black text-white"><button type="button" data-kcdec="' + esc(it.id) + '" data-minq="' + minQ + '" class="px-1">−</button><span>' + qty + '</span><button type="button" data-kcinc="' + esc(it.id) + '" class="px-1">+</button></div>') +
+        '</div>';
+      }).join("")) + '</div>' +
+      (cartRows.length > 0 ? '<div class="rounded-3xl border-2 border-red-500/50 bg-slate-950 p-4 space-y-2.5 text-xs">' +
+        '<div class="flex justify-between"><span>Items (' + cartRows.length + ')</span><b>₹' + itemsTotal.toFixed(0) + '</b></div>' +
+        '<div class="flex justify-between text-amber-300"><span>Delivery Fee (Customer Pays · ' + distKm + ' km)</span><b>₹' + custDelivFee.toFixed(0) + '</b></div>' +
+        '<div class="flex justify-between border-t border-slate-800 pt-2 text-sm font-black text-white"><span>Grand Total</span><span class="font-mono text-red-400">₹' + grandTotal.toFixed(0) + '</span></div>' +
+        '<input id="kc-addr" value="' + esc(state.kiranaCustAddr) + '" placeholder="Full Delivery Address *" class="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-white"/>' +
+        '<div class="grid grid-cols-2 gap-2"><button type="button" data-kcpm="cod" class="rounded-xl py-2 font-black ' + (state.kiranaCustPayMode === "cod" ? "bg-red-600 text-white" : "border border-slate-700 text-slate-300") + '">Cash on Delivery</button><button type="button" data-kcpm="online_paid" class="rounded-xl py-2 font-black ' + (state.kiranaCustPayMode === "online_paid" ? "bg-emerald-500 text-slate-950" : "border border-slate-700 text-slate-300") + '">Pay Online (UPI)</button></div>' +
+        (state.kiranaCustPayMode === "online_paid" && selShop.upi_id ? '<div class="rounded-xl border border-emerald-500/35 bg-emerald-950/25 p-2.5 text-[11px] space-y-1.5"><p class="text-emerald-300 font-bold">Pay ₹' + grandTotal.toFixed(0) + ' to Shop UPI: <span class="font-mono text-white">' + esc(selShop.upi_id) + '</span></p><input id="kc-utr" value="' + esc(state.kiranaCustUtr) + '" placeholder="12-digit UTR Number *" class="w-full rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 font-mono text-white"/></div>' : '') +
+        '<button id="btn-kc-place" type="button" class="w-full rounded-2xl bg-red-600 py-3 text-sm font-black text-white hover:bg-red-500">Place Kirana Order · ₹' + grandTotal.toFixed(0) + '</button>' +
+      '</div>' : '');
+  }
+
+  function kiranaPartnerHtml() {
+    var m = state.kiranaMerchant;
+    if (!m) {
+      var isUp = state.kiranaAuthMode === "signup";
+      return '<div class="mx-auto max-w-lg rounded-3xl border-2 border-red-500/45 bg-slate-900 p-5 space-y-4 shadow-2xl">' +
+        '<div class="text-center space-y-1">' +
+          '<h2 class="text-xl font-black text-red-400">CRWO Kirana Partner</h2>' +
+          '<p class="text-xs text-slate-400">0% Commission Grocery Store Portal · 10 km Radar</p>' +
+        '</div>' +
+        '<div class="grid grid-cols-2 gap-1 rounded-xl border border-red-500/30 bg-slate-950 p-1 text-xs font-black">' +
+          '<button type="button" data-kauth="signin" class="rounded-lg py-2 ' + (!isUp ? "bg-red-600 text-white" : "text-slate-400") + '">Log In</button>' +
+          '<button type="button" data-kauth="signup" class="rounded-lg py-2 ' + (isUp ? "bg-red-600 text-white" : "text-slate-400") + '">Sign Up</button>' +
+        '</div>' +
+        (!isUp
+          ? '<form id="kp-login-form" class="space-y-3 text-xs">' +
+              '<input name="email" type="email" required placeholder="Gmail ID" class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2.5 text-white"/>' +
+              '<input name="password" type="password" required placeholder="Password" class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2.5 text-white"/>' +
+              '<button type="submit" class="w-full rounded-xl bg-red-600 py-3 text-sm font-black text-white">Log In to Kirana Portal</button>' +
+            '</form>'
+          : '<form id="kp-signup-form" class="space-y-2.5 text-xs">' +
+              '<div class="grid grid-cols-2 gap-2">' +
+                '<input name="owner_name" required placeholder="Owner Name *" value="' + esc((state.profile && state.profile.full_name) || "") + '" class="rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-white"/>' +
+                '<input name="phone" required placeholder="Phone No *" value="' + esc((state.profile && state.profile.phone) || "") + '" class="rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-white"/>' +
+              '</div>' +
+              (state.profile ? '<p class="rounded-xl border border-emerald-500/30 bg-emerald-950/30 px-3 py-1.5 text-[11px] text-emerald-300">Signed in as <b>' + esc(state.userEmail) + '</b> — complete shop details below to activate Kirana store.</p>' :
+                '<div class="grid grid-cols-2 gap-2"><input name="email" type="email" required placeholder="Gmail ID *" class="rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-white"/><input name="password" type="password" minlength="6" required placeholder="Password *" class="rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-white"/></div>') +
+              '<div class="grid grid-cols-2 gap-2">' +
+                '<input name="shop_name" required placeholder="Shop Name *" class="rounded-xl border border-red-500/40 bg-slate-950 px-3 py-2 text-white"/>' +
+                '<input name="upi_id" required placeholder="Shop UPI ID (name@upi) *" class="rounded-xl border border-red-500/40 bg-slate-950 px-3 py-2 text-white"/>' +
+              '</div>' +
+              '<div class="grid grid-cols-2 gap-2">' +
+                '<input name="state" required placeholder="State *" class="rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-white"/>' +
+                '<input name="district" required placeholder="District *" class="rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-white"/>' +
+                '<input name="city" required placeholder="City / Village *" class="rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-white"/>' +
+                '<input name="pin_code" required placeholder="Pin Code *" class="rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-white"/>' +
+              '</div>' +
+              '<div class="flex items-center gap-2"><button id="btn-kp-gps" type="button" class="rounded-xl border border-red-500/40 bg-red-500/15 px-3 py-2 font-bold text-red-300">📍 Detect Shop GPS</button><span class="text-[11px] text-slate-400">' + (state.kiranaSignupGps ? state.kiranaSignupGps.lat.toFixed(5) + ", " + state.kiranaSignupGps.lng.toFixed(5) : "Live coordinates required") + '</span></div>' +
+              '<p class="pt-1 text-[10px] font-bold uppercase text-amber-300">Optional Docs (12 Months Deadline)</p>' +
+              '<div class="grid grid-cols-3 gap-2">' +
+                '<input name="gstin" placeholder="GSTIN" class="rounded-xl border border-slate-700 bg-slate-950 px-2.5 py-2 uppercase text-white"/>' +
+                '<input name="pan_number" placeholder="PAN" class="rounded-xl border border-slate-700 bg-slate-950 px-2.5 py-2 uppercase text-white"/>' +
+                '<input name="aadhaar_number" placeholder="Aadhaar" class="rounded-xl border border-slate-700 bg-slate-950 px-2.5 py-2 text-white"/>' +
+              '</div>' +
+              '<input name="shop_image_url" placeholder="Shop Image URL (optional)" class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-white"/>' +
+              '<button type="submit" class="w-full rounded-xl bg-red-600 py-3 text-sm font-black text-white">SUBMIT KIRANA REGISTRATION</button>' +
+            '</form>') +
+      '</div>';
+    }
+
+    var orders = state.kiranaOrders || [];
+    var rMap = state.kiranaRiderMap || {};
+    var cMap = state.kiranaCustMap || {};
+    var gs = state.groceryAdmSettings || { max_radius_km: 10 };
+    var tabs = [
+      ["radar", "Radar"], ["orders", "Orders"], ["delivery", "Delivery"],
+      ["wallet", "Wallet"], ["catalog", "Catalog"], ["history", "History"],
+      ["profile", "Profile"], ["support", "Support"]
+    ];
+    var topBar =
+      '<div class="rounded-3xl border-2 border-red-500/45 bg-gradient-to-r from-red-950/60 via-slate-900 to-slate-950 p-4 flex flex-wrap items-center justify-between gap-3">' +
+        '<div class="flex items-center gap-3 min-w-0">' +
+          (m.shop_image_url ? '<img src="' + esc(m.shop_image_url) + '" class="h-12 w-12 shrink-0 rounded-2xl object-cover border-2 border-red-500/60"/>' : '<div class="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-red-600 text-2xl font-black text-white">🛒</div>') +
+          '<div class="min-w-0"><p class="truncate text-base font-black text-white">' + esc(m.shop_name) + (m.is_approved ? ' <span class="text-emerald-400">✓</span>' : ' <span class="text-[10px] text-amber-300">(Pending Approval)</span>') + '</p><p class="truncate text-[11px] text-red-300">' + esc([m.city_village, m.pin_code].filter(Boolean).join(" - ")) + ' · ' + esc(gs.max_radius_km || 10) + ' km Radar</p></div>' +
+        '</div>' +
+        '<button id="btn-kp-online" type="button" class="rounded-2xl px-4 py-2 text-xs font-black ' + (m.is_online ? "bg-emerald-500 text-slate-950" : "border border-red-500/50 bg-slate-950 text-red-300") + '">' + (m.is_online ? "● ONLINE" : "OFFLINE") + '</button>' +
+      '</div>' +
+      '<div class="flex gap-1 overflow-x-auto rounded-2xl border border-red-500/30 bg-slate-950 p-1">' +
+        tabs.map(function (t) { return '<button type="button" data-kptab="' + t[0] + '" class="shrink-0 whitespace-nowrap rounded-xl px-3 py-1.5 text-xs font-black ' + (state.kiranaTab === t[0] ? "bg-red-600 text-white" : "text-slate-400 hover:text-white") + '">' + t[1] + '</button>'; }).join("") +
+      '</div>';
+
+    var body = "";
+    if (state.kiranaTab === "radar") {
+      var incoming = orders.filter(function (o) { return (o.status === "placed" || o.status === "received") && state.kiranaRejIds.indexOf(o.id) === -1; });
+      body = '<div class="rounded-3xl border border-red-500/40 bg-slate-900 p-6 text-center space-y-3">' +
+        '<div class="relative mx-auto flex h-32 w-32 items-center justify-center">' +
+          '<span class="absolute h-32 w-32 rounded-full border-2 border-red-500/25 ' + (m.is_online ? "animate-ping" : "") + '" style="animation-duration:3s"></span>' +
+          '<span class="absolute h-20 w-20 rounded-full border-2 border-red-500/45 ' + (m.is_online ? "animate-pulse" : "") + '"></span>' +
+          '<span class="relative flex h-12 w-12 items-center justify-center rounded-full bg-red-600 text-xl font-black text-white shadow-lg shadow-red-600/40">10k</span>' +
+        '</div>' +
+        '<p class="text-sm font-black text-white">' + (m.is_online ? "Kirana Radar Active · " + (gs.max_radius_km || 10) + " km Radius" : "Store Offline — Go Online to receive orders") + '</p>' +
+      '</div>' +
+      (incoming.length === 0 ? '<p class="rounded-2xl border border-dashed border-red-500/30 p-6 text-center text-xs text-slate-400">No pending incoming orders right now.</p>' :
+        incoming.map(function (o) {
+          var cu = cMap[o.customer_id];
+          return '<div class="rounded-3xl border-2 border-red-500/60 bg-slate-900 p-4 space-y-2.5 text-xs shadow-xl">' +
+            '<div class="flex items-center justify-between"><span class="font-mono font-black text-red-400">' + esc(kOrderCode(o)) + '</span><span class="font-mono text-lg font-black text-emerald-400">₹' + Number(o.total_amount || 0).toFixed(0) + '</span></div>' +
+            '<p class="font-bold text-white">' + esc(cu ? cu.full_name : "Customer") + ' · ' + Number(o.distance_km || 0).toFixed(1) + ' km · <span class="uppercase text-amber-300">' + esc(o.payment_mode || "cod") + '</span></p>' +
+            '<p class="text-[11px] text-slate-400">Items ₹' + Number(o.items_total || 0).toFixed(0) + ' + Delivery ₹' + Number(o.customer_delivery_fee || o.delivery_fee || 0).toFixed(0) + ' (Customer Pays)</p>' +
+            '<div class="grid grid-cols-2 gap-2"><button type="button" data-kprej="' + esc(o.id) + '" class="rounded-xl border border-red-500/45 bg-red-950/35 py-2.5 font-black text-red-300">✕ REJECT</button><button type="button" data-kpacc="' + esc(o.id) + '" class="rounded-xl bg-emerald-500 py-2.5 font-black text-slate-950">✓ ACCEPT</button></div>' +
+          '</div>';
+        }).join(""));
+    } else if (state.kiranaTab === "orders") {
+      var subMap = {
+        ongoing: orders.filter(function (o) { return ["merchant_accepted", "preparing", "ready", "ready_for_pickup", "assigned", "rider_assigned", "picked_up", "out_for_delivery", "reached_drop"].indexOf(o.status) !== -1; }),
+        pending: orders.filter(function (o) { return o.status === "placed" || o.status === "received"; }),
+        delivered: orders.filter(function (o) { return o.status === "delivered" || o.status === "completed"; }),
+        cancelled: orders.filter(function (o) { return o.status === "cancelled" || o.return_to_restaurant; })
+      };
+      var listO = subMap[state.kiranaOrderSub] || [];
+      body = '<div class="grid grid-cols-2 gap-1.5 sm:grid-cols-4 text-[11px] font-black">' +
+        [["ongoing", "Ongoing"], ["pending", "Pending"], ["delivered", "Delivered"], ["cancelled", "Cancelled/Ret"]].map(function (x) {
+          return '<button type="button" data-kposub="' + x[0] + '" class="rounded-xl py-2 ' + (state.kiranaOrderSub === x[0] ? "bg-red-600 text-white" : "border border-slate-800 bg-slate-900 text-slate-400") + '">' + x[1] + ' (' + subMap[x[0]].length + ')</button>';
+        }).join("") + '</div>' +
+        (listO.length === 0 ? '<p class="rounded-2xl border border-dashed border-slate-800 p-8 text-center text-xs text-slate-500">No orders in this tab.</p>' :
+          listO.map(function (o) {
+            var rr = rMap[o.rider_id];
+            var items = Array.isArray(o.items_json) ? o.items_json : [];
+            return '<div class="rounded-3xl border border-red-500/35 bg-slate-900 p-4 space-y-3 text-xs">' +
+              '<div class="flex items-center justify-between"><span class="font-mono text-sm font-black text-red-400">' + esc(kOrderCode(o)) + '</span><span class="rounded-full bg-red-500/20 px-2.5 py-0.5 text-[10px] font-black uppercase text-red-200">' + esc(String(o.status).replace(/_/g, " ")) + '</span></div>' +
+              '<div class="overflow-x-auto rounded-xl bg-slate-950 p-2.5"><table class="w-full text-[11px]"><thead><tr class="text-slate-400 border-b border-slate-800"><th class="text-left pb-1">Particular</th><th class="text-center pb-1">Qty</th><th class="text-right pb-1">Amt</th></tr></thead><tbody>' +
+                items.map(function (it) { return '<tr><td class="py-1 text-white">' + esc(it.name) + '</td><td class="py-1 text-center">' + esc(it.qty) + '</td><td class="py-1 text-right font-mono">₹' + (Number(it.price || 0) * Number(it.qty || 1)).toFixed(0) + '</td></tr>'; }).join("") +
+              '</tbody></table><div class="flex justify-between border-t border-slate-800 pt-1.5 mt-1 font-black"><span>Total (+₹' + Number(o.customer_delivery_fee || o.delivery_fee || 0).toFixed(0) + ' deliv)</span><span class="font-mono text-emerald-400">₹' + Number(o.total_amount || 0).toFixed(0) + '</span></div></div>' +
+              '<div class="grid grid-cols-5 gap-1 text-center text-[9px]">' +
+                [["Received", o.created_at], ["Packed", o.packed_at], ["Handover", o.handed_over_at || o.marked_ready_at], ["Reached", o.reached_drop_at], ["Delivered", o.delivered_at]].map(function (st) {
+                  return '<div class="rounded-lg ' + (st[1] ? "bg-emerald-500/15 text-emerald-300" : "bg-slate-950 text-slate-500") + ' p-1.5"><p class="font-bold">' + st[0] + '</p><p>' + esc(kFmtT(st[1])) + '</p></div>';
+                }).join("") +
+              '</div>' +
+              '<div class="flex flex-wrap items-center gap-2 font-mono text-[10px]">' +
+                '<span class="rounded-lg bg-amber-500/15 px-2 py-1 text-amber-300">Pickup OTP: <b>' + esc(o.pickup_otp || "----") + '</b></span>' +
+                (o.return_to_restaurant || o.status === "cancelled" ? '<span class="rounded-lg bg-red-600 px-2.5 py-1 text-white font-black">RETURN OTP: ' + esc(o.return_otp || o.drop_otp || "----") + ' (Share to Rider)</span>' : '') +
+                (rr ? '<a href="tel:' + esc(rr.phone || "") + '" class="rounded-lg bg-sky-500/20 px-2 py-1 text-sky-300">📞 ' + esc(rr.full_name) + '</a>' : '') +
+              '</div>' +
+              '<div class="flex flex-wrap gap-2">' +
+                (o.status === "placed" || o.status === "received" ? '<button type="button" data-kpacc="' + esc(o.id) + '" class="rounded-xl bg-emerald-500 px-3 py-2 font-black text-slate-950">Accept</button>' : '') +
+                (o.status === "merchant_accepted" ? '<button type="button" data-kppack="' + esc(o.id) + '" class="rounded-xl bg-amber-400 px-3 py-2 font-black text-slate-950">Mark Packed</button>' : '') +
+                (o.status === "preparing" || o.status === "merchant_accepted" ? '<button type="button" data-kpready="' + esc(o.id) + '" class="rounded-xl bg-red-600 px-3 py-2 font-black text-white">Hand Over / Find Rider</button>' : '') +
+                '<button type="button" data-kpprint="' + esc(o.id) + '" class="rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 font-bold text-slate-200">🖨 Print Bill</button>' +
+              '</div>' +
+            '</div>';
+          }).join(""));
+    } else if (state.kiranaTab === "delivery") {
+      var delivOrds = orders.filter(function (o) { return o.status === "delivered" || o.status === "completed"; });
+      var paidOrds = delivOrds.filter(function (o) { return o.payment_mode === "cod" || o.rider_pay_status === "paid"; });
+      var pendOrds = delivOrds.filter(function (o) { return o.payment_mode !== "cod" && o.rider_pay_status !== "paid"; });
+      var sumFee = function (arr) { return arr.reduce(function (s, o) { return s + Number(o.delivery_fee || 0) + Number(o.pickup_fee || 0); }, 0); };
+      body = '<div class="grid grid-cols-3 gap-2 text-center text-xs">' +
+        '<div class="rounded-2xl border border-red-500/35 bg-slate-900 p-3"><p class="text-[10px] text-slate-400 uppercase font-bold">Total Delivery</p><p class="font-mono text-lg font-black text-white">₹' + sumFee(delivOrds).toFixed(0) + '</p><p class="text-[10px] text-slate-500">' + delivOrds.length + ' orders</p></div>' +
+        '<div class="rounded-2xl border border-emerald-500/35 bg-slate-900 p-3"><p class="text-[10px] text-emerald-300 uppercase font-bold">Paid Delivery</p><p class="font-mono text-lg font-black text-emerald-400">₹' + sumFee(paidOrds).toFixed(0) + '</p><p class="text-[10px] text-slate-500">COD auto-added</p></div>' +
+        '<div class="rounded-2xl border border-amber-500/35 bg-slate-900 p-3"><p class="text-[10px] text-amber-300 uppercase font-bold">Pending Delivery</p><p class="font-mono text-lg font-black text-amber-400">₹' + sumFee(pendOrds).toFixed(0) + '</p><p class="text-[10px] text-slate-500">' + pendOrds.length + ' unpaid</p></div>' +
+      '</div>' +
+      '<div class="overflow-x-auto rounded-2xl border border-slate-800 bg-slate-900 p-3"><table class="w-full min-w-[600px] text-left text-xs"><thead><tr class="border-b border-slate-800 text-[10px] uppercase text-slate-400"><th class="pb-2 pr-2">#</th><th class="pb-2 pr-2">Rider</th><th class="pb-2 pr-2">Order ID</th><th class="pb-2 pr-2">Mode</th><th class="pb-2 pr-2">Deliv</th><th class="pb-2 pr-2">Order Amt</th><th class="pb-2 pr-2">UTR</th><th class="pb-2">Status</th></tr></thead><tbody class="divide-y divide-slate-800">' +
+        delivOrds.map(function (o, idx) {
+          var rr = rMap[o.rider_id];
+          var isPaid = o.payment_mode === "cod" || o.rider_pay_status === "paid";
+          return '<tr><td class="py-2 pr-2">' + (idx + 1) + '</td><td class="py-2 pr-2 font-bold text-white">' + esc(rr ? rr.full_name : "—") + '</td><td class="py-2 pr-2 font-mono text-red-300">' + esc(kOrderCode(o)) + '</td><td class="py-2 pr-2 uppercase text-[10px]">' + esc(o.payment_mode) + '</td><td class="py-2 pr-2 font-mono font-bold text-emerald-400">₹' + (Number(o.delivery_fee || 0) + Number(o.pickup_fee || 0)).toFixed(0) + '</td><td class="py-2 pr-2 font-mono">₹' + Number(o.total_amount || 0).toFixed(0) + '</td><td class="py-2 pr-2 font-mono text-[10px]">' + esc(o.payment_mode === "cod" ? "COD AUTO" : (o.rider_pay_utr || "—")) + '</td><td class="py-2">' + (isPaid ? '<span class="rounded-full bg-emerald-500/20 px-2 py-0.5 text-[10px] font-black text-emerald-300">PAID</span>' : '<button type="button" data-kppay="' + esc(o.id) + '" class="rounded-lg bg-red-600 px-2.5 py-1 text-[10px] font-black text-white">PAY</button>') + '</td></tr>';
+        }).join("") +
+      '</tbody></table></div>' +
+      (state.kiranaPayOrderId ? '<div class="rounded-2xl border-2 border-red-500 bg-slate-950 p-4 space-y-2 text-xs"><div class="flex justify-between"><b class="text-red-400">Record Rider Delivery Payout</b><button type="button" id="btn-kppay-x" class="text-slate-400">Close</button></div><input id="inp-kppay-utr" placeholder="Enter 12-digit UTR No *" class="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 font-mono text-white"/><button type="button" id="btn-kppay-ok" class="w-full rounded-xl bg-emerald-500 py-2.5 font-black text-slate-950">Mark Paid</button></div>' : '');
+    } else if (state.kiranaTab === "wallet") {
+      var nowMs = Date.now(), dayMs = 86400000;
+      var earnIn = function (ms) { return orders.filter(function (o) { return (o.status === "delivered" || o.status === "completed") && (nowMs - new Date(o.delivered_at || o.created_at).getTime()) <= ms; }).reduce(function (s, o) { return s + Number(o.total_amount || 0); }, 0); };
+      var codAll = orders.filter(function (o) { return o.payment_mode === "cod" && (o.status === "delivered" || o.status === "completed"); });
+      var codUnpaid = codAll.filter(function (o) { return o.cod_settlement_status !== "paid"; });
+      var codIn = function (arr, ms) { return arr.filter(function (o) { return (nowMs - new Date(o.delivered_at || o.created_at).getTime()) <= ms; }).reduce(function (s, o) { return s + Number(o.total_amount || 0); }, 0); };
+      var cSorted = codAll.slice();
+      if (state.kiranaCodFilt === "older") cSorted.reverse();
+      else if (state.kiranaCodFilt === "low") cSorted.sort(function (a, b) { return Number(a.total_amount) - Number(b.total_amount); });
+      else if (state.kiranaCodFilt === "high") cSorted.sort(function (a, b) { return Number(b.total_amount) - Number(a.total_amount); });
+      else if (state.kiranaCodFilt === "pending") cSorted = cSorted.filter(function (o) { return o.cod_settlement_status !== "paid"; });
+      else if (state.kiranaCodFilt === "paid") cSorted = cSorted.filter(function (o) { return o.cod_settlement_status === "paid"; });
+      body = '<div class="rounded-3xl border border-red-500/40 bg-slate-900 p-4 space-y-3 text-center">' +
+        '<p class="text-[10px] font-bold uppercase text-red-300">Today&#39;s Earning · ' + new Date().toLocaleDateString("en-IN") + '</p>' +
+        '<p class="font-mono text-3xl font-black text-emerald-400">₹' + earnIn(dayMs).toFixed(0) + '</p>' +
+        '<div class="grid grid-cols-3 gap-2 text-xs"><div class="rounded-xl bg-slate-950 p-2"><p class="text-[10px] text-slate-400">Prev Week</p><p class="font-mono font-black text-white">₹' + earnIn(7 * dayMs).toFixed(0) + '</p></div><div class="rounded-xl bg-slate-950 p-2"><p class="text-[10px] text-slate-400">Month</p><p class="font-mono font-black text-white">₹' + earnIn(30 * dayMs).toFixed(0) + '</p></div><div class="rounded-xl bg-slate-950 p-2"><p class="text-[10px] text-slate-400">Year</p><p class="font-mono font-black text-white">₹' + earnIn(365 * dayMs).toFixed(0) + '</p></div></div>' +
+      '</div>' +
+      '<div class="rounded-3xl border border-amber-500/40 bg-slate-900 p-4 space-y-2 text-xs">' +
+        '<div class="flex justify-between"><span class="font-black text-amber-300">UNPAID Floating Cash</span><span class="font-mono text-lg font-black text-amber-400">₹' + codUnpaid.reduce(function (s, o) { return s + Number(o.total_amount || 0); }, 0).toFixed(0) + '</span></div>' +
+        '<div class="grid grid-cols-4 gap-1.5 text-center"><div class="rounded-xl bg-slate-950 p-2"><p class="text-[9px] text-slate-400">Today</p><b>₹' + codIn(codUnpaid, dayMs).toFixed(0) + '</b></div><div class="rounded-xl bg-slate-950 p-2"><p class="text-[9px] text-slate-400">Week</p><b>₹' + codIn(codUnpaid, 7 * dayMs).toFixed(0) + '</b></div><div class="rounded-xl bg-slate-950 p-2"><p class="text-[9px] text-slate-400">Month</p><b>₹' + codIn(codUnpaid, 30 * dayMs).toFixed(0) + '</b></div><div class="rounded-xl bg-slate-950 p-2"><p class="text-[9px] text-slate-400">Year</p><b>₹' + codIn(codUnpaid, 365 * dayMs).toFixed(0) + '</b></div></div>' +
+      '</div>' +
+      '<div class="flex gap-1.5 overflow-x-auto text-[10px] font-bold">' + ["newest", "older", "low", "high", "pending", "paid"].map(function (f) { return '<button type="button" data-kpcfilt="' + f + '" class="shrink-0 rounded-full px-3 py-1 uppercase ' + (state.kiranaCodFilt === f ? "bg-red-600 text-white" : "border border-slate-700 bg-slate-900 text-slate-400") + '">' + f + '</button>'; }).join("") + '</div>' +
+      '<div class="space-y-1.5 text-xs">' + (cSorted.length === 0 ? '<p class="text-center text-slate-500 py-4">No COD history yet.</p>' : cSorted.map(function (o) {
+        return '<div class="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-slate-800 bg-slate-900 p-3"><div><p class="font-mono font-bold text-red-300">' + esc(kOrderCode(o)) + '</p><p class="text-[10px] text-slate-400">' + esc(kFmtDT(o.delivered_at || o.created_at)) + ' · ' + esc(o.cod_collected_by || "By Rider In-Hand Cash") + (o.cod_utr_no ? ' · UTR: ' + esc(o.cod_utr_no) : '') + '</p></div><div class="text-right"><p class="font-mono font-black text-white">₹' + Number(o.total_amount || 0).toFixed(0) + '</p><span class="text-[9px] font-black uppercase ' + (o.cod_settlement_status === "paid" ? "text-emerald-400" : "text-amber-300") + '">' + (o.cod_settlement_status === "paid" ? "PAID" : "PENDING") + '</span></div></div>';
+      }).join("")) + '</div>';
+    } else if (state.kiranaTab === "catalog") {
+      body = '<form id="kp-item-form" class="rounded-3xl border border-red-500/40 bg-slate-900 p-4 space-y-2.5 text-xs">' +
+        '<p class="font-black text-red-300">➕ Add Kirana Product</p>' +
+        '<div class="grid gap-2 sm:grid-cols-2">' +
+          '<input name="name" required placeholder="Product Name (e.g. Aashirvaad Atta 5kg) *" class="rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-white"/>' +
+          '<input name="category" placeholder="Category (Atta/Dal/Oil/Dairy/Snacks)" value="Grocery" class="rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-white"/>' +
+          '<input name="price" type="number" step="0.5" min="1" required placeholder="Rate (₹) *" class="rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 font-mono text-white"/>' +
+          '<div class="grid grid-cols-2 gap-2"><input name="min_qty" type="number" min="1" value="1" placeholder="Min Qty" class="rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 font-mono text-white"/><input name="unit" value="1 pc" placeholder="Unit" class="rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-white"/></div>' +
+        '</div>' +
+        '<input name="image_url" placeholder="Product Image URL (optional)" class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-white"/>' +
+        '<button type="submit" class="w-full rounded-xl bg-red-600 py-2.5 font-black text-white">Add Product to Catalog</button>' +
+      '</form>' +
+      '<div class="grid gap-2.5 sm:grid-cols-2">' + (state.kiranaItems || []).map(function (it) {
+        return '<div class="flex items-center gap-3 rounded-2xl border border-slate-800 bg-slate-900 p-3 text-xs">' +
+          (it.image_url ? '<img src="' + esc(it.image_url) + '" class="h-12 w-12 rounded-xl object-cover shrink-0"/>' : '<div class="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-red-600/20 text-xl">🛍️</div>') +
+          '<div class="min-w-0 flex-1"><p class="truncate font-black text-white">' + esc(it.name) + '</p><p class="text-[10px] text-slate-400">' + esc(it.unit) + ' · Min Qty ' + esc(it.min_qty || 1) + ' · ' + esc(it.category || "Grocery") + '</p><p class="font-mono font-black text-red-400">₹' + Number(it.price || 0).toFixed(0) + '</p></div>' +
+          '<div class="flex flex-col gap-1"><button type="button" data-kpoos="' + esc(it.id) + '" data-kpcur="' + (it.is_out_of_stock ? "1" : "0") + '" class="rounded-lg px-2 py-1 text-[10px] font-bold ' + (it.is_out_of_stock ? "bg-amber-500/20 text-amber-300" : "bg-emerald-500/20 text-emerald-300") + '">' + (it.is_out_of_stock ? "OOS" : "In Stock") + '</button><button type="button" data-kpdel="' + esc(it.id) + '" class="rounded-lg bg-red-500/15 px-2 py-1 text-[10px] font-bold text-red-300">Del</button></div>' +
+        '</div>';
+      }).join("") + '</div>';
+    } else if (state.kiranaTab === "history") {
+      var nowH = Date.now(), dMs = 86400000;
+      var hList = orders.filter(function (o) { return o.status === "delivered" || o.status === "completed" || o.status === "cancelled"; });
+      if (state.kiranaHistFilt === "day") hList = hList.filter(function (o) { return nowH - new Date(o.created_at).getTime() <= dMs; });
+      else if (state.kiranaHistFilt === "week") hList = hList.filter(function (o) { return nowH - new Date(o.created_at).getTime() <= 7 * dMs; });
+      else if (state.kiranaHistFilt === "month") hList = hList.filter(function (o) { return nowH - new Date(o.created_at).getTime() <= 30 * dMs; });
+      else if (state.kiranaHistFilt === "year") hList = hList.filter(function (o) { return nowH - new Date(o.created_at).getTime() <= 365 * dMs; });
+      else if (state.kiranaHistFilt === "cod") hList = hList.filter(function (o) { return o.payment_mode === "cod"; });
+      else if (state.kiranaHistFilt === "paid") hList = hList.filter(function (o) { return o.payment_mode === "online_paid" || o.cod_settlement_status === "paid"; });
+      body = '<div class="flex gap-1.5 overflow-x-auto text-[10px] font-black">' + ["day", "week", "month", "year", "cod", "paid"].map(function (f) { return '<button type="button" data-kphfilt="' + f + '" class="shrink-0 rounded-full px-3 py-1 uppercase ' + (state.kiranaHistFilt === f ? "bg-red-600 text-white" : "border border-slate-700 bg-slate-900 text-slate-400") + '">' + f + '</button>'; }).join("") + '</div>' +
+        '<div class="space-y-2 text-xs">' + (hList.length === 0 ? '<p class="py-8 text-center text-slate-500">No records in this filter.</p>' : hList.map(function (o) {
+          var rr = rMap[o.rider_id];
+          return '<div class="rounded-2xl border border-slate-800 bg-slate-900 p-3.5 flex items-center justify-between gap-2">' +
+            '<div><p class="font-mono font-bold text-red-300">' + esc(kOrderCode(o)) + '</p><p class="text-[10px] text-slate-400">' + esc(kFmtDT(o.delivered_at || o.created_at)) + ' · ' + Number(o.distance_km || 0).toFixed(1) + ' km</p><p class="text-[10px] text-slate-300 uppercase font-bold">' + esc(o.status) + (rr ? ' · by ' + esc(rr.full_name) : '') + '</p></div>' +
+            '<div class="text-right"><p class="font-mono text-base font-black text-white">₹' + Number(o.total_amount || 0).toFixed(0) + '</p><span class="rounded-full bg-red-500/20 px-2 py-0.5 text-[9px] font-black uppercase text-red-200">' + esc(o.payment_mode === "cod" ? "COD" : "ONLINE") + '</span></div>' +
+          '</div>';
+        }).join("")) + '</div>';
+    } else if (state.kiranaTab === "profile") {
+      body = '<form id="kp-prof-form" class="rounded-3xl border border-red-500/35 bg-slate-900 p-4 space-y-2.5 text-xs">' +
+        '<p class="font-black text-red-300">🏪 Store Profile &amp; Pending Docs (12m Deadline)</p>' +
+        '<div class="grid gap-2 sm:grid-cols-2">' +
+          '<input name="owner_name" value="' + esc(m.owner_name || "") + '" placeholder="Owner Name" class="rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-white"/>' +
+          '<input name="phone" value="' + esc(m.phone || "") + '" placeholder="Phone" class="rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-white"/>' +
+          '<input value="' + esc(m.email || state.userEmail) + '" readonly class="rounded-xl border border-slate-800 bg-slate-950/60 px-3 py-2 text-slate-400"/>' +
+          '<input name="upi_id" value="' + esc(m.upi_id || "") + '" placeholder="UPI ID" class="rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-white"/>' +
+          '<input name="shop_name" value="' + esc(m.shop_name || "") + '" placeholder="Shop Name" class="rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-white"/>' +
+          '<input name="shop_image_url" value="' + esc(m.shop_image_url || "") + '" placeholder="Shop Image URL" class="rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-white"/>' +
+          '<input name="gstin" value="' + esc(m.gstin || "") + '" placeholder="GSTIN (Optional)" class="rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 uppercase text-white"/>' +
+          '<input name="pan_number" value="' + esc(m.pan_number || "") + '" placeholder="PAN (Optional)" class="rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 uppercase text-white"/>' +
+          '<input name="aadhaar_number" value="' + esc(m.aadhaar_number || "") + '" placeholder="Aadhaar (Optional)" class="sm:col-span-2 rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-white"/>' +
+        '</div>' +
+        '<button type="submit" class="w-full rounded-xl bg-red-600 py-2.5 font-black text-white">Save Kirana Profile</button>' +
+      '</form>';
+    } else if (state.kiranaTab === "support") {
+      body = '<div class="rounded-3xl border border-red-500/40 bg-slate-900 p-5 text-center space-y-3 text-xs">' +
+        '<p class="text-base font-black text-red-400">♥ Support Us · 0% Commission CRWO Kirana</p>' +
+        '<p class="text-slate-300">Same voluntary support model as CRWO Rider App. Direct UPI / Razorpay payments keep Kirana commission-free forever.</p>' +
+        '<a href="#/donate" class="inline-block rounded-xl bg-red-600 px-5 py-2.5 font-black text-white">Open Support / Payment Page</a>' +
+      '</div>';
+    }
+
+    return topBar + body;
+  }
+
+  function kiranaView() {
+    var modeBar = '<div class="grid grid-cols-2 gap-1.5 rounded-2xl border border-red-500/40 bg-slate-950 p-1 text-xs font-black">' +
+      '<button type="button" data-kmode="shop" class="rounded-xl py-2.5 ' + (state.kiranaMode === "shop" ? "bg-red-600 text-white shadow" : "text-slate-400 hover:text-white") + '">🛍️ Shop Kirana (Customer)</button>' +
+      '<button type="button" data-kmode="partner" class="rounded-xl py-2.5 ' + (state.kiranaMode === "partner" ? "bg-red-600 text-white shadow" : "text-slate-400 hover:text-white") + '">🏪 Kirana Store (Partner)</button>' +
+    '</div>';
+    return '<div class="mx-auto w-full max-w-4xl px-3 py-5 space-y-4">' +
+      '<div class="flex items-center justify-between gap-2"><div><h1 class="text-2xl font-black text-red-400">🛒 CRWO Kirana</h1><p class="text-xs text-slate-400">Daily Groceries · Local Stores · 0% Commission · Customer Pays Delivery</p></div></div>' +
+      modeBar +
+      (state.kiranaMode === "shop" ? kiranaCustomerHtml() : kiranaPartnerHtml()) +
+    '</div>';
+  }
+
+  function bindKiranaEvents() {
+    document.querySelectorAll("[data-kmode]").forEach(function (b) {
+      b.onclick = function () { state.kiranaMode = b.getAttribute("data-kmode"); render(); };
+    });
+    document.querySelectorAll("[data-kcsub]").forEach(function (b) {
+      b.onclick = function () { state.kiranaCustSub = b.getAttribute("data-kcsub"); render(); };
+    });
+    document.querySelectorAll("[data-kauth]").forEach(function (b) {
+      b.onclick = function () { state.kiranaAuthMode = b.getAttribute("data-kauth"); render(); };
+    });
+    document.querySelectorAll("[data-kptab]").forEach(function (b) {
+      b.onclick = function () { state.kiranaTab = b.getAttribute("data-kptab"); render(); };
+    });
+    document.querySelectorAll("[data-kposub]").forEach(function (b) {
+      b.onclick = function () { state.kiranaOrderSub = b.getAttribute("data-kposub"); render(); };
+    });
+    document.querySelectorAll("[data-kpcfilt]").forEach(function (b) {
+      b.onclick = function () { state.kiranaCodFilt = b.getAttribute("data-kpcfilt"); render(); };
+    });
+    document.querySelectorAll("[data-kphfilt]").forEach(function (b) {
+      b.onclick = function () { state.kiranaHistFilt = b.getAttribute("data-kphfilt"); render(); };
+    });
+    var bgps = document.getElementById("btn-kp-gps");
+    if (bgps) bgps.onclick = function () {
+      if (!navigator.geolocation) { toast("GPS unavailable."); return; }
+      navigator.geolocation.getCurrentPosition(function (pos) {
+        state.kiranaSignupGps = { lat: pos.coords.latitude, lng: pos.coords.longitude };
+        toast("Shop GPS locked!"); render();
+      }, function () { toast("Enable GPS permission."); }, { enableHighAccuracy: true, timeout: 8000 });
+    };
+    var bcgps = document.getElementById("btn-kc-gps");
+    if (bcgps) bcgps.onclick = function () {
+      if (!navigator.geolocation) { toast("GPS unavailable."); return; }
+      navigator.geolocation.getCurrentPosition(function (pos) {
+        state.kiranaCustGps = { lat: pos.coords.latitude, lng: pos.coords.longitude };
+        toast("Location detected!"); render();
+      }, function () { toast("Enable GPS permission."); }, { enableHighAccuracy: true, timeout: 8000 });
+    };
+    var kpl = document.getElementById("kp-login-form");
+    if (kpl) kpl.onsubmit = async function (e) {
+      e.preventDefault();
+      var fd = new FormData(kpl);
+      var res = await sb.auth.signInWithPassword({ email: String(fd.get("email")).trim(), password: String(fd.get("password")) });
+      if (res.error) { toast(res.error.message); return; }
+      state.userEmail = res.data.user.email || "";
+      var pr = await sb.from("profiles").select("*").eq("id", res.data.user.id).maybeSingle();
+      state.profile = pr.data || null;
+      await loadKiranaData(); toast("Logged in to CRWO Kirana!"); render();
+    };
+    var kps = document.getElementById("kp-signup-form");
+    if (kps) kps.onsubmit = async function (e) {
+      e.preventDefault();
+      var fd = new FormData(kps);
+      var uid = state.profile ? state.profile.id : null;
+      var email = state.profile ? state.userEmail : String(fd.get("email") || "").trim();
+      if (!uid) {
+        var su = await sb.auth.signUp({ email: email, password: String(fd.get("password")), options: { data: { full_name: String(fd.get("owner_name")).trim(), phone: String(fd.get("phone")).trim(), role: "customer" } } });
+        if (su.error || !su.data.user) { toast((su.error && su.error.message) || "Sign up failed."); return; }
+        uid = su.data.user.id; state.userEmail = email;
+        var pr2 = await sb.from("profiles").select("*").eq("id", uid).maybeSingle();
+        state.profile = pr2.data || null;
+      }
+      var ins = await sb.from("merchants").upsert({
+        id: uid,
+        service_type: "grocery",
+        owner_name: String(fd.get("owner_name")).trim(),
+        phone: String(fd.get("phone")).trim(),
+        email: email,
+        shop_name: String(fd.get("shop_name")).trim(),
+        upi_id: String(fd.get("upi_id")).trim(),
+        state: String(fd.get("state")).trim(),
+        district: String(fd.get("district")).trim(),
+        city_village: String(fd.get("city")).trim(),
+        pin_code: String(fd.get("pin_code")).trim(),
+        shop_lat: state.kiranaSignupGps ? state.kiranaSignupGps.lat : null,
+        shop_lng: state.kiranaSignupGps ? state.kiranaSignupGps.lng : null,
+        gstin: String(fd.get("gstin") || "").trim().toUpperCase() || null,
+        pan_number: String(fd.get("pan_number") || "").trim().toUpperCase() || null,
+        aadhaar_number: String(fd.get("aadhaar_number") || "").trim() || null,
+        shop_image_url: String(fd.get("shop_image_url") || "").trim() || null
+      });
+      if (ins.error) { toast(ins.error.message); return; }
+      toast("Kirana store submitted! Admin approval pending.");
+      await loadKiranaData(); render();
+    };
+    var bKOn = document.getElementById("btn-kp-online");
+    if (bKOn) bKOn.onclick = async function () {
+      if (!state.kiranaMerchant) return;
+      var next = !state.kiranaMerchant.is_online;
+      var up = await sb.from("merchants").update({ is_online: next }).eq("id", state.kiranaMerchant.id).select("*").single();
+      if (up.data) { state.kiranaMerchant = up.data; toast(next ? "Kirana Store ONLINE!" : "Store OFFLINE"); render(); }
+    };
+    document.querySelectorAll("[data-kpacc]").forEach(function (b) {
+      b.onclick = async function () {
+        var oid = b.getAttribute("data-kpacc");
+        await sb.from("commerce_orders").update({ status: "merchant_accepted", accepted_at: new Date().toISOString() }).eq("id", oid);
+        toast("Order accepted!"); await loadKiranaData(); render();
+      };
+    });
+    document.querySelectorAll("[data-kprej]").forEach(function (b) {
+      b.onclick = async function () {
+        var oid = b.getAttribute("data-kprej");
+        state.kiranaRejIds.push(oid);
+        await sb.from("commerce_orders").update({ status: "cancelled", cancelled_by: "merchant", cancel_reason: "Rejected by Kirana store" }).eq("id", oid);
+        toast("Order rejected."); await loadKiranaData(); render();
+      };
+    });
+    document.querySelectorAll("[data-kppack]").forEach(function (b) {
+      b.onclick = async function () {
+        var oid = b.getAttribute("data-kppack");
+        await sb.from("commerce_orders").update({ status: "preparing", packed_at: new Date().toISOString() }).eq("id", oid);
+        toast("Marked Packed!"); await loadKiranaData(); render();
+      };
+    });
+    document.querySelectorAll("[data-kpready]").forEach(function (b) {
+      b.onclick = async function () {
+        var oid = b.getAttribute("data-kpready");
+        var nowI = new Date().toISOString();
+        await sb.from("commerce_orders").update({ status: "ready", marked_ready_at: nowI, handed_over_at: nowI }).eq("id", oid);
+        toast("Order Ready — Searching nearby CRWO Rider!"); await loadKiranaData(); render();
+      };
+    });
+    document.querySelectorAll("[data-kpprint]").forEach(function (b) {
+      b.onclick = function () {
+        var oid = b.getAttribute("data-kpprint");
+        var o = (state.kiranaOrders || []).find(function (x) { return x.id === oid; });
+        if (o) kPrintBill(o, state.kiranaMerchant);
+      };
+    });
+    document.querySelectorAll("[data-kppay]").forEach(function (b) {
+      b.onclick = function () { state.kiranaPayOrderId = b.getAttribute("data-kppay"); render(); };
+    });
+    var bpX = document.getElementById("btn-kppay-x"); if (bpX) bpX.onclick = function () { state.kiranaPayOrderId = ""; render(); };
+    var bpOk = document.getElementById("btn-kppay-ok");
+    if (bpOk) bpOk.onclick = async function () {
+      var utr = String((document.getElementById("inp-kppay-utr") || {}).value || "").trim();
+      if (!utr) { toast("Enter UTR number."); return; }
+      await sb.from("commerce_orders").update({ rider_pay_status: "paid", rider_pay_utr: utr, rider_paid_at: new Date().toISOString(), delivery_fee_paid: true }).eq("id", state.kiranaPayOrderId);
+      state.kiranaPayOrderId = ""; toast("Rider delivery payout marked PAID!"); await loadKiranaData(); render();
+    };
+    var kpItem = document.getElementById("kp-item-form");
+    if (kpItem) kpItem.onsubmit = async function (e) {
+      e.preventDefault();
+      if (!state.kiranaMerchant) return;
+      var fd = new FormData(kpItem);
+      var ins = await sb.from("merchant_items").insert({
+        merchant_id: state.kiranaMerchant.id,
+        service_type: "grocery",
+        name: String(fd.get("name")).trim(),
+        category: String(fd.get("category") || "Grocery").trim(),
+        price: Number(fd.get("price") || 1),
+        min_qty: Math.max(1, Number(fd.get("min_qty") || 1)),
+        unit: String(fd.get("unit") || "1 pc").trim(),
+        image_url: String(fd.get("image_url") || "").trim() || null,
+        is_published: true
+      });
+      if (ins.error) { toast(ins.error.message); return; }
+      toast("Product added!"); await loadKiranaData(); render();
+    };
+    document.querySelectorAll("[data-kpoos]").forEach(function (b) {
+      b.onclick = async function () {
+        var next = b.getAttribute("data-kpcur") !== "1";
+        await sb.from("merchant_items").update({ is_out_of_stock: next }).eq("id", b.getAttribute("data-kpoos"));
+        await loadKiranaData(); render();
+      };
+    });
+    document.querySelectorAll("[data-kpdel]").forEach(function (b) {
+      b.onclick = async function () {
+        await sb.from("merchant_items").delete().eq("id", b.getAttribute("data-kpdel"));
+        toast("Product removed."); await loadKiranaData(); render();
+      };
+    });
+    var kpPf = document.getElementById("kp-prof-form");
+    if (kpPf) kpPf.onsubmit = async function (e) {
+      e.preventDefault();
+      if (!state.kiranaMerchant) return;
+      var fd = new FormData(kpPf);
+      var up = await sb.from("merchants").update({
+        owner_name: String(fd.get("owner_name")).trim(),
+        phone: String(fd.get("phone")).trim(),
+        upi_id: String(fd.get("upi_id")).trim(),
+        shop_name: String(fd.get("shop_name")).trim(),
+        shop_image_url: String(fd.get("shop_image_url") || "").trim() || null,
+        gstin: String(fd.get("gstin") || "").trim().toUpperCase() || null,
+        pan_number: String(fd.get("pan_number") || "").trim().toUpperCase() || null,
+        aadhaar_number: String(fd.get("aadhaar_number") || "").trim() || null
+      }).eq("id", state.kiranaMerchant.id).select("*").single();
+      if (up.data) { state.kiranaMerchant = up.data; toast("Kirana profile updated!"); render(); }
+    };
+    // Customer Kirana events
+    document.querySelectorAll("[data-kcshop]").forEach(function (b) {
+      b.onclick = async function () {
+        state.kiranaCustShopId = b.getAttribute("data-kcshop");
+        state.kiranaCustCart = {};
+        await loadKiranaData(); render();
+      };
+    });
+    var bBack = document.getElementById("btn-kc-back");
+    if (bBack) bBack.onclick = function () { state.kiranaCustShopId = ""; state.kiranaCustCart = {}; render(); };
+    var kcS = document.getElementById("kc-search");
+    if (kcS) kcS.oninput = function () { state.kiranaCustQ = kcS.value; render(); var el = document.getElementById("kc-search"); if (el) { el.focus(); el.setSelectionRange(el.value.length, el.value.length); } };
+    document.querySelectorAll("[data-kccat]").forEach(function (b) { b.onclick = function () { state.kiranaCustCat = b.getAttribute("data-kccat"); render(); }; });
+    document.querySelectorAll("[data-kcadd]").forEach(function (b) { b.onclick = function () { var id = b.getAttribute("data-kcadd"), mq = Number(b.getAttribute("data-minq") || 1); state.kiranaCustCart[id] = mq; render(); }; });
+    document.querySelectorAll("[data-kcinc]").forEach(function (b) { b.onclick = function () { var id = b.getAttribute("data-kcinc"); state.kiranaCustCart[id] = Number(state.kiranaCustCart[id] || 0) + 1; render(); }; });
+    document.querySelectorAll("[data-kcdec]").forEach(function (b) { b.onclick = function () { var id = b.getAttribute("data-kcdec"), mq = Number(b.getAttribute("data-minq") || 1); var nxt = Number(state.kiranaCustCart[id] || 0) - 1; state.kiranaCustCart[id] = nxt < mq ? 0 : nxt; render(); }; });
+    var kcAd = document.getElementById("kc-addr"); if (kcAd) kcAd.oninput = function () { state.kiranaCustAddr = kcAd.value; };
+    var kcUt = document.getElementById("kc-utr"); if (kcUt) kcUt.oninput = function () { state.kiranaCustUtr = kcUt.value; };
+    document.querySelectorAll("[data-kcpm]").forEach(function (b) { b.onclick = function () { state.kiranaCustPayMode = b.getAttribute("data-kcpm"); render(); }; });
+    var bPlace = document.getElementById("btn-kc-place");
+    if (bPlace) bPlace.onclick = async function () {
+      if (!state.profile) { toast("Please log in first (Ride / Kirana)."); return; }
+      var sh = (state.kiranaCustShops || []).find(function (x) { return x.id === state.kiranaCustShopId; });
+      if (!sh) return;
+      var addr = String(state.kiranaCustAddr || "").trim();
+      if (!addr) { toast("Enter delivery address."); return; }
+      if (state.kiranaCustPayMode === "online_paid" && !String(state.kiranaCustUtr || "").trim()) { toast("Enter UPI UTR number."); return; }
+      var cRows = (state.kiranaCustItems || []).filter(function (it) { return Number(state.kiranaCustCart[it.id] || 0) > 0; });
+      if (cRows.length === 0) return;
+      var itemsTotal = cRows.reduce(function (s, it) { return s + Number(it.price || 0) * Number(state.kiranaCustCart[it.id]); }, 0);
+      var dKm = (state.kiranaCustGps && sh.shop_lat && sh.shop_lng) ? haversineKm(state.kiranaCustGps.lat, state.kiranaCustGps.lng, sh.shop_lat, sh.shop_lng) : 1.5;
+      var dFee = kCalcCustDelivery(dKm);
+      var gs = state.groceryAdmSettings || { pickup_per_km: 5 };
+      var pOtp = String(Math.floor(1000 + Math.random() * 9000));
+      var dOtp = String(Math.floor(1000 + Math.random() * 9000));
+      var ins = await sb.from("commerce_orders").insert({
+        order_type: "grocery",
+        customer_id: state.profile.id,
+        merchant_id: sh.id,
+        items_json: cRows.map(function (it) { return { id: it.id, name: it.name, price: Number(it.price), qty: Number(state.kiranaCustCart[it.id]), unit: it.unit }; }),
+        items_total: itemsTotal,
+        delivery_fee: dFee,
+        customer_delivery_fee: dFee,
+        drop_fee: dFee,
+        pickup_fee: Math.round(Number(gs.pickup_per_km || 5)),
+        total_amount: itemsTotal + dFee,
+        distance_km: dKm,
+        pickup_address: [sh.shop_name, sh.city_village, sh.pin_code].filter(Boolean).join(", "),
+        pickup_lat: sh.shop_lat || null,
+        pickup_lng: sh.shop_lng || null,
+        drop_address: addr,
+        drop_lat: state.kiranaCustGps ? state.kiranaCustGps.lat : null,
+        drop_lng: state.kiranaCustGps ? state.kiranaCustGps.lng : null,
+        pickup_otp: pOtp,
+        drop_otp: dOtp,
+        payment_mode: state.kiranaCustPayMode,
+        payment_utr: state.kiranaCustPayMode === "online_paid" ? String(state.kiranaCustUtr).trim() : null,
+        status: "received"
+      });
+      if (ins.error) { toast(ins.error.message); return; }
+      state.kiranaCustCart = {}; state.kiranaCustUtr = ""; state.kiranaCustSub = "orders";
+      toast("Kirana order placed!"); await loadKiranaData(); render();
+    };
+    document.querySelectorAll("[data-kccancel]").forEach(function (b) {
+      b.onclick = async function () {
+        var r = await sb.rpc("customer_cancel_grocery_order", { p_order_id: b.getAttribute("data-kccancel"), p_reason: "Cancelled by customer" });
+        if (r.error || (r.data && !r.data.ok)) { toast((r.error && r.error.message) || (r.data && r.data.error) || "Cannot cancel."); return; }
+        toast("Kirana order cancelled."); await loadKiranaData(); render();
+      };
+    });
   }
 
   // ===================== BOOT =====================

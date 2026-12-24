@@ -1550,25 +1550,30 @@ async function loadIncomingRides() {
     ]);
     if (
       state.profile.is_online &&
-      state.profile.mode_food !== false &&
+      (state.profile.mode_food || state.profile.mode_grocery) &&
       !state.activeRide &&
       !riderParcelState.active &&
       !riderFoodState.active &&
       !riderFoodState.outgoingTransfer
     ) {
-      const fList = riderFoodState.incoming.filter((o) => !riderFoodState.rejectedIds.includes(o.id));
+      const fList = riderFoodState.incoming.filter((o) => {
+        if (riderFoodState.rejectedIds.includes(o.id)) return false;
+        if (o.order_type === "grocery") return Boolean(state.profile.mode_grocery);
+        return Boolean(state.profile.mode_food);
+      });
       const newF = fList.filter((o) => !riderFoodState.rungIds.has(o.id));
       if (newF.length > 0) {
         const ff = newF[0];
+        const isGroc = ff.order_type === "grocery";
         newF.forEach((o) => riderFoodState.rungIds.add(o.id));
         state.tab = "home";
         if (state.soundEnabled) startFoodSirenRingtone(18000);
         tryBringAppToFront();
         void notifyNative(
-          "🚨 URGENT HOT FOOD ORDER!",
+          isGroc ? "🛒 NEW KIRANA ORDER!" : "🚨 URGENT HOT FOOD ORDER!",
           `Earn ₹${Number(ff.delivery_fee || 0) + Number(ff.pickup_fee || 0)} • ${ff.pickup_address}`,
           "crwo_ride_ring",
-          { type: "incoming_ride", ride_id: String(ff.id), service_type: "food" }
+          { type: "incoming_ride", ride_id: String(ff.id), service_type: isGroc ? "grocery" : "food" }
         );
       }
     }

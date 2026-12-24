@@ -113,6 +113,15 @@ export const riderFoodState = {
     drop_per_km: 10,
     cod_deadline_days: 3,
   },
+  grocerySettings: {
+    floating_cash_limit: 500,
+    pickup_per_km: 5,
+    drop_per_km: 10,
+    base_delivery_fee: 15,
+    min_delivery_fee: 25,
+    cod_deadline_days: 3,
+    max_radius_km: 10,
+  },
 };
 
 function esc(s: unknown): string {
@@ -135,13 +144,14 @@ function hKm(lat1: number, lng1: number, lat2: number, lng2: number): number {
 
 export async function refreshRiderFood(sb: SupabaseClient, profile: any) {
   if (!profile?.id) return;
-  const [sRes, sumRes, actRes, incRes, legRes, histRes, outRes] = await Promise.all([
+  const [sRes, gsRes, sumRes, actRes, incRes, legRes, histRes, outRes] = await Promise.all([
     sb.from("food_settings").select("*").eq("id", "default").maybeSingle(),
+    sb.from("grocery_settings").select("*").eq("id", "default").maybeSingle(),
     sb.rpc("get_rider_food_floating_summary", { p_rider_id: profile.id }),
     sb
       .from("commerce_orders")
       .select("*")
-      .eq("order_type", "food")
+      .in("order_type", ["food", "grocery"])
       .eq("rider_id", profile.id)
       .in("status", ["assigned", "rider_assigned", "picked_up", "out_for_delivery", "reached_drop"])
       .limit(1)
@@ -149,7 +159,7 @@ export async function refreshRiderFood(sb: SupabaseClient, profile: any) {
     sb
       .from("commerce_orders")
       .select("*")
-      .eq("order_type", "food")
+      .in("order_type", ["food", "grocery"])
       .eq("status", "ready")
       .is("rider_id", null)
       .order("marked_ready_at", { ascending: false })
@@ -163,7 +173,7 @@ export async function refreshRiderFood(sb: SupabaseClient, profile: any) {
     sb
       .from("commerce_orders")
       .select("*")
-      .eq("order_type", "food")
+      .in("order_type", ["food", "grocery"])
       .eq("rider_id", profile.id)
       .in("status", ["delivered", "completed", "cancelled"])
       .order("created_at", { ascending: false })
@@ -171,7 +181,7 @@ export async function refreshRiderFood(sb: SupabaseClient, profile: any) {
     sb
       .from("commerce_orders")
       .select("*")
-      .eq("order_type", "food")
+      .in("order_type", ["food", "grocery"])
       .eq("transferred_from_rider_id", profile.id)
       .in("transfer_status", ["searching", "accepted"])
       .order("transfer_requested_at", { ascending: false })
@@ -180,6 +190,7 @@ export async function refreshRiderFood(sb: SupabaseClient, profile: any) {
   ]);
 
   if (sRes.data) riderFoodState.settings = sRes.data;
+  if (gsRes?.data) riderFoodState.grocerySettings = { ...riderFoodState.grocerySettings, ...gsRes.data };
   if (!sumRes.error && sumRes.data) riderFoodState.floatingSummary = sumRes.data;
   riderFoodState.active = actRes.data || null;
   // Show outgoingTransfer card whenever this rider transferred an order that is still searching or awaiting OTP handover
@@ -512,7 +523,7 @@ export function renderRiderFoodSectionHtml(
           <div class="flex items-center justify-between gap-2 rounded-3xl border border-amber-400/40 bg-slate-900 p-3.5 shadow-xl">
             <div class="min-w-0 space-y-0.5">
               <div class="flex flex-wrap items-center gap-1.5">
-                <span class="rounded-full bg-amber-400 px-2.5 py-0.5 text-[10px] font-black uppercase text-slate-950">${isTransferHandover ? "🤝 TRANSFER FOOD" : "🍔 FOOD"}</span>
+                <span class="rounded-full ${af.order_type === "grocery" ? "bg-red-600 text-white" : "bg-amber-400 text-slate-950"} px-2.5 py-0.5 text-[10px] font-black uppercase">${isTransferHandover ? (af.order_type === "grocery" ? "🤝 TRANSFER KIRANA" : "🤝 TRANSFER FOOD") : (af.order_type === "grocery" ? "🛒 KIRANA" : "🍔 FOOD")}</span>
                 <span class="font-mono text-xs font-black text-amber-300">${esc(oCode)}</span>
               </div>
               <p class="truncate text-[11px] font-bold text-emerald-400">${!isPicked ? (isTransferHandover ? "Handover: Verify Transfer OTP" : !reachedRest ? "Step 1: Go to Restaurant" : "Step 2: Verify Pickup OTP") : !isDrop ? "Step 3: Deliver to Customer" : "Step 4: Complete Payment & Drop"}</p>
@@ -753,7 +764,7 @@ export function renderRiderFoodSectionHtml(
       </div>`;
   }
 
-  if (!profile?.is_online || profile?.mode_food === false) return "";
+  if (!profile?.is_online) return "";
   if (riderFoodState.floatingSummary.food_id_blocked) {
     return `<div class="rounded-3xl border border-red-500/60 bg-red-950/40 p-4 text-center text-xs font-bold text-red-200">
       Food ID Blocked — Clear pending COD floating cash in Wallet to receive food orders again.
@@ -763,6 +774,8 @@ export function renderRiderFoodSectionHtml(
   const cLng = gps ? gps.lng : profile?.current_lng;
   const list = riderFoodState.incoming.filter((o) => {
     if (riderFoodState.rejectedIds.includes(o.id)) return false;
+    if (o.order_type === "grocery" && !profile?.mode_grocery) return false;
+    if (o.order_type !== "grocery" && !profile?.mode_food) return false;
     if (cLat != null && cLng != null && o.pickup_lat && o.pickup_lng) {
       return hKm(cLat, cLng, Number(o.pickup_lat), Number(o.pickup_lng)) <= maxFoodWaveKm(o.marked_ready_at || o.created_at);
     }
@@ -775,8 +788,9 @@ export function renderRiderFoodSectionHtml(
       ${list
         .map((o) => {
           const pKm = cLat != null && cLng != null && o.pickup_lat && o.pickup_lng ? hKm(cLat, cLng, o.pickup_lat, o.pickup_lng) : 1;
-          const pFee = Math.round(pKm * riderFoodState.settings.pickup_per_km);
-          const dFee = Number(o.delivery_fee || Math.round(Number(o.distance_km || 1) * riderFoodState.settings.drop_per_km));
+          const activeRate = o.order_type === "grocery" ? riderFoodState.grocerySettings : riderFoodState.settings;
+          const pFee = Math.round(pKm * Number(activeRate.pickup_per_km || 5));
+          const dFee = Number(o.delivery_fee || Math.round(Number(o.distance_km || 1) * Number(activeRate.drop_per_km || 10)));
           const totalEarn = pFee + dFee;
           const isCodBlockedOrder = riderFoodState.floatingSummary.food_cod_blocked && o.payment_mode !== "online_paid";
           return `
@@ -784,7 +798,7 @@ export function renderRiderFoodSectionHtml(
               <div class="flex items-center justify-between gap-1.5">
                 <span class="shrink-0 text-lg font-black text-emerald-400">₹${totalEarn}</span>
                 <div class="flex min-w-0 items-center gap-1 whitespace-nowrap text-[9.5px] font-bold">
-                  <span class="shrink-0 rounded-full border border-amber-400/50 bg-amber-400/20 px-2.5 py-0.5 font-black uppercase text-amber-300">${o.transfer_status === "searching" ? "🤝 TRANSFER FOOD" : "🍔 FOOD"}</span>
+                  <span class="shrink-0 rounded-full ${o.order_type === "grocery" ? "border border-red-400/60 bg-red-600/25 text-red-300" : "border border-amber-400/50 bg-amber-400/20 text-amber-300"} px-2.5 py-0.5 font-black uppercase">${o.order_type === "grocery" ? (o.transfer_status === "searching" ? "🤝 TRANSFER KIRANA" : "🛒 KIRANA") : (o.transfer_status === "searching" ? "🤝 TRANSFER FOOD" : "🍔 FOOD")}</span>
                   <span class="shrink-0 rounded-full bg-sky-500/15 px-2 py-0.5 text-sky-300">P: ${pKm}km (₹${pFee})</span>
                   <span class="shrink-0 rounded-full bg-emerald-500/15 px-2 py-0.5 text-emerald-300">D: ${Number(o.distance_km || 0).toFixed(1)}km (₹${dFee})</span>
                 </div>
@@ -916,7 +930,8 @@ export function bindRiderFoodEvents(
         const cLat = gps ? gps.lat : profile?.current_lat;
         const cLng = gps ? gps.lng : profile?.current_lng;
         const pKm = cLat != null && cLng != null && target.pickup_lat && target.pickup_lng ? hKm(cLat, cLng, target.pickup_lat, target.pickup_lng) : 0;
-        const pFee = Math.round(pKm * riderFoodState.settings.pickup_per_km);
+        const accRate = target.order_type === "grocery" ? riderFoodState.grocerySettings : riderFoodState.settings;
+        const pFee = Math.round(pKm * Number(accRate.pickup_per_km || 5));
         const isTransferReq = target.transfer_status === "searching";
         const acceptPatch: Record<string, unknown> = {
           rider_id: profile.id,
@@ -1269,7 +1284,8 @@ export function bindRiderFoodEvents(
   document.getElementById("btn-rf-ret-done")?.addEventListener("click", async () => {
     const af = riderFoodState.active;
     if (!af) return;
-    if (String(riderFoodState.dropOtp).trim() !== String(af.drop_otp).trim()) {
+    const expectedRetOtp = af.order_type === "grocery" && af.return_otp ? String(af.return_otp).trim() : String(af.drop_otp).trim();
+    if (String(riderFoodState.dropOtp).trim() !== expectedRetOtp) {
       toast("सही 4-अंकों का Drop OTP दर्ज करें।");
       return;
     }
@@ -1279,6 +1295,7 @@ export function bindRiderFoodEvents(
         status: "cancelled",
         cancelled_by: "rider",
         returned_at: new Date().toISOString(),
+        goods_returned_at: af.order_type === "grocery" ? new Date().toISOString() : undefined,
         cancel_reason: af.cancel_reason || "Returned to restaurant",
       })
       .eq("id", af.id)

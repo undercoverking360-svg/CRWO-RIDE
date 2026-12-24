@@ -28,6 +28,7 @@ import {
 } from "./updater";
 import { startNetworkGuard, verifyInternetNow } from "./networkGuard";
 import { bindCustomerFoodApkEvents, custFoodApkState, refreshCustomerFoodApk, renderCustomerFoodTabHtml } from "./food";
+import { bindCustomerKiranaEvents, custKiranaState, refreshCustomerKirana, renderCustomerKiranaTabHtml } from "./kirana";
 
 const CONFIG = {
   SUPABASE_URL: "https://fkwncejhcahnqfmvbban.supabase.co",
@@ -125,7 +126,7 @@ interface PlaceResult {
 const state = {
   lang: localStorage.getItem("crwo_lang") || "en",
   theme: (localStorage.getItem("crwo_theme") || "dark") as "dark" | "light",
-  tab: "book" as "book" | "history" | "profile" | "food",
+  tab: "book" as "book" | "history" | "profile" | "food" | "kirana",
   authLoaded: false,
   authMode: "signin" as "signin" | "signup",
   authBusy: false,
@@ -1282,20 +1283,24 @@ function bottomNavHtml(): string {
   const hasFoodActive = custFoodApkState.orders.some((o) =>
     ["received", "preparing", "ready", "assigned", "rider_assigned", "picked_up", "out_for_delivery", "reached_drop"].includes(o.status)
   );
-  const tabs: { id: "book" | "history" | "profile" | "food"; icon: string; label: string; live?: boolean }[] = [
+  const hasKiranaActive = custKiranaState.orders.some((o) =>
+    ["placed", "received", "merchant_accepted", "preparing", "ready", "assigned", "rider_assigned", "picked_up", "out_for_delivery", "reached_drop"].includes(o.status)
+  );
+  const tabs: { id: "book" | "history" | "profile" | "food" | "kirana"; icon: string; label: string; live?: boolean }[] = [
     { id: "book", icon: ICONS.nav, label: t.book, live: hasRideOrParcel },
     { id: "history", icon: ICONS.history, label: t.history },
     { id: "profile", icon: ICONS.user, label: t.profile },
     { id: "food", icon: `<span class="text-sm leading-none">🍔</span>`, label: "Food", live: hasFoodActive },
+    { id: "kirana", icon: `<span class="text-sm leading-none">🛒</span>`, label: "Kirana", live: hasKiranaActive },
   ];
   return `
     <nav class="safe-bottom surface-base fixed bottom-0 left-0 right-0 z-50 border-t border-slate-800 bg-slate-950/95 backdrop-blur-lg">
-      <div class="grid grid-cols-4 h-14">
+      <div class="grid grid-cols-5 h-14">
         ${tabs
           .map((tb) => {
             const act = state.tab === tb.id;
             return `<button type="button" data-tab="${tb.id}" class="relative flex flex-col items-center justify-center gap-0.5 text-[11px] font-bold ${
-              act ? "text-emerald-400" : "text-slate-400"
+              act ? (tb.id === "kirana" ? "text-red-400" : tb.id === "food" ? "text-amber-300" : "text-emerald-400") : "text-slate-400"
             }">${tb.live ? `<span class="absolute right-4 top-1.5 h-2.5 w-2.5 rounded-full bg-amber-400 ring-2 ring-slate-950 animate-pulse"></span>` : ""}${tb.icon}<span>${esc(tb.label)}</span></button>`;
           })
           .join("")}
@@ -1538,6 +1543,9 @@ function mainTabsHtml(): string {
   if (state.tab === "food") {
     return renderCustomerFoodTabHtml(state.pickup);
   }
+  if (state.tab === "kirana") {
+    return renderCustomerKiranaTabHtml(state.pickup);
+  }
   if (state.tab === "history") {
     const doneCnt = state.history.filter((x) => x.status === "completed").length;
     const spent = state.history
@@ -1739,6 +1747,7 @@ function render() {
     bindCustomerParcelEvents(sb, state.profile, state.pickup, state.drop, state.routeInfo, toast, render);
     if (state.tab === "food") {
       bindCustomerFoodApkEvents(sb, state.profile, state.pickup, toast, render);
+  if (state.tab === "kirana" && state.profile) bindCustomerKiranaEvents(sb, state.profile, state.pickup, toast, render);
     }
   }
   const existingAddrOv = document.getElementById("crwo-addr-modal-ov");
@@ -1897,7 +1906,7 @@ function bindEvents() {
 
   document.querySelectorAll<HTMLElement>("[data-tab]").forEach((b) => {
     b.onclick = () => {
-      const nextTab = b.getAttribute("data-tab") as "book" | "history" | "profile" | "food";
+      const nextTab = b.getAttribute("data-tab") as "book" | "history" | "profile" | "food" | "kirana";
       if (nextTab !== "food") {
         // Minimize full-screen food live tracker whenever customer switches tab so Ride/Parcel/Profile stay freely accessible!
         const activeFo = custFoodApkState.orders.find((o) =>
@@ -1910,6 +1919,10 @@ function bindEvents() {
       if (state.tab === "food" && state.profile) {
         if (!state.pickup) void detectGps(false);
         void refreshCustomerFoodApk(sb, state.profile.id).then(render);
+      }
+      if (state.tab === "kirana" && state.profile) {
+        if (!state.pickup) void detectGps(false);
+        void refreshCustomerKirana(sb, state.profile.id).then(render);
       }
       if (state.tab !== "book" && !state.histLoaded) {
         state.histLoaded = true;
@@ -2829,7 +2842,7 @@ async function onLoggedIn() {
         filter: `customer_id=eq.${uid}`,
       },
       async () => {
-        await refreshCustomerFoodApk(sb, uid);
+        await Promise.all([refreshCustomerFoodApk(sb, uid), refreshCustomerKirana(sb, uid)]);
         render();
       }
     )
