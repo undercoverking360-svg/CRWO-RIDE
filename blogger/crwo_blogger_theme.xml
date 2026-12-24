@@ -90,7 +90,7 @@
     .crwo-ticker-track { display: flex; width: max-content; white-space: nowrap; animation: crwo-marquee-ltr 24s linear infinite; will-change: transform; }
     .crwo-ticker-bar:hover .crwo-ticker-track { animation-play-state: paused; }
     html.light .crwo-ticker-bar { background: linear-gradient(90deg, #047857, #059669, #047857) !important; }
-    .hidden { display: none !important; }
+    .hidden { display: none; }
     .blog-hidden { display: none !important; width: 0; height: 0; overflow: hidden; }
   /*]]>*/
   </style>
