@@ -715,7 +715,7 @@ async function openSaveGpsModal(
   prefill?: { state?: string; city?: string; road_colony?: string; map_url?: string }
 ) {
   if (!isValidLatLng(lat, lng)) {
-    toast("No valid GPS location yet — tap Refresh GPS or share exact map pin!");
+    toast("No valid GPS location yet — tap ↻ GPS or select area!");
     return;
   }
   if (existing) {
@@ -818,7 +818,7 @@ async function handleSharedLocationPayload(detail: any) {
     } catch {}
   }
   if (!isValidLatLng(lat, lng)) {
-    toast("Exact GPS pin nahi mila — Paste Map Link button ya map pin use karein.");
+    toast("Location nahi mili — Link button ya map pin use karein.");
     state.tab = "book";
     state.editPickup = true;
     render();
@@ -833,7 +833,7 @@ async function handleSharedLocationPayload(detail: any) {
   state.editPickup = false;
   state.tab = "book";
   if (state.drop) await calcRoute();
-  toast("Exact GPS pin loaded! Fill details to save address.");
+  toast("Location loaded! Fill details to save address.");
   await openSaveGpsModal(lat, lng, addr, undefined, resolvedPrefill);
 }
 
@@ -971,11 +971,7 @@ function formatGpsBadge(): string {
     return `<span class="text-[10px] font-bold text-sky-300">🔗 Direct Google Maps Link attached</span>`;
   }
   if (lastPickupAccuracy == null || !state.pickup) return "";
-  const m = Math.round(lastPickupAccuracy);
-  if (m <= 25) {
-    return `<span class="text-[10px] font-bold text-emerald-400">GPS Exact (±${m}m)</span>`;
-  }
-  // Hide weak/red marks from customer for a clean experience
+  // Hide GPS accuracy labels from customer for a clean experience
   return "";
 }
 
@@ -2062,7 +2058,7 @@ function render() {
       e.preventDefault();
       if (!state.profile?.id) return;
       if (!isValidLatLng(state.addrDraft.lat, state.addrDraft.lng)) {
-        toast("Invalid GPS coordinates — tap Refresh GPS or share exact pin!");
+        toast("Invalid location — tap ↻ GPS or select area!");
         return;
       }
       state.addrBusy = true;
