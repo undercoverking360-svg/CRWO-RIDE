@@ -69,10 +69,10 @@ jobs:
             cat <<'EOF' > "$HOME/.gradle/init.d/crwo-sign.gradle"
           allprojects { proj ->
             proj.plugins.withId("com.android.application") {
-              proj.afterEvaluate {
-                def ksPath = System.getenv("CRWO_KEYSTORE_PATH")
-                if (ksPath && new File(ksPath).exists()) {
-                  def dbg = proj.android.signingConfigs.getByName("debug")
+              def ksPath = System.getenv("CRWO_KEYSTORE_PATH")
+              if (ksPath && new File(ksPath).exists()) {
+                proj.androidComponents.finalizeDsl { ext ->
+                  def dbg = ext.signingConfigs.getByName("debug")
                   dbg.storeFile = new File(ksPath)
                   dbg.storePassword = System.getenv("ANDROID_KEYSTORE_PASSWORD")?.trim()
                   dbg.keyAlias = System.getenv("ANDROID_KEY_ALIAS")?.trim()
