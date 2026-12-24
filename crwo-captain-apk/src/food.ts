@@ -520,13 +520,13 @@ export function renderRiderFoodSectionHtml(
       <div class="${wrapClass}"${wrapStyle}>
         <div class="${riderFoodState.fullViewOpen ? "mx-auto max-w-md " : ""}space-y-3">
           <!-- Header (compact inline by default, tap Full View to expand) -->
-          <div class="flex items-center justify-between gap-2 rounded-3xl border border-amber-400/40 bg-slate-900 p-3.5 shadow-xl">
+          <div class="flex items-center justify-between gap-2 rounded-3xl border ${af.order_type === "grocery" ? "border-red-500/50" : "border-amber-400/40"} bg-slate-900 p-3.5 shadow-xl">
             <div class="min-w-0 space-y-0.5">
               <div class="flex flex-wrap items-center gap-1.5">
                 <span class="rounded-full ${af.order_type === "grocery" ? "bg-red-600 text-white" : "bg-amber-400 text-slate-950"} px-2.5 py-0.5 text-[10px] font-black uppercase">${isTransferHandover ? (af.order_type === "grocery" ? "🤝 TRANSFER KIRANA" : "🤝 TRANSFER FOOD") : (af.order_type === "grocery" ? "🛒 KIRANA" : "🍔 FOOD")}</span>
-                <span class="font-mono text-xs font-black text-amber-300">${esc(oCode)}</span>
+                <span class="font-mono text-xs font-black ${af.order_type === "grocery" ? "text-red-300" : "text-amber-300"}">${esc(oCode)}</span>
               </div>
-              <p class="truncate text-[11px] font-bold text-emerald-400">${!isPicked ? (isTransferHandover ? "Handover: Verify Transfer OTP" : !reachedRest ? "Step 1: Go to Restaurant" : "Step 2: Verify Pickup OTP") : !isDrop ? "Step 3: Deliver to Customer" : "Step 4: Complete Payment & Drop"}</p>
+              <p class="truncate text-[11px] font-bold text-emerald-400">${!isPicked ? (isTransferHandover ? "Handover: Verify Transfer OTP" : !reachedRest ? (af.order_type === "grocery" ? "Step 1: Go to Kirana" : "Step 1: Go to Restaurant") : "Step 2: Verify Pickup OTP") : !isDrop ? "Step 3: Deliver to Customer" : "Step 4: Complete Payment & Drop"}</p>
             </div>
             <div class="flex shrink-0 items-center gap-2">
               <div class="text-right">
@@ -553,19 +553,19 @@ export function renderRiderFoodSectionHtml(
           <!-- Step 1: Restaurant Details -> Reached Restaurant -->
           ${
             !isPicked && !reachedRest
-              ? `<div class="rounded-3xl border border-amber-500/40 bg-slate-900 p-4 space-y-3 shadow-lg">
+              ? `<div class="rounded-3xl border ${af.order_type === "grocery" ? "border-red-500/50" : "border-amber-500/40"} bg-slate-900 p-4 space-y-3 shadow-lg">
                   <div class="flex items-center justify-between gap-3">
                     <div class="flex min-w-0 items-center gap-3">
-                      ${merc?.shop_image_url ? `<img src="${esc(merc.shop_image_url)}" class="h-14 w-14 shrink-0 rounded-2xl object-cover border border-amber-400/40"/>` : `<div class="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl bg-slate-800 text-2xl">🏪</div>`}
+                      ${merc?.shop_image_url ? `<img src="${esc(merc.shop_image_url)}" class="h-14 w-14 shrink-0 rounded-2xl object-cover border ${af.order_type === "grocery" ? "border-red-500/50" : "border-amber-400/40"}"/>` : `<div class="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl bg-slate-800 text-2xl">${af.order_type === "grocery" ? "🛒" : "🏪"}</div>`}
                       <div class="min-w-0">
-                        <p class="text-[10px] font-bold uppercase text-amber-300">Pickup Restaurant</p>
-                        <p class="truncate text-base font-black text-white">${esc(merc?.shop_name || "Restaurant")}</p>
+                        <p class="text-[10px] font-bold uppercase ${af.order_type === "grocery" ? "text-red-400" : "text-amber-300"}">${af.order_type === "grocery" ? "Pickup Kirana Store" : "Pickup Restaurant"}</p>
+                        <p class="truncate text-base font-black text-white">${esc(merc?.shop_name || (af.order_type === "grocery" ? "Kirana Store" : "Restaurant"))}</p>
                         <p class="text-xs text-slate-400">${esc([merc?.area_locality, merc?.city_village].filter(Boolean).join(", ") || af.pickup_address)}</p>
                       </div>
                     </div>
-                    ${merc?.phone ? `<a href="tel:${esc(merc.phone)}" class="shrink-0 rounded-xl bg-amber-400 px-3.5 py-2 text-xs font-black text-slate-950">📞 Call</a>` : ""}
+                    ${merc?.phone ? `<a href="tel:${esc(merc.phone)}" class="shrink-0 rounded-xl ${af.order_type === "grocery" ? "bg-red-600 text-white" : "bg-amber-400 text-slate-950"} px-3.5 py-2 text-xs font-black">📞 Call</a>` : ""}
                   </div>
-                  <button id="btn-rf-reachrest" type="button" class="w-full rounded-2xl bg-gradient-to-r from-amber-400 to-emerald-400 py-3.5 text-sm font-black text-slate-950 shadow-lg">✓ Reached Restaurant</button>
+                  <button id="btn-rf-reachrest" type="button" class="w-full rounded-2xl ${af.order_type === "grocery" ? "bg-gradient-to-r from-red-600 to-emerald-400 text-white" : "bg-gradient-to-r from-amber-400 to-emerald-400 text-slate-950"} py-3.5 text-sm font-black shadow-lg">${af.order_type === "grocery" ? "✓ Reached Kirana" : "✓ Reached Restaurant"}</button>
                 </div>`
               : !isPicked && reachedRest
               ? `<!-- Step 2: Reached Restaurant -> Show Order + Customer + Pickup OTP -->
@@ -583,7 +583,7 @@ export function renderRiderFoodSectionHtml(
                     </div>
                     ${cust?.phone ? `<a href="tel:${esc(cust.phone)}" class="shrink-0 rounded-xl bg-sky-500 px-3 py-1.5 font-black text-slate-950">📞 Call</a>` : ""}
                   </div>
-                  ${isTransferHandover && merc?.phone ? `<div class="flex items-center justify-between rounded-xl bg-slate-950 px-3 py-2 text-[11px]"><span class="truncate text-slate-300">🏪 ${esc(merc?.shop_name || "Restaurant")}</span><a href="tel:${esc(merc.phone)}" class="shrink-0 font-bold text-amber-300">📞 Call Rest.</a></div>` : ""}
+                  ${isTransferHandover && merc?.phone ? `<div class="flex items-center justify-between rounded-xl bg-slate-950 px-3 py-2 text-[11px]"><span class="truncate text-slate-300">${af.order_type === "grocery" ? "🛒" : "🏪"} ${esc(merc?.shop_name || (af.order_type === "grocery" ? "Kirana Store" : "Restaurant"))}</span><a href="tel:${esc(merc.phone)}" class="shrink-0 font-bold ${af.order_type === "grocery" ? "text-red-300" : "text-amber-300"}">${af.order_type === "grocery" ? "📞 Call Kirana" : "📞 Call Rest."}</a></div>` : ""}
                   <div class="space-y-2">
                     <input id="inp-rf-potp" maxlength="4" value="${esc(riderFoodState.pickupOtp)}" placeholder="${isTransferHandover ? "Transfer OTP (4-digit)" : "Pickup OTP (4-digit)"}" class="w-full rounded-xl border ${isTransferHandover ? "border-amber-400/70" : "border-emerald-500/50"} bg-slate-950 py-2.5 text-center font-mono text-base font-black tracking-[0.35em] text-white"/>
                     <button id="btn-rf-pickup" type="button" class="w-full rounded-2xl bg-emerald-500 py-3.5 text-sm font-black text-slate-950 shadow-lg">${isTransferHandover ? "Verify Transfer OTP & Start Delivery" : "Pick Up Order &amp; Start Delivery"}</button>
@@ -632,7 +632,7 @@ export function renderRiderFoodSectionHtml(
                   <button id="btn-rf-complete-online" type="button" class="w-full rounded-2xl bg-emerald-500 py-3.5 text-sm font-black text-slate-950">Complete Delivery</button>
                 </div>`
               : `<div class="rounded-3xl border border-amber-500/40 bg-slate-900 p-4 text-center space-y-2.5">
-                  <p class="text-xs font-black text-amber-300">Collect ₹${esc(af.total_amount)} — Merchant QR (${esc(merc?.shop_name || "Restaurant")})</p>
+                  <p class="text-xs font-black text-amber-300">Collect ₹${esc(af.total_amount)} — Merchant QR (${esc(merc?.shop_name || (af.order_type === "grocery" ? "Kirana Store" : "Restaurant"))})</p>
                   ${riderFoodState.qrDataUrl ? `<div class="mx-auto inline-block rounded-2xl bg-white p-2"><img src="${riderFoodState.qrDataUrl}" class="h-44 w-44 rounded-lg"/></div>` : ""}
                   <input id="inp-rf-dotp" maxlength="4" value="${esc(riderFoodState.dropOtp)}" placeholder="Drop OTP (4-digit)" class="w-full rounded-xl border border-emerald-500/50 bg-slate-950 py-2 text-center font-mono text-sm font-black tracking-wider text-white"/>
                   <input id="inp-rf-utr" value="${esc(riderFoodState.doorstepUtr)}" placeholder="If paid via QR: enter UTR No" class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white"/>
@@ -646,10 +646,10 @@ export function renderRiderFoodSectionHtml(
           ${
             af.return_to_restaurant
               ? `<div class="rounded-2xl border border-amber-400/50 bg-amber-950/35 p-3 text-xs space-y-2">
-                  <p class="font-black text-amber-300">↩ Return Order to Restaurant (${esc(String(af.rider_issue_type || "issue").replace(/_/g, " ").toUpperCase())})</p>
-                  <p class="text-[11px] text-amber-100/90">कृपया ऑर्डर रेस्टोरेंट को वापस दें और Drop/Return OTP डालकर ऑर्डर पूरा करें।</p>
+                  <p class="font-black text-amber-300">↩ Return Order to ${af.order_type === "grocery" ? "Kirana Store" : "Restaurant"} (${esc(String(af.rider_issue_type || "issue").replace(/_/g, " ").toUpperCase())})</p>
+                  <p class="text-[11px] text-amber-100/90">${af.order_type === "grocery" ? "कृपया ऑर्डर किराना स्टोर को वापस दें और Return OTP डालकर ऑर्डर पूरा करें।" : "कृपया ऑर्डर रेस्टोरेंट को वापस दें और Drop/Return OTP डालकर ऑर्डर पूरा करें।"}</p>
                   <div class="flex gap-2">
-                    <a href="${gUrl(af.pickup_lat, af.pickup_lng)}" class="flex-1 rounded-xl bg-sky-500 py-2 text-center font-black text-slate-950">🧭 NAV Restaurant</a>
+                    <a href="${gUrl(af.pickup_lat, af.pickup_lng)}" class="flex-1 rounded-xl bg-sky-500 py-2 text-center font-black text-slate-950">${af.order_type === "grocery" ? "🧭 NAV Kirana" : "🧭 NAV Restaurant"}</a>
                     ${merc?.phone ? `<a href="tel:${esc(merc.phone)}" class="rounded-xl bg-amber-400 px-3 py-2 font-black text-slate-950">📞 Call</a>` : ""}
                   </div>
                   <div class="flex gap-2">
@@ -807,7 +807,7 @@ export function renderRiderFoodSectionHtml(
               <p class="text-xs font-semibold text-red-300">● ${esc(o.drop_address)}</p>
               <div class="grid grid-cols-3 gap-2">
                 <button data-rf-rej="${esc(o.id)}" type="button" class="rounded-xl border border-red-500/35 bg-red-500/10 py-2.5 text-xs font-bold text-red-300">Reject</button>
-                <button data-rf-acc="${esc(o.id)}" type="button" ${isCodBlockedOrder ? "disabled" : ""} class="col-span-2 rounded-xl ${isCodBlockedOrder ? "bg-slate-800 text-amber-300" : "bg-rose-500 text-white"} py-2.5 text-xs font-black disabled:opacity-70">${isCodBlockedOrder ? "COD Blocked — Clear Floating" : "Accept Food Order"}</button>
+                <button data-rf-acc="${esc(o.id)}" type="button" ${isCodBlockedOrder ? "disabled" : ""} class="col-span-2 rounded-xl ${isCodBlockedOrder ? "bg-slate-800 text-amber-300" : o.order_type === "grocery" ? "bg-red-600 text-white" : "bg-rose-500 text-white"} py-2.5 text-xs font-black disabled:opacity-70">${isCodBlockedOrder ? "COD Blocked — Clear Floating" : o.order_type === "grocery" ? "Accept Kirana Order" : "Accept Food Order"}</button>
               </div>
             </div>`;
         })
@@ -975,7 +975,7 @@ export function bindRiderFoodEvents(
     const af = riderFoodState.active;
     if (!af) return;
     riderFoodState.reachedRestIds.add(af.id);
-    toast("Reached restaurant! Ask for Pickup OTP.");
+    toast(af.order_type === "grocery" ? "Reached Kirana store! Ask for Pickup OTP." : "Reached restaurant! Ask for Pickup OTP.");
     render();
   });
   document.getElementById("inp-rf-potp")?.addEventListener("input", (e) => {
@@ -1296,7 +1296,7 @@ export function bindRiderFoodEvents(
         cancelled_by: "rider",
         returned_at: new Date().toISOString(),
         goods_returned_at: af.order_type === "grocery" ? new Date().toISOString() : undefined,
-        cancel_reason: af.cancel_reason || "Returned to restaurant",
+        cancel_reason: af.cancel_reason || (af.order_type === "grocery" ? "Returned to Kirana store" : "Returned to restaurant"),
       })
       .eq("id", af.id)
       .select("*")

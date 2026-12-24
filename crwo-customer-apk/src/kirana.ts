@@ -22,6 +22,8 @@ export const custKiranaState = {
   utr: "",
   proofFile: null as File | null,
   placing: false,
+  overlayDismissedOrderId: "",
+  chatMap: {} as Record<string, any[]>,
   riderMap: {} as Record<string, any>,
   shopMap: {} as Record<string, any>,
   settings: {
@@ -34,6 +36,20 @@ export const custKiranaState = {
     max_radius_km: 10,
   },
 };
+
+const ACTIVE_STATUSES = [
+  "placed",
+  "received",
+  "merchant_accepted",
+  "preparing",
+  "ready",
+  "ready_for_pickup",
+  "assigned",
+  "rider_assigned",
+  "picked_up",
+  "out_for_delivery",
+  "reached_drop",
+];
 
 function esc(s: unknown): string {
   return String(s ?? "").replace(/[&<>"']/g, (c) =>
@@ -90,23 +106,232 @@ export async function refreshCustomerKirana(sb: SupabaseClient, userId: string) 
       const rp = await sb.from("profiles").select("id, full_name, phone, vehicle_type, vehicle_number, avatar_url").in("id", rIds);
       (rp.data || []).forEach((r: any) => { custKiranaState.riderMap[r.id] = r; });
     }
+    const activeOids = ordRes.data.filter((o: any) => ACTIVE_STATUSES.includes(o.status)).map((o: any) => o.id);
+    if (activeOids.length > 0) {
+      const cm = await sb.from("food_messages").select("*").in("order_id", activeOids).order("created_at", { ascending: true });
+      const nextMap: Record<string, any[]> = {};
+      (cm.data || []).forEach((msg: any) => {
+        if (!nextMap[msg.order_id]) nextMap[msg.order_id] = [];
+        nextMap[msg.order_id].push(msg);
+      });
+      custKiranaState.chatMap = nextMap;
+    } else {
+      custKiranaState.chatMap = {};
+    }
   }
   if (addrRes.data) custKiranaState.savedAddresses = addrRes.data;
   custKiranaState.loaded = true;
 }
 
 function isShopOpen(r: any): boolean {
-  if (!r?.is_online) return false;
-  return true;
+  return Boolean(r?.is_online);
+}
+
+function renderKiranaRadarInlineCss(): string {
+  return `<style>
+    @keyframes apk-ring-exp { 0% { transform: scale(0.32); opacity: .9; } 75% { opacity: .3; } 100% { transform: scale(1.22); opacity: 0; } }
+    .apk-radar { position: relative; width: 112px; height: 112px; margin: 0 auto; display: flex; align-items: center; justify-content: center; }
+    .apk-radar span.r { position: absolute; inset: 0; border-radius: 9999px; border: 2px solid rgba(239,68,68,.75); animation: apk-ring-exp 2.4s ease-out infinite; pointer-events: none; }
+    .apk-radar span.r2 { animation-delay: .6s; }
+    .apk-radar span.r3 { animation-delay: 1.2s; }
+    .apk-radar span.r4 { animation-delay: 1.8s; }
+    .apk-radar span.core { position: relative; z-index: 2; width: 42px; height: 42px; border-radius: 9999px; background: linear-gradient(135deg,#dc2626,#991b1b); border: 2px solid #fca5a5; display: flex; align-items: center; justify-content: center; font-size: 19px; box-shadow: 0 0 18px rgba(239,68,68,.65); }
+  </style>`;
+}
+
+function renderLiveKiranaOverlayHtml(ao: any): string {
+  const s = custKiranaState;
+  const shop = s.shopMap[ao.merchant_id] || null;
+  const rdr = ao.rider_id ? s.riderMap[ao.rider_id] : null;
+  const msgs = s.chatMap[ao.id] || [];
+  const elMin = Math.max(0, Math.round((Date.now() - new Date(ao.created_at).getTime()) / 60000));
+  const remMin = Math.max(1, 25 - elMin);
+  const stepOrder = ["preparing", "ready", "assigned", "picked_up", "reached_drop"];
+  const normStatus =
+    ao.status === "placed" || ao.status === "received" || ao.status === "merchant_accepted"
+      ? "received"
+      : ao.status === "rider_assigned"
+      ? "assigned"
+      : ao.status === "ready_for_pickup"
+      ? "ready"
+      : ao.status === "out_for_delivery"
+      ? "picked_up"
+      : ao.status;
+  const sIdx = normStatus === "received" ? -1 : Math.max(0, stepOrder.indexOf(normStatus));
+  const isWaitingStore = normStatus === "received";
+  const mLat = Number(ao.pickup_lat || shop?.shop_lat || 28.36);
+  const mLng = Number(ao.pickup_lng || shop?.shop_lng || 76.91);
+  const dLat = Number(ao.drop_lat || mLat);
+  const dLng = Number(ao.drop_lng || mLng);
+  const pad = 0.012;
+  const bbox = `${Math.min(mLng, dLng) - pad},${Math.min(mLat, dLat) - pad},${Math.max(mLng, dLng) + pad},${Math.max(mLat, dLat) + pad}`;
+  const mapSrc = `https://www.openstreetmap.org/export/embed.html?bbox=${encodeURIComponent(bbox)}&layer=mapnik&marker=${mLat},${mLng}`;
+  const gMapsUrl = `https://www.google.com/maps/dir/?api=1&origin=${mLat},${mLng}&destination=${dLat},${dLng}`;
+  const isCod = ao.payment_mode !== "online_paid";
+  const canCancel = ["placed", "received", "merchant_accepted", "preparing"].includes(ao.status);
+  const statusLabel =
+    ao.status === "received" || ao.status === "placed"
+      ? "WAITING FOR KIRANA STORE"
+      : ao.status === "preparing"
+      ? "PACKING ITEMS"
+      : String(ao.status).replace(/_/g, " ").toUpperCase();
+
+  return `
+    <div class="fixed inset-0 z-[9995] overflow-y-auto bg-slate-950/98 px-3 pb-12 backdrop-blur-md" style="padding-top:max(env(safe-area-inset-top,0px),36px)">
+      <div class="mx-auto max-w-md space-y-3">
+        <!-- Top Live Kirana ETA & Drop OTP Banner (NO Pickup OTP for Customer!) -->
+        <div class="rounded-3xl bg-gradient-to-r from-red-600 via-rose-500 to-emerald-500 p-[2px] shadow-2xl">
+          <div class="rounded-[22px] bg-slate-950 p-4 space-y-3">
+            <div class="flex items-center justify-between gap-2">
+              <div class="min-w-0">
+                <p class="text-[10px] font-black uppercase tracking-widest text-red-400">🛒 Live Kirana Order • ${esc(kiranaOrderCode(ao))}</p>
+                <h2 class="text-2xl font-black text-white">~${remMin} min <span class="text-xs font-bold text-slate-400">(${elMin}m ago)</span></h2>
+              </div>
+              <button id="apk-ov-close" type="button" class="shrink-0 rounded-full border border-slate-700 bg-slate-900 px-3 py-1.5 text-xs font-black text-slate-200">Minimize ✕</button>
+            </div>
+            ${
+              isWaitingStore
+                ? `<div class="rounded-2xl border border-red-500/35 bg-red-950/25 p-3 text-center space-y-1.5">
+                    <div class="apk-radar"><span class="r"></span><span class="r r2"></span><span class="r r3"></span><span class="r r4"></span><span class="core">🛒</span></div>
+                    <p class="text-[11px] font-black text-red-300">Ringing Kirana Store...</p>
+                  </div>`
+                : ""
+            }
+            <div class="grid grid-cols-5 gap-1 text-center text-[9px] font-black">
+              ${["Accepted", "Ready", "Rider", "On Way", "Drop"]
+                .map((lbl, i) => `<div class="rounded-lg py-1.5 ${i <= sIdx ? "bg-red-600 text-white" : "bg-slate-800 text-slate-400"}">${lbl}</div>`)
+                .join("")}
+            </div>
+            <div class="grid grid-cols-${ao.return_to_restaurant ? "2" : "1"} gap-2 text-center font-mono">
+              <div class="rounded-2xl border border-emerald-500/40 bg-emerald-950/30 p-2.5">
+                <p class="text-[9px] font-black uppercase text-emerald-300">Share With Rider at Delivery — DROP OTP</p>
+                <p class="text-xl font-black tracking-[0.25em] text-white">${esc(ao.drop_otp || "----")}</p>
+              </div>
+              ${
+                ao.return_to_restaurant && ao.return_otp
+                  ? `<div class="rounded-2xl border border-red-500/45 bg-red-950/35 p-2.5">
+                      <p class="text-[9px] font-black uppercase text-red-300">Return OTP</p>
+                      <p class="text-xl font-black tracking-[0.25em] text-red-200">${esc(ao.return_otp)}</p>
+                    </div>`
+                  : ""
+              }
+            </div>
+            <p class="text-center text-[11px] font-black text-emerald-300">Status: ${esc(statusLabel)}</p>
+          </div>
+        </div>
+
+        <!-- Live Map Preview -->
+        <div class="overflow-hidden rounded-3xl border border-slate-800 bg-slate-900 shadow-lg">
+          <iframe src="${mapSrc}" class="h-44 w-full border-0" loading="lazy"></iframe>
+          <div class="flex items-center justify-between px-3 py-2 text-[11px]">
+            <span class="truncate font-semibold text-slate-300">📍 ${esc(ao.drop_address || "")}</span>
+            <a href="${gMapsUrl}" target="_blank" class="shrink-0 rounded-lg bg-sky-500 px-2.5 py-1 font-black text-slate-950">Maps ↗</a>
+          </div>
+        </div>
+
+        <!-- Colorful Billing Details -->
+        <div class="rounded-3xl border border-red-500/40 bg-gradient-to-br from-red-950/40 via-slate-900 to-emerald-950/25 p-4 space-y-2 text-xs shadow-lg">
+          <div class="flex items-center justify-between">
+            <p class="text-xs font-black uppercase tracking-wider text-red-300">🧾 Kirana Bill Details</p>
+            <span class="rounded-full px-2.5 py-0.5 text-[10px] font-black ${isCod ? "bg-red-600 text-white" : "bg-emerald-500 text-slate-950"}">${isCod ? "CASH ON DELIVERY" : "PAID ONLINE ✓"}</span>
+          </div>
+          <p class="text-slate-200 font-semibold">${(Array.isArray(ao.items_json) ? ao.items_json : []).map((i: any) => `${esc(i.name)} × ${esc(i.qty)}`).join(" • ")}</p>
+          <div class="space-y-1 border-t border-slate-800 pt-2">
+            <div class="flex justify-between text-slate-300"><span>Items Bill</span><span class="font-mono font-bold text-white">₹${esc(ao.items_total || 0)}</span></div>
+            <div class="flex justify-between text-amber-300"><span>Delivery Fee (Customer Pays)</span><span class="font-mono font-bold">₹${Number(ao.customer_delivery_fee || ao.delivery_fee || 0).toFixed(0)}</span></div>
+            <div class="flex justify-between text-base font-black text-emerald-400"><span>Grand Total</span><span class="font-mono">₹${esc(ao.total_amount || 0)}</span></div>
+          </div>
+          <div class="mt-2 rounded-2xl border ${isCod ? "border-red-500/35 bg-red-950/30 text-red-200" : ao.payment_verified_by_merchant ? "border-emerald-400/45 bg-emerald-950/35 text-emerald-200" : "border-sky-400/40 bg-sky-950/30 text-sky-200"} px-3 py-2 text-center text-[11px] font-bold">
+            ${isCod ? "Pay cash or scan Kirana Store QR directly with rider at delivery." : ao.payment_verified_by_merchant ? "✅ Online Payment Verified by Kirana Store" : "⏳ Paid Online (UTR submitted) — Kirana Store will verify"}
+          </div>
+        </div>
+
+        <!-- Kirana Store Record Card -->
+        ${
+          shop
+            ? `<div class="flex items-center justify-between gap-3 rounded-3xl border border-red-500/45 bg-slate-900 p-3.5 shadow-lg">
+                <div class="flex min-w-0 items-center gap-3">
+                  ${shop.shop_image_url ? `<img src="${esc(shop.shop_image_url)}" class="h-14 w-14 shrink-0 rounded-2xl object-cover border border-red-500/45"/>` : `<div class="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl bg-red-950/50 text-2xl">🛒</div>`}
+                  <div class="min-w-0">
+                    <p class="text-[10px] font-bold uppercase text-red-400">Kirana Store</p>
+                    <p class="truncate text-sm font-black text-white">${esc(shop.shop_name)}</p>
+                    <p class="truncate text-[11px] text-slate-400">${esc([shop.area_locality, shop.city_village].filter(Boolean).join(", ") || "Local Kirana Store")}</p>
+                  </div>
+                </div>
+                ${shop.phone ? `<a href="tel:${esc(shop.phone)}" class="shrink-0 rounded-xl bg-red-600 px-3.5 py-2 text-xs font-black text-white">📞 Call</a>` : ""}
+              </div>`
+            : ""
+        }
+
+        <!-- Assigned Rider + 🔒 In-App Privacy Chat -->
+        ${
+          rdr
+            ? `<div class="rounded-3xl border border-emerald-500/40 bg-slate-900 p-3.5 space-y-3 shadow-lg">
+                <div class="flex items-center justify-between gap-3">
+                  <div class="flex min-w-0 items-center gap-3">
+                    ${rdr.avatar_url ? `<img src="${esc(rdr.avatar_url)}" class="h-14 w-14 shrink-0 rounded-2xl object-cover border border-emerald-400/40"/>` : `<div class="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl bg-emerald-500/20 text-lg font-black text-emerald-300">R</div>`}
+                    <div class="min-w-0">
+                      <p class="text-[10px] font-bold uppercase text-emerald-300">Delivery Partner</p>
+                      <p class="truncate text-sm font-black text-white">${esc(rdr.full_name)}</p>
+                      <p class="truncate text-[11px] text-slate-400">${esc(rdr.vehicle_type || "Bike")} · ${esc(rdr.vehicle_number || "")}</p>
+                    </div>
+                  </div>
+                  ${rdr.phone ? `<a href="tel:${esc(rdr.phone)}" class="shrink-0 rounded-xl bg-emerald-500 px-3.5 py-2 text-xs font-black text-slate-950">📞 Call</a>` : ""}
+                </div>
+                <div class="rounded-2xl border border-slate-800 bg-slate-950 p-2.5 space-y-2">
+                  <p class="text-[10px] font-black uppercase text-slate-400">🔒 In-App Privacy Chat</p>
+                  <div class="max-h-32 overflow-y-auto space-y-1">
+                    ${
+                      msgs.length === 0
+                        ? `<p class="text-center text-[10px] text-slate-500 py-2">Send delivery instructions securely — phone stays private</p>`
+                        : msgs
+                            .map((msg: any) => {
+                              const mine = msg.sender_id === ao.customer_id;
+                              return `<div class="flex ${mine ? "justify-end" : "justify-start"}"><span class="rounded-xl px-2.5 py-1 text-[11px] ${mine ? "bg-red-600 text-white font-bold" : "bg-slate-800 text-white"}">${esc(msg.message)}</span></div>`;
+                            })
+                            .join("")
+                    }
+                  </div>
+                  <form data-apk-chat="${esc(ao.id)}" class="flex gap-1.5">
+                    <input name="msg" placeholder="Message delivery partner..." class="min-w-0 flex-1 rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-white"/>
+                    <button type="submit" class="shrink-0 rounded-xl bg-red-600 px-3.5 text-xs font-black text-white">Send</button>
+                  </form>
+                </div>
+              </div>`
+            : `<div class="rounded-3xl border border-red-500/30 bg-slate-900 p-4 text-center space-y-2">
+                <p class="text-xs font-bold text-red-300">⏳ Waiting for Kirana Store to pack &amp; assign nearby rider...</p>
+                <div class="rounded-2xl border border-slate-800 bg-slate-950 p-2.5 space-y-2 text-left">
+                  <p class="text-[10px] font-black uppercase text-slate-400">🔒 In-App Privacy Chat (Kirana Store)</p>
+                  <div class="max-h-24 overflow-y-auto space-y-1">
+                    ${
+                      msgs.length === 0
+                        ? `<p class="text-center text-[10px] text-slate-500 py-1.5">Send note to Kirana store...</p>`
+                        : msgs.map((msg: any) => {
+                            const mine = msg.sender_id === ao.customer_id;
+                            return `<div class="flex ${mine ? "justify-end" : "justify-start"}"><span class="rounded-xl px-2.5 py-1 text-[11px] ${mine ? "bg-red-600 text-white font-bold" : "bg-slate-800 text-white"}">${esc(msg.message)}</span></div>`;
+                          }).join("")
+                    }
+                  </div>
+                  <form data-apk-chat="${esc(ao.id)}" class="flex gap-1.5">
+                    <input name="msg" placeholder="Message Kirana store..." class="min-w-0 flex-1 rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-white"/>
+                    <button type="submit" class="shrink-0 rounded-xl bg-red-600 px-3.5 text-xs font-black text-white">Send</button>
+                  </form>
+                </div>
+              </div>`
+        }
+        ${canCancel ? `<button type="button" data-apkcanc="${esc(ao.id)}" class="w-full rounded-2xl border border-red-500/45 bg-red-950/35 py-3 text-xs font-black text-red-300">Cancel Kirana Order</button>` : ""}
+      </div>
+    </div>`;
 }
 
 export function renderCustomerKiranaTabHtml(pickup: { lat: number; lng: number; address: string } | null): string {
   const s = custKiranaState;
   const refLat = s.dropLat ?? pickup?.lat ?? null;
   const refLng = s.dropLng ?? pickup?.lng ?? null;
-  const activeOrders = s.orders.filter((o) =>
-    ["placed", "received", "merchant_accepted", "preparing", "ready", "assigned", "rider_assigned", "picked_up", "out_for_delivery", "reached_drop"].includes(o.status)
-  );
+  const activeOrders = s.orders.filter((o) => ACTIVE_STATUSES.includes(o.status));
+  const liveOrder = activeOrders[0] || null;
+  const showOverlay = liveOrder && s.overlayDismissedOrderId !== liveOrder.id;
+
   const cities = Array.from(new Set(s.shops.map((m) => String(m.city_village || "").trim()).filter(Boolean)));
   const shopItemsMap: Record<string, any[]> = {};
   s.allItems.forEach((it) => {
@@ -120,7 +345,9 @@ export function renderCustomerKiranaTabHtml(pickup: { lat: number; lng: number; 
       if (s.cityFilter !== "all" && String(m.city_village || "").trim().toLowerCase() !== s.cityFilter.toLowerCase()) return false;
       if (!q) return true;
       const hitShop = String(m.shop_name || "").toLowerCase().includes(q) || String(m.city_village || "").toLowerCase().includes(q);
-      const hitItem = (shopItemsMap[m.id] || []).some((it) => String(it.name || "").toLowerCase().includes(q) || String(it.category || "").toLowerCase().includes(q));
+      const hitItem = (shopItemsMap[m.id] || []).some(
+        (it) => String(it.name || "").toLowerCase().includes(q) || String(it.category || "").toLowerCase().includes(q)
+      );
       return hitShop || hitItem;
     })
     .sort((a, b) => {
@@ -165,7 +392,16 @@ export function renderCustomerKiranaTabHtml(pickup: { lat: number; lng: number; 
     }
   });
 
-  // Compact single-row search bar matching CRWO Food Tab EXACTLY (GPS + Search + City + History!)
+  const liveBanner = liveOrder && !showOverlay
+    ? `<button id="apk-open-live" type="button" class="flex w-full items-center justify-between gap-2 rounded-2xl border border-red-500/60 bg-gradient-to-r from-red-600/30 to-emerald-600/20 px-3.5 py-2.5 text-left text-xs shadow-lg">
+        <div class="min-w-0">
+          <p class="font-black text-white flex items-center gap-1.5"><span class="inline-block h-2 w-2 rounded-full bg-red-400 animate-pulse"></span> Live: ${esc(kiranaOrderCode(liveOrder))} · ${esc(String(liveOrder.status).replace(/_/g, " ").toUpperCase())}</p>
+          <p class="text-[10px] font-bold text-emerald-300">Drop OTP: ${esc(liveOrder.drop_otp || "----")} · Tap to track &amp; chat</p>
+        </div>
+        <span class="shrink-0 rounded-xl bg-red-600 px-2.5 py-1 text-[10px] font-black text-white">Open →</span>
+      </button>`
+    : "";
+
   const topSearchRow = `
     <div class="flex items-center gap-1 flex-nowrap">
       <button id="apk-gps" type="button" title="Nearby Kirana stores" class="shrink-0 rounded-xl border border-red-500/40 bg-red-600/15 px-2 py-2 text-[11px] font-bold text-red-300">📍</button>
@@ -181,7 +417,11 @@ export function renderCustomerKiranaTabHtml(pickup: { lat: number; lng: number; 
       }">🕒${activeOrders.length > 0 ? `<span class="ml-0.5 inline-block rounded-full bg-emerald-500 px-1 text-[8px] font-black text-slate-950">${activeOrders.length}</span>` : ""}</button>
     </div>`;
 
-  // History View
+  if (showOverlay) {
+    return `${renderKiranaRadarInlineCss()}${renderLiveKiranaOverlayHtml(liveOrder)}`;
+  }
+
+  // History View (NO Pickup OTP! Store Record + Rider Card + Live Track & Privacy Chat!)
   if (s.viewMode === "history") {
     const steps = ["Received", "Packed", "Ready", "Way", "Drop", "Done"];
     const stepIdxMap: Record<string, number> = {
@@ -189,8 +429,10 @@ export function renderCustomerKiranaTabHtml(pickup: { lat: number; lng: number; 
       assigned: 2, rider_assigned: 2, picked_up: 3, out_for_delivery: 3, reached_drop: 4, delivered: 5, completed: 5,
     };
     return `
+      ${renderKiranaRadarInlineCss()}
       <div class="mx-auto w-full max-w-xl px-3 py-3 pb-24 space-y-3">
         ${topSearchRow}
+        ${liveBanner}
         <div class="flex items-center justify-between">
           <span class="text-xs font-black uppercase tracking-wider text-red-400">🕒 Kirana Order History (${s.orders.length})</span>
           <button id="apk-back-stores" type="button" class="rounded-xl border border-slate-700 bg-slate-900 px-3 py-1.5 text-[11px] font-black text-white">← Stores</button>
@@ -204,31 +446,41 @@ export function renderCustomerKiranaTabHtml(pickup: { lat: number; lng: number; 
                   const rr = s.riderMap[o.rider_id];
                   const isCanc = o.status === "cancelled";
                   const isDone = o.status === "delivered" || o.status === "completed";
+                  const isAct = ACTIVE_STATUSES.includes(o.status);
                   const sIdx = stepIdxMap[o.status] ?? 0;
                   const canCancel = ["placed", "received", "merchant_accepted", "preparing"].includes(o.status);
                   const dtStr = new Date(o.delivered_at || o.created_at).toLocaleString("en-IN", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" });
                   return `
-                    <div class="rounded-3xl border ${isCanc ? "border-red-500/40" : isDone ? "border-emerald-500/35" : "border-red-500/45"} bg-slate-900 p-4 text-xs space-y-2.5 shadow-lg">
+                    <div class="rounded-3xl border ${isCanc ? "border-red-500/35" : isDone ? "border-emerald-500/35" : "border-red-500/55"} bg-slate-900 p-4 text-xs space-y-2.5 shadow-lg">
                       <div class="flex items-center justify-between gap-2">
-                        <div>
-                          <span class="font-mono font-black text-red-400">${esc(kiranaOrderCode(o))}</span>
-                          <p class="text-[10px] text-slate-400">${esc(sh?.shop_name || "Kirana Store")} · ${esc(dtStr)}</p>
+                        <div class="flex items-center gap-2.5 min-w-0">
+                          ${sh?.shop_image_url ? `<img src="${esc(sh.shop_image_url)}" class="h-10 w-10 shrink-0 rounded-xl object-cover border border-red-500/35"/>` : `<div class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-red-950/50 text-lg">🛒</div>`}
+                          <div class="min-w-0">
+                            <span class="font-mono font-black text-red-400">${esc(kiranaOrderCode(o))}</span>
+                            <p class="truncate text-[10px] text-slate-300 font-bold">${esc(sh?.shop_name || "Kirana Store")} · ${esc(dtStr)}</p>
+                          </div>
                         </div>
-                        <span class="rounded-full px-2.5 py-0.5 text-[10px] font-black uppercase ${
-                          isCanc ? "bg-red-500/20 text-red-300" : isDone ? "bg-emerald-500/20 text-emerald-300" : "bg-amber-500/20 text-amber-300"
+                        <span class="shrink-0 rounded-full px-2.5 py-0.5 text-[10px] font-black uppercase ${
+                          isCanc ? "bg-red-500/20 text-red-300" : isDone ? "bg-emerald-500/20 text-emerald-300" : "bg-red-600/25 text-red-200 border border-red-500/40"
                         }">${esc(String(o.status).replace(/_/g, " "))}</span>
                       </div>
                       <p class="font-semibold text-white">${(Array.isArray(o.items_json) ? o.items_json : []).map((i: any) => `${esc(i.name)} ×${esc(i.qty)}`).join(", ")}</p>
                       ${
                         isCanc
                           ? `<p class="rounded-xl bg-red-950/40 px-3 py-1.5 text-[11px] font-bold text-red-300">Cancelled: ${esc(o.cancel_reason || "By store / customer")}</p>`
-                          : `<div class="grid grid-cols-6 gap-1 text-center text-[9px] font-bold">${steps.map((st, idx) => `<div class="rounded-lg py-1 ${idx <= sIdx ? "bg-red-600/35 text-red-200" : "bg-slate-950 text-slate-500"}">${st}</div>`).join("")}</div>`
+                          : `<div class="grid grid-cols-6 gap-1 text-center text-[9px] font-bold">${steps.map((st, idx) => `<div class="rounded-lg py-1 ${idx <= sIdx ? "bg-red-600/40 text-red-100" : "bg-slate-950 text-slate-500"}">${st}</div>`).join("")}</div>`
                       }
-                      <div class="grid grid-cols-3 gap-1.5 text-center font-mono text-[10px]">
-                        <div class="rounded-xl bg-slate-950 p-2"><p class="text-slate-400">PICKUP</p><p class="text-sm font-black text-amber-300">${esc(o.pickup_otp || "----")}</p></div>
-                        <div class="rounded-xl bg-slate-950 p-2"><p class="text-slate-400">DROP</p><p class="text-sm font-black text-emerald-400">${esc(o.drop_otp || "----")}</p></div>
-                        <div class="rounded-xl bg-slate-950 p-2"><p class="text-slate-400">RETURN</p><p class="text-sm font-black text-red-400">${esc(o.return_otp || "----")}</p></div>
-                      </div>
+                      ${
+                        !isCanc && !isDone
+                          ? `<div class="grid grid-cols-${o.return_to_restaurant ? "2" : "1"} gap-1.5 text-center font-mono text-[10px]">
+                              <div class="rounded-xl border border-emerald-500/35 bg-slate-950 p-2">
+                                <p class="text-slate-400 text-[9px]">DROP OTP (Give to Rider)</p>
+                                <p class="text-base font-black tracking-[0.2em] text-emerald-400">${esc(o.drop_otp || "----")}</p>
+                              </div>
+                              ${o.return_to_restaurant ? `<div class="rounded-xl border border-red-500/35 bg-slate-950 p-2"><p class="text-slate-400 text-[9px]">RETURN OTP</p><p class="text-base font-black text-red-400">${esc(o.return_otp || "----")}</p></div>` : ""}
+                            </div>`
+                          : ""
+                      }
                       ${
                         rr
                           ? `<div class="flex items-center justify-between gap-2 rounded-2xl border border-emerald-500/30 bg-slate-950 p-2.5">
@@ -246,13 +498,14 @@ export function renderCustomerKiranaTabHtml(pickup: { lat: number; lng: number; 
                       </div>
                       ${
                         isDone && !o.customer_rating
-                          ? `<div class="flex items-center justify-between rounded-xl border border-red-500/30 bg-red-950/20 px-3 py-2"><span>Rate Store &amp; Delivery:</span><div class="flex gap-1">${[1, 2, 3, 4, 5].map((st) => `<button type="button" data-apkrate="${esc(o.id)}" data-stars="${st}" class="rounded-lg bg-red-600/25 px-2 py-1 font-black text-red-300">${st}★</button>`).join("")}</div></div>`
+                          ? `<div class="flex items-center justify-between rounded-xl border border-red-500/30 bg-red-950/20 px-3 py-2"><span>Rate Kirana Store:</span><div class="flex gap-1">${[1, 2, 3, 4, 5].map((st) => `<button type="button" data-apkrate="${esc(o.id)}" data-stars="${st}" class="rounded-lg bg-red-600/25 px-2 py-1 font-black text-red-300">${st}★</button>`).join("")}</div></div>`
                           : o.customer_rating
                           ? `<p class="text-[11px] font-bold text-amber-300">Your Rating: ${esc(o.customer_rating)} ★</p>`
                           : ""
                       }
                       <div class="flex gap-2">
-                        ${canCancel ? `<button type="button" data-apkcanc="${esc(o.id)}" class="flex-1 rounded-xl border border-red-500/40 bg-red-950/35 py-2 font-bold text-red-300">Cancel Order</button>` : ""}
+                        ${isAct ? `<button type="button" data-apktrack="${esc(o.id)}" class="flex-1 rounded-xl bg-red-600 py-2 font-black text-white">💬 Live Track &amp; Chat</button>` : ""}
+                        ${canCancel ? `<button type="button" data-apkcanc="${esc(o.id)}" class="flex-1 rounded-xl border border-red-500/40 bg-red-950/35 py-2 font-bold text-red-300">Cancel</button>` : ""}
                         ${isDone ? `<button type="button" data-apkreorder="${esc(o.id)}" class="flex-1 rounded-xl bg-red-600 py-2 font-black text-white">↻ Reorder</button>` : ""}
                       </div>
                     </div>`;
@@ -262,11 +515,13 @@ export function renderCustomerKiranaTabHtml(pickup: { lat: number; lng: number; 
       </div>`;
   }
 
-  // Big Full-Width Hero Store Cards (EXACT mirror of CRWO Food Tab!)
+  // Big Full-Width Hero Store Cards
   if (!selectedShop) {
     return `
+      ${renderKiranaRadarInlineCss()}
       <div class="mx-auto w-full max-w-xl px-3 py-3 pb-24 space-y-3">
         ${topSearchRow}
+        ${liveBanner}
         <div class="flex items-center justify-between px-1">
           <span class="text-[11px] font-black uppercase tracking-wider text-red-400">🛒 Kirana Stores (${visibleShops.length})</span>
           <span class="text-[10px] font-bold text-slate-400">≤ ${s.settings.max_radius_km} km · Customer pays delivery</span>
@@ -314,10 +569,12 @@ export function renderCustomerKiranaTabHtml(pickup: { lat: number; lng: number; 
       </div>`;
   }
 
-  // Inside Store View (Big Hero Cover Banner + Rich Product Cards + Checkout!)
+  // Inside Store View (Big Hero Cover Banner + Rich Product Cards + Checkout)
   return `
+    ${renderKiranaRadarInlineCss()}
     <div class="mx-auto w-full max-w-xl px-3 py-3 pb-28 space-y-3">
       ${topSearchRow}
+      ${liveBanner}
       <div class="flex items-center justify-between gap-2">
         <button id="apk-allshops" type="button" class="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs font-black text-white">← All Stores</button>
         <span class="text-[11px] font-bold text-red-300">${filteredItems.length} ${filteredItems.length === 1 ? "Item" : "Items"}</span>
@@ -364,7 +621,7 @@ export function renderCustomerKiranaTabHtml(pickup: { lat: number; lng: number; 
                           </div>
                           <p class="text-sm font-black text-white">${esc(it.name)}</p>
                           ${it.description ? `<p class="line-clamp-2 text-[10px] text-slate-400">${esc(it.description)}</p>` : ""}
-                          <p class="text-[10px] text-slate-400">${esc(it.unit || "1 pc")} · Min Qty: ${minQ}</p>
+                          <p class="text-[10px] text-slate-400">${esc(it.unit || "1 pack")} · Min Qty: ${minQ}</p>
                         </div>
                         ${it.image_url ? `<img src="${esc(it.image_url)}" class="h-20 w-20 shrink-0 rounded-2xl object-cover ${oos ? "grayscale" : ""}"/>` : `<div class="flex h-20 w-20 shrink-0 items-center justify-center rounded-2xl bg-slate-800 text-2xl">🛍️</div>`}
                       </div>
@@ -438,6 +695,35 @@ export function bindCustomerKiranaEvents(
   render: () => void
 ) {
   const s = custKiranaState;
+  document.getElementById("apk-ov-close")?.addEventListener("click", () => {
+    const active = s.orders.find((o) => ACTIVE_STATUSES.includes(o.status));
+    if (active) s.overlayDismissedOrderId = active.id;
+    render();
+  });
+  document.getElementById("apk-open-live")?.addEventListener("click", () => {
+    s.overlayDismissedOrderId = "";
+    render();
+  });
+  document.querySelectorAll<HTMLElement>("[data-apktrack]").forEach((b) => {
+    b.onclick = () => {
+      s.overlayDismissedOrderId = "";
+      void refreshCustomerKirana(sb, profile.id).then(render);
+    };
+  });
+  document.querySelectorAll<HTMLFormElement>("[data-apk-chat]").forEach((f) => {
+    f.onsubmit = async (e) => {
+      e.preventDefault();
+      const oid = f.dataset.apkChat || "";
+      const inp = f.querySelector<HTMLInputElement>('input[name="msg"]');
+      const txt = inp?.value.trim() || "";
+      if (!oid || !txt) return;
+      if (inp) inp.value = "";
+      const ins = await sb.from("food_messages").insert({ order_id: oid, sender_id: profile.id, message: txt });
+      if (ins.error) { toast(ins.error.message); return; }
+      await refreshCustomerKirana(sb, profile.id);
+      render();
+    };
+  });
   const srch = document.getElementById("apk-search") as HTMLInputElement | null;
   if (srch) {
     srch.oninput = () => {
@@ -515,10 +801,10 @@ export function bindCustomerKiranaEvents(
     if (s.placing) return;
     const sh = s.shops.find((x) => x.id === s.selectedShopId);
     if (!sh) return;
-    const liveEx = s.orders.find((o) => ["placed", "received", "merchant_accepted", "preparing", "ready", "assigned", "rider_assigned", "picked_up", "out_for_delivery", "reached_drop"].includes(o.status));
+    const liveEx = s.orders.find((o) => ACTIVE_STATUSES.includes(o.status));
     if (liveEx) {
       toast("You already have an active Kirana order. Complete or cancel it first.");
-      s.viewMode = "history"; render(); return;
+      s.overlayDismissedOrderId = ""; render(); return;
     }
     const addr = (s.dropAddr || pickup?.address || "").trim();
     if (!addr) { toast("Please enter delivery address."); return; }
@@ -566,7 +852,7 @@ export function bindCustomerKiranaEvents(
         status: "received",
       });
       if (ins.error) { toast(ins.error.message); return; }
-      s.cart = {}; s.utr = ""; s.note = ""; s.proofFile = null; s.viewMode = "history";
+      s.cart = {}; s.utr = ""; s.note = ""; s.proofFile = null; s.overlayDismissedOrderId = ""; s.viewMode = "history";
       toast("Kirana order placed! 🛒");
       await refreshCustomerKirana(sb, profile.id);
     } finally {

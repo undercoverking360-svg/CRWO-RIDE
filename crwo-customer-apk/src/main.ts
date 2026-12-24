@@ -1916,6 +1916,12 @@ function bindEvents() {
         );
         if (activeFo) custFoodApkState.overlayDismissedOrderId = activeFo.id;
       }
+      if (nextTab !== "kirana") {
+        const activeKi = custKiranaState.orders.find((o) =>
+          ["placed", "received", "merchant_accepted", "preparing", "ready", "ready_for_pickup", "assigned", "rider_assigned", "picked_up", "out_for_delivery", "reached_drop"].includes(o.status)
+        );
+        if (activeKi) custKiranaState.overlayDismissedOrderId = activeKi.id;
+      }
       state.tab = nextTab;
       render();
       if (state.tab === "food" && state.profile) {

@@ -671,7 +671,7 @@ function renderOrdersTab(): string {
           ${
             o.status === "received"
               ? `<button data-ocanc="${esc(o.id)}" class="rounded-xl border border-red-500/40 bg-red-950/40 px-3 py-2.5 text-xs font-bold text-red-300">Reject</button>
-                 <button data-oprep="${esc(o.id)}" class="flex-1 rounded-xl bg-amber-400 py-2.5 text-xs font-black text-slate-950">${o.payment_mode === "online_paid" && !o.payment_verified_by_merchant ? "Verify Proof & Cook" : "Accept & Start Preparing"}</button>`
+                 <button data-oprep="${esc(o.id)}" class="flex-1 rounded-xl bg-red-600 py-2.5 text-xs font-black text-white shadow-lg shadow-red-600/30">${o.payment_mode === "online_paid" && !o.payment_verified_by_merchant ? "Verify Proof & Accept" : "Accept"}</button>`
               : o.status === "preparing"
               ? `<button data-oready="${esc(o.id)}" class="w-full rounded-xl bg-emerald-500 py-3 text-xs font-black text-slate-950 shadow">Mark Ready &amp; Dispatch to Riders</button>`
               : ""
@@ -705,13 +705,13 @@ function renderOrdersTab(): string {
         </div>
       </div>
       <div class="grid grid-cols-3 gap-2 text-center">
-        <div class="rounded-2xl border border-red-500/30 bg-amber-500/10 p-3">
-          <p class="font-mono text-xl font-black text-red-400">${newOrds.length}</p>
-          <p class="text-[10px] font-bold uppercase text-amber-200">New</p>
+        <div class="rounded-2xl border-2 p-3 ${newOrds.length > 0 ? "crwo-red-badge-pulse border-red-500 bg-red-600/30 shadow-lg shadow-red-600/30" : "border-red-500/35 bg-red-950/25"}">
+          <p class="font-mono text-xl font-black ${newOrds.length > 0 ? "text-white" : "text-red-400"}">${newOrds.length}</p>
+          <p class="text-[10px] font-black uppercase ${newOrds.length > 0 ? "text-red-100" : "text-red-300"}">${newOrds.length > 0 ? "● NEW" : "New"}</p>
         </div>
         <div class="rounded-2xl border border-sky-500/30 bg-sky-500/10 p-3">
           <p class="font-mono text-xl font-black text-sky-400">${prepOrds.length}</p>
-          <p class="text-[10px] font-bold uppercase text-sky-200">Cooking</p>
+          <p class="text-[10px] font-bold uppercase text-sky-200">Packing</p>
         </div>
         <div class="rounded-2xl border border-emerald-500/30 bg-emerald-500/10 p-3">
           <p class="font-mono text-xl font-black text-emerald-400">${readyOrds.length}</p>
@@ -732,8 +732,8 @@ function renderOrdersTab(): string {
                   const oCode = foodOrderCode(o);
                   const items = (o.items_json || []).map((i: any) => `${esc(i.name)} × ${esc(i.qty)}`).join(" • ");
                   return `
-                    <div class="rounded-3xl border-4 border-red-500 bg-gradient-to-b from-amber-950/60 via-slate-900 to-slate-950 p-5 text-center shadow-2xl shadow-amber-500/20 space-y-3.5">
-                      <div class="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-amber-400 text-2xl text-slate-950 shadow-lg">🔔</div>
+                    <div class="crwo-red-badge-pulse rounded-3xl border-4 border-red-500 bg-gradient-to-b from-red-950/80 via-slate-900 to-slate-950 p-5 text-center shadow-2xl shadow-red-600/35 space-y-3.5">
+                      <div class="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-red-600 text-2xl text-white shadow-lg shadow-red-600/50 ring-4 ring-red-500/35">🔔</div>
                       <div>
                         <span class="rounded-full bg-red-500 px-3 py-0.5 text-[10px] font-black uppercase tracking-widest text-white">New Order • ${esc(oCode)}</span>
                         <h2 class="mt-2 font-mono text-3xl font-black text-emerald-400">₹${esc(o.total_amount)}</h2>
@@ -771,7 +771,7 @@ function renderOrdersTab(): string {
                       }
                       <div class="grid grid-cols-2 gap-2.5">
                         <button data-ocanc="${esc(o.id)}" type="button" class="rounded-2xl border border-red-500/50 bg-red-950/50 py-3 text-xs font-black text-red-300">REJECT</button>
-                        <button data-oprep="${esc(o.id)}" type="button" class="rounded-2xl bg-gradient-to-r from-emerald-400 to-rose-500 py-3 text-xs font-black text-slate-950 shadow-lg">${o.payment_mode === "online_paid" && !o.payment_verified_by_merchant ? "VERIFY &amp; COOK" : "ACCEPT &amp; COOK"}</button>
+                        <button data-oprep="${esc(o.id)}" type="button" class="rounded-2xl bg-gradient-to-r from-red-600 to-rose-500 py-3 text-xs font-black text-white shadow-lg shadow-red-600/35">${o.payment_mode === "online_paid" && !o.payment_verified_by_merchant ? "VERIFY &amp; ACCEPT" : "ACCEPT"}</button>
                       </div>
                     </div>`;
                 })
@@ -783,13 +783,23 @@ function renderOrdersTab(): string {
 
       ${
         newOrds.length + prepOrds.length + readyOrds.length === 0
-          ? `<div class="rounded-3xl border border-slate-800 bg-slate-900 p-10 text-center space-y-2">
-              <div class="text-4xl">🛒</div>
+          ? `<div class="rounded-3xl border border-red-500/35 bg-gradient-to-b from-red-950/30 via-slate-900 to-slate-950 px-5 py-8 text-center space-y-3 shadow-xl">
+              <div class="crwo-radar-wrap">
+                <span class="crwo-radar-ring r1"></span>
+                <span class="crwo-radar-ring r2"></span>
+                <span class="crwo-radar-ring r3"></span>
+                <span class="crwo-radar-ring r4"></span>
+                <span class="crwo-radar-core">🛒</span>
+              </div>
+              <div class="inline-flex items-center gap-1.5 rounded-full border border-red-500/45 bg-red-600/20 px-3 py-1 text-[10px] font-black uppercase tracking-widest text-red-300">
+                <span class="inline-block h-2 w-2 rounded-full bg-red-500 animate-pulse"></span>
+                ${state.merchant.is_online ? "KIRANA RADAR LIVE • 10 KM" : "STORE OFFLINE"}
+              </div>
               <p class="text-sm font-black text-white">No Live Orders Right Now</p>
-              <p class="text-xs text-slate-400">Keep your Kirana store ONLINE. New orders ring loudly with full-screen popup.</p>
+              <p class="text-xs text-slate-400">${state.merchant.is_online ? "Scanning nearby customers — new orders ring loudly with red alert badge." : "Toggle ON above to activate your Kirana radar."}</p>
             </div>`
           : `
-            ${prepOrds.map((o) => card(o, "PREPARING", "bg-sky-500/20 text-sky-300")).join("")}
+            ${prepOrds.map((o) => card(o, "PACKING", "bg-sky-500/20 text-sky-300")).join("")}
             ${readyOrds.map((o) => card(o, o.status.replace(/_/g, " "), "bg-emerald-500/20 text-emerald-300")).join("")}
           `
       }
@@ -1785,7 +1795,7 @@ function render() {
                           isOnline
                             ? verified
                               ? `<p class="rounded-xl bg-emerald-500/15 py-2 text-center text-[11px] font-black text-emerald-300">✓ Payment verified by store${o.payment_verified_at ? ` • ${esc(formatDateTime(o.payment_verified_at))}` : ""}</p>`
-                              : `<button type="button" data-verifycook="${esc(o.id)}" ${state.verifyBusyId === o.id ? "disabled" : ""} class="w-full rounded-2xl bg-gradient-to-r from-emerald-400 to-rose-500 py-3 text-xs font-black text-slate-950 shadow-lg disabled:opacity-50">${state.verifyBusyId === o.id ? "Verifying..." : o.status === "received" ? "✓ Confirm Payment & Start Preparing" : "✓ Mark Payment Verified"}</button>`
+                              : `<button type="button" data-verifycook="${esc(o.id)}" ${state.verifyBusyId === o.id ? "disabled" : ""} class="w-full rounded-2xl bg-gradient-to-r from-emerald-400 to-rose-500 py-3 text-xs font-black text-slate-950 shadow-lg disabled:opacity-50">${state.verifyBusyId === o.id ? "Verifying..." : o.status === "received" ? "✓ Confirm Payment & Accept" : "✓ Mark Payment Verified"}</button>`
                             : ""
                         }
                       </div>`;
@@ -2533,7 +2543,7 @@ function bindMainEvents() {
         p_start_preparing: startPrep,
       });
       if (res.error) throw res.error;
-      toast(startPrep ? "Payment verified & order moved to Preparing!" : "Online payment marked Verified ✓");
+      toast(startPrep ? "Payment verified & order accepted! Start packing." : "Online payment marked Verified ✓");
       await loadAllData(false);
     } catch (err: any) {
       toast(err?.message || "Verification failed.");
@@ -2561,7 +2571,7 @@ function bindMainEvents() {
       }
       stopOrderSiren();
       await sb.from("commerce_orders").update({ status: "preparing", accepted_at: new Date().toISOString() }).eq("id", oid);
-      toast("Order moved to Preparing.");
+      toast("Order accepted! Start packing items.");
       await loadAllData(false);
       render();
     };
