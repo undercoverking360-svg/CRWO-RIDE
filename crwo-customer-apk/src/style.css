@@ -5,25 +5,34 @@
   --sab: env(safe-area-inset-bottom, 0px);
 }
 
-html,
+html {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  overflow-x: clip;
+  background: #020617;
+  color: #f1f5f9;
+  color-scheme: dark;
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  -webkit-tap-highlight-color: transparent;
+}
+
 body {
   margin: 0;
   padding: 0;
   width: 100%;
-  min-height: 100dvh;
-  overflow-x: hidden;
-  overflow-y: auto;
+  min-height: 100vh;
+  overflow-x: clip;
   background: #020617;
   color: #f1f5f9;
   color-scheme: dark;
   font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   -webkit-tap-highlight-color: transparent;
   -webkit-overflow-scrolling: touch;
-  overscroll-behavior-y: contain;
 }
 
 #app {
-  min-height: 100dvh;
+  min-height: 100vh;
   display: flex;
   flex-direction: column;
 }
@@ -44,19 +53,10 @@ main.crwo-main {
 button,
 a[href],
 [role="button"],
-select,
-label,
-input,
-textarea {
-  touch-action: manipulation;
-  -webkit-tap-highlight-color: transparent;
-}
-
-button,
-a[href],
-[role="button"],
 select {
   cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
   transition: transform 60ms ease-out, opacity 60ms ease-out, background-color 80ms ease-out;
 }
 
