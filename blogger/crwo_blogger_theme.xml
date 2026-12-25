@@ -6174,18 +6174,25 @@ var brandCls = r === '/ride' ? 'bg-blue-600 text-white shadow-blue-600/35' : r =
     var peerName = opts.peerName || "CRWO User";
     var peerRole = opts.peerRole || "";
     var peerPhone = opts.peerPhone || "";
-    var RTC_CFG = {
-      iceServers: [
-        { urls: "stun:stun.l.google.com:19302" },
-        { urls: "stun:stun1.l.google.com:19302" },
-        { urls: "stun:stun.cloudflare.com:3478" },
-        { urls: "stun:openrelay.metered.ca:80" },
-        { urls: "turn:openrelay.metered.ca:80", username: "openrelayproject", credential: "openrelayproject" },
-        { urls: "turn:openrelay.metered.ca:443", username: "openrelayproject", credential: "openrelayproject" },
-        { urls: "turn:openrelay.metered.ca:443?transport=tcp", username: "openrelayproject", credential: "openrelayproject" }
-      ],
-      iceCandidatePoolSize: 4
-    };
+    var FALLBACK_ICE = [
+      { urls: "stun:stun.l.google.com:19302" },
+      { urls: "stun:stun.cloudflare.com:3478" },
+      { urls: "stun:stun.relay.metered.ca:80" }
+    ];
+    async function getLiveRtcCfg() {
+      if (window.__crwoIceCache && Date.now() - (window.__crwoIceAt || 0) < 300000) {
+        return { iceServers: window.__crwoIceCache, iceCandidatePoolSize: 4 };
+      }
+      try {
+        var r = await _sb.from("call_ice_config").select("ice_servers").eq("id", "default").maybeSingle();
+        if (r.data && Array.isArray(r.data.ice_servers) && r.data.ice_servers.length > 0) {
+          window.__crwoIceCache = r.data.ice_servers;
+          window.__crwoIceAt = Date.now();
+          return { iceServers: window.__crwoIceCache, iceCandidatePoolSize: 4 };
+        }
+      } catch (e) {}
+      return { iceServers: FALLBACK_ICE, iceCandidatePoolSize: 4 };
+    }
     var jm = document.getElementById("crwo-jitsi-modal");
     if (!jm) {
       jm = document.createElement("div");
@@ -6300,7 +6307,8 @@ var brandCls = r === '/ride' ? 'bg-blue-600 text-white shadow-blue-600/35' : r =
           return false;
         }
       }
-      pc = new RTCPeerConnection(RTC_CFG);
+      var liveCfg = await getLiveRtcCfg();
+      pc = new RTCPeerConnection(liveCfg);
       stream.getTracks().forEach(function (t) { pc.addTrack(t, stream); });
       pc.ontrack = function (ev) {
         var a = ensureAudio();
@@ -6321,7 +6329,7 @@ var brandCls = r === '/ride' ? 'bg-blue-600 text-white shadow-blue-600/35' : r =
         var ist = pc.iceConnectionState, cst = pc.connectionState;
         if (ist === "connected" || ist === "completed" || cst === "connected") { tryPlayAudio(); startTimer(); }
         else if (ist === "checking" || cst === "connecting") setSt("Establishing audio...");
-        else if (ist === "disconnected") { setSt("Reconnecting..."); setQl("🟡 Weak network — reconnecting...", "#fde047"); }
+        else if (ist === "disconnected") { setSt("Reconnecting..."); setQl("🟡 Network shift — restoring audio...", "#fde047"); }
         else if (ist === "failed" || cst === "failed") {
           if (!iceRestarted && isOut && typeof pc.restartIce === "function") {
             iceRestarted = true; setSt("Switching relay..."); setQl("🟡 Trying relay server...", "#fde047");

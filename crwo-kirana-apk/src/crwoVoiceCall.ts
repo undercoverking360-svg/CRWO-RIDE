@@ -19,30 +19,29 @@ export interface VoiceCallParams {
   offer?: RTCSessionDescriptionInit;
 }
 
-const RTC_CFG: RTCConfiguration = {
-  iceServers: [
-    { urls: "stun:stun.l.google.com:19302" },
-    { urls: "stun:stun1.l.google.com:19302" },
-    { urls: "stun:stun.cloudflare.com:3478" },
-    { urls: "stun:openrelay.metered.ca:80" },
-    {
-      urls: "turn:openrelay.metered.ca:80",
-      username: "openrelayproject",
-      credential: "openrelayproject",
-    },
-    {
-      urls: "turn:openrelay.metered.ca:443",
-      username: "openrelayproject",
-      credential: "openrelayproject",
-    },
-    {
-      urls: "turn:openrelay.metered.ca:443?transport=tcp",
-      username: "openrelayproject",
-      credential: "openrelayproject",
-    },
-  ],
-  iceCandidatePoolSize: 4,
-};
+const FALLBACK_ICE: RTCIceServer[] = [
+  { urls: "stun:stun.l.google.com:19302" },
+  { urls: "stun:stun.cloudflare.com:3478" },
+  { urls: "stun:stun.relay.metered.ca:80" },
+];
+let cachedIceServers: RTCIceServer[] | null = null;
+let cachedIceAt = 0;
+
+async function getLiveRtcConfig(sb: SupabaseClient): Promise<RTCConfiguration> {
+  if (cachedIceServers && Date.now() - cachedIceAt < 300000) {
+    return { iceServers: cachedIceServers, iceCandidatePoolSize: 4 };
+  }
+  try {
+    const r = await sb.from("call_ice_config").select("ice_servers").eq("id", "default").maybeSingle();
+    const list = Array.isArray(r.data?.ice_servers) ? r.data.ice_servers : null;
+    if (list && list.length > 0) {
+      cachedIceServers = list as RTCIceServer[];
+      cachedIceAt = Date.now();
+      return { iceServers: cachedIceServers, iceCandidatePoolSize: 4 };
+    }
+  } catch {}
+  return { iceServers: FALLBACK_ICE, iceCandidatePoolSize: 4 };
+}
 
 let pc: RTCPeerConnection | null = null;
 let localStream: MediaStream | null = null;
@@ -355,7 +354,8 @@ async function setupPcAndMic(params: VoiceCallParams, pendingIce: RTCIceCandidat
   const s = await getAudioStream();
   if (!s) return false;
   localStream = s;
-  pc = new RTCPeerConnection(RTC_CFG);
+  const rtcCfg = await getLiveRtcConfig(params.sb);
+  pc = new RTCPeerConnection(rtcCfg);
   localStream.getTracks().forEach((t) => pc!.addTrack(t, localStream!));
   pc.ontrack = (ev) => {
     const a = ensureRemoteAudio();
@@ -389,7 +389,7 @@ async function setupPcAndMic(params: VoiceCallParams, pendingIce: RTCIceCandidat
       setStatus("Establishing audio...");
     } else if (ist === "disconnected") {
       setStatus("Reconnecting...");
-      setQual("🟡 Weak network — reconnecting...", "#fde047");
+      setQual("🟡 Network shift — restoring audio...", "#fde047");
     } else if (ist === "failed" || cst === "failed") {
       if (!iceRestarted && params.mode === "outgoing" && typeof pc.restartIce === "function") {
         iceRestarted = true;
