@@ -119,18 +119,47 @@ function toast(msg: string) {
   if (el) { el.textContent = msg; el.classList.remove("hidden"); }
   st.toastTimer = setTimeout(() => { st.toastMsg = ""; document.getElementById("care-toast")?.classList.add("hidden"); }, 3200);
 }
-function beep() {
+let ringTimer: number | null = null;
+let ringActive = false;
+function unlockCareAudio() {
   try {
     const Ctx = (window as any).AudioContext || (window as any).webkitAudioContext;
     if (!Ctx) return;
     audioCtx = audioCtx || new Ctx();
-    const o = audioCtx!.createOscillator(), g = audioCtx!.createGain();
-    o.type = "triangle"; o.frequency.value = 920;
-    g.gain.setValueAtTime(0.22, audioCtx!.currentTime);
-    g.gain.exponentialRampToValueAtTime(0.001, audioCtx!.currentTime + 0.55);
-    o.connect(g); g.connect(audioCtx!.destination);
-    o.start(); o.stop(audioCtx!.currentTime + 0.55);
+    if (audioCtx!.state === "suspended") void audioCtx!.resume();
   } catch {}
+}
+function beep() {
+  try {
+    unlockCareAudio();
+    if (!audioCtx) return;
+    const now = audioCtx.currentTime;
+    const playTone = (freq: number, start: number, dur: number) => {
+      const o = audioCtx!.createOscillator(), g = audioCtx!.createGain();
+      o.type = "sawtooth";
+      o.frequency.setValueAtTime(freq, start);
+      g.gain.setValueAtTime(0.001, start);
+      g.gain.linearRampToValueAtTime(0.32, start + 0.04);
+      g.gain.exponentialRampToValueAtTime(0.001, start + dur);
+      o.connect(g); g.connect(audioCtx!.destination);
+      o.start(start); o.stop(start + dur);
+    };
+    playTone(880, now, 0.28);
+    playTone(1175, now + 0.30, 0.28);
+    playTone(988, now + 0.62, 0.38);
+    if (navigator.vibrate) navigator.vibrate([350, 120, 350]);
+  } catch {}
+}
+function syncCareRingtone() {
+  const shouldRing = Boolean(st.rep && st.rep.is_approved && !st.rep.is_blocked && st.rep.is_online && !st.activeTicket && st.searching.length > 0);
+  if (shouldRing && !ringActive) {
+    ringActive = true;
+    beep();
+    ringTimer = window.setInterval(() => { beep(); }, 1800);
+  } else if (!shouldRing && ringActive) {
+    ringActive = false;
+    if (ringTimer) { window.clearInterval(ringTimer); ringTimer = null; }
+  }
 }
 function applyTheme() {
   document.documentElement.classList.toggle("crwo-light", st.theme === "light");
@@ -162,6 +191,7 @@ async function loadData() {
     return true;
   });
   lastIds = nextIds;
+  syncCareRingtone();
 
   const q2 = await sb.from("live_support_tickets").select("*").eq("representative_id", st.rep.id).order("created_at", { ascending: false }).limit(80);
   const mine = q2.data || [];
@@ -202,7 +232,7 @@ function renderAuth(): string {
         <div>
           <p class="text-[10px] font-black uppercase tracking-[0.2em] text-pink-300">Support Representative</p>
           <h1 class="text-2xl font-black text-white">CRWO Care</h1>
-          <p class="text-xs text-pink-200/80">Live Radar · WebRTC Call · ₹1/min Rate Card</p>
+          <p class="text-xs text-pink-200/80">Live Radar · WebRTC Call · ₹1/Chat Rate Card</p>
         </div>
       </div>
       ${st.err ? `<div class="rounded-xl border border-red-500/50 bg-red-950/50 px-3 py-2 text-xs font-bold text-red-200">${esc(st.err)}</div>` : ""}
@@ -360,7 +390,9 @@ function render() {
   }
 
   let body = "";
+  syncCareRingtone();
   const flt = Number(st.rep.floating_tickets || 0);
+  const topAlert = (st.rep.is_online && !st.activeTicket && st.searching.length > 0) ? st.searching[0] : null;
   if (st.tab === "radar") {
     body = st.activeTicket ? renderWorkspace() : `
       <div class="bg-card rounded-3xl border border-pink-500/45 bg-[#210715] p-5 text-center space-y-3">
@@ -408,7 +440,7 @@ function render() {
         <div class="grid grid-cols-2 gap-2">${[["ride", "Ride"], ["parcel", "Parcel"], ["food", "Food"], ["grocery", "Kirana"]].map(([k, l]) => `<label class="bg-sub flex items-center justify-between rounded-xl bg-[#14040d] px-3 py-2 font-bold text-white"><span>${l}</span><input type="checkbox" data-pref="${k}"${st.rep["accept_" + k] ? " checked" : ""} class="accent-pink-500"/></label>`).join("")}</div>
       </div>
       <div class="bg-card rounded-3xl border border-pink-500/35 bg-[#210715] p-4 space-y-2"><h3 class="font-black text-pink-300 uppercase">Rate Card</h3>
-        <div class="grid grid-cols-2 gap-2"><div class="bg-sub rounded-xl bg-[#14040d] p-2.5"><p class="text-[9px] text-slate-400">RATING</p><p class="font-mono text-xl font-black text-amber-300">★ ${Number(st.rep.rating_avg || 5).toFixed(1)}</p></div><div class="bg-sub rounded-xl bg-[#14040d] p-2.5"><p class="text-[9px] text-slate-400">FIXED RATE</p><p class="font-mono text-xl font-black text-emerald-400">₹${Number(st.rep.rate_per_minute_inr || 1).toFixed(0)}/min</p></div></div>
+        <div class="grid grid-cols-2 gap-2"><div class="bg-sub rounded-xl bg-[#14040d] p-2.5"><p class="text-[9px] text-slate-400">RATING</p><p class="font-mono text-xl font-black text-amber-300">★ ${Number(st.rep.rating_avg || 5).toFixed(1)}</p></div><div class="bg-sub rounded-xl bg-[#14040d] p-2.5"><p class="text-[9px] text-slate-400">FIXED RATE / CHAT</p><p class="font-mono text-xl font-black text-emerald-400">₹${Number(st.rep.rate_per_minute_inr || 1).toFixed(0)}/Chat</p></div></div>
         <div class="grid grid-cols-4 gap-1.5 text-center">${[["TODAY", st.rep.online_seconds_today], ["WEEK", st.rep.online_seconds_week], ["MONTH", st.rep.online_seconds_month], ["YEAR", st.rep.online_seconds_year]].map(([l, v]) => `<div class="bg-sub rounded-xl bg-[#14040d] p-2"><p class="text-[8px] text-slate-400">${l}</p><p class="font-mono font-black text-white">${fmtDur(v as number)}</p></div>`).join("")}</div>
       </div>
       <button id="care-out" type="button" class="w-full rounded-2xl border border-red-500/50 bg-red-950/30 py-3 font-black text-red-300">Sign Out</button>
@@ -445,6 +477,25 @@ function render() {
       <div class="grid grid-cols-4 gap-1">${([["radar","📡","Radar",st.searching.length],["history","📜","History",0],["profile","👤","Rate Card",0],["wallet","💰","Wallet",flt]] as Array<[TabId,string,string,number]>).map(([id,ic,lb,b]) => `<button data-tab="${id}" class="relative flex flex-col items-center rounded-2xl py-2 text-[10px] font-black ${st.tab === id ? "bg-pink-600 text-white" : "text-pink-200/60"}"><span class="text-base leading-none">${ic}</span><span class="mt-1">${lb}</span>${b > 0 ? `<span class="absolute right-2 top-1 rounded-full bg-red-600 px-1.5 text-[8px] text-white">${b}</span>` : ""}</button>`).join("")}</div>
     </nav>
     ${st.jitsiRoom ? `<div class="fixed inset-0 z-[99999] flex flex-col bg-black"><div class="flex justify-between items-center p-2.5 border-b border-pink-500/40 text-xs"><p class="font-black text-pink-300">📞 ${esc(st.jitsiTitle)}</p><button id="care-jend" class="rounded-lg bg-red-600 px-3 py-1 font-black text-white">End</button></div><iframe src="https://meet.jit.si/${esc(st.jitsiRoom)}#config.prejoinPageEnabled=false&config.startWithVideoMuted=true" allow="camera; microphone; fullscreen; autoplay" class="w-full flex-1 border-0"></iframe></div>` : ""}
+    ${topAlert ? `<div class="fixed inset-0 z-[99998] flex items-center justify-center bg-black/92 p-4 backdrop-blur-md">
+      <div class="w-full max-w-sm rounded-3xl border-4 border-pink-500 bg-[#1a0511] p-6 text-center shadow-[0_0_50px_rgba(236,72,153,0.6)] space-y-4">
+        <div class="inline-flex items-center gap-2 rounded-full bg-red-600 px-4 py-1 text-[11px] font-black uppercase tracking-wider text-white animate-pulse">🚨 Incoming Help Request</div>
+        <div>
+          <p class="text-xs font-black uppercase text-pink-300">By ${esc(topAlert.requester_role)} · Order: ${esc(topAlert.order_type)}</p>
+          <h2 class="mt-1 text-2xl font-black text-white">${esc(topAlert.requester_name || "Live User")}</h2>
+          <p class="mt-1 text-xs text-pink-200/80">📍 ${esc([topAlert.requester_city, topAlert.requester_district, topAlert.requester_state, topAlert.requester_pin].filter(Boolean).join(", ") || "Live Location")}</p>
+        </div>
+        <div class="rounded-2xl border border-pink-500/40 bg-black/50 p-3">
+          <p class="text-[10px] font-bold uppercase text-pink-300">Order Amount</p>
+          <p class="font-mono text-3xl font-black text-emerald-400">₹${Number(topAlert.order_amount || 0).toFixed(0)}</p>
+          <p class="mt-0.5 text-[10px] text-amber-300 font-bold">Earn ₹${Number(st.rep.rate_per_minute_inr || 1).toFixed(0)} on Resolve (Flat / Chat)</p>
+        </div>
+        <div class="grid grid-cols-2 gap-3">
+          <button type="button" data-deny="${esc(topAlert.id)}" class="rounded-2xl border-2 border-slate-600 bg-slate-900 py-3.5 text-sm font-black text-slate-200">✕ DENY</button>
+          <button type="button" data-acc="${esc(topAlert.id)}" class="rounded-2xl bg-gradient-to-r from-pink-600 to-rose-500 py-3.5 text-sm font-black text-white shadow-xl">✓ RESOLVE</button>
+        </div>
+      </div>
+    </div>` : ""}
     <div id="care-toast" class="fixed bottom-20 left-1/2 -translate-x-1/2 z-[9999] rounded-xl bg-pink-600 px-4 py-2 text-xs font-black text-white shadow-2xl ${st.toastMsg ? "" : "hidden"}">${esc(st.toastMsg)}</div>
   </div>`;
   bindApp();
@@ -536,7 +587,7 @@ function bindApp() {
   document.querySelectorAll<HTMLElement>("[data-tab]").forEach((b) => { b.onclick = () => { st.tab = b.dataset.tab as TabId; localStorage.setItem("crwo_care_tab", st.tab); render(); }; });
   document.getElementById("care-tog")?.addEventListener("click", async () => { const r = await sb.rpc("rep_toggle_online", { p_online: !st.rep.is_online }); if (!r.error) { st.rep = r.data; await loadData(); render(); } });
   document.querySelectorAll<HTMLElement>("[data-deny]").forEach((b) => { b.onclick = async () => { await sb.rpc("rep_deny_support_ticket", { p_ticket_id: b.dataset.deny }); await loadData(); render(); }; });
-  document.querySelectorAll<HTMLElement>("[data-acc]").forEach((b) => { b.onclick = async () => { const r = await sb.rpc("rep_accept_support_ticket", { p_ticket_id: b.dataset.acc }); if (r.error) toast(r.error.message); else { st.activeTicket = r.data; await loadActiveDetails(); render(); } }; });
+  document.querySelectorAll<HTMLElement>("[data-acc]").forEach((b) => { b.onclick = async () => { const r = await sb.rpc("rep_accept_support_ticket", { p_ticket_id: b.dataset.acc }); if (r.error) toast(r.error.message); else { st.activeTicket = r.data; syncCareRingtone(); await loadActiveDetails(); render(); } }; });
   document.querySelectorAll<HTMLInputElement>("[data-pref]").forEach((c) => { c.onchange = async () => { const k = "accept_" + c.dataset.pref; await sb.from("support_representatives").update({ [k]: c.checked }).eq("id", st.rep.id); st.rep[k] = c.checked; toast("Saved ✓"); }; });
   document.querySelectorAll<HTMLElement>("[data-call]").forEach((b) => { b.onclick = () => { st.jitsiRoom = String(st.activeTicket?.jitsi_room || "").replace(/[^a-zA-Z0-9_-]/g, ""); st.jitsiTitle = `CRWO Care → ${b.dataset.call}`; render(); }; });
   document.querySelectorAll<HTMLElement>("[data-act]").forEach((b) => {
@@ -588,6 +639,7 @@ async function boot() {
   try { await loadData(); if (st.rep) ensureRealtime(); } catch {}
   st.ready = true;
   render();
+  window.setInterval(() => { if (st.rep && st.rep.is_online && !st.activeTicket) { void loadData().then(render); } }, 5000);
   if (Capacitor.isNativePlatform()) {
     void notifyUpdaterReady();
     void runUpdaterCheck({ sb, appKey: "care", appLabel: "CRWO Care", nativeVersion: APP_VERSION, fallbackManifestUrl: VERSION_MANIFEST_URL, accentClass: "pink" });
@@ -600,4 +652,5 @@ async function boot() {
   }
 }
 
+window.addEventListener("pointerdown", () => unlockCareAudio(), { passive: true });
 void boot();

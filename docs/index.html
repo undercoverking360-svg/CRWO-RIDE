@@ -3409,18 +3409,30 @@ var brandCls = r === '/ride' ? 'bg-blue-600 text-white shadow-blue-600/35' : r =
     clearTimeout(el._t);
     el._t = setTimeout(function () { el.classList.add("hidden"); }, 3400);
   }
+  var _wRingTimer = null;
   function playAlertBeep() {
     try {
       var Ctx = window.AudioContext || window.webkitAudioContext;
       if (!Ctx) return;
       _audioCtx = _audioCtx || new Ctx();
-      var osc = _audioCtx.createOscillator(), g = _audioCtx.createGain();
-      osc.type = "triangle"; osc.frequency.value = 880;
-      g.gain.setValueAtTime(0.18, _audioCtx.currentTime);
-      g.gain.exponentialRampToValueAtTime(0.001, _audioCtx.currentTime + 0.55);
-      osc.connect(g); g.connect(_audioCtx.destination);
-      osc.start(); osc.stop(_audioCtx.currentTime + 0.55);
+      if (_audioCtx.state === "suspended") _audioCtx.resume();
+      var now = _audioCtx.currentTime;
+      [[880,0,0.25],[1175,0.28,0.25],[988,0.58,0.34]].forEach(function (t) {
+        var o = _audioCtx.createOscillator(), g = _audioCtx.createGain();
+        o.type = "sawtooth"; o.frequency.setValueAtTime(t[0], now + t[1]);
+        g.gain.setValueAtTime(0.001, now + t[1]);
+        g.gain.linearRampToValueAtTime(0.28, now + t[1] + 0.03);
+        g.gain.exponentialRampToValueAtTime(0.001, now + t[1] + t[2]);
+        o.connect(g); g.connect(_audioCtx.destination);
+        o.start(now + t[1]); o.stop(now + t[1] + t[2]);
+      });
+      if (navigator.vibrate) navigator.vibrate([300, 120, 300]);
     } catch (e) {}
+  }
+  function syncWebCareRing() {
+    var should = Boolean(_rep && _rep.is_approved && !_rep.is_blocked && _rep.is_online && !_activeTicket && _searching.length > 0);
+    if (should && !_wRingTimer) { playAlertBeep(); _wRingTimer = setInterval(playAlertBeep, 1900); }
+    else if (!should && _wRingTimer) { clearInterval(_wRingTimer); _wRingTimer = null; }
   }
 
   function injectCareStyles() {
@@ -3786,6 +3798,7 @@ var brandCls = r === '/ride' ? 'bg-blue-600 text-white shadow-blue-600/35' : r =
       return true;
     });
     _lastSearchIds = nextIds;
+    syncWebCareRing();
 
     var q2 = await _sb.from("live_support_tickets").select("*").eq("representative_id", _rep.id).order("created_at", { ascending: false }).limit(80);
     var allMine = q2.data || [];
@@ -3839,7 +3852,7 @@ var brandCls = r === '/ride' ? 'bg-blue-600 text-white shadow-blue-600/35' : r =
           '<div class="text-center space-y-1">' +
             '<span class="inline-flex h-12 w-12 items-center justify-center rounded-2xl bg-pink-600 text-white text-xl font-black shadow-lg">▲</span>' +
             '<h1 class="text-xl font-black text-white">CRWO Care Representative Portal</h1>' +
-            '<p class="text-xs text-pink-300">Live Order Support · Radar Dispatch · ₹1/min Rate Card</p>' +
+            '<p class="text-xs text-pink-300">Live Order Support · Radar Dispatch · ₹1/Chat Rate Card</p>' +
           '</div>' +
           '<div class="grid grid-cols-2 gap-1 rounded-xl bg-slate-950 p-1 text-xs font-black">' +
             '<button type="button" data-cs-amode="signin" class="rounded-lg py-2 ' + (_authMode === "signin" ? "bg-pink-600 text-white" : "text-slate-400") + '">Sign In</button>' +
@@ -4104,7 +4117,7 @@ var brandCls = r === '/ride' ? 'bg-blue-600 text-white shadow-blue-600/35' : r =
             '<h3 class="text-sm font-black text-amber-300">Rate Card &amp; Performance</h3>' +
             '<div class="grid grid-cols-2 gap-2">' +
               '<div class="rounded-xl bg-slate-950 p-3"><p class="text-[9px] text-slate-400">RATING BY COMPLAINANT</p><p class="font-mono text-2xl font-black text-amber-300">★ ' + Number(_rep.rating_avg || 5).toFixed(1) + ' <span class="text-[10px] text-slate-400">(' + (_rep.rating_count || 0) + ')</span></p></div>' +
-              '<div class="rounded-xl bg-slate-950 p-3"><p class="text-[9px] text-slate-400">FIXED RATE / MINUTE</p><p class="font-mono text-2xl font-black text-emerald-400">₹' + Number(_rep.rate_per_minute_inr || 1).toFixed(0) + ' / min</p></div>' +
+              '<div class="rounded-xl bg-slate-950 p-3"><p class="text-[9px] text-slate-400">FIXED RATE / CHAT</p><p class="font-mono text-2xl font-black text-emerald-400">₹' + Number(_rep.rate_per_minute_inr || 1).toFixed(0) + ' / Chat</p></div>' +
             '</div>' +
             '<div class="grid grid-cols-2 sm:grid-cols-4 gap-2 text-center">' +
               '<div class="rounded-xl bg-slate-950 p-2.5"><p class="text-[9px] text-slate-400">TODAY</p><p class="font-mono font-black text-white">' + fmtDur(_rep.online_seconds_today) + '</p></div>' +
@@ -4142,8 +4155,10 @@ var brandCls = r === '/ride' ? 'bg-blue-600 text-white shadow-blue-600/35' : r =
         '</div>';
     }
 
+    var _wTop = (_rep.is_online && !_activeTicket && _searching.length > 0) ? _searching[0] : null;
+    var _wOv = _wTop ? ('<div class="fixed inset-0 z-[99995] flex items-center justify-center bg-black/90 p-4 backdrop-blur-md"><div class="w-full max-w-sm rounded-3xl border-4 border-pink-500 bg-[#1a0511] p-6 text-center shadow-2xl space-y-4"><div class="inline-flex rounded-full bg-red-600 px-4 py-1 text-[11px] font-black uppercase text-white animate-pulse">🚨 Incoming Help Request</div><div><p class="text-xs font-black uppercase text-pink-300">By ' + esc(_wTop.requester_role) + ' · Order: ' + esc(_wTop.order_type) + '</p><h2 class="text-2xl font-black text-white mt-1">' + esc(_wTop.requester_name || "Live User") + '</h2><p class="text-xs text-pink-200/80 mt-1">📍 ' + esc([_wTop.requester_city, _wTop.requester_district, _wTop.requester_state, _wTop.requester_pin].filter(Boolean).join(", ")) + '</p></div><p class="font-mono text-3xl font-black text-emerald-400">₹' + Number(_wTop.order_amount || 0).toFixed(0) + '</p><div class="grid grid-cols-2 gap-3"><button type="button" data-cs-deny="' + esc(_wTop.id) + '" class="rounded-2xl border border-slate-600 bg-slate-900 py-3 font-black text-white">✕ DENY</button><button type="button" data-cs-accept="' + esc(_wTop.id) + '" class="rounded-2xl bg-pink-600 py-3 font-black text-white">✓ RESOLVE</button></div></div></div>') : "";
     return (
-      '<div class="mx-auto max-w-4xl px-3 py-5 space-y-4">' +
+      _wOv + '<div class="mx-auto max-w-4xl px-3 py-5 space-y-4">' +
         '<div class="flex gap-1.5 overflow-x-auto rounded-2xl border border-slate-800 bg-slate-900 p-1.5">' + navBtns + '</div>' +
         body +
       '</div>'
@@ -4986,7 +5001,7 @@ var brandCls = r === '/ride' ? 'bg-blue-600 text-white shadow-blue-600/35' : r =
           '<div class="rounded-2xl border border-pink-500/55 bg-gradient-to-br from-pink-950/50 via-[#14040d] to-rose-950/30 p-3.5 space-y-2.5 shadow-xl">' +
             '<div class="flex items-center gap-3">' +
               '<div class="flex h-12 w-12 shrink-0 flex-col items-center justify-center rounded-xl border bg-[#14040d] p-1 shadow-md" style="border-color:rgba(244,114,182,0.85)"><svg viewBox="0 0 36 36" class="h-7 w-7"><circle cx="18" cy="18" r="15" fill="#db2777"/><path d="M10 20v-2a8 8 0 0 1 16 0v2" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round"/><rect x="8" y="18" width="4" height="7" rx="1.5" fill="#fff"/><rect x="24" y="18" width="4" height="7" rx="1.5" fill="#fff"/><path d="M19 13l-3.5 5.5h3l-.8 4.5 3.5-5.5h-3L19 13z" fill="#fff"/></svg><span class="mt-0.5 text-[5.5px] font-black leading-none tracking-tight whitespace-nowrap" style="color:#fbcfe8">CRWO CARE</span></div>' +
-              '<div class="min-w-0"><p class="text-sm font-black text-white">CRWO Care (Support Representative)</p><p class="text-[11px] text-pink-300 font-semibold">Live Order Radar · WebRTC Call · ₹1/min · Pink UI</p></div>' +
+              '<div class="min-w-0"><p class="text-sm font-black text-white">CRWO Care (Support Representative)</p><p class="text-[11px] text-pink-300 font-semibold">Live Order Radar · WebRTC Call · ₹1/Chat · Pink UI</p></div>' +
             '</div>' +
             '<a href="https://github.com/undercoverking360-svg/CRWO-RIDE/releases/download/v1.0-care/CRWO-Care.apk" target="_blank" rel="noopener" class="block w-full rounded-xl bg-gradient-to-r from-pink-600 to-rose-500 py-2.5 text-center text-xs font-black text-white">⬇ Download CRWO-Care.apk</a>' +
           '</div>' +
