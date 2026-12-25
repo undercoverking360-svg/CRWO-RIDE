@@ -5885,6 +5885,89 @@ var brandCls = r === '/ride' ? 'bg-blue-600 text-white shadow-blue-600/35' : r =
   var _polledLiveOrder = null;
   var _lastLivePollAt = 0;
 
+  var _dcCachedKey = "";
+  var _dcCachedPeers = [];
+  var _dcActive = false;
+  var _dcCallId = "";
+  var _dcListenUid = "";
+  var _dcListenCh = null;
+  var _dcPollInt = null;
+  var _dcSeenIds = {};
+  var _dcCtx = null;
+
+  function _dcPlayRing() {
+    try {
+      var Ctx = window.AudioContext || window.webkitAudioContext;
+      if (!Ctx) return;
+      _dcCtx = _dcCtx || new Ctx();
+      if (_dcCtx.state === "suspended") _dcCtx.resume();
+      var now = _dcCtx.currentTime;
+      [[440, 0, 0.34], [554.37, 0.36, 0.34], [659.25, 0.72, 0.3]].forEach(function (t) {
+        var o = _dcCtx.createOscillator(), g = _dcCtx.createGain();
+        o.type = "sine"; o.frequency.setValueAtTime(t[0], now + t[1]);
+        g.gain.setValueAtTime(0.001, now + t[1]);
+        g.gain.linearRampToValueAtTime(0.24, now + t[1] + 0.04);
+        g.gain.exponentialRampToValueAtTime(0.001, now + t[1] + t[2]);
+        o.connect(g); g.connect(_dcCtx.destination);
+        o.start(now + t[1]); o.stop(now + t[1] + t[2]);
+      });
+      if (navigator.vibrate) navigator.vibrate([300, 140, 300]);
+    } catch (e) {}
+  }
+
+  function _dcShowToast(msg) {
+    var old = document.getElementById("crwo-dc-toast"); if (old) old.remove();
+    var el = document.createElement("div");
+    el.id = "crwo-dc-toast";
+    el.style.cssText = "position:fixed;left:50%;bottom:84px;transform:translateX(-50%);z-index:100090;background:#0f172a;color:#f8fafc;border:1px solid rgba(52,211,153,.65);padding:8px 14px;border-radius:9999px;font-size:11px;font-weight:800;white-space:nowrap;box-shadow:0 8px 28px rgba(0,0,0,.55);";
+    el.textContent = msg;
+    document.body.appendChild(el);
+    setTimeout(function () { if (el.parentNode) el.remove(); }, 2800);
+  }
+
+  function _dcRoleLabel(r) {
+    var s = String(r || "").toLowerCase();
+    if (s === "rider") return "Rider";
+    if (s === "customer") return "Customer";
+    if (s === "restaurant") return "Restaurant";
+    if (s === "kirana") return "Kirana Store";
+    if (s === "care" || s === "representative") return "CRWO Care";
+    return s ? s.charAt(0).toUpperCase() + s.slice(1) : "";
+  }
+
+  function _dcBadge(t) {
+    var s = String(t || "").toLowerCase();
+    if (s === "grocery" || s === "kirana") return "KIRANA CALL";
+    if (s === "food") return "FOOD CALL";
+    if (s === "parcel") return "PARCEL CALL";
+    if (s === "care") return "CARE CALL";
+    return "DIRECT VOICE";
+  }
+
+  async function _dcResolvePeers(orderType, orderId, customerId, riderId, merchantId, myUid) {
+    var key = [orderType, orderId, customerId || "", riderId || "", merchantId || ""].join(":");
+    if (key === _dcCachedKey) return _dcCachedPeers;
+    var peers = [];
+    try {
+      var pids = [customerId, riderId].filter(function (x) { return x && x !== myUid; });
+      var pmap = {};
+      if (pids.length > 0) {
+        var pr = await _sb.from("profiles").select("id,full_name,phone").in("id", pids);
+        (pr.data || []).forEach(function (u) { pmap[u.id] = { full_name: u.full_name || "", phone: u.phone || "" }; });
+      }
+      if (customerId && customerId !== myUid) peers.push({ id: customerId, role: "customer", label: "Customer", name: (pmap[customerId] && pmap[customerId].full_name) || "Customer", phone: (pmap[customerId] && pmap[customerId].phone) || "" });
+      if (riderId && riderId !== myUid) peers.push({ id: riderId, role: "rider", label: "Rider", name: (pmap[riderId] && pmap[riderId].full_name) || "Rider", phone: (pmap[riderId] && pmap[riderId].phone) || "" });
+      if (merchantId && merchantId !== myUid) {
+        var mr = await _sb.from("merchants").select("shop_name,owner_name,phone").eq("id", merchantId).maybeSingle();
+        var isKir = orderType === "grocery" || orderType === "kirana";
+        peers.push({ id: merchantId, role: isKir ? "kirana" : "restaurant", label: isKir ? "Kirana Store" : "Restaurant", name: (mr.data && (mr.data.shop_name || mr.data.owner_name)) || (isKir ? "Kirana Store" : "Restaurant"), phone: (mr.data && mr.data.phone) || "" });
+      }
+      _dcCachedKey = key;
+      _dcCachedPeers = peers;
+    } catch (e) {}
+    return peers;
+  }
+
   async function pollLiveOrderFromDb() {
     var s = _getState ? _getState() : null;
     if (!_sb || !s || !s.profile) { _polledLiveOrder = null; return; }
@@ -5893,22 +5976,79 @@ var brandCls = r === '/ride' ? 'bg-blue-600 text-white shadow-blue-600/35' : r =
       if (role === "customer" || role === "rider") {
         var col = role === "rider" ? "rider_id" : "customer_id";
         var res = await Promise.all([
-          _sb.from("rides").select("id,status").eq(col, uid).in("status", ["searching","accepted","arrived","started","reached_drop"]).order("created_at", { ascending: false }).limit(1),
-          _sb.from("parcel_orders").select("id,status").eq(col, uid).in("status", ["searching","accepted","arrived","picked_up","started","reached_drop"]).order("created_at", { ascending: false }).limit(1),
-          _sb.from("commerce_orders").select("id,order_type,order_code,status").eq(col, uid).not("status", "in", "(delivered,cancelled)").order("created_at", { ascending: false }).limit(1)
+          _sb.from("rides").select("id,status,customer_id,rider_id").eq(col, uid).in("status", ["searching","accepted","arrived","started","reached_drop"]).order("created_at", { ascending: false }).limit(1),
+          _sb.from("parcel_orders").select("id,status,customer_id,rider_id").eq(col, uid).in("status", ["searching","accepted","arrived","picked_up","started","reached_drop"]).order("created_at", { ascending: false }).limit(1),
+          _sb.from("commerce_orders").select("id,order_type,order_code,status,customer_id,rider_id,merchant_id").eq(col, uid).not("status", "in", "(delivered,cancelled)").order("created_at", { ascending: false }).limit(1)
         ]);
-        if (res[0].data && res[0].data[0]) _polledLiveOrder = { order_type: "ride", order_id: res[0].data[0].id, order_code: "RD" + String(res[0].data[0].id).slice(0,6).toUpperCase(), requester_role: role };
-        else if (res[1].data && res[1].data[0]) _polledLiveOrder = { order_type: "parcel", order_id: res[1].data[0].id, order_code: "PK" + String(res[1].data[0].id).slice(0,6).toUpperCase(), requester_role: role };
-        else if (res[2].data && res[2].data[0]) _polledLiveOrder = { order_type: res[2].data[0].order_type, order_id: res[2].data[0].id, order_code: res[2].data[0].order_code || "", requester_role: role };
-        else _polledLiveOrder = null;
+        if (res[0].data && res[0].data[0]) {
+          var d1 = res[0].data[0];
+          var p1 = await _dcResolvePeers("ride", d1.id, d1.customer_id, d1.rider_id, null, uid);
+          _polledLiveOrder = { order_type: "ride", order_id: d1.id, order_code: "RD" + String(d1.id).slice(0,6).toUpperCase(), requester_role: role, peers: p1 };
+        } else if (res[1].data && res[1].data[0]) {
+          var d2 = res[1].data[0];
+          var p2 = await _dcResolvePeers("parcel", d2.id, d2.customer_id, d2.rider_id, null, uid);
+          _polledLiveOrder = { order_type: "parcel", order_id: d2.id, order_code: "PK" + String(d2.id).slice(0,6).toUpperCase(), requester_role: role, peers: p2 };
+        } else if (res[2].data && res[2].data[0]) {
+          var d3 = res[2].data[0];
+          var p3 = await _dcResolvePeers(d3.order_type, d3.id, d3.customer_id, d3.rider_id, d3.merchant_id, uid);
+          _polledLiveOrder = { order_type: d3.order_type, order_id: d3.id, order_code: d3.order_code || "", requester_role: role, peers: p3 };
+        } else _polledLiveOrder = null;
       } else if (role === "merchant") {
-        var rm = await _sb.from("commerce_orders").select("id,order_type,order_code,status").eq("merchant_id", uid).not("status", "in", "(delivered,cancelled)").order("created_at", { ascending: false }).limit(1);
-        if (rm.data && rm.data[0]) _polledLiveOrder = { order_type: rm.data[0].order_type, order_id: rm.data[0].id, order_code: rm.data[0].order_code || "", requester_role: rm.data[0].order_type === "grocery" ? "kirana" : "restaurant" };
-        else _polledLiveOrder = null;
+        var rm = await _sb.from("commerce_orders").select("id,order_type,order_code,status,customer_id,rider_id,merchant_id").eq("merchant_id", uid).not("status", "in", "(delivered,cancelled)").order("created_at", { ascending: false }).limit(1);
+        if (rm.data && rm.data[0]) {
+          var dm = rm.data[0];
+          var pm = await _dcResolvePeers(dm.order_type, dm.id, dm.customer_id, dm.rider_id, dm.merchant_id, uid);
+          _polledLiveOrder = { order_type: dm.order_type, order_id: dm.id, order_code: dm.order_code || "", requester_role: dm.order_type === "grocery" ? "kirana" : "restaurant", peers: pm };
+        } else _polledLiveOrder = null;
       } else {
         _polledLiveOrder = null;
       }
     } catch (e) {}
+  }
+
+  function openDirectCallPickerWeb(ao) {
+    var s = _getState ? _getState() : null;
+    if (!s || !s.profile || !_sb) { _dcShowToast("Please sign in first."); return; }
+    var uid = s.profile.id;
+    var peers = (ao && ao.peers ? ao.peers : []).filter(function (p) { return p.id && p.id !== uid; });
+    if (peers.length === 0) {
+      _dcShowToast(ao && (ao.order_type === "ride" || ao.order_type === "parcel") ? "Waiting for rider to accept..." : "Peer not assigned yet — try again shortly.");
+      return;
+    }
+    function dial(p) {
+      var old = document.getElementById("crwo-dc-picker"); if (old) old.remove();
+      startDirectVoiceCall({
+        orderType: ao.order_type,
+        orderId: ao.order_id,
+        calleeId: p.id,
+        calleeRole: p.role,
+        peerName: p.name || p.label,
+        peerRole: p.role,
+        peerPhone: p.phone || "",
+        mode: "outgoing"
+      });
+    }
+    if (peers.length === 1) { dial(peers[0]); return; }
+    var old = document.getElementById("crwo-dc-picker"); if (old) old.remove();
+    var pk = document.createElement("div");
+    pk.id = "crwo-dc-picker";
+    pk.className = "fixed inset-0 z-[100080] flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm";
+    pk.innerHTML =
+      '<div class="w-full max-w-xs rounded-3xl border border-emerald-500/50 bg-slate-950 p-5 text-white shadow-2xl space-y-3">' +
+        '<div class="flex items-center justify-between"><h3 class="text-sm font-black text-emerald-300">📞 Direct Web Call</h3><button id="dc-pkx" type="button" class="text-xs font-bold text-slate-400">Close</button></div>' +
+        '<p class="text-[11px] text-slate-300">Call directly without creating a Help Support ticket:</p>' +
+        '<div class="space-y-2">' + peers.map(function (p, i) {
+          return '<button type="button" data-dcpi="' + i + '" class="w-full flex items-center justify-between rounded-2xl border border-emerald-500/40 bg-emerald-500/10 px-3.5 py-2.5 text-left">' +
+            '<div class="min-w-0"><p class="text-xs font-black text-white truncate">' + esc(p.name || p.label) + '</p><p class="text-[10px] font-bold uppercase text-emerald-300">' + esc(p.label) + (p.phone ? ' • ' + esc(p.phone) : '') + '</p></div>' +
+            '<span class="rounded-full bg-emerald-500 px-2.5 py-1 text-[10px] font-black text-slate-950">Call</span></button>';
+        }).join("") + '</div>' +
+      '</div>';
+    document.body.appendChild(pk);
+    pk.querySelector("#dc-pkx").onclick = function () { pk.remove(); };
+    pk.onclick = function (e) { if (e.target === pk) pk.remove(); };
+    pk.querySelectorAll("[data-dcpi]").forEach(function (b) {
+      b.onclick = function () { var p = peers[Number(b.getAttribute("data-dcpi"))]; if (p) dial(p); };
+    });
   }
 
   function renderCornerAlertBtn() {
@@ -5924,12 +6064,13 @@ var brandCls = r === '/ride' ? 'bg-blue-600 text-white shadow-blue-600/35' : r =
       _lastLivePollAt = Date.now();
       pollLiveOrderFromDb().then(renderCornerAlertBtn);
     }
-    var ao = getActiveOrderFromState() || _polledLiveOrder;
+    var ao = _polledLiveOrder || getActiveOrderFromState();
     if (!ao) {
       if (existing) existing.remove();
       return;
     }
-    if (existing && existing.getAttribute("data-oid") === String(ao.order_id)) return;
+    var hp = (ao.peers && ao.peers.some(function (p) { return p.id && p.id !== s.profile.id; })) ? "1" : "0";
+    if (existing && existing.getAttribute("data-oid") === String(ao.order_id) && existing.getAttribute("data-hp") === hp) return;
     if (existing) existing.remove();
 
     var hdr = document.querySelector("header");
@@ -5937,18 +6078,29 @@ var brandCls = r === '/ride' ? 'bg-blue-600 text-white shadow-blue-600/35' : r =
     var bar = document.createElement("div");
     bar.id = "crwo-care-live-bar";
     bar.setAttribute("data-oid", String(ao.order_id));
-    bar.style.cssText = "display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%;padding:4px 12px;background:linear-gradient(90deg,rgba(80,7,36,.96),rgba(15,23,42,.96));border-top:1px solid rgba(244,114,182,.45);font-size:11px;color:#fdf2f8;";
+    bar.setAttribute("data-hp", hp);
+    bar.style.cssText = "display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%;padding:4px 10px;background:linear-gradient(90deg,rgba(80,7,36,.96),rgba(15,23,42,.96));border-top:1px solid rgba(244,114,182,.45);font-size:11px;color:#fdf2f8;";
     bar.innerHTML =
-      '<div style="display:flex;align-items:center;gap:6px;min-width:0;overflow:hidden;">' +
+      '<div style="display:flex;align-items:center;gap:5px;min-width:0;overflow:hidden;">' +
         '<span style="width:7px;height:7px;border-radius:9999px;background:#34d399;flex-shrink:0;"></span>' +
         '<span style="font-weight:900;white-space:nowrap;color:#fbcfe8;">LIVE ' + esc(String(ao.order_type).toUpperCase()) + '</span>' +
-        '<span style="font-family:monospace;font-size:10px;color:#cbd5e1;white-space:nowrap;">' + esc(String(ao.order_code || "").toUpperCase()) + '</span>' +
+        '<span style="font-family:monospace;font-size:10px;color:#cbd5e1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">' + esc(String(ao.order_code || "").toUpperCase()) + '</span>' +
       '</div>' +
-      '<button id="crwo-care-hdr-btn" type="button" style="display:inline-flex;align-items:center;gap:4px;height:24px;padding:0 10px;border-radius:9999px;border:1px solid rgba(254,240,138,.8);background:#dc2626;color:#fff;font-size:10px;font-weight:900;cursor:pointer;white-space:nowrap;">' +
-        '<svg viewBox="0 0 24 22" width="12" height="11"><path d="M12 1L23 21H1L12 1z" fill="#fef08a" stroke="#7f1d1d" stroke-width="1.4" stroke-linejoin="round"/><rect x="11" y="7" width="2" height="7" rx="1" fill="#7f1d1d"/><circle cx="12" cy="17.2" r="1.4" fill="#7f1d1d"/></svg>' +
-        '<span>Help Support</span>' +
-      '</button>';
-    bar.querySelector("#crwo-care-hdr-btn").onclick = function () {
+      '<div style="display:flex;align-items:center;gap:6px;flex-shrink:0;">' +
+        '<button id="crwo-direct-call-btn" type="button" style="display:inline-flex;align-items:center;gap:4px;height:24px;padding:0 10px;border-radius:9999px;border:1px solid rgba(110,231,183,.85);background:#059669;color:#fff;font-size:10px;font-weight:900;cursor:pointer;white-space:nowrap;opacity:' + (hp === "1" ? "1" : "0.65") + ';">' +
+          '<span>📞</span><span>Web Call</span>' +
+        '</button>' +
+        '<button id="crwo-care-hdr-btn" type="button" style="display:inline-flex;align-items:center;gap:4px;height:24px;padding:0 9px;border-radius:9999px;border:1px solid rgba(254,240,138,.8);background:#dc2626;color:#fff;font-size:10px;font-weight:900;cursor:pointer;white-space:nowrap;">' +
+          '<svg viewBox="0 0 24 22" width="12" height="11"><path d="M12 1L23 21H1L12 1z" fill="#fef08a" stroke="#7f1d1d" stroke-width="1.4" stroke-linejoin="round"/><rect x="11" y="7" width="2" height="7" rx="1" fill="#7f1d1d"/><circle cx="12" cy="17.2" r="1.4" fill="#7f1d1d"/></svg>' +
+          '<span>Help</span>' +
+        '</button>' +
+      '</div>';
+    bar.querySelector("#crwo-direct-call-btn").onclick = function (e) {
+      e.preventDefault(); e.stopPropagation();
+      openDirectCallPickerWeb(ao);
+    };
+    bar.querySelector("#crwo-care-hdr-btn").onclick = function (e) {
+      e.preventDefault(); e.stopPropagation();
       window.__crwoOpenSupport(ao.order_type, ao.order_id, ao.requester_role);
     };
     hdr.appendChild(bar);
@@ -6007,94 +6159,272 @@ var brandCls = r === '/ride' ? 'bg-blue-600 text-white shadow-blue-600/35' : r =
     return m;
   }
 
-  function openJitsiCall(room, label, peerPhone) {
-    if (!room || !_sb) { toast("Call room not ready yet."); return; }
-    var clean = String(room).replace(/[^a-zA-Z0-9_-]/g, "");
+  function startDirectVoiceCall(opts) {
+    if (_dcActive || !_sb) return;
     var stObj = _getState ? _getState() : null;
-    var myId = (stObj && stObj.profile) ? stObj.profile.id : ("web-" + Date.now());
-    var myName = (stObj && stObj.profile) ? (stObj.profile.full_name || "CRWO User") : "CRWO User";
+    var myId = opts.myId || ((stObj && stObj.profile) ? stObj.profile.id : "");
+    var myName = opts.myName || ((stObj && stObj.profile) ? (stObj.profile.full_name || "CRWO User") : "CRWO User");
+    var myRole = opts.myRole || ((stObj && stObj.profile) ? (stObj.profile.role || "") : "");
+    var myPhone = opts.myPhone || ((stObj && stObj.profile) ? (stObj.profile.phone || "") : "");
+    if (!myId) { _dcShowToast("Please sign in first."); return; }
+    _dcActive = true;
+    var clean = String(opts.room || ("dc_" + (opts.orderType || "call") + "_" + String(opts.orderId || "").slice(0, 8) + "_" + Date.now().toString(36))).replace(/[^a-zA-Z0-9_-]/g, "");
+    _dcCallId = opts.callId || "";
+    var isOut = opts.mode !== "incoming";
+    var peerName = opts.peerName || "CRWO User";
+    var peerRole = opts.peerRole || "";
+    var peerPhone = opts.peerPhone || "";
     var jm = document.getElementById("crwo-jitsi-modal");
     if (!jm) {
       jm = document.createElement("div");
       jm.id = "crwo-jitsi-modal";
-      jm.className = "fixed inset-0 z-[100080] flex items-center justify-center bg-black/95 p-5 backdrop-blur-md";
+      jm.className = "fixed inset-0 z-[100085] flex items-center justify-center bg-black/95 p-5 backdrop-blur-md";
       document.body.appendChild(jm);
     }
-    jm.classList.remove("hidden");
-    jm.innerHTML =
-      '<div class="w-full max-w-xs rounded-[32px] border border-pink-500/50 bg-gradient-to-b from-[#1f0614] via-slate-950 to-black p-7 text-center text-white shadow-2xl space-y-5">' +
-        '<div><span class="inline-block rounded-full bg-emerald-500/20 border border-emerald-500/40 px-3 py-0.5 text-[10px] font-black uppercase text-emerald-300">CRWO Direct Voice</span><p id="wvc-st" class="mt-1 text-xs font-bold text-pink-300">Calling...</p></div>' +
-        '<div class="mx-auto flex h-24 w-24 items-center justify-center rounded-full bg-gradient-to-br from-pink-600 to-rose-500 text-3xl font-black shadow-xl">📞</div>' +
-        '<div><h3 class="text-lg font-black">' + esc(label || "CRWO Support") + '</h3>' + (peerPhone ? '<p class="font-mono text-xs text-slate-400">' + esc(peerPhone) + '</p>' : '') + '</div>' +
-        '<div class="flex justify-center gap-5">' +
-          '<button id="wvc-mute" type="button" class="flex h-12 w-12 items-center justify-center rounded-full border border-slate-700 bg-slate-900 text-lg">🎤</button>' +
-          (peerPhone ? '<a href="tel:' + esc(peerPhone) + '" class="flex h-12 w-12 items-center justify-center rounded-full border border-emerald-500/40 bg-emerald-500/15 text-lg">📱</a>' : '') +
-          '<button id="cj-end" type="button" class="flex h-14 w-14 items-center justify-center rounded-full bg-red-600 text-xl font-black">✕</button>' +
-        '</div>' +
-        '<p id="wvc-err" class="hidden text-[11px] text-amber-300"></p>' +
-      '</div>';
-    var pc = null, stream = null, rAudio = null, tInt = null, sCh = null, muted = false, active = true;
-    function cleanup() {
-      active = false;
-      if (tInt) clearInterval(tInt);
-      if (pc) { try { pc.close(); } catch (e) {} }
-      if (stream) stream.getTracks().forEach(function (t) { try { t.stop(); } catch (e) {} });
-      if (sCh) { try { sCh.send({ type: "broadcast", event: "hangup", payload: {} }); _sb.removeChannel(sCh); } catch (e) {} }
-      if (rAudio) { try { rAudio.remove(); } catch (e) {} }
+    var pc = null, stream = null, rAudio = null, tInt = null, rInt = null, sPoll = null, missT = null, sCh = null, muted = false, answering = false, lastOffer = null, pendingOffer = null, pendingIce = [];
+    function stopRings() { if (rInt) { clearInterval(rInt); rInt = null; } if (missT) { clearTimeout(missT); missT = null; } }
+    function cleanup(sendHangup, dbStatus) {
+      if (!_dcActive) return;
+      _dcActive = false;
+      stopRings();
+      if (tInt) { clearInterval(tInt); tInt = null; }
+      if (sPoll) { clearInterval(sPoll); sPoll = null; }
+      var cid = _dcCallId; _dcCallId = "";
+      if (sendHangup && sCh) { try { sCh.send({ type: "broadcast", event: "hangup", payload: {} }); } catch (e) {} }
+      if (sendHangup && cid && _sb) { try { _sb.from("direct_calls").update({ status: dbStatus || "ended", updated_at: new Date().toISOString() }).eq("id", cid); } catch (e) {} }
+      if (pc) { try { pc.close(); } catch (e) {} pc = null; }
+      if (stream) { stream.getTracks().forEach(function (t) { try { t.stop(); } catch (e) {} }); stream = null; }
+      if (sCh) { try { _sb.removeChannel(sCh); } catch (e) {} sCh = null; }
+      if (rAudio) { try { rAudio.remove(); } catch (e) {} rAudio = null; }
       jm.innerHTML = ""; jm.classList.add("hidden");
     }
-    document.getElementById("cj-end").onclick = cleanup;
-    document.getElementById("wvc-mute").onclick = function () {
-      muted = !muted;
-      if (stream) stream.getAudioTracks().forEach(function (t) { t.enabled = !muted; });
-      document.getElementById("wvc-mute").textContent = muted ? "🔇" : "🎤";
-    };
-    (async function () {
+    function startTimer() {
+      if (tInt) return;
+      stopRings();
+      var stEl = document.getElementById("wvc-st"); if (stEl) stEl.textContent = "Connected • 00:00";
+      var s0 = Date.now();
+      tInt = setInterval(function () { var sc = Math.floor((Date.now() - s0) / 1000); var m = Math.floor(sc / 60), x = sc % 60; if (stEl) stEl.textContent = "Connected • " + String(m).padStart(2,"0") + ":" + String(x).padStart(2,"0"); }, 1000);
+    }
+    function renderUi(statusText, showAnswer) {
+      jm.classList.remove("hidden");
+      var ini = esc(String(peerName || "C").trim().slice(0, 2).toUpperCase());
+      var rl = _dcRoleLabel(peerRole);
+      jm.innerHTML =
+        '<div class="w-full max-w-xs rounded-[32px] border border-emerald-500/45 bg-gradient-to-b from-[#042117] via-slate-950 to-black p-7 text-center text-white shadow-2xl space-y-5">' +
+          '<div><span class="inline-block rounded-full bg-emerald-500/20 border border-emerald-400/45 px-3 py-0.5 text-[10px] font-black uppercase text-emerald-300">' + esc(_dcBadge(opts.orderType)) + '</span><p id="wvc-st" class="mt-1 text-xs font-bold text-amber-200">' + esc(statusText) + '</p></div>' +
+          '<div class="mx-auto flex h-24 w-24 items-center justify-center rounded-full bg-gradient-to-br from-emerald-500 to-teal-500 text-3xl font-black text-slate-950 shadow-xl ' + (showAnswer ? 'animate-pulse' : '') + '">' + ini + '</div>' +
+          '<div><h3 class="text-xl font-black">' + esc(peerName) + '</h3>' + (rl ? '<p class="text-[11px] font-bold uppercase text-emerald-300 mt-0.5">' + esc(rl) + '</p>' : '') + (peerPhone ? '<p class="font-mono text-xs text-slate-400 mt-0.5">' + esc(peerPhone) + '</p>' : '') + '</div>' +
+          (showAnswer
+            ? '<div class="grid grid-cols-2 gap-4 pt-2"><button id="wvc-dec" type="button" class="flex flex-col items-center gap-1.5"><span class="flex h-14 w-14 items-center justify-center rounded-full bg-red-600 text-xl font-black">✕</span><span class="text-[10px] font-bold text-red-300">Decline</span></button><button id="wvc-ans" type="button" class="flex flex-col items-center gap-1.5"><span class="flex h-14 w-14 items-center justify-center rounded-full bg-emerald-500 text-xl font-black text-slate-950 animate-bounce">📞</span><span class="text-[10px] font-bold text-emerald-300">Answer</span></button></div>' + (peerPhone ? '<a href="tel:' + esc(peerPhone) + '" class="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/40 bg-emerald-500/10 px-3 py-1 text-[10px] font-bold text-emerald-300">📱 Direct SIM Call</a>' : '')
+            : '<div class="flex justify-center gap-5 pt-2"><button id="wvc-mute" type="button" class="flex h-12 w-12 items-center justify-center rounded-full border border-slate-700 bg-slate-900 text-lg">' + (muted ? '🔇' : '🎤') + '</button>' + (peerPhone ? '<a href="tel:' + esc(peerPhone) + '" class="flex h-12 w-12 items-center justify-center rounded-full border border-emerald-500/40 bg-emerald-500/15 text-lg">📱</a>' : '') + '<button id="cj-end" type="button" class="flex h-14 w-14 items-center justify-center rounded-full bg-red-600 text-xl font-black">✕</button></div>') +
+          '<p id="wvc-err" class="hidden text-[11px] text-amber-300"></p>' +
+        '</div>';
+      var endB = document.getElementById("cj-end"); if (endB) endB.onclick = function () { cleanup(true, "ended"); };
+      var decB = document.getElementById("wvc-dec"); if (decB) decB.onclick = function () { cleanup(true, "declined"); };
+      var muteB = document.getElementById("wvc-mute"); if (muteB) muteB.onclick = function () { muted = !muted; if (stream) stream.getAudioTracks().forEach(function (t) { t.enabled = !muted; }); muteB.textContent = muted ? "🔇" : "🎤"; };
+    }
+    async function setupMicPc() {
+      if (pc) return true;
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+        var er0 = document.getElementById("wvc-err"); if (er0) { er0.textContent = "Mic unavailable — tap Phone icon for SIM call."; er0.classList.remove("hidden"); }
+        return false;
+      }
       try {
-        stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true }, video: false });
+        stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true }, video: false });
       } catch (e) {
-        var er = document.getElementById("wvc-err");
-        if (er) { er.textContent = "Allow mic permission — or tap Phone icon for direct SIM call."; er.classList.remove("hidden"); }
-        return;
+        var er = document.getElementById("wvc-err"); if (er) { er.textContent = "Allow mic permission — or tap Phone icon for direct SIM call."; er.classList.remove("hidden"); }
+        return false;
       }
       pc = new RTCPeerConnection({ iceServers: [{ urls: "stun:stun.l.google.com:19302" }, { urls: "stun:stun1.l.google.com:19302" }] });
       stream.getTracks().forEach(function (t) { pc.addTrack(t, stream); });
       pc.ontrack = function (ev) {
         rAudio = document.createElement("audio"); rAudio.autoplay = true; rAudio.srcObject = ev.streams[0]; document.body.appendChild(rAudio); rAudio.play().catch(function () {});
-        var stEl = document.getElementById("wvc-st"); if (stEl) stEl.textContent = "Connected • 00:00";
-        var s0 = Date.now();
-        tInt = setInterval(function () { var sc = Math.floor((Date.now() - s0) / 1000); var m = Math.floor(sc / 60), x = sc % 60; if (stEl) stEl.textContent = "Connected • " + String(m).padStart(2,"0") + ":" + String(x).padStart(2,"0"); }, 1000);
+        startTimer();
       };
+      pc.onicecandidate = function (ev) { if (ev.candidate && sCh) sCh.send({ type: "broadcast", event: "ice", payload: { candidate: ev.candidate, from: myId } }); };
+      pc.onconnectionstatechange = function () { if (pc && pc.connectionState === "connected") startTimer(); };
+      return true;
+    }
+    function sendOffer() {
+      if (!sCh || !lastOffer || !_dcActive) return;
+      sCh.send({ type: "broadcast", event: "offer", payload: { sdp: lastOffer, from: myId, fromName: myName, fromRole: myRole, fromPhone: myPhone, room: clean } });
+    }
+    async function acceptOffer(off) {
+      if (!answering || !pc || !sCh || pc.remoteDescription) return;
+      try {
+        await pc.setRemoteDescription(new RTCSessionDescription(off));
+        while (pendingIce.length) { try { await pc.addIceCandidate(new RTCIceCandidate(pendingIce.shift())); } catch (e) {} }
+        var ans = await pc.createAnswer();
+        await pc.setLocalDescription(ans);
+        sCh.send({ type: "broadcast", event: "answer", payload: { sdp: ans, from: myId } });
+        var stEl = document.getElementById("wvc-st"); if (stEl) stEl.textContent = "Connecting audio...";
+      } catch (e) {}
+    }
+
+    renderUi(isOut ? "Ringing..." : "Incoming Call...", !isOut);
+    _dcPlayRing();
+    rInt = setInterval(_dcPlayRing, 2200);
+    missT = setTimeout(function () { if (!tInt && _dcActive) cleanup(true, "missed"); }, 45000);
+
+    (async function () {
       sCh = _sb.channel("crwo-vc-" + clean, { config: { broadcast: { self: false } } });
-      var pending = [];
-      pc.onicecandidate = function (ev) { if (ev.candidate) sCh.send({ type: "broadcast", event: "ice", payload: { candidate: ev.candidate, from: myId } }); };
-      sCh.on("broadcast", { event: "answer" }, async function (m) {
-        if (!pc || m.payload.from === myId) return;
-        await pc.setRemoteDescription(new RTCSessionDescription(m.payload.sdp));
-        while (pending.length) { try { await pc.addIceCandidate(new RTCIceCandidate(pending.shift())); } catch (e) {} }
+      sCh.on("broadcast", { event: "ready" }, function (m) {
+        if (isOut && m.payload && m.payload.from !== myId) {
+          stopRings();
+          var stEl = document.getElementById("wvc-st"); if (stEl) stEl.textContent = "Connecting audio...";
+          sendOffer();
+        }
+      }).on("broadcast", { event: "offer" }, async function (m) {
+        if (isOut || !m.payload || m.payload.from === myId || !m.payload.sdp) return;
+        pendingOffer = m.payload.sdp;
+        if (answering && pc && !pc.remoteDescription) await acceptOffer(m.payload.sdp);
+      }).on("broadcast", { event: "answer" }, async function (m) {
+        if (!pc || !m.payload || m.payload.from === myId || !m.payload.sdp || pc.remoteDescription) return;
+        stopRings();
+        try {
+          await pc.setRemoteDescription(new RTCSessionDescription(m.payload.sdp));
+          while (pendingIce.length) { try { await pc.addIceCandidate(new RTCIceCandidate(pendingIce.shift())); } catch (e) {} }
+          startTimer();
+        } catch (e) {}
       }).on("broadcast", { event: "ice" }, async function (m) {
-        if (m.payload.from === myId || !m.payload.candidate) return;
-        if (pc.remoteDescription) { try { await pc.addIceCandidate(new RTCIceCandidate(m.payload.candidate)); } catch (e) {} } else pending.push(m.payload.candidate);
-      }).on("broadcast", { event: "hangup" }, function () { if (active) cleanup(); });
+        if (!m.payload || m.payload.from === myId || !m.payload.candidate) return;
+        if (pc && pc.remoteDescription) { try { await pc.addIceCandidate(new RTCIceCandidate(m.payload.candidate)); } catch (e) {} } else pendingIce.push(m.payload.candidate);
+      }).on("broadcast", { event: "hangup" }, function () { if (_dcActive) cleanup(false); });
       await sCh.subscribe();
-      var offer = await pc.createOffer();
-      await pc.setLocalDescription(offer);
-      sCh.send({ type: "broadcast", event: "offer", payload: { sdp: offer, from: myId, fromName: myName, room: clean } });
+
+      if (isOut) {
+        if (opts.calleeId && !_dcCallId) {
+          try {
+            var ins = await _sb.from("direct_calls").insert({
+              room: clean, order_type: opts.orderType || "ride", order_id: opts.orderId || null,
+              caller_id: myId, caller_name: myName, caller_role: myRole, caller_phone: myPhone,
+              callee_id: opts.calleeId, callee_name: peerName, callee_role: opts.calleeRole || peerRole, callee_phone: peerPhone,
+              status: "ringing"
+            }).select("id").single();
+            if (ins.data && ins.data.id) { _dcCallId = String(ins.data.id); _dcSeenIds[_dcCallId] = true; }
+          } catch (e) {}
+        }
+        if (_dcCallId) {
+          sPoll = setInterval(async function () {
+            if (!_dcActive || !_dcCallId) return;
+            try {
+              var sr = await _sb.from("direct_calls").select("status").eq("id", _dcCallId).maybeSingle();
+              var st = sr.data && sr.data.status;
+              if (st === "declined" || st === "ended" || st === "missed") cleanup(false);
+              else if (st === "answered" && lastOffer && pc && !pc.remoteDescription) { stopRings(); sendOffer(); }
+            } catch (e) {}
+          }, 2200);
+        }
+        var ok = await setupMicPc();
+        if (!ok || !pc) return;
+        var offer = await pc.createOffer();
+        await pc.setLocalDescription(offer);
+        lastOffer = offer;
+        sendOffer();
+        var rc = 0;
+        var rPing = setInterval(function () { rc++; if (!_dcActive || !pc || pc.remoteDescription || rc > 14) { clearInterval(rPing); return; } sendOffer(); }, 2500);
+      } else {
+        if (_dcCallId) {
+          sPoll = setInterval(async function () {
+            if (!_dcActive || !_dcCallId) return;
+            try {
+              var sr = await _sb.from("direct_calls").select("status").eq("id", _dcCallId).maybeSingle();
+              var st = sr.data && sr.data.status;
+              if (st === "ended" || st === "missed" || st === "declined") cleanup(false);
+            } catch (e) {}
+          }, 2200);
+        }
+        var ansB = document.getElementById("wvc-ans");
+        if (ansB) ansB.onclick = async function () {
+          stopRings();
+          answering = true;
+          renderUi("Connecting audio...", false);
+          if (_dcCallId) { try { _sb.from("direct_calls").update({ status: "answered", updated_at: new Date().toISOString() }).eq("id", _dcCallId); } catch (e) {} }
+          var ok2 = await setupMicPc();
+          if (!ok2 || !pc) return;
+          if (sCh) sCh.send({ type: "broadcast", event: "ready", payload: { from: myId } });
+          if (pendingOffer) await acceptOffer(pendingOffer);
+          var r2 = 0;
+          var r2p = setInterval(function () { r2++; if (!_dcActive || !pc || pc.remoteDescription || r2 > 8) { clearInterval(r2p); return; } if (sCh) sCh.send({ type: "broadcast", event: "ready", payload: { from: myId } }); }, 1800);
+        };
+      }
     })();
   }
 
+  function _dcHandleRow(row) {
+    var s = _getState ? _getState() : null;
+    var uid = s && s.profile ? s.profile.id : "";
+    if (!row || !row.id || row.status !== "ringing" || row.callee_id !== uid) return;
+    if (_dcSeenIds[row.id] || _dcActive) return;
+    var age = Date.now() - new Date(row.created_at || 0).getTime();
+    if (age > 55000) { _dcSeenIds[row.id] = true; return; }
+    _dcSeenIds[row.id] = true;
+    startDirectVoiceCall({
+      room: row.room, callId: row.id, orderType: row.order_type || "ride", orderId: row.order_id || null,
+      peerName: row.caller_name || "CRWO User", peerRole: row.caller_role || "", peerPhone: row.caller_phone || "",
+      mode: "incoming"
+    });
+  }
+
+  function ensureDirectCallListener() {
+    if (!_sb) return;
+    var s = _getState ? _getState() : null;
+    var uid = s && s.profile ? s.profile.id : "";
+    if (!uid) {
+      if (_dcListenCh) { try { _sb.removeChannel(_dcListenCh); } catch (e) {} _dcListenCh = null; }
+      if (_dcPollInt) { clearInterval(_dcPollInt); _dcPollInt = null; }
+      _dcListenUid = "";
+      return;
+    }
+    if (_dcListenUid === uid && _dcListenCh) return;
+    if (_dcListenCh) { try { _sb.removeChannel(_dcListenCh); } catch (e) {} _dcListenCh = null; }
+    if (_dcPollInt) { clearInterval(_dcPollInt); _dcPollInt = null; }
+    _dcListenUid = uid;
+    async function pollIn() {
+      if (!_dcListenUid || _dcActive) return;
+      try {
+        var since = new Date(Date.now() - 55000).toISOString();
+        var r = await _sb.from("direct_calls").select("*").eq("callee_id", uid).eq("status", "ringing").gte("created_at", since).order("created_at", { ascending: false }).limit(1);
+        if (r.data && r.data[0]) _dcHandleRow(r.data[0]);
+      } catch (e) {}
+    }
+    pollIn();
+    _dcListenCh = _sb.channel("crwo-dc-in-" + uid)
+      .on("postgres_changes", { event: "INSERT", schema: "public", table: "direct_calls", filter: "callee_id=eq." + uid }, function (p) { _dcHandleRow(p.new); })
+      .subscribe();
+    _dcPollInt = setInterval(pollIn, 3000);
+  }
+
+  function openJitsiCall(room, label, peerPhone, extra) {
+    extra = extra || {};
+    startDirectVoiceCall({
+      room: room,
+      orderType: extra.orderType || "care",
+      orderId: extra.orderId || null,
+      calleeId: extra.calleeId || undefined,
+      calleeRole: extra.calleeRole || "",
+      peerName: label || "CRWO Support",
+      peerRole: extra.peerRole || "",
+      peerPhone: peerPhone || "",
+      mode: "outgoing"
+    });
+  }
+
+  window.__crwoStartDirectCall = startDirectVoiceCall;
   window.__crwoOpenJitsiCall = openJitsiCall;
 
   window.__crwoOpenSharedOrderCall = async function (orderType, orderId, label) {
-    if (!_sb) return;
-    try {
-      var res = await _sb.rpc("get_shared_call_link", { p_order_type: orderType, p_order_id: orderId });
-      var url = res.data || (JITSI_BASE + "CRWO-Order-" + String(orderId || "").slice(0, 8));
-      var room = String(url).split("/").pop().split("#")[0];
-      openJitsiCall(room, label || "CRWO Direct Call");
-    } catch (e) {
-      openJitsiCall("CRWO-Order-" + String(orderId || "").slice(0, 8), label || "CRWO Direct Call");
+    if (_polledLiveOrder && _polledLiveOrder.order_id === orderId) {
+      openDirectCallPickerWeb(_polledLiveOrder);
+      return;
     }
+    startDirectVoiceCall({
+      room: "CRWO-Order-" + String(orderId || "").slice(0, 8),
+      orderType: orderType || "ride",
+      orderId: orderId || null,
+      peerName: label || "CRWO Direct Call",
+      mode: "outgoing"
+    });
   };
 
   // ===================== REQUESTER MODAL (RADAR -> CONNECTED -> CHAT + CALL -> RATING) =====================
@@ -6980,6 +7310,7 @@ var brandCls = r === '/ride' ? 'bg-blue-600 text-white shadow-blue-600/35' : r =
     injectCareStyles();
     setInterval(function () {
       renderCornerAlertBtn();
+      ensureDirectCallListener();
       var s = _getState ? _getState() : null;
       if (s && s.route === "/admin") injectAdminSupportPanel();
     }, 1200);

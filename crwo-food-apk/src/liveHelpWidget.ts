@@ -1,9 +1,17 @@
-import { startCrwoVoiceCall, listenForIncomingCrwoCalls } from "./crwoVoiceCall";
+import { startCrwoVoiceCall, startDirectCallListener, stopDirectCallListener } from "./crwoVoiceCall";
 import type { RealtimeChannel, SupabaseClient } from "@supabase/supabase-js";
 
 export interface LiveHelpOptions {
   sb: SupabaseClient;
   appRole: "customer" | "rider" | "restaurant" | "kirana";
+}
+
+interface PeerInfo {
+  id: string;
+  role: "customer" | "rider" | "restaurant" | "kirana";
+  label: string;
+  name: string;
+  phone: string;
 }
 
 interface ActiveOrderRef {
@@ -12,13 +20,20 @@ interface ActiveOrderRef {
   code: string;
   reqRole: string;
   status: string;
+  customerId?: string | null;
+  riderId?: string | null;
+  merchantId?: string | null;
+  peers: PeerInfo[];
 }
 
 let started = false;
 let opt: LiveHelpOptions | null = null;
 let myUid = "";
 let myName = "";
+let myPhone = "";
 let liveOrder: ActiveOrderRef | null = null;
+let cachedPeerKey = "";
+let cachedPeers: PeerInfo[] = [];
 let ticket: any = null;
 let msgs: any[] = [];
 let modalOpen = false;
@@ -27,6 +42,16 @@ let ordCh: RealtimeChannel | null = null;
 
 function esc(v: unknown): string {
   return String(v ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+}
+
+function showMiniToast(msg: string) {
+  document.getElementById("crwo-lhw-toast")?.remove();
+  const t = document.createElement("div");
+  t.id = "crwo-lhw-toast";
+  t.style.cssText = "position:fixed;left:50%;bottom:84px;transform:translateX(-50%);z-index:100090;background:#0f172a;color:#f8fafc;border:1px solid rgba(52,211,153,.6);padding:8px 14px;border-radius:9999px;font-size:11px;font-weight:800;white-space:nowrap;box-shadow:0 8px 28px rgba(0,0,0,.55);";
+  t.textContent = msg;
+  document.body.appendChild(t);
+  window.setTimeout(() => t.remove(), 2800);
 }
 
 function injectStyles() {
@@ -38,8 +63,11 @@ function injectStyles() {
     .crwo-lhw-ring{position:absolute;inset:0;border-radius:9999px;border:2px solid #f472b6;animation:crwoLhwPulse 2.1s infinite ease-out;}
     .crwo-lhw-r2{animation-delay:.7s}.crwo-lhw-r3{animation-delay:1.4s}
     @keyframes crwoTriGlow{0%,100%{box-shadow:0 0 0 0 rgba(220,38,38,.45)}50%{box-shadow:0 0 10px 1px rgba(244,114,182,.65)}}
-    #crwo-lhw-bar{position:relative;z-index:45;display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%;padding:4px 12px;background:linear-gradient(90deg,rgba(80,7,36,.96),rgba(15,23,42,.96));border-bottom:1px solid rgba(244,114,182,.45);font-size:11px;color:#fdf2f8;}
-    #crwo-lhw-hdr-btn{display:inline-flex;align-items:center;gap:4px;height:24px;padding:0 10px;border-radius:9999px;border:1px solid rgba(254,240,138,.75);background:#dc2626;color:#ffffff;font-size:10px;font-weight:900;cursor:pointer;flex-shrink:0;white-space:nowrap;animation:crwoTriGlow 2s infinite ease-in-out;}
+    #crwo-lhw-bar{position:relative;z-index:45;display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%;padding:4px 10px;background:linear-gradient(90deg,rgba(80,7,36,.96),rgba(15,23,42,.96));border-bottom:1px solid rgba(244,114,182,.45);font-size:11px;color:#fdf2f8;}
+    #crwo-lhw-actions{display:flex;align-items:center;gap:6px;flex-shrink:0;}
+    #crwo-lhw-call-btn{display:inline-flex;align-items:center;gap:4px;height:24px;padding:0 10px;border-radius:9999px;border:1px solid rgba(110,231,183,.85);background:#059669;color:#ffffff;font-size:10px;font-weight:900;cursor:pointer;flex-shrink:0;white-space:nowrap;}
+    #crwo-lhw-call-btn:active{transform:scale(.95)}
+    #crwo-lhw-hdr-btn{display:inline-flex;align-items:center;gap:4px;height:24px;padding:0 9px;border-radius:9999px;border:1px solid rgba(254,240,138,.75);background:#dc2626;color:#ffffff;font-size:10px;font-weight:900;cursor:pointer;flex-shrink:0;white-space:nowrap;animation:crwoTriGlow 2s infinite ease-in-out;}
     #crwo-lhw-hdr-btn:active{transform:scale(.95)}
   `;
   document.head.appendChild(st);
@@ -48,6 +76,64 @@ function injectStyles() {
 function removeBar() {
   document.getElementById("crwo-lhw-bar")?.remove();
   document.getElementById("crwo-lhw-hdr-btn")?.remove();
+  document.getElementById("crwo-lhw-call-btn")?.remove();
+}
+
+function openDirectCallPicker(order: ActiveOrderRef) {
+  if (!opt || !myUid) return;
+  const peers = (order.peers || []).filter((p) => p.id && p.id !== myUid);
+  if (peers.length === 0) {
+    showMiniToast(order.type === "ride" || order.type === "parcel" ? "Waiting for rider to accept order..." : "Peer not assigned yet — try again shortly.");
+    return;
+  }
+  const dialPeer = (p: PeerInfo) => {
+    document.getElementById("crwo-lhw-picker")?.remove();
+    void startCrwoVoiceCall({
+      sb: opt!.sb,
+      orderType: order.type,
+      orderId: order.id,
+      myId: myUid,
+      myName: myName || opt!.appRole,
+      myRole: opt!.appRole,
+      myPhone,
+      calleeId: p.id,
+      calleeRole: p.role,
+      peerName: p.name || p.label,
+      peerRole: p.role,
+      peerPhone: p.phone || "",
+      mode: "outgoing",
+    });
+  };
+  if (peers.length === 1) {
+    dialPeer(peers[0]);
+    return;
+  }
+  document.getElementById("crwo-lhw-picker")?.remove();
+  const pk = document.createElement("div");
+  pk.id = "crwo-lhw-picker";
+  pk.className = "fixed inset-0 z-[100080] flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm";
+  pk.innerHTML = `<div class="w-full max-w-xs rounded-3xl border border-emerald-500/50 bg-slate-950 p-5 text-white shadow-2xl space-y-3">
+    <div class="flex items-center justify-between">
+      <h3 class="text-sm font-black text-emerald-300">📞 Direct Web Call</h3>
+      <button id="crwo-lhw-pkx" type="button" class="text-xs font-bold text-slate-400">Close</button>
+    </div>
+    <p class="text-[11px] text-slate-300">Call directly without creating a Help Support ticket:</p>
+    <div class="space-y-2">
+      ${peers.map((p, idx) => `<button type="button" data-pidx="${idx}" class="w-full flex items-center justify-between rounded-2xl border border-emerald-500/40 bg-emerald-500/10 px-3.5 py-2.5 text-left">
+        <div class="min-w-0"><p class="text-xs font-black text-white truncate">${esc(p.name || p.label)}</p><p class="text-[10px] font-bold uppercase text-emerald-300">${esc(p.label)}${p.phone ? ` • ${esc(p.phone)}` : ""}</p></div>
+        <span class="rounded-full bg-emerald-500 px-2.5 py-1 text-[10px] font-black text-slate-950">Call</span>
+      </button>`).join("")}
+    </div>
+  </div>`;
+  document.body.appendChild(pk);
+  document.getElementById("crwo-lhw-pkx")?.addEventListener("click", () => pk.remove());
+  pk.addEventListener("click", (e) => { if (e.target === pk) pk.remove(); });
+  pk.querySelectorAll<HTMLElement>("[data-pidx]").forEach((btn) => {
+    btn.onclick = () => {
+      const p = peers[Number(btn.dataset.pidx)];
+      if (p) dialPeer(p);
+    };
+  });
 }
 
 function syncHeaderBar() {
@@ -55,8 +141,9 @@ function syncHeaderBar() {
     removeBar();
     return;
   }
+  const hasPeerFlag = liveOrder.peers.some((p) => p.id && p.id !== myUid) ? "1" : "0";
   const existing = document.getElementById("crwo-lhw-bar") as HTMLDivElement | null;
-  if (existing && existing.dataset.oid === liveOrder.id && existing.dataset.st === liveOrder.status) return;
+  if (existing && existing.dataset.oid === liveOrder.id && existing.dataset.st === liveOrder.status && existing.dataset.hp === hasPeerFlag) return;
   removeBar();
 
   const header = document.querySelector("header");
@@ -64,26 +151,43 @@ function syncHeaderBar() {
   bar.id = "crwo-lhw-bar";
   bar.dataset.oid = liveOrder.id;
   bar.dataset.st = liveOrder.status;
+  bar.dataset.hp = hasPeerFlag;
 
   const left = document.createElement("div");
-  left.style.cssText = "display:flex;align-items:center;gap:6px;min-width:0;overflow:hidden;";
-  left.innerHTML = `<span style="display:inline-block;width:7px;height:7px;border-radius:9999px;background:#34d399;flex-shrink:0;"></span><span style="font-weight:900;letter-spacing:.03em;white-space:nowrap;color:#fbcfe8;">LIVE ${esc(liveOrder.type.toUpperCase())}</span><span style="font-family:monospace;font-size:10px;color:#cbd5e1;white-space:nowrap;">${esc(liveOrder.code)}</span>`;
+  left.style.cssText = "display:flex;align-items:center;gap:5px;min-width:0;overflow:hidden;";
+  left.innerHTML = `<span style="display:inline-block;width:7px;height:7px;border-radius:9999px;background:#34d399;flex-shrink:0;"></span><span style="font-weight:900;letter-spacing:.02em;white-space:nowrap;color:#fbcfe8;">LIVE ${esc(liveOrder.type.toUpperCase())}</span><span style="font-family:monospace;font-size:10px;color:#cbd5e1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(liveOrder.code)}</span>`;
+
+  const actions = document.createElement("div");
+  actions.id = "crwo-lhw-actions";
+
+  // Standalone Web Call button (NO Help Support ticket required!)
+  const callBtn = document.createElement("button");
+  callBtn.id = "crwo-lhw-call-btn";
+  callBtn.type = "button";
+  callBtn.innerHTML = `<span>📞</span><span>Web Call</span>`;
+  callBtn.style.opacity = hasPeerFlag === "1" ? "1" : "0.65";
+  callBtn.onclick = (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    if (liveOrder) openDirectCallPicker(liveOrder);
+  };
 
   const btn = document.createElement("button");
   btn.id = "crwo-lhw-hdr-btn";
   btn.type = "button";
-  btn.innerHTML = `<svg viewBox="0 0 24 22" width="12" height="11"><path d="M12 1L23 21H1L12 1z" fill="#fef08a" stroke="#7f1d1d" stroke-width="1.4" stroke-linejoin="round"/><rect x="11" y="7" width="2" height="7" rx="1" fill="#7f1d1d"/><circle cx="12" cy="17.2" r="1.4" fill="#7f1d1d"/></svg><span>Help Support</span>`;
+  btn.innerHTML = `<svg viewBox="0 0 24 22" width="12" height="11"><path d="M12 1L23 21H1L12 1z" fill="#fef08a" stroke="#7f1d1d" stroke-width="1.4" stroke-linejoin="round"/><rect x="11" y="7" width="2" height="7" rx="1" fill="#7f1d1d"/><circle cx="12" cy="17.2" r="1.4" fill="#7f1d1d"/></svg><span>Help</span>`;
   btn.onclick = (e) => {
     e.preventDefault();
     e.stopPropagation();
     if (liveOrder) void startTicket(liveOrder.type, liveOrder.id, liveOrder.reqRole);
   };
 
+  actions.appendChild(callBtn);
+  actions.appendChild(btn);
   bar.appendChild(left);
-  bar.appendChild(btn);
+  bar.appendChild(actions);
 
   if (header && header.parentNode) {
-    // Insert right inside header bottom (NEVER clipped by inner flex row overflow!)
     header.appendChild(bar);
   } else {
     bar.style.position = "fixed";
@@ -106,29 +210,40 @@ function ensureModal(): HTMLElement {
   return m;
 }
 
-function openJitsi(room: string, title: string) {
-  const clean = String(room || "").replace(/[^a-zA-Z0-9_-]/g, "");
-  if (!clean) return;
-  const url = `https://meet.jit.si/${clean}#config.prejoinPageEnabled=false&config.startWithVideoMuted=true`;
-  let jm = document.getElementById("crwo-lhw-jitsi");
-  if (!jm) {
-    jm = document.createElement("div");
-    jm.id = "crwo-lhw-jitsi";
-    jm.className = "fixed inset-0 z-[100060] flex items-center justify-center bg-black/95 p-2";
-    document.body.appendChild(jm);
-  }
-  jm.classList.remove("hidden");
-  jm.innerHTML = `<div class="w-full h-[86vh] max-w-2xl flex flex-col rounded-3xl border border-pink-500/60 bg-black overflow-hidden">
-    <div class="flex items-center justify-between gap-2 border-b border-pink-900/60 px-3 py-2 text-xs">
-      <p class="truncate font-black text-pink-300">📞 ${esc(title)}</p>
-      <div class="flex shrink-0 gap-1.5">
-        <a href="${esc(url)}" target="_blank" rel="noopener" class="rounded-lg bg-pink-600 px-2.5 py-1.5 font-black text-white">Open ↗</a>
-        <button id="crwo-lhw-jend" type="button" class="rounded-lg bg-red-600 px-3 py-1.5 font-black text-white">End</button>
-      </div>
-    </div>
-    <iframe src="${esc(url)}" allow="camera; microphone; fullscreen; autoplay" class="w-full flex-1 border-0 bg-black"></iframe>
-  </div>`;
-  document.getElementById("crwo-lhw-jend")?.addEventListener("click", () => { jm!.innerHTML = ""; jm!.classList.add("hidden"); });
+async function resolvePeers(orderType: string, orderId: string, customerId?: string | null, riderId?: string | null, merchantId?: string | null): Promise<PeerInfo[]> {
+  if (!opt) return [];
+  const key = `${orderType}:${orderId}:${customerId || ""}:${riderId || ""}:${merchantId || ""}`;
+  if (key === cachedPeerKey && cachedPeers.length >= 0) return cachedPeers;
+  const sb = opt.sb;
+  const peers: PeerInfo[] = [];
+  try {
+    const profIds = [customerId, riderId].filter((x): x is string => Boolean(x && x !== myUid));
+    const profMap: Record<string, { full_name: string; phone: string }> = {};
+    if (profIds.length > 0) {
+      const pr = await sb.from("profiles").select("id,full_name,phone").in("id", profIds);
+      (pr.data || []).forEach((u: any) => { profMap[u.id] = { full_name: u.full_name || "", phone: u.phone || "" }; });
+    }
+    if (customerId && customerId !== myUid) {
+      peers.push({ id: customerId, role: "customer", label: "Customer", name: profMap[customerId]?.full_name || "Customer", phone: profMap[customerId]?.phone || "" });
+    }
+    if (riderId && riderId !== myUid) {
+      peers.push({ id: riderId, role: "rider", label: "Rider", name: profMap[riderId]?.full_name || "Rider", phone: profMap[riderId]?.phone || "" });
+    }
+    if (merchantId && merchantId !== myUid) {
+      const mr = await sb.from("merchants").select("shop_name,owner_name,phone").eq("id", merchantId).maybeSingle();
+      const isKir = orderType === "grocery" || orderType === "kirana";
+      peers.push({
+        id: merchantId,
+        role: isKir ? "kirana" : "restaurant",
+        label: isKir ? "Kirana Store" : "Restaurant",
+        name: mr.data?.shop_name || mr.data?.owner_name || (isKir ? "Kirana Store" : "Restaurant"),
+        phone: mr.data?.phone || "",
+      });
+    }
+    cachedPeerKey = key;
+    cachedPeers = peers;
+  } catch {}
+  return peers;
 }
 
 async function detectLiveOrder() {
@@ -140,28 +255,35 @@ async function detectLiveOrder() {
     if (role === "customer" || role === "rider") {
       const col = role === "rider" ? "rider_id" : "customer_id";
       const [r1, r2, r3] = await Promise.all([
-        sb.from("rides").select("id,status").eq(col, myUid).in("status", ["searching", "accepted", "arrived", "started", "reached_drop"]).order("created_at", { ascending: false }).limit(1),
-        sb.from("parcel_orders").select("id,status").eq(col, myUid).in("status", ["searching", "accepted", "arrived", "picked_up", "started", "reached_drop"]).order("created_at", { ascending: false }).limit(1),
-        sb.from("commerce_orders").select("id,order_type,order_code,status").eq(col, myUid).not("status", "in", "(delivered,cancelled)").order("created_at", { ascending: false }).limit(1),
+        sb.from("rides").select("id,status,customer_id,rider_id").eq(col, myUid).in("status", ["searching", "accepted", "arrived", "started", "reached_drop"]).order("created_at", { ascending: false }).limit(1),
+        sb.from("parcel_orders").select("id,status,customer_id,rider_id").eq(col, myUid).in("status", ["searching", "accepted", "arrived", "picked_up", "started", "reached_drop"]).order("created_at", { ascending: false }).limit(1),
+        sb.from("commerce_orders").select("id,order_type,order_code,status,customer_id,rider_id,merchant_id").eq(col, myUid).not("status", "in", "(delivered,cancelled)").order("created_at", { ascending: false }).limit(1),
       ]);
-      if (r1.data?.[0]) found = { type: "ride", id: r1.data[0].id, code: "RD" + String(r1.data[0].id).slice(0, 6).toUpperCase(), reqRole: role, status: r1.data[0].status };
-      else if (r2.data?.[0]) found = { type: "parcel", id: r2.data[0].id, code: "PK" + String(r2.data[0].id).slice(0, 6).toUpperCase(), reqRole: role, status: r2.data[0].status };
-      else if (r3.data?.[0]) found = { type: r3.data[0].order_type, id: r3.data[0].id, code: r3.data[0].order_code || "", reqRole: role, status: r3.data[0].status };
+      if (r1.data?.[0]) {
+        const d = r1.data[0];
+        const peers = await resolvePeers("ride", d.id, d.customer_id, d.rider_id, null);
+        found = { type: "ride", id: d.id, code: "RD" + String(d.id).slice(0, 6).toUpperCase(), reqRole: role, status: d.status, customerId: d.customer_id, riderId: d.rider_id, peers };
+      } else if (r2.data?.[0]) {
+        const d = r2.data[0];
+        const peers = await resolvePeers("parcel", d.id, d.customer_id, d.rider_id, null);
+        found = { type: "parcel", id: d.id, code: "PK" + String(d.id).slice(0, 6).toUpperCase(), reqRole: role, status: d.status, customerId: d.customer_id, riderId: d.rider_id, peers };
+      } else if (r3.data?.[0]) {
+        const d = r3.data[0];
+        const peers = await resolvePeers(d.order_type, d.id, d.customer_id, d.rider_id, d.merchant_id);
+        found = { type: d.order_type, id: d.id, code: d.order_code || "", reqRole: role, status: d.status, customerId: d.customer_id, riderId: d.rider_id, merchantId: d.merchant_id, peers };
+      }
     } else {
       const oType = role === "kirana" ? "grocery" : "food";
-      const r = await sb.from("commerce_orders").select("id,order_type,order_code,status").eq("merchant_id", myUid).eq("order_type", oType).not("status", "in", "(delivered,cancelled)").order("created_at", { ascending: false }).limit(1);
-      if (r.data?.[0]) found = { type: oType, id: r.data[0].id, code: r.data[0].order_code || "", reqRole: role, status: r.data[0].status };
+      const r = await sb.from("commerce_orders").select("id,order_type,order_code,status,customer_id,rider_id,merchant_id").eq("merchant_id", myUid).eq("order_type", oType).not("status", "in", "(delivered,cancelled)").order("created_at", { ascending: false }).limit(1);
+      if (r.data?.[0]) {
+        const d = r.data[0];
+        const peers = await resolvePeers(oType, d.id, d.customer_id, d.rider_id, d.merchant_id);
+        found = { type: oType, id: d.id, code: d.order_code || "", reqRole: role, status: d.status, customerId: d.customer_id, riderId: d.rider_id, merchantId: d.merchant_id, peers };
+      }
     }
   } catch {}
   liveOrder = found;
   syncHeaderBar();
-  if (found && myUid) {
-    try {
-      const tkRes = await sb.from("live_support_tickets").select("id,jitsi_room,representative_phone,status").eq("order_id", found.id).eq("status", "assigned").order("created_at", { ascending: false }).limit(1);
-      const actTk = tkRes.data?.[0];
-      if (actTk) listenForIncomingCrwoCalls(sb, String(actTk.jitsi_room || actTk.id), myUid, myName, actTk.representative_phone || "");
-    } catch {}
-  }
 }
 
 async function checkPenaltiesBanner() {
@@ -201,8 +323,6 @@ async function startTicket(orderType: string, orderId: string, reqRole: string) 
     const r = await opt.sb.rpc("create_live_support_ticket", { p_order_type: orderType, p_order_id: orderId, p_requester_role: reqRole, p_note: "" });
     if (r.error) throw r.error;
     ticket = r.data;
-    const rm = String(ticket.jitsi_room || ticket.id).replace(/[^a-zA-Z0-9_-]/g, "");
-    listenForIncomingCrwoCalls(opt.sb, rm, myUid, myName, ticket.representative_phone || "");
     const ms = await opt.sb.from("live_support_messages").select("*").eq("ticket_id", ticket.id).order("created_at", { ascending: true });
     msgs = ms.data || [];
     if (msgCh) { try { opt.sb.removeChannel(msgCh); } catch {} }
@@ -272,7 +392,22 @@ function renderModal() {
   document.getElementById("crwo-lhw-call")?.addEventListener("click", () => {
     if (!opt || !ticket) return;
     const room = String(ticket.jitsi_room || ticket.id).replace(/[^a-zA-Z0-9_-]/g, "");
-    void startCrwoVoiceCall({ sb: opt.sb, room, myId: myUid, myName, peerName: ticket.representative_name || "CRWO Care", peerPhone: ticket.representative_phone || "", mode: "outgoing" });
+    void startCrwoVoiceCall({
+      sb: opt.sb,
+      room,
+      orderType: "care",
+      orderId: ticket.order_id || null,
+      myId: myUid,
+      myName,
+      myRole: opt.appRole,
+      myPhone,
+      calleeId: ticket.representative_id || undefined,
+      calleeRole: "care",
+      peerName: ticket.representative_name || "CRWO Care",
+      peerRole: "care",
+      peerPhone: ticket.representative_phone || "",
+      mode: "outgoing",
+    });
   });
   document.getElementById("crwo-lhw-form")?.addEventListener("submit", async (e) => {
     e.preventDefault();
@@ -297,13 +432,23 @@ async function syncUser() {
     const s = await opt.sb.auth.getSession();
     const u = s.data.session?.user;
     myUid = u?.id || "";
-    myName = u?.user_metadata?.full_name || opt.appRole;
     if (myUid) {
+      myName = u?.user_metadata?.full_name || opt.appRole;
+      try {
+        const pr = await opt.sb.from("profiles").select("full_name,phone").eq("id", myUid).maybeSingle();
+        if (pr.data?.full_name) myName = pr.data.full_name;
+        if (pr.data?.phone) myPhone = pr.data.phone;
+      } catch {}
+      // Start root direct_calls incoming listener (NO Help ticket needed!)
+      startDirectCallListener(opt.sb, myUid, myName);
       ensureOrderRealtime();
       await detectLiveOrder();
       await checkPenaltiesBanner();
     } else {
+      stopDirectCallListener(opt.sb);
       liveOrder = null;
+      cachedPeerKey = "";
+      cachedPeers = [];
       removeBar();
     }
   } catch {}

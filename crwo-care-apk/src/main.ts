@@ -1,4 +1,4 @@
-import { startCrwoVoiceCall, listenForIncomingCrwoCalls } from "./crwoVoiceCall";
+import { startCrwoVoiceCall, listenForIncomingCrwoCalls, startDirectCallListener } from "./crwoVoiceCall";
 import { initCrwoAutoTranslator, renderCrwoLangSelectHtml, setCrwoLanguage } from "./autoTranslator";
 import "./style.css";
 import { createClient, type RealtimeChannel } from "@supabase/supabase-js";
@@ -178,6 +178,7 @@ async function loadData() {
   const r = await sb.from("support_representatives").select("*").eq("id", uid).maybeSingle();
   st.rep = r.data || null;
   if (!st.rep) return;
+  startDirectCallListener(sb, st.rep.id, st.rep.full_name || "CRWO Care");
 
   const q1 = await sb.from("live_support_tickets").select("*").eq("status", "searching").order("created_at", { ascending: true });
   const nextIds: Record<string, boolean> = {};
@@ -597,10 +598,13 @@ function bindApp() {
       if (!st.activeTicket || !st.rep) return;
       const who = b.dataset.call || "User";
       const d = st.activeDetails || {};
+      const isMerc = who !== "Rider" && who !== "Customer";
       const peerName = who === "Rider" ? (d.rider_name || "Rider") : (who === "Customer" ? (d.customer_name || st.activeTicket.requester_name) : (d.merchant_name || who));
       const peerPhone = who === "Rider" ? d.rider_phone : (who === "Customer" ? (d.customer_phone || st.activeTicket.requester_phone) : d.merchant_phone);
+      const calleeId = who === "Rider" ? d.rider_id : (who === "Customer" ? (d.customer_id || st.activeTicket.requester_id) : d.merchant_id);
+      const calleeRole = who === "Rider" ? "rider" : (who === "Customer" ? "customer" : (st.activeTicket.order_type === "grocery" ? "kirana" : "restaurant"));
       const room = String(st.activeTicket.jitsi_room || st.activeTicket.id).replace(/[^a-zA-Z0-9_-]/g, "");
-      void startCrwoVoiceCall({ sb, room, myId: st.rep.id, myName: st.rep.full_name || "CRWO Care", peerName, peerPhone, mode: "outgoing" });
+      void startCrwoVoiceCall({ sb, room, orderType: st.activeTicket.order_type || "care", orderId: st.activeTicket.order_id || null, myId: st.rep.id, myName: st.rep.full_name || "CRWO Care", myRole: "care", myPhone: st.rep.phone || "", calleeId: calleeId || undefined, calleeRole, peerName, peerRole: isMerc ? calleeRole : calleeRole, peerPhone, mode: "outgoing" });
     };
   });
   document.querySelectorAll<HTMLElement>("[data-act]").forEach((b) => {
