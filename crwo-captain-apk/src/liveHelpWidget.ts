@@ -1,3 +1,4 @@
+import { startCrwoVoiceCall, listenForIncomingCrwoCalls } from "./crwoVoiceCall";
 import type { RealtimeChannel, SupabaseClient } from "@supabase/supabase-js";
 
 export interface LiveHelpOptions {
@@ -154,6 +155,13 @@ async function detectLiveOrder() {
   } catch {}
   liveOrder = found;
   syncHeaderBar();
+  if (found && myUid) {
+    try {
+      const tkRes = await sb.from("live_support_tickets").select("id,jitsi_room,representative_phone,status").eq("order_id", found.id).eq("status", "assigned").order("created_at", { ascending: false }).limit(1);
+      const actTk = tkRes.data?.[0];
+      if (actTk) listenForIncomingCrwoCalls(sb, String(actTk.jitsi_room || actTk.id), myUid, myName, actTk.representative_phone || "");
+    } catch {}
+  }
 }
 
 async function checkPenaltiesBanner() {
@@ -193,6 +201,8 @@ async function startTicket(orderType: string, orderId: string, reqRole: string) 
     const r = await opt.sb.rpc("create_live_support_ticket", { p_order_type: orderType, p_order_id: orderId, p_requester_role: reqRole, p_note: "" });
     if (r.error) throw r.error;
     ticket = r.data;
+    const rm = String(ticket.jitsi_room || ticket.id).replace(/[^a-zA-Z0-9_-]/g, "");
+    listenForIncomingCrwoCalls(opt.sb, rm, myUid, myName, ticket.representative_phone || "");
     const ms = await opt.sb.from("live_support_messages").select("*").eq("ticket_id", ticket.id).order("created_at", { ascending: true });
     msgs = ms.data || [];
     if (msgCh) { try { opt.sb.removeChannel(msgCh); } catch {} }
@@ -259,7 +269,11 @@ function renderModal() {
   </div>`;
   const sc = document.getElementById("crwo-lhw-scroll"); if (sc) sc.scrollTop = sc.scrollHeight;
   document.getElementById("crwo-lhw-min")?.addEventListener("click", () => { modalOpen = false; m.classList.add("hidden"); });
-  document.getElementById("crwo-lhw-call")?.addEventListener("click", () => openJitsi(ticket.jitsi_room, `CRWO Care · ${ticket.representative_name || ""}`));
+  document.getElementById("crwo-lhw-call")?.addEventListener("click", () => {
+    if (!opt || !ticket) return;
+    const room = String(ticket.jitsi_room || ticket.id).replace(/[^a-zA-Z0-9_-]/g, "");
+    void startCrwoVoiceCall({ sb: opt.sb, room, myId: myUid, myName, peerName: ticket.representative_name || "CRWO Care", peerPhone: ticket.representative_phone || "", mode: "outgoing" });
+  });
   document.getElementById("crwo-lhw-form")?.addEventListener("submit", async (e) => {
     e.preventDefault();
     const inp = document.getElementById("crwo-lhw-inp") as HTMLInputElement;

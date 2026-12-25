@@ -1,3 +1,4 @@
+import { startCrwoVoiceCall, listenForIncomingCrwoCalls } from "./crwoVoiceCall";
 import { initCrwoAutoTranslator, renderCrwoLangSelectHtml, setCrwoLanguage } from "./autoTranslator";
 import "./style.css";
 import { createClient, type RealtimeChannel } from "@supabase/supabase-js";
@@ -209,6 +210,8 @@ async function loadActiveDetails() {
   if (!st.activeTicket) return;
   const d = await sb.rpc("get_live_support_order_details", { p_ticket_id: st.activeTicket.id });
   if (!d.error) st.activeDetails = d.data;
+  const room = String(st.activeTicket.jitsi_room || st.activeTicket.id).replace(/[^a-zA-Z0-9_-]/g, "");
+  if (st.rep) listenForIncomingCrwoCalls(sb, room, st.rep.id, st.rep.full_name || "CRWO Care", st.activeTicket.requester_phone || "");
   const ms = await sb.from("live_support_messages").select("*").eq("ticket_id", st.activeTicket.id).order("created_at", { ascending: true });
   st.activeMsgs = ms.data || [];
 }
@@ -476,7 +479,7 @@ function render() {
     <nav class="fixed bottom-0 inset-x-0 z-40 border-t border-pink-500/25 bg-[#14040d]/95 px-2 pt-1.5" style="padding-bottom:max(8px,env(safe-area-inset-bottom,8px))">
       <div class="grid grid-cols-4 gap-1">${([["radar","📡","Radar",st.searching.length],["history","📜","History",0],["profile","👤","Rate Card",0],["wallet","💰","Wallet",flt]] as Array<[TabId,string,string,number]>).map(([id,ic,lb,b]) => `<button data-tab="${id}" class="relative flex flex-col items-center rounded-2xl py-2 text-[10px] font-black ${st.tab === id ? "bg-pink-600 text-white" : "text-pink-200/60"}"><span class="text-base leading-none">${ic}</span><span class="mt-1">${lb}</span>${b > 0 ? `<span class="absolute right-2 top-1 rounded-full bg-red-600 px-1.5 text-[8px] text-white">${b}</span>` : ""}</button>`).join("")}</div>
     </nav>
-    ${st.jitsiRoom ? `<div class="fixed inset-0 z-[99999] flex flex-col bg-black"><div class="flex justify-between items-center p-2.5 border-b border-pink-500/40 text-xs"><p class="font-black text-pink-300">📞 ${esc(st.jitsiTitle)}</p><button id="care-jend" class="rounded-lg bg-red-600 px-3 py-1 font-black text-white">End</button></div><iframe src="https://meet.jit.si/${esc(st.jitsiRoom)}#config.prejoinPageEnabled=false&config.startWithVideoMuted=true" allow="camera; microphone; fullscreen; autoplay" class="w-full flex-1 border-0"></iframe></div>` : ""}
+    
     ${topAlert ? `<div class="fixed inset-0 z-[99998] flex items-center justify-center bg-black/92 p-4 backdrop-blur-md">
       <div class="w-full max-w-sm rounded-3xl border-4 border-pink-500 bg-[#1a0511] p-6 text-center shadow-[0_0_50px_rgba(236,72,153,0.6)] space-y-4">
         <div class="inline-flex items-center gap-2 rounded-full bg-red-600 px-4 py-1 text-[11px] font-black uppercase tracking-wider text-white animate-pulse">🚨 Incoming Help Request</div>
@@ -589,7 +592,17 @@ function bindApp() {
   document.querySelectorAll<HTMLElement>("[data-deny]").forEach((b) => { b.onclick = async () => { await sb.rpc("rep_deny_support_ticket", { p_ticket_id: b.dataset.deny }); await loadData(); render(); }; });
   document.querySelectorAll<HTMLElement>("[data-acc]").forEach((b) => { b.onclick = async () => { const r = await sb.rpc("rep_accept_support_ticket", { p_ticket_id: b.dataset.acc }); if (r.error) toast(r.error.message); else { st.activeTicket = r.data; syncCareRingtone(); await loadActiveDetails(); render(); } }; });
   document.querySelectorAll<HTMLInputElement>("[data-pref]").forEach((c) => { c.onchange = async () => { const k = "accept_" + c.dataset.pref; await sb.from("support_representatives").update({ [k]: c.checked }).eq("id", st.rep.id); st.rep[k] = c.checked; toast("Saved ✓"); }; });
-  document.querySelectorAll<HTMLElement>("[data-call]").forEach((b) => { b.onclick = () => { st.jitsiRoom = String(st.activeTicket?.jitsi_room || "").replace(/[^a-zA-Z0-9_-]/g, ""); st.jitsiTitle = `CRWO Care → ${b.dataset.call}`; render(); }; });
+  document.querySelectorAll<HTMLElement>("[data-call]").forEach((b) => {
+    b.onclick = () => {
+      if (!st.activeTicket || !st.rep) return;
+      const who = b.dataset.call || "User";
+      const d = st.activeDetails || {};
+      const peerName = who === "Rider" ? (d.rider_name || "Rider") : (who === "Customer" ? (d.customer_name || st.activeTicket.requester_name) : (d.merchant_name || who));
+      const peerPhone = who === "Rider" ? d.rider_phone : (who === "Customer" ? (d.customer_phone || st.activeTicket.requester_phone) : d.merchant_phone);
+      const room = String(st.activeTicket.jitsi_room || st.activeTicket.id).replace(/[^a-zA-Z0-9_-]/g, "");
+      void startCrwoVoiceCall({ sb, room, myId: st.rep.id, myName: st.rep.full_name || "CRWO Care", peerName, peerPhone, mode: "outgoing" });
+    };
+  });
   document.querySelectorAll<HTMLElement>("[data-act]").forEach((b) => {
     b.onclick = async () => {
       const [act, target] = (b.dataset.act || "").split("|");

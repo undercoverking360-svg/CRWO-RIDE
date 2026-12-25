@@ -6007,28 +6007,80 @@ var brandCls = r === '/ride' ? 'bg-blue-600 text-white shadow-blue-600/35' : r =
     return m;
   }
 
-  function openJitsiCall(room, label) {
-    if (!room) { toast("Call room not ready yet."); return; }
+  function openJitsiCall(room, label, peerPhone) {
+    if (!room || !_sb) { toast("Call room not ready yet."); return; }
     var clean = String(room).replace(/[^a-zA-Z0-9_-]/g, "");
-    _jitsiUrl = JITSI_BASE + clean + "#config.prejoinPageEnabled=false&config.startWithVideoMuted=true";
-    _jitsiTitle = label || "CRWO Private Voice Call";
+    var stObj = _getState ? _getState() : null;
+    var myId = (stObj && stObj.profile) ? stObj.profile.id : ("web-" + Date.now());
+    var myName = (stObj && stObj.profile) ? (stObj.profile.full_name || "CRWO User") : "CRWO User";
     var jm = document.getElementById("crwo-jitsi-modal");
     if (!jm) {
       jm = document.createElement("div");
       jm.id = "crwo-jitsi-modal";
-      jm.className = "fixed inset-0 z-[100050] flex items-center justify-center bg-black/92 p-2 sm:p-4";
+      jm.className = "fixed inset-0 z-[100080] flex items-center justify-center bg-black/95 p-5 backdrop-blur-md";
       document.body.appendChild(jm);
     }
     jm.classList.remove("hidden");
     jm.innerHTML =
-      '<div class="w-full max-w-3xl h-[82vh] flex flex-col rounded-3xl border border-pink-600/60 bg-black overflow-hidden shadow-2xl">' +
-        '<div class="flex items-center justify-between gap-2 border-b border-zinc-800 px-4 py-2.5 text-xs">' +
-          '<div class="min-w-0"><p class="truncate font-black text-pink-300">📞 ' + esc(_jitsiTitle) + '</p><p class="truncate text-[10px] text-zinc-400">Encrypted WebRTC Live Link · ' + esc(clean) + '</p></div>' +
-          '<div class="flex shrink-0 gap-2"><a href="' + esc(_jitsiUrl) + '" target="_blank" rel="noopener" class="rounded-lg bg-pink-600 px-2.5 py-1.5 font-black text-white">Open Tab ↗</a><button id="cj-end" type="button" class="rounded-lg bg-red-600 px-3 py-1.5 font-black text-white">End</button></div>' +
+      '<div class="w-full max-w-xs rounded-[32px] border border-pink-500/50 bg-gradient-to-b from-[#1f0614] via-slate-950 to-black p-7 text-center text-white shadow-2xl space-y-5">' +
+        '<div><span class="inline-block rounded-full bg-emerald-500/20 border border-emerald-500/40 px-3 py-0.5 text-[10px] font-black uppercase text-emerald-300">CRWO Direct Voice</span><p id="wvc-st" class="mt-1 text-xs font-bold text-pink-300">Calling...</p></div>' +
+        '<div class="mx-auto flex h-24 w-24 items-center justify-center rounded-full bg-gradient-to-br from-pink-600 to-rose-500 text-3xl font-black shadow-xl">📞</div>' +
+        '<div><h3 class="text-lg font-black">' + esc(label || "CRWO Support") + '</h3>' + (peerPhone ? '<p class="font-mono text-xs text-slate-400">' + esc(peerPhone) + '</p>' : '') + '</div>' +
+        '<div class="flex justify-center gap-5">' +
+          '<button id="wvc-mute" type="button" class="flex h-12 w-12 items-center justify-center rounded-full border border-slate-700 bg-slate-900 text-lg">🎤</button>' +
+          (peerPhone ? '<a href="tel:' + esc(peerPhone) + '" class="flex h-12 w-12 items-center justify-center rounded-full border border-emerald-500/40 bg-emerald-500/15 text-lg">📱</a>' : '') +
+          '<button id="cj-end" type="button" class="flex h-14 w-14 items-center justify-center rounded-full bg-red-600 text-xl font-black">✕</button>' +
         '</div>' +
-        '<iframe src="' + esc(_jitsiUrl) + '" allow="camera; microphone; fullscreen; display-capture; autoplay" class="w-full flex-1 border-0 bg-black"></iframe>' +
+        '<p id="wvc-err" class="hidden text-[11px] text-amber-300"></p>' +
       '</div>';
-    document.getElementById("cj-end").onclick = function () { jm.innerHTML = ""; jm.classList.add("hidden"); };
+    var pc = null, stream = null, rAudio = null, tInt = null, sCh = null, muted = false, active = true;
+    function cleanup() {
+      active = false;
+      if (tInt) clearInterval(tInt);
+      if (pc) { try { pc.close(); } catch (e) {} }
+      if (stream) stream.getTracks().forEach(function (t) { try { t.stop(); } catch (e) {} });
+      if (sCh) { try { sCh.send({ type: "broadcast", event: "hangup", payload: {} }); _sb.removeChannel(sCh); } catch (e) {} }
+      if (rAudio) { try { rAudio.remove(); } catch (e) {} }
+      jm.innerHTML = ""; jm.classList.add("hidden");
+    }
+    document.getElementById("cj-end").onclick = cleanup;
+    document.getElementById("wvc-mute").onclick = function () {
+      muted = !muted;
+      if (stream) stream.getAudioTracks().forEach(function (t) { t.enabled = !muted; });
+      document.getElementById("wvc-mute").textContent = muted ? "🔇" : "🎤";
+    };
+    (async function () {
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true }, video: false });
+      } catch (e) {
+        var er = document.getElementById("wvc-err");
+        if (er) { er.textContent = "Allow mic permission — or tap Phone icon for direct SIM call."; er.classList.remove("hidden"); }
+        return;
+      }
+      pc = new RTCPeerConnection({ iceServers: [{ urls: "stun:stun.l.google.com:19302" }, { urls: "stun:stun1.l.google.com:19302" }] });
+      stream.getTracks().forEach(function (t) { pc.addTrack(t, stream); });
+      pc.ontrack = function (ev) {
+        rAudio = document.createElement("audio"); rAudio.autoplay = true; rAudio.srcObject = ev.streams[0]; document.body.appendChild(rAudio); rAudio.play().catch(function () {});
+        var stEl = document.getElementById("wvc-st"); if (stEl) stEl.textContent = "Connected • 00:00";
+        var s0 = Date.now();
+        tInt = setInterval(function () { var sc = Math.floor((Date.now() - s0) / 1000); var m = Math.floor(sc / 60), x = sc % 60; if (stEl) stEl.textContent = "Connected • " + String(m).padStart(2,"0") + ":" + String(x).padStart(2,"0"); }, 1000);
+      };
+      sCh = _sb.channel("crwo-vc-" + clean, { config: { broadcast: { self: false } } });
+      var pending = [];
+      pc.onicecandidate = function (ev) { if (ev.candidate) sCh.send({ type: "broadcast", event: "ice", payload: { candidate: ev.candidate, from: myId } }); };
+      sCh.on("broadcast", { event: "answer" }, async function (m) {
+        if (!pc || m.payload.from === myId) return;
+        await pc.setRemoteDescription(new RTCSessionDescription(m.payload.sdp));
+        while (pending.length) { try { await pc.addIceCandidate(new RTCIceCandidate(pending.shift())); } catch (e) {} }
+      }).on("broadcast", { event: "ice" }, async function (m) {
+        if (m.payload.from === myId || !m.payload.candidate) return;
+        if (pc.remoteDescription) { try { await pc.addIceCandidate(new RTCIceCandidate(m.payload.candidate)); } catch (e) {} } else pending.push(m.payload.candidate);
+      }).on("broadcast", { event: "hangup" }, function () { if (active) cleanup(); });
+      await sCh.subscribe();
+      var offer = await pc.createOffer();
+      await pc.setLocalDescription(offer);
+      sCh.send({ type: "broadcast", event: "offer", payload: { sdp: offer, from: myId, fromName: myName, room: clean } });
+    })();
   }
 
   window.__crwoOpenJitsiCall = openJitsiCall;
@@ -6171,7 +6223,7 @@ var brandCls = r === '/ride' ? 'bg-blue-600 text-white shadow-blue-600/35' : r =
 
     var sc = document.getElementById("cc-chat-scroll"); if (sc) sc.scrollTop = sc.scrollHeight;
     document.getElementById("cc-min").onclick = function () { _modalOpen = false; m.classList.add("hidden"); };
-    document.getElementById("cc-webrtc-btn").onclick = function () { openJitsiCall(t.jitsi_room, "Support Call · " + (t.representative_name || "CRWO Care")); };
+    document.getElementById("cc-webrtc-btn").onclick = function () { openJitsiCall(t.jitsi_room, t.representative_name || "CRWO Care", t.representative_phone || ""); };
     document.getElementById("cc-send-form").onsubmit = async function (e) {
       e.preventDefault();
       var inp = document.getElementById("cc-inp");
