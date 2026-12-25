@@ -64,6 +64,13 @@ const st = {
   queries: [] as any[],
   tickers: [] as any[],
   supportReps: [] as any[],
+  careSettlements: [] as any[],
+  careTickets: [] as any[],
+  cwRepId: "",
+  cwAmt: "",
+  cwUtr: "",
+  cwFile: null as File | null,
+  cwBusy: false,
   // Payout draft
   payMercId: "",
   payAmt: "",
@@ -116,7 +123,7 @@ function applyTheme() {
 async function loadAllData() {
   if (!st.profile || st.profile.role !== "admin") return;
   try {
-    const [rOwners, rCust, rKyc, rRides, rParcels, rMsgs, rPays, rApps, rTick, rFs, rGs, rFm, rGm, rFo, rGo, rFScan, rGScan, rRate, rPRate, rSReps] = await Promise.all([
+    const [rOwners, rCust, rKyc, rRides, rParcels, rMsgs, rPays, rApps, rTick, rFs, rGs, rFm, rGm, rFo, rGo, rFScan, rGScan, rRate, rPRate, rSReps, rCSet, rCTk] = await Promise.all([
       sb.from("profiles").select("*").eq("role", "rider").order("created_at", { ascending: false }),
       sb.from("profiles").select("id", { count: "exact", head: true }).eq("role", "customer"),
       sb.from("rider_kyc").select("*").order("submitted_at", { ascending: false }),
@@ -137,6 +144,8 @@ async function loadAllData() {
       sb.from("fare_settings").select("*").order("vehicle_type", { ascending: true }),
       sb.from("parcel_rate_cards").select("*").order("vehicle_type", { ascending: true }),
       sb.from("support_representatives").select("*").order("floating_tickets", { ascending: false }),
+      sb.from("support_settlements").select("*").order("created_at", { ascending: false }).limit(120),
+      sb.from("live_support_tickets").select("*").eq("status", "closed").order("closed_at", { ascending: false }).limit(300),
     ]);
     st.owners = rOwners.data || [];
     st.custCount = rCust.count || 0;
@@ -158,6 +167,9 @@ async function loadAllData() {
     st.rateCards = rRate.data || [];
     st.parcelRateCards = rPRate.data || [];
     st.supportReps = rSReps?.data || [];
+    st.careSettlements = rCSet?.data || [];
+    st.careTickets = rCTk?.data || [];
+    if (!st.cwRepId && st.supportReps[0]) st.cwRepId = st.supportReps[0].id;
     const allMids = Array.from(new Set([...st.foodMerchants, ...st.groMerchants].map((m) => m.id)));
     if (allMids.length > 0) {
       const mp = await sb.from("profiles").select("id,billing_enabled,plan_type,maintenance_due_balance,subscription_expires_at").in("id", allMids);
@@ -511,6 +523,54 @@ function renderCareTab(): string {
   const pend = st.supportReps.filter((r) => !r.is_approved && !r.is_blocked);
   const appr = st.supportReps.filter((r) => r.is_approved && !r.is_blocked);
   const blk = st.supportReps.filter((r) => r.is_blocked);
+  const dueMap: Record<string, number> = {};
+  const clrMap: Record<string, number> = {};
+  st.careTickets.forEach((t) => { if (t.representative_id && !t.settled_by_admin) dueMap[t.representative_id] = (dueMap[t.representative_id] || 0) + Number(t.earned_inr || 0); });
+  st.careSettlements.forEach((r) => { if (r.payment_status === "confirmed") clrMap[r.representative_id] = (clrMap[r.representative_id] || 0) + Number(r.cleared_amount || r.entered_amount || 0); });
+  const totDue = Object.values(dueMap).reduce((a, b) => a + b, 0);
+  const totClr = Object.values(clrMap).reduce((a, b) => a + b, 0);
+  const selRep = st.supportReps.find((r) => r.id === st.cwRepId) || st.supportReps[0] || null;
+  const selDue = selRep ? Number(dueMap[selRep.id] || 0) : 0;
+  const selClr = selRep ? Number(clrMap[selRep.id] || 0) : 0;
+  const selSets = selRep ? st.careSettlements.filter((x) => x.representative_id === selRep.id) : st.careSettlements;
+  const selTks = selRep ? st.careTickets.filter((x) => x.representative_id === selRep.id) : [];
+
+  const walletHtml = `
+    <div class="rounded-2xl border border-pink-500/45 bg-slate-900 p-3.5 space-y-3">
+      <p class="text-xs font-black uppercase text-pink-300">💰 Floating Cash Wallet &amp; Sheet</p>
+      <div class="grid grid-cols-2 gap-2 text-center">
+        <div class="rounded-xl bg-slate-950 p-2"><p class="text-[8px] text-red-300">TOTAL FLOATING DUE</p><p class="font-mono text-lg font-black text-red-400">₹${totDue.toFixed(0)}</p></div>
+        <div class="rounded-xl bg-slate-950 p-2"><p class="text-[8px] text-emerald-300">TOTAL CLEARED</p><p class="font-mono text-lg font-black text-emerald-400">₹${totClr.toFixed(0)}</p></div>
+      </div>
+      <form id="acw-form" class="space-y-2 rounded-xl bg-slate-950 p-3">
+        <select id="acw-rep" class="w-full rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-2 text-white">
+          ${st.supportReps.map((r) => `<option value="${esc(r.id)}"${selRep && r.id === selRep.id ? " selected" : ""}>${esc(r.full_name)} (Due ₹${Number(dueMap[r.id] || 0).toFixed(0)})</option>`).join("")}
+        </select>
+        <div class="grid grid-cols-2 gap-2 text-[10px]">
+          <div class="rounded-lg bg-slate-900 p-2"><p class="text-slate-400">FLOATING DUE</p><p class="font-mono font-black text-red-400">₹${selDue.toFixed(0)}</p></div>
+          <div class="rounded-lg bg-slate-900 p-2"><p class="text-slate-400">CLEARED</p><p class="font-mono font-black text-emerald-400">₹${selClr.toFixed(0)}</p></div>
+        </div>
+        <div class="grid grid-cols-2 gap-2">
+          <input id="acw-amt" type="number" min="1" step="0.01" value="${esc(st.cwAmt || (selDue > 0 ? selDue.toFixed(0) : ""))}" placeholder="Entered ₹" class="rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-2 font-mono text-white"/>
+          <select class="rounded-lg border border-slate-700 bg-slate-900 px-2 py-2 text-white"><option value="company_manual">Company Manual</option><option disabled>Auto (Soon)</option></select>
+        </div>
+        <input id="acw-utr" maxlength="12" value="${esc(st.cwUtr)}" placeholder="12-digit UTR Number *" class="w-full rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-2 font-mono text-white"/>
+        <label class="flex cursor-pointer items-center justify-between rounded-lg border border-sky-500/40 bg-sky-500/10 px-2.5 py-2 text-[10px] font-bold text-sky-300"><span class="truncate">${st.cwFile ? "✓ " + esc(st.cwFile.name) : "Browse Payment Proof Screenshot *"}</span><input id="acw-file" type="file" accept="image/*" class="hidden"/></label>
+        <button type="submit" ${st.cwBusy ? "disabled" : ""} class="w-full rounded-xl bg-pink-600 py-2.5 font-black text-white">${st.cwBusy ? "Recording..." : "Pay (Record Pending Confirm)"}</button>
+      </form>
+      <div class="space-y-1.5">
+        <p class="text-[10px] font-black uppercase text-emerald-300">Payment History (${selSets.length})</p>
+        ${selSets.map((row, idx) => `<div class="rounded-xl bg-slate-950 p-2.5 space-y-1 text-[10px]">
+          <div class="flex justify-between"><b>#${idx + 1} · ₹${Number(row.entered_amount || 0).toFixed(0)}</b><span class="rounded-full px-2 py-0.5 text-[8px] font-black ${row.payment_status === "confirmed" ? "bg-emerald-500/20 text-emerald-300" : "bg-amber-400/20 text-amber-300"}">${row.payment_status === "confirmed" ? "CONFIRMED ✓" : "PENDING"}</span></div>
+          <p class="font-mono text-slate-400">UTR: ${esc(row.utr_no)} · ${esc(fmtDT(row.created_at))}</p>
+          <div class="flex gap-2">${row.proof_url ? `<a href="${esc(row.proof_url)}" target="_blank" class="text-sky-400 font-bold underline">View Proof ↗</a>` : ""}${row.payment_status !== "confirmed" ? `<button type="button" data-acw-conf="${esc(row.id)}" class="ml-auto rounded-lg bg-emerald-500 px-3 py-1 font-black text-slate-950">Confirm</button>` : ""}</div>
+        </div>`).join("") || '<p class="text-center text-slate-500 py-2">No payments yet.</p>'}
+      </div>
+      <div class="space-y-1">
+        <p class="text-[10px] font-black uppercase text-pink-300">Every Ticket History (${selTks.length})</p>
+        <div class="max-h-48 overflow-y-auto space-y-1">${selTks.map((tk, i) => `<div class="flex justify-between rounded-lg bg-slate-950 px-2.5 py-1.5 text-[10px]"><span class="truncate">#${i + 1} ${esc(tk.ticket_code)} · ${esc(String(tk.order_type).toUpperCase())}</span><span class="shrink-0 font-mono ${tk.settled_by_admin ? "text-emerald-400" : "text-red-400"}">₹${Number(tk.earned_inr || 0).toFixed(0)} ${tk.settled_by_admin ? "✓" : "•"}</span></div>`).join("") || '<p class="text-center text-slate-500 py-2">No tickets yet.</p>'}</div>
+      </div>
+    </div>`;
   return `<div class="space-y-3 text-xs">
     <div class="grid grid-cols-3 gap-2 text-center">
       <div class="rounded-2xl border border-amber-400/50 bg-slate-900 p-3"><p class="text-[9px] font-bold text-amber-300">PENDING</p><p class="font-mono text-2xl font-black text-amber-400">${pend.length}</p></div>
@@ -530,6 +590,7 @@ function renderCareTab(): string {
           </div>
         </div>`;
       }).join("")}
+    ${walletHtml}
   </div>`;
 }
 
@@ -839,6 +900,33 @@ function bindApp() {
     e.preventDefault(); const txt = (document.getElementById("adm-tk-txt") as HTMLInputElement).value.trim(); if (!txt) return;
     await sb.from("ticker_messages").insert({ message_en: txt, message: txt, sort_order: st.tickers.length + 1, is_active: true });
     toast("Ticker added ✓"); await loadAllData(); render();
+  });
+  document.getElementById("acw-rep")?.addEventListener("change", (e) => { st.cwRepId = (e.target as HTMLSelectElement).value; st.cwAmt = ""; render(); });
+  document.getElementById("acw-amt")?.addEventListener("input", (e) => { st.cwAmt = (e.target as HTMLInputElement).value; });
+  document.getElementById("acw-utr")?.addEventListener("input", (e) => { st.cwUtr = (e.target as HTMLInputElement).value.replace(/\D/g, "").slice(0, 12); (e.target as HTMLInputElement).value = st.cwUtr; });
+  document.getElementById("acw-file")?.addEventListener("change", (e) => { st.cwFile = (e.target as HTMLInputElement).files?.[0] || null; render(); });
+  document.getElementById("acw-form")?.addEventListener("submit", async (e) => {
+    e.preventDefault(); if (st.cwBusy) return;
+    const rid = st.cwRepId; const amt = Number((document.getElementById("acw-amt") as HTMLInputElement)?.value || 0);
+    if (!rid || amt <= 0 || !/^\d{12}$/.test(st.cwUtr) || !st.cwFile) { toast("Select rep, amount, 12-digit UTR & proof screenshot."); return; }
+    st.cwBusy = true; render();
+    try {
+      const p = `care-payouts/${rid}-${Date.now()}.jpg`;
+      const up = await sb.storage.from("food-images").upload(p, st.cwFile, { upsert: true });
+      if (up.error) throw up.error;
+      const pUrl = sb.storage.from("food-images").getPublicUrl(p).data.publicUrl;
+      const rs = await sb.rpc("admin_record_care_settlement", { p_rep_id: rid, p_entered_amount: amt, p_paid_by: "company_manual", p_utr_no: st.cwUtr, p_proof_url: pUrl, p_note: "Company Manual (Admin APK)" });
+      if (rs.error) throw rs.error;
+      st.cwAmt = ""; st.cwUtr = ""; st.cwFile = null; toast("Payout recorded! Tap Confirm to finalize."); await loadAllData();
+    } catch (er: any) { toast(er?.message || "Failed"); }
+    finally { st.cwBusy = false; render(); }
+  });
+  document.querySelectorAll<HTMLElement>("[data-acw-conf]").forEach((b) => {
+    b.onclick = async () => {
+      if (!confirm("Confirm payout & clear floating cash?")) return;
+      const rs = await sb.rpc("admin_confirm_care_settlement", { p_settlement_id: b.dataset.acwConf });
+      if (rs.error) toast(rs.error.message); else { toast("CONFIRMED & Floating Cash Cleared ✓"); await loadAllData(); render(); }
+    };
   });
   document.querySelectorAll<HTMLElement>("[data-carerev]").forEach((b) => {
     b.onclick = async () => {

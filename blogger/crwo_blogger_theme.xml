@@ -6745,6 +6745,132 @@ var brandCls = r === '/ride' ? 'bg-blue-600 text-white shadow-blue-600/35' : r =
             '</div>';
           }).join("") + '</div>') +
       '</div>';
+
+    // ===== Care Floating Cash Wallet & Settlement Sheet =====
+    var cwSelRep = window.__cwSelRep || (_admReps[0] ? _admReps[0].id : "");
+    var _cwRes = await Promise.all([
+      _sb.from("support_settlements").select("*").order("created_at", { ascending: false }).limit(120),
+      _sb.from("live_support_tickets").select("*").eq("status", "closed").order("closed_at", { ascending: false }).limit(300)
+    ]);
+    var _cwSets = _cwRes[0].data || [];
+    var _cwTks = _cwRes[1].data || [];
+    var _dueMap = {}, _clrMap = {}, _tkCntMap = {};
+    _cwTks.forEach(function (t) {
+      if (!t.representative_id) return;
+      _tkCntMap[t.representative_id] = (_tkCntMap[t.representative_id] || 0) + 1;
+      if (!t.settled_by_admin) _dueMap[t.representative_id] = (_dueMap[t.representative_id] || 0) + Number(t.earned_inr || 0);
+    });
+    _cwSets.forEach(function (stRow) {
+      if (stRow.payment_status === "confirmed") _clrMap[stRow.representative_id] = (_clrMap[stRow.representative_id] || 0) + Number(stRow.cleared_amount || stRow.entered_amount || 0);
+    });
+    var _totDue = Object.keys(_dueMap).reduce(function (a, k) { return a + _dueMap[k]; }, 0);
+    var _totClr = Object.keys(_clrMap).reduce(function (a, k) { return a + _clrMap[k]; }, 0);
+    var _pendCnt = _cwSets.filter(function (x) { return x.payment_status !== "confirmed"; }).length;
+    var _selRepObj = _admReps.find(function (x) { return x.id === cwSelRep; }) || _admReps[0] || null;
+    if (_selRepObj) cwSelRep = _selRepObj.id;
+    var _selDue = _selRepObj ? Number(_dueMap[_selRepObj.id] || 0) : 0;
+    var _selClr = _selRepObj ? Number(_clrMap[_selRepObj.id] || 0) : 0;
+    var _selSets = _selRepObj ? _cwSets.filter(function (x) { return x.representative_id === _selRepObj.id; }) : _cwSets;
+    var _selTks = _selRepObj ? _cwTks.filter(function (x) { return x.representative_id === _selRepObj.id; }) : [];
+
+    var wBox = document.createElement("div");
+    wBox.className = "mt-4 surface-card rounded-3xl border border-pink-500/45 bg-slate-900 p-5 space-y-4 text-xs";
+    wBox.innerHTML =
+      '<div class="flex flex-wrap items-center justify-between gap-2">' +
+        '<div><h3 class="text-base font-black text-pink-300">💰 Care Floating Cash Wallet &amp; Settlement Sheet</h3><p class="text-[11px] text-slate-400">Company Manual Payouts (Auto Split Payment coming soon) · Mandatory 12-digit UTR &amp; Proof</p></div>' +
+        '<span class="rounded-full bg-pink-600/20 border border-pink-400/50 px-3 py-1 text-[10px] font-black text-pink-200">SL Sheet Live</span>' +
+      '</div>' +
+      '<div class="grid grid-cols-2 sm:grid-cols-4 gap-2 text-center">' +
+        '<div class="rounded-2xl border border-red-500/40 bg-slate-950 p-3"><p class="text-[9px] font-bold text-red-300">TOTAL FLOATING DUE</p><p class="font-mono text-xl font-black text-red-400">₹' + _totDue.toFixed(0) + '</p></div>' +
+        '<div class="rounded-2xl border border-emerald-500/40 bg-slate-950 p-3"><p class="text-[9px] font-bold text-emerald-300">TOTAL CLEARED</p><p class="font-mono text-xl font-black text-emerald-400">₹' + _totClr.toFixed(0) + '</p></div>' +
+        '<div class="rounded-2xl border border-amber-400/40 bg-slate-950 p-3"><p class="text-[9px] font-bold text-amber-300">PENDING CONFIRM</p><p class="font-mono text-xl font-black text-amber-300">' + _pendCnt + '</p></div>' +
+        '<div class="rounded-2xl border border-pink-500/40 bg-slate-950 p-3"><p class="text-[9px] font-bold text-pink-300">RESOLVED TICKETS</p><p class="font-mono text-xl font-black text-white">' + _cwTks.length + '</p></div>' +
+      '</div>' +
+      '<form id="cw-pay-form" class="overflow-x-auto rounded-2xl border border-slate-800 bg-slate-950 p-3">' +
+        '<table class="w-full min-w-[820px] text-left border-collapse text-[11px]">' +
+          '<thead><tr class="border-b border-slate-800 text-[9px] uppercase text-slate-400">' +
+            '<th class="py-2 pr-2">SL</th><th class="py-2 pr-2">Representative Name</th><th class="py-2 pr-2">Floating Due</th><th class="py-2 pr-2">Cleared</th><th class="py-2 pr-2">Entered ₹</th><th class="py-2 pr-2">Paid By</th><th class="py-2 pr-2">UTR No (12d)</th><th class="py-2 pr-2">Browse Proof</th><th class="py-2 pr-2">Status</th><th class="py-2">Action</th>' +
+          '</tr></thead>' +
+          '<tbody><tr>' +
+            '<td class="py-3 pr-2 font-mono font-black text-pink-300">#1</td>' +
+            '<td class="py-3 pr-2"><select id="cw-rep-sel" class="rounded-lg border border-slate-700 bg-slate-900 px-2 py-1.5 font-bold text-white">' +
+              (_admReps.length === 0 ? '<option value="">No reps</option>' : _admReps.map(function (r) {
+                return '<option value="' + esc(r.id) + '"' + (r.id === cwSelRep ? ' selected' : '') + '>' + esc(r.full_name) + ' (₹' + Number(_dueMap[r.id] || 0).toFixed(0) + ')</option>';
+              }).join("")) +
+            '</select></td>' +
+            '<td class="py-3 pr-2 font-mono font-black text-red-400">₹' + _selDue.toFixed(0) + '</td>' +
+            '<td class="py-3 pr-2 font-mono font-black text-emerald-400">₹' + _selClr.toFixed(0) + '</td>' +
+            '<td class="py-3 pr-2"><input id="cw-amt" type="number" min="1" step="0.01" value="' + (_selDue > 0 ? _selDue.toFixed(0) : "") + '" placeholder="₹ Amount" class="w-24 rounded-lg border border-slate-700 bg-slate-900 px-2 py-1.5 font-mono text-white"/></td>' +
+            '<td class="py-3 pr-2"><select id="cw-paidby" class="rounded-lg border border-slate-700 bg-slate-900 px-2 py-1.5 text-white"><option value="company_manual">Company Manual</option><option value="auto" disabled="disabled">Auto (Split — Soon)</option></select></td>' +
+            '<td class="py-3 pr-2"><input id="cw-utr" maxlength="12" placeholder="12-digit UTR" class="w-32 rounded-lg border border-slate-700 bg-slate-900 px-2 py-1.5 font-mono text-white"/></td>' +
+            '<td class="py-3 pr-2"><label class="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-sky-500/40 bg-sky-500/15 px-2.5 py-1.5 font-bold text-sky-300"><span id="cw-proof-lbl">Browse File</span><input id="cw-proof" type="file" accept="image/*" class="hidden"/></label></td>' +
+            '<td class="py-3 pr-2"><span class="rounded-full bg-slate-800 px-2 py-0.5 text-[9px] font-black text-slate-300">READY</span></td>' +
+            '<td class="py-3"><button id="cw-pay-btn" type="submit" class="rounded-lg bg-pink-600 px-3.5 py-1.5 font-black text-white">Pay</button></td>' +
+          '</tr></tbody>' +
+        '</table>' +
+        (_selRepObj ? '<p class="mt-2 text-[10px] text-slate-400">Selected Payout Details: <b class="text-emerald-300">UPI ' + esc(_selRepObj.upi_id || "—") + '</b> · A/C <b class="text-white">' + esc(_selRepObj.bank_account_no || "—") + '</b> · IFSC <b class="text-white">' + esc(_selRepObj.bank_ifsc || "—") + '</b></p>' : '') +
+      '</form>' +
+      '<div class="space-y-2">' +
+        '<p class="text-[11px] font-black uppercase text-emerald-300">Settlement Payment History (' + _selSets.length + ')</p>' +
+        (_selSets.length === 0 ? '<p class="rounded-xl bg-slate-950 p-3 text-center text-slate-500">No payouts recorded for this representative yet.</p>' :
+          '<div class="overflow-x-auto rounded-2xl border border-slate-800 bg-slate-950"><table class="w-full min-w-[700px] text-left text-[11px]"><thead><tr class="border-b border-slate-800 text-[9px] uppercase text-slate-400"><th class="p-2">SL</th><th class="p-2">Date</th><th class="p-2">Due Before</th><th class="p-2">Entered ₹</th><th class="p-2">Cleared ₹</th><th class="p-2">Paid By</th><th class="p-2">UTR</th><th class="p-2">Proof</th><th class="p-2">Status</th><th class="p-2">Confirm</th></tr></thead><tbody>' +
+          _selSets.map(function (row, idx) {
+            var conf = row.payment_status === "confirmed";
+            return '<tr class="border-b border-slate-900"><td class="p-2 font-mono">#' + (idx + 1) + '</td><td class="p-2 text-slate-400">' + fmtDT(row.created_at) + '</td><td class="p-2 font-mono">₹' + Number(row.floating_due_before || 0).toFixed(0) + '</td><td class="p-2 font-mono font-bold text-white">₹' + Number(row.entered_amount || 0).toFixed(0) + '</td><td class="p-2 font-mono font-bold text-emerald-400">₹' + Number(row.cleared_amount || 0).toFixed(0) + '</td><td class="p-2 uppercase">' + esc(String(row.paid_by || "company_manual").replace(/_/g, " ")) + '</td><td class="p-2 font-mono">' + esc(row.utr_no || "—") + '</td><td class="p-2">' + (row.proof_url ? '<a href="' + esc(row.proof_url) + '" target="_blank" rel="noopener" class="font-bold text-sky-400 underline">View ↗</a>' : '—') + '</td><td class="p-2"><span class="rounded-full px-2 py-0.5 text-[9px] font-black ' + (conf ? 'bg-emerald-500/20 text-emerald-300' : 'bg-amber-400/20 text-amber-300') + '">' + (conf ? 'CONFIRMED ✓' : 'PENDING') + '</span></td><td class="p-2">' + (conf ? '<span class="text-emerald-400 font-bold">Done</span>' : '<button type="button" data-cw-conf="' + esc(row.id) + '" class="rounded-lg bg-emerald-500 px-2.5 py-1 font-black text-slate-950">Confirm</button>') + '</td></tr>';
+          }).join("") + '</tbody></table></div>') +
+      '</div>' +
+      '<div class="space-y-2">' +
+        '<p class="text-[11px] font-black uppercase text-pink-300">Every Ticket History — ' + esc(_selRepObj ? _selRepObj.full_name : "Select Rep") + ' (' + _selTks.length + ')</p>' +
+        (_selTks.length === 0 ? '<p class="rounded-xl bg-slate-950 p-3 text-center text-slate-500">No resolved tickets for this representative yet.</p>' :
+          '<div class="max-h-64 overflow-y-auto space-y-1.5">' + _selTks.map(function (tk, i) {
+            return '<div class="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-slate-950 px-3 py-2"><div><span class="font-mono font-black text-pink-300">#' + (i + 1) + ' ' + esc(tk.ticket_code) + '</span> · <span class="uppercase text-slate-300">' + esc(tk.order_type) + '</span> · ' + esc(tk.requester_name) + ' · ' + fmtDur(tk.duration_seconds) + (tk.rating ? ' · ★' + tk.rating : '') + '</div><div class="flex items-center gap-2"><b class="font-mono text-emerald-400">₹' + Number(tk.earned_inr || 0).toFixed(0) + '</b><span class="rounded-full px-2 py-0.5 text-[9px] font-black ' + (tk.settled_by_admin ? 'bg-emerald-500/20 text-emerald-300' : 'bg-red-600/25 text-red-300') + '">' + (tk.settled_by_admin ? 'CLEARED ✓' : 'FLOATING') + '</span></div></div>';
+          }).join("") + '</div>') +
+      '</div>';
+    host.appendChild(wBox);
+
+    var rSel = wBox.querySelector("#cw-rep-sel");
+    if (rSel) rSel.onchange = function () { window.__cwSelRep = rSel.value; host.remove(); injectAdminSupportPanel(); };
+    var pInp = wBox.querySelector("#cw-proof");
+    if (pInp) pInp.onchange = function () { var lbl = wBox.querySelector("#cw-proof-lbl"); if (lbl && pInp.files && pInp.files[0]) lbl.textContent = "✓ " + pInp.files[0].name.slice(0, 12); };
+    var uInp = wBox.querySelector("#cw-utr");
+    if (uInp) uInp.oninput = function () { uInp.value = uInp.value.replace(/\D/g, "").slice(0, 12); };
+    var pFrm = wBox.querySelector("#cw-pay-form");
+    if (pFrm) pFrm.onsubmit = async function (e) {
+      e.preventDefault();
+      var rid = rSel ? rSel.value : "";
+      var amt = Number((wBox.querySelector("#cw-amt") || {}).value || 0);
+      var utr = String((wBox.querySelector("#cw-utr") || {}).value || "").trim();
+      var file = pInp && pInp.files ? pInp.files[0] : null;
+      if (!rid || amt <= 0) { toast("Select representative & valid amount."); return; }
+      if (!/^\d{12}$/.test(utr)) { toast("Enter exact 12-digit numeric UTR number."); return; }
+      if (!file) { toast("Upload payment proof screenshot (mandatory)."); return; }
+      var pb = wBox.querySelector("#cw-pay-btn"); if (pb) { pb.disabled = true; pb.textContent = "Paying..."; }
+      try {
+        var path = "care-payouts/" + rid + "-" + Date.now() + ".jpg";
+        var up = await _sb.storage.from("food-images").upload(path, file, { upsert: true });
+        if (up.error) throw up.error;
+        var pUrl = _sb.storage.from("food-images").getPublicUrl(path).data.publicUrl;
+        var rs = await _sb.rpc("admin_record_care_settlement", { p_rep_id: rid, p_entered_amount: amt, p_paid_by: "company_manual", p_utr_no: utr, p_proof_url: pUrl, p_note: "Company Manual Payout" });
+        if (rs.error) throw rs.error;
+        toast("Payout recorded! Click Confirm to finalize & clear floating cash.");
+        window.__cwSelRep = rid;
+        host.remove();
+        injectAdminSupportPanel();
+      } catch (er) {
+        toast((er && er.message) || "Payout failed");
+        if (pb) { pb.disabled = false; pb.textContent = "Pay"; }
+      }
+    };
+    wBox.querySelectorAll("[data-cw-conf]").forEach(function (b) {
+      b.onclick = async function () {
+        if (!confirm("Confirm this payment? Floating cash & tickets will be marked CLEARED.")) return;
+        var rs = await _sb.rpc("admin_confirm_care_settlement", { p_settlement_id: b.getAttribute("data-cw-conf") });
+        if (rs.error) { toast(rs.error.message); return; }
+        toast("Payment CONFIRMED & Floating Cash Cleared ✓");
+        host.remove();
+        injectAdminSupportPanel();
+      };
+    });
     mainEl.appendChild(host);
     host.querySelectorAll("[data-adm-rev-rep]").forEach(function (b) {
       b.onclick = async function () {
