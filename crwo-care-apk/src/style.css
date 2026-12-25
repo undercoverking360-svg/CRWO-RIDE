@@ -1,10 +1,91 @@
 html, body { margin: 0; padding: 0; font-family: system-ui, -apple-system, sans-serif; background: #14040d; color: #fdf2f8; -webkit-tap-highlight-color: transparent; }
 .no-scrollbar::-webkit-scrollbar { display: none; }
 .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
-@keyframes crwoCarePulse { 0% { transform: scale(0.55); opacity: 0.92; } 100% { transform: scale(2.1); opacity: 0; } }
-.crwo-pink-ring { position: absolute; inset: 0; border-radius: 9999px; border: 2px solid #f472b6; animation: crwoCarePulse 2.1s infinite ease-out; }
-.crwo-pink-r2 { animation-delay: 0.7s; }
-.crwo-pink-r3 { animation-delay: 1.4s; }
+
+/* Pure Circle-Only Radar Animation (Zero Antenna!) */
+@keyframes crwoCircleRipple {
+  0% { transform: scale(0.32); opacity: 0.95; }
+  70% { opacity: 0.45; }
+  100% { transform: scale(1.0); opacity: 0; }
+}
+@keyframes crwoRadarSweep {
+  0% { transform: rotate(0deg); }
+  100% { transform: rotate(360deg); }
+}
+@keyframes crwoCoreGlow {
+  0%, 100% { box-shadow: 0 0 12px rgba(244,114,182,0.55), 0 0 28px rgba(236,72,153,0.3); transform: scale(1); }
+  50% { box-shadow: 0 0 24px rgba(52,211,153,0.7), 0 0 44px rgba(244,114,182,0.45); transform: scale(1.08); }
+}
+.crwo-radar-stage {
+  position: relative;
+  width: 176px;
+  height: 176px;
+  margin: 4px auto;
+  border-radius: 9999px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: radial-gradient(circle, rgba(236,72,153,0.16) 0%, rgba(190,24,93,0.06) 52%, transparent 72%);
+  border: 1.5px solid rgba(244,114,182,0.32);
+  overflow: hidden;
+}
+.crwo-radar-sweep {
+  position: absolute;
+  inset: 0;
+  border-radius: 9999px;
+  background: conic-gradient(from 0deg, transparent 0deg, rgba(244,114,182,0.38) 55deg, rgba(52,211,153,0.22) 75deg, transparent 88deg);
+  animation: crwoRadarSweep 2.8s linear infinite;
+}
+.crwo-pink-ring {
+  position: absolute;
+  inset: 0;
+  border-radius: 9999px;
+  border: 2px solid rgba(244,114,182,0.85);
+  animation: crwoCircleRipple 2.4s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+}
+.crwo-pink-r2 { animation-delay: 0.8s; border-color: rgba(52,211,153,0.75); }
+.crwo-pink-r3 { animation-delay: 1.6s; border-color: rgba(251,191,36,0.65); }
+.crwo-radar-static-ring {
+  position: absolute;
+  border-radius: 9999px;
+  border: 1px dashed rgba(244,114,182,0.28);
+}
+.crwo-radar-core {
+  position: relative;
+  width: 24px;
+  height: 24px;
+  border-radius: 9999px;
+  background: radial-gradient(circle, #6ee7b7 0%, #10b981 55%, #047857 100%);
+  animation: crwoCoreGlow 1.9s ease-in-out infinite;
+}
+.crwo-radar-core-off {
+  position: relative;
+  width: 24px;
+  height: 24px;
+  border-radius: 9999px;
+  background: #475569;
+  border: 2px solid #64748b;
+}
+
+/* Colorful Dark Selects & Inputs inside Care Workspace */
+.care-select {
+  background: linear-gradient(135deg, #2d0a1f 0%, #1a0b2e 100%) !important;
+  color: #fdf2f8 !important;
+  border: 1.5px solid #f472b6 !important;
+  font-weight: 700 !important;
+  color-scheme: dark;
+}
+.care-select option {
+  background-color: #1e0a1a !important;
+  color: #fdf2f8 !important;
+  padding: 8px;
+}
+.care-chat-inp {
+  background: linear-gradient(135deg, #290b22 0%, #171230 100%) !important;
+  color: #f8fafc !important;
+  border: 1.5px solid rgba(244,114,182,0.6) !important;
+}
+.care-chat-inp::placeholder { color: rgba(249,168,212,0.65) !important; }
 
 /* Executive Light Mode (Pink Theme Safe) */
 html.crwo-light body, html.crwo-light .bg-pink-deep { background-color: #fdf2f8 !important; color: #1f0a16 !important; }
@@ -13,7 +94,11 @@ html.crwo-light .bg-sub { background-color: #fce7f3 !important; border-color: #f
 html.crwo-light .text-white { color: #1f0a16 !important; }
 html.crwo-light .text-pink-200, html.crwo-light .text-pink-300 { color: #be185d !important; }
 html.crwo-light .text-slate-300, html.crwo-light .text-slate-400 { color: #52525b !important; }
-html.crwo-light input, html.crwo-light select, html.crwo-light textarea { background-color: #ffffff !important; color: #1f0a16 !important; border-color: #ec4899 !important; }
+html.crwo-light input, html.crwo-light select, html.crwo-light textarea { background-color: #fdf2f8 !important; color: #1f0a16 !important; border-color: #ec4899 !important; color-scheme: light; }
+html.crwo-light .care-select { background: linear-gradient(135deg, #fce7f3 0%, #ede9fe 100%) !important; color: #4a044e !important; border-color: #db2777 !important; }
+html.crwo-light .care-select option { background: #ffffff !important; color: #4a044e !important; }
+html.crwo-light .care-chat-inp { background: linear-gradient(135deg, #fce7f3 0%, #e0e7ff 100%) !important; color: #1e1b4b !important; border-color: #db2777 !important; }
 html.crwo-light .bg-pink-600, html.crwo-light .bg-pink-600 * { background-color: #db2777 !important; color: #ffffff !important; }
 html.crwo-light .bg-red-600, html.crwo-light .bg-red-600 * { background-color: #dc2626 !important; color: #ffffff !important; }
 html.crwo-light .bg-emerald-500, html.crwo-light .bg-emerald-500 * { background-color: #10b981 !important; color: #020617 !important; }
+html.crwo-light .keep-white, html.crwo-light .keep-white * { color: #ffffff !important; }

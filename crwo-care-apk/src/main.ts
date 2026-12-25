@@ -87,6 +87,8 @@ const st = {
   rep: null as any,
   searching: [] as any[],
   history: [] as any[],
+  historyRich: [] as any[],
+  ledger: { tickets: [] as any[], settlements: [] as any[] },
   activeTicket: null as any,
   activeDetails: null as any,
   activeMsgs: [] as any[],
@@ -195,9 +197,21 @@ async function loadData() {
   lastIds = nextIds;
   syncCareRingtone();
 
-  const q2 = await sb.from("live_support_tickets").select("*").eq("representative_id", st.rep.id).order("created_at", { ascending: false }).limit(80);
+  const [q2, richRes, ledRes] = await Promise.all([
+    sb.from("live_support_tickets").select("*").eq("representative_id", st.rep.id).order("created_at", { ascending: false }).limit(80),
+    sb.rpc("get_rep_ticket_history_details"),
+    sb.rpc("get_rep_wallet_ledger"),
+  ]);
   const mine = q2.data || [];
   st.history = mine.filter((x: any) => x.status === "closed");
+  if (!richRes.error && Array.isArray(richRes.data)) st.historyRich = richRes.data;
+  else st.historyRich = st.history;
+  if (!ledRes.error && ledRes.data) {
+    st.ledger = {
+      tickets: Array.isArray(ledRes.data.tickets) ? ledRes.data.tickets : [],
+      settlements: Array.isArray(ledRes.data.settlements) ? ledRes.data.settlements : [],
+    };
+  }
   const open = mine.find((x: any) => x.status === "assigned");
   if (open && (!st.activeTicket || st.activeTicket.id !== open.id)) {
     st.activeTicket = open;
@@ -222,10 +236,24 @@ function ensureRealtime() {
   rtCh = sb.channel("crwo-care-apk-rt")
     .on("postgres_changes", { event: "*", schema: "public", table: "live_support_tickets" }, async () => { await loadData(); render(); })
     .on("postgres_changes", { event: "UPDATE", schema: "public", table: "support_representatives", filter: `id=eq.${st.rep.id}` }, async () => { await loadData(); render(); })
+    .on("postgres_changes", { event: "*", schema: "public", table: "support_settlements", filter: `representative_id=eq.${st.rep.id}` }, async () => { await loadData(); render(); })
     .on("postgres_changes", { event: "INSERT", schema: "public", table: "live_support_messages" }, (p: any) => {
       if (st.activeTicket && p.new.ticket_id === st.activeTicket.id) { st.activeMsgs.push(p.new); render(); }
     })
     .subscribe();
+}
+
+function actionBadgeHtml(actType?: string): string {
+  const t = String(actType || "").toLowerCase();
+  if (!t) return `<span class="rounded-full border border-emerald-500/40 bg-emerald-500/20 px-2.5 py-0.5 text-[9px] font-black uppercase text-emerald-300">✓ RESOLVED</span>`;
+  if (t.includes("perm_block")) return `<span class="rounded-full bg-red-600 px-2.5 py-0.5 text-[9px] font-black uppercase text-white">⛔ PERM BLOCK</span>`;
+  if (t.includes("temp_block")) return `<span class="rounded-full bg-orange-500 px-2.5 py-0.5 text-[9px] font-black uppercase text-slate-950">⏳ TEMP BLOCK</span>`;
+  if (t.includes("penalty")) return `<span class="rounded-full bg-amber-400 px-2.5 py-0.5 text-[9px] font-black uppercase text-slate-950">💸 PENALTY</span>`;
+  if (t.includes("warning")) return `<span class="rounded-full border border-yellow-400/70 bg-yellow-500/25 px-2.5 py-0.5 text-[9px] font-black uppercase text-yellow-200">⚠️ WARNING</span>`;
+  if (t.includes("cancel")) return `<span class="rounded-full bg-rose-700 px-2.5 py-0.5 text-[9px] font-black uppercase text-white">✕ CANCELLED</span>`;
+  if (t.includes("transfer")) return `<span class="rounded-full bg-sky-500 px-2.5 py-0.5 text-[9px] font-black uppercase text-slate-950">🔄 TRANSFER</span>`;
+  if (t.includes("reschedule")) return `<span class="rounded-full bg-fuchsia-600 px-2.5 py-0.5 text-[9px] font-black uppercase text-white">📅 RESCHEDULE</span>`;
+  return `<span class="rounded-full bg-pink-600 px-2.5 py-0.5 text-[9px] font-black uppercase text-white">${esc(t.replace(/_/g, " "))}</span>`;
 }
 
 function renderAuth(): string {
@@ -236,7 +264,7 @@ function renderAuth(): string {
         <div>
           <p class="text-[10px] font-black uppercase tracking-[0.2em] text-pink-300">Support Representative</p>
           <h1 class="text-2xl font-black text-white">CRWO Care</h1>
-          <p class="text-xs text-pink-200/80">Live Radar · WebRTC Call · ₹1/Chat Rate Card</p>
+          <p class="text-xs text-pink-200/80">Live Radar · Private Call · ₹1/Chat Rate Card</p>
         </div>
       </div>
       ${st.err ? `<div class="rounded-xl border border-red-500/50 bg-red-950/50 px-3 py-2 text-xs font-bold text-red-200">${esc(st.err)}</div>` : ""}
@@ -286,23 +314,23 @@ function renderWorkspace(): string {
 
   const sheet = isRide
     ? `<div class="grid grid-cols-2 gap-2">
-        <div class="bg-sub rounded-xl bg-[#14040d] p-2.5"><p class="text-[9px] text-blue-400 font-black uppercase">Customer</p><p class="font-bold text-white truncate">${esc(d.customer_name || t.requester_name)}</p><p class="font-mono text-pink-300">${esc(d.customer_phone || t.requester_phone)}</p></div>
-        <div class="bg-sub rounded-xl bg-[#14040d] p-2.5"><p class="text-[9px] text-emerald-400 font-black uppercase">Rider</p><p class="font-bold text-white truncate">${esc(d.rider_name || "—")}</p><p class="font-mono text-emerald-300">${esc(d.rider_phone || "—")}</p></div>
-        <div class="bg-sub rounded-xl bg-[#14040d] p-2.5"><p class="text-[9px] text-slate-400">FARE</p><p class="font-mono text-lg font-black text-white">₹${Number(d.fare || t.order_amount || 0).toFixed(0)}</p></div>
-        <div class="bg-sub rounded-xl bg-[#14040d] p-2.5"><p class="text-[9px] text-slate-400">TOTAL DIST.</p><p class="font-mono text-lg font-black text-pink-300">${(Number(d.distance_km || 0) + Number(d.pickup_distance_km || 0)).toFixed(1)} km</p></div>
+        <div class="bg-sub rounded-xl border border-blue-500/35 bg-blue-950/35 p-2.5"><p class="text-[9px] text-blue-300 font-black uppercase">Customer</p><p class="font-bold text-white truncate">${esc(d.customer_name || t.requester_name)}</p><p class="font-mono text-blue-200">${esc(d.customer_phone || t.requester_phone)}</p></div>
+        <div class="bg-sub rounded-xl border border-emerald-500/35 bg-emerald-950/35 p-2.5"><p class="text-[9px] text-emerald-300 font-black uppercase">Rider</p><p class="font-bold text-white truncate">${esc(d.rider_name || "—")}</p><p class="font-mono text-emerald-200">${esc(d.rider_phone || "—")}</p></div>
+        <div class="bg-sub rounded-xl border border-amber-500/30 bg-[#14040d] p-2.5"><p class="text-[9px] text-amber-300 font-black">ORDER FARE</p><p class="font-mono text-lg font-black text-emerald-400">₹${Number(d.fare || t.order_amount || 0).toFixed(0)}</p></div>
+        <div class="bg-sub rounded-xl border border-pink-500/30 bg-[#14040d] p-2.5"><p class="text-[9px] text-pink-300 font-black">TOTAL DIST.</p><p class="font-mono text-lg font-black text-pink-200">${(Number(d.distance_km || 0) + Number(d.pickup_distance_km || 0)).toFixed(1)} km</p></div>
       </div>`
     : isParcel
     ? `<div class="grid grid-cols-2 gap-2">
-        <div class="bg-sub rounded-xl bg-[#14040d] p-2.5"><p class="text-[9px] text-blue-400 font-black">CUSTOMER</p><p class="font-bold text-white truncate">${esc(d.customer_name || t.requester_name)}</p><p class="font-mono text-pink-300">${esc(d.customer_phone || t.requester_phone)}</p></div>
-        <div class="bg-sub rounded-xl bg-[#14040d] p-2.5"><p class="text-[9px] text-emerald-400 font-black">RIDER</p><p class="font-bold text-white truncate">${esc(d.rider_name || "—")}</p><p class="font-mono text-emerald-300">${esc(d.rider_phone || "—")}</p></div>
-        <div class="bg-sub rounded-xl bg-[#14040d] p-2.5"><p class="text-[9px] text-amber-300 font-black">OTP P / D</p><p class="font-mono font-black text-white">${esc(d.pickup_otp || "—")} / ${esc(d.drop_otp || "—")}</p></div>
-        <div class="bg-sub rounded-xl bg-[#14040d] p-2.5"><p class="text-[9px] text-slate-400">FARE / WT</p><p class="font-mono font-black text-white">₹${Number(d.fare || t.order_amount || 0).toFixed(0)} · ${esc(d.weight_kg || "?")}kg</p></div>
+        <div class="bg-sub rounded-xl border border-blue-500/35 bg-blue-950/35 p-2.5"><p class="text-[9px] text-blue-300 font-black">CUSTOMER</p><p class="font-bold text-white truncate">${esc(d.customer_name || t.requester_name)}</p><p class="font-mono text-blue-200">${esc(d.customer_phone || t.requester_phone)}</p></div>
+        <div class="bg-sub rounded-xl border border-emerald-500/35 bg-emerald-950/35 p-2.5"><p class="text-[9px] text-emerald-300 font-black">RIDER</p><p class="font-bold text-white truncate">${esc(d.rider_name || "—")}</p><p class="font-mono text-emerald-200">${esc(d.rider_phone || "—")}</p></div>
+        <div class="bg-sub rounded-xl border border-amber-500/30 bg-[#14040d] p-2.5"><p class="text-[9px] text-amber-300 font-black">OTP P / D</p><p class="font-mono font-black text-white">${esc(d.pickup_otp || "—")} / ${esc(d.drop_otp || "—")}</p></div>
+        <div class="bg-sub rounded-xl border border-pink-500/30 bg-[#14040d] p-2.5"><p class="text-[9px] text-pink-300 font-black">FARE / WT</p><p class="font-mono font-black text-emerald-400">₹${Number(d.fare || t.order_amount || 0).toFixed(0)} · ${esc(d.weight_kg || "?")}kg</p></div>
       </div>
       ${d.transfer_status === "searching" ? `<div class="rounded-xl border border-amber-400/60 bg-amber-950/40 p-2.5 text-amber-200"><p class="font-black">🔄 Transfer OTP: ${esc(d.transfer_otp || "—")}</p><button type="button" data-act="transfer_waive|rider" class="mt-2 w-full rounded-lg bg-red-600 py-1.5 text-[10px] font-black text-white">No Rider → Auto-Reschedule (₹0 Fee)</button></div>` : ""}`
     : `<div class="grid grid-cols-3 gap-1.5 text-[10px]">
-        <div class="bg-sub rounded-xl bg-[#14040d] p-2"><p class="text-blue-400 font-black">CUST</p><p class="font-bold truncate text-white">${esc(d.customer_name || t.requester_name)}</p><p class="font-mono text-pink-300 truncate">${esc(d.customer_phone || "")}</p></div>
-        <div class="bg-sub rounded-xl bg-[#14040d] p-2"><p class="text-emerald-400 font-black">RIDER</p><p class="font-bold truncate text-white">${esc(d.rider_name || "—")}</p><p class="font-mono text-emerald-300 truncate">${esc(d.rider_phone || "")}</p></div>
-        <div class="bg-sub rounded-xl bg-[#14040d] p-2"><p class="text-amber-300 font-black">${mLbl}</p><p class="font-bold truncate text-white">${esc(d.merchant_name || "—")}</p><p class="font-mono text-amber-300 truncate">${esc(d.merchant_phone || "")}</p></div>
+        <div class="bg-sub rounded-xl border border-blue-500/35 bg-blue-950/35 p-2"><p class="text-blue-300 font-black">CUST</p><p class="font-bold truncate text-white">${esc(d.customer_name || t.requester_name)}</p><p class="font-mono text-blue-200 truncate">${esc(d.customer_phone || "")}</p></div>
+        <div class="bg-sub rounded-xl border border-emerald-500/35 bg-emerald-950/35 p-2"><p class="text-emerald-300 font-black">RIDER</p><p class="font-bold truncate text-white">${esc(d.rider_name || "—")}</p><p class="font-mono text-emerald-200 truncate">${esc(d.rider_phone || "")}</p></div>
+        <div class="bg-sub rounded-xl border border-amber-500/35 bg-amber-950/35 p-2"><p class="text-amber-300 font-black">${mLbl}</p><p class="font-bold truncate text-white">${esc(d.merchant_name || "—")}</p><p class="font-mono text-amber-200 truncate">${esc(d.merchant_phone || "")}</p></div>
       </div>
       <div class="grid grid-cols-4 gap-1.5 text-center text-[10px]">
         <div class="bg-sub rounded-xl bg-[#14040d] p-1.5"><p class="text-[8px] text-slate-400">P</p><p class="font-mono font-black text-amber-300">${esc(d.pickup_otp || "—")}</p></div>
@@ -337,9 +365,9 @@ function renderWorkspace(): string {
        <button data-act="perm_block|${mRole}" class="rounded-xl bg-red-600 py-2 font-black text-white">Perm ${mLbl}</button>
        <button data-act="cancel_order|order" class="col-span-3 rounded-xl bg-black border border-red-500 py-2 font-black text-red-400">Cancel Order</button>`;
 
-  return `<div class="bg-card rounded-3xl border border-pink-500/55 bg-[#210715] p-3.5 space-y-3 text-xs">
-    <div class="flex flex-wrap justify-between items-center gap-2 border-b border-pink-500/25 pb-2">
-      <div><p class="text-[9px] font-black uppercase text-pink-300">● ACTIVE · ${esc(t.ticket_code)}</p><h3 class="text-sm font-black text-white">${esc(String(t.order_type).toUpperCase())} · ${esc(d.order_code || t.order_code || "")}</h3></div>
+  return `<div class="bg-card rounded-3xl border border-pink-500/60 bg-gradient-to-b from-[#2b091e] via-[#1b0614] to-[#12040e] p-3.5 space-y-3 text-xs shadow-2xl">
+    <div class="flex flex-wrap justify-between items-center gap-2 border-b border-pink-500/30 pb-2.5">
+      <div><p class="text-[9px] font-black uppercase text-pink-300">● ACTIVE · ${esc(t.ticket_code)}</p><h3 class="text-sm font-black text-white">${esc(String(t.order_type).toUpperCase())} · ${esc(d.order_code || t.order_code || "")} · <span class="text-emerald-400">₹${Number(d.fare || t.order_amount || 0).toFixed(0)}</span></h3></div>
       <div class="flex gap-1.5">
         <button data-call="Customer" class="rounded-xl bg-blue-600 px-2.5 py-1.5 text-[10px] font-black text-white">📞 Cust</button>
         ${d.rider_id ? `<button data-call="Rider" class="rounded-xl bg-emerald-500 px-2.5 py-1.5 text-[10px] font-black text-slate-950">📞 Rider</button>` : ""}
@@ -347,16 +375,241 @@ function renderWorkspace(): string {
       </div>
     </div>
     ${sheet}
-    <select id="care-rule" class="w-full rounded-xl border border-pink-500/40 bg-[#14040d] px-3 py-2 text-white">${rules.map((r) => `<option value="${esc(r)}"${t.action_rule === r ? " selected" : ""}>${esc(r)}</option>`).join("")}</select>
-    <div class="grid ${isComm ? "grid-cols-3" : "grid-cols-2"} gap-1.5 text-[10px]">${btns}</div>
-    ${isComm ? `<div class="flex gap-1.5 pt-1"><select id="care-fst" class="flex-1 rounded-lg border border-pink-500/40 bg-[#14040d] px-2 py-1.5 text-white"><option value="">Final Status</option><option value="prepared">Prepared/Packed</option><option value="picked_up">Collected</option><option value="delivered">Delivered</option><option value="cancelled">Cancelled</option></select><button id="care-svst" type="button" class="rounded-lg bg-pink-600 px-3 py-1.5 font-black text-white">Save</button></div>` : ""}
-    <div class="rounded-2xl border border-pink-500/30 bg-[#14040d] overflow-hidden">
-      <div id="care-chat-box" class="max-h-48 overflow-y-auto p-2.5 space-y-1.5">
-        ${st.activeMsgs.map((m) => `<div class="${m.sender_id === st.rep.id ? "text-right" : "text-left"}"><span class="inline-block max-w-[85%] rounded-2xl px-3 py-1.5 ${m.sender_id === st.rep.id ? "bg-pink-600 text-white" : "bg-slate-800 text-white"}">${esc(m.body)}</span></div>`).join("") || `<p class="py-4 text-center text-pink-200/40">Private chat started.</p>`}
-      </div>
-      <form id="care-chat-form" class="flex gap-1.5 border-t border-pink-500/20 p-2"><input id="care-msg-inp" required placeholder="Reply..." class="min-w-0 flex-1 rounded-xl border border-pink-500/35 bg-[#210715] px-3 py-2 text-white"/><button type="submit" class="rounded-xl bg-pink-600 px-3.5 py-2 font-black text-white">Send</button></form>
+    <div class="space-y-1">
+      <label class="text-[9px] font-black uppercase tracking-wider text-pink-300">Select Action Rule / Issue Type</label>
+      <select id="care-rule" class="care-select w-full rounded-xl px-3 py-2.5 outline-none shadow-inner">${rules.map((r) => `<option value="${esc(r)}"${t.action_rule === r ? " selected" : ""}>${esc(r)}</option>`).join("")}</select>
     </div>
-    <button id="care-close-tk" type="button" class="w-full rounded-2xl bg-emerald-500 py-3 font-black text-slate-950">✓ Close Ticket &amp; Mark Resolved (+1 Credit)</button>
+    <div class="grid ${isComm ? "grid-cols-3" : "grid-cols-2"} gap-1.5 text-[10px]">${btns}</div>
+    ${isComm ? `<div class="flex gap-1.5 pt-1"><select id="care-fst" class="care-select flex-1 rounded-xl px-2.5 py-2 outline-none"><option value="">Final Status...</option><option value="prepared">Prepared / Packed</option><option value="picked_up">Collected by Rider</option><option value="delivered">Delivered to Customer</option><option value="cancelled">Cancelled</option></select><button id="care-svst" type="button" class="rounded-xl bg-gradient-to-r from-pink-600 to-fuchsia-600 px-3.5 py-2 font-black text-white shadow">Save</button></div>` : ""}
+    <div class="rounded-2xl border border-fuchsia-500/45 bg-gradient-to-b from-[#1a0720] to-[#0f0618] overflow-hidden shadow-lg">
+      <div class="flex items-center justify-between bg-gradient-to-r from-pink-700/45 to-violet-700/45 px-3 py-1.5 border-b border-pink-500/25">
+        <span class="text-[10px] font-black uppercase text-pink-200">💬 Private Live Chat</span>
+        <span class="text-[9px] font-bold text-emerald-300">● Connected</span>
+      </div>
+      <div id="care-chat-box" class="max-h-52 overflow-y-auto p-3 space-y-2">
+        ${st.activeMsgs.map((m) => {
+          const mine = m.sender_id === st.rep.id;
+          return `<div class="${mine ? "text-right" : "text-left"}"><span class="inline-block max-w-[85%] rounded-2xl px-3.5 py-2 text-left text-[12px] font-semibold shadow ${mine ? "bg-gradient-to-r from-pink-600 to-rose-500 text-white keep-white" : "bg-gradient-to-r from-indigo-600/80 to-sky-600/80 text-white keep-white"}">${esc(m.body)}</span></div>`;
+        }).join("") || `<p class="py-5 text-center text-pink-200/55">Private chat started. Type your reply below.</p>`}
+      </div>
+      <form id="care-chat-form" class="flex gap-2 border-t border-pink-500/30 bg-[#190517] p-2.5">
+        <input id="care-msg-inp" required placeholder="Type reply message..." class="care-chat-inp min-w-0 flex-1 rounded-xl px-3.5 py-2.5 text-xs outline-none"/>
+        <button type="submit" class="rounded-xl bg-gradient-to-r from-pink-600 via-rose-500 to-fuchsia-600 px-4 py-2.5 font-black text-white keep-white shadow-lg">Send</button>
+      </form>
+    </div>
+    <button id="care-close-tk" type="button" class="w-full rounded-2xl bg-gradient-to-r from-emerald-500 to-teal-400 py-3 font-black text-slate-950 shadow-xl">✓ Close Ticket &amp; Mark Resolved (+₹1 Credit)</button>
+  </div>`;
+}
+
+function renderRadarTab(): string {
+  if (st.activeTicket) return renderWorkspace();
+  const nextReq = st.searching.length > 0 ? st.searching[0] : null;
+  const isOn = Boolean(st.rep.is_online);
+  return `
+    <!-- 1. Rep Profile Header + Rating + Instant Online/Offline Toggle -->
+    <div class="bg-card rounded-3xl border border-pink-500/45 bg-gradient-to-r from-[#260719] via-[#1c0716] to-[#170a24] p-3.5 shadow-xl">
+      <div class="flex items-center justify-between gap-2.5">
+        <div class="flex items-center gap-2.5 min-w-0">
+          ${st.rep.avatar_url
+            ? `<img src="${esc(st.rep.avatar_url)}" class="h-12 w-12 shrink-0 rounded-2xl object-cover ring-2 ${isOn ? "ring-emerald-400" : "ring-pink-400/50"} shadow-lg"/>`
+            : `<div class="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-pink-600 to-rose-500 text-base font-black text-white keep-white ring-2 ${isOn ? "ring-emerald-400" : "ring-pink-400/40"}">${esc(String(st.rep.full_name || "C").slice(0, 2).toUpperCase())}</div>`}
+          <div class="min-w-0">
+            <p class="truncate text-sm font-black text-white">${esc(st.rep.full_name || "Representative")}</p>
+            <p class="truncate font-mono text-[10px] text-pink-200">${esc(st.rep.phone || "")}</p>
+            <div class="mt-0.5 flex items-center gap-1.5">
+              <span class="rounded-full bg-amber-400/20 border border-amber-400/50 px-2 py-0.5 text-[9px] font-black text-amber-300">★ ${Number(st.rep.rating_avg || 5).toFixed(1)}</span>
+              <span class="text-[9px] font-bold ${isOn ? "text-emerald-400" : "text-slate-400"}">${isOn ? "● Online" : "○ Offline"}</span>
+            </div>
+          </div>
+        </div>
+        <button id="care-tog" type="button" class="shrink-0 flex flex-col items-center justify-center rounded-2xl px-3.5 py-2 text-[10px] font-black transition shadow-lg ${isOn ? "bg-emerald-500 text-slate-950" : "bg-slate-700 text-slate-200 keep-white"}">
+          <span class="text-xs leading-none">${isOn ? "ON" : "OFF"}</span>
+          <span class="mt-0.5 text-[8px] uppercase tracking-wider">${isOn ? "Tap Offline" : "Go Online"}</span>
+        </button>
+      </div>
+    </div>
+
+    <!-- 2. Full-Width Today's Total Earning Badge -->
+    <div class="w-full rounded-3xl border border-emerald-400/50 bg-gradient-to-r from-pink-700 via-fuchsia-700 to-emerald-600 p-4 text-center shadow-xl keep-white">
+      <p class="text-[10px] font-black uppercase tracking-[0.2em] text-pink-100">Today's Total Earning</p>
+      <p class="mt-0.5 font-mono text-4xl font-black tracking-tight text-white drop-shadow">₹${Number(st.rep.earnings_today || 0).toFixed(0)}</p>
+      <p class="mt-0.5 text-[10px] font-bold text-emerald-100">Flat ₹${Number(st.rep.rate_per_minute_inr || 1).toFixed(0)} / Resolved Chat · Floating: ${Number(st.rep.floating_tickets || 0)}/100</p>
+    </div>
+
+    <!-- 3. Radar Title + Pure Circle-Only Scanning Animation (NO Antenna!) -->
+    <div class="bg-card rounded-3xl border border-pink-500/45 bg-[#1b0513] px-4 py-5 text-center space-y-2 shadow-xl">
+      <p class="text-sm font-black uppercase tracking-[0.18em] text-pink-300">Radar</p>
+      <p class="text-[11px] font-bold ${isOn ? "text-emerald-300" : "text-slate-400"}">${isOn ? "Scanning live requests..." : "Turn ON toggle above to scan"}</p>
+      <div class="crwo-radar-stage">
+        <div class="crwo-radar-static-ring" style="width:128px;height:128px;"></div>
+        <div class="crwo-radar-static-ring" style="width:76px;height:76px;"></div>
+        ${isOn ? `<div class="crwo-radar-sweep"></div><span class="crwo-pink-ring"></span><span class="crwo-pink-ring crwo-pink-r2"></span><span class="crwo-pink-ring crwo-pink-r3"></span><div class="crwo-radar-core"></div>` : `<div class="crwo-radar-core-off"></div>`}
+      </div>
+      <p class="text-[10px] text-pink-200/65">Accepting: ${[st.rep.accept_ride ? "Ride" : "", st.rep.accept_parcel ? "Parcel" : "", st.rep.accept_food ? "Food" : "", st.rep.accept_grocery ? "Kirana" : ""].filter(Boolean).join(" · ") || "None"}</p>
+    </div>
+
+    <!-- 4. Incoming Request INLINE Below Radar (NO Overlay, Strictly 1 at a Time!) -->
+    ${nextReq ? `
+      <div class="bg-card rounded-3xl border-2 border-pink-400 bg-gradient-to-b from-[#2f0820] to-[#1a0513] p-4 space-y-3 text-xs shadow-[0_0_30px_rgba(236,72,153,0.35)]">
+        <div class="flex items-center justify-between gap-2">
+          <div class="flex items-center gap-1.5">
+            <span class="rounded-full bg-red-600 px-2.5 py-0.5 text-[9px] font-black uppercase text-white keep-white animate-pulse">🚨 LIVE 1 / ${st.searching.length}</span>
+            <span class="rounded-full bg-pink-500/25 border border-pink-400/50 px-2.5 py-0.5 text-[9px] font-black uppercase text-pink-200">by ${esc(nextReq.requester_role)}</span>
+          </div>
+          <span class="rounded-full bg-amber-400/20 border border-amber-400/50 px-2.5 py-0.5 text-[9px] font-black uppercase text-amber-300">${esc(nextReq.order_type)}</span>
+        </div>
+        <div class="flex items-start justify-between gap-2">
+          <div class="min-w-0">
+            <p class="text-base font-black text-white truncate">${esc(nextReq.requester_name || "Live User")}</p>
+            <p class="mt-0.5 text-[11px] text-pink-200/80">📍 ${esc([nextReq.requester_city, nextReq.requester_district, nextReq.requester_state, nextReq.requester_pin].filter(Boolean).join(", ") || "Live Order Location")}</p>
+            ${nextReq.order_code ? `<p class="mt-0.5 font-mono text-[10px] text-slate-300">Order: ${esc(nextReq.order_code)}</p>` : ""}
+          </div>
+          <div class="text-right shrink-0">
+            <p class="text-[9px] font-bold uppercase text-emerald-300">Order Amt</p>
+            <p class="font-mono text-2xl font-black text-emerald-400">₹${Number(nextReq.order_amount || 0).toFixed(0)}</p>
+          </div>
+        </div>
+        <div class="grid grid-cols-2 gap-2.5 pt-1">
+          <button type="button" data-deny="${esc(nextReq.id)}" class="rounded-2xl border border-slate-500/70 bg-slate-800/80 py-3 text-xs font-black text-slate-200 keep-white">✕ Deny</button>
+          <button type="button" data-acc="${esc(nextReq.id)}" class="rounded-2xl bg-gradient-to-r from-pink-600 to-rose-500 py-3 text-xs font-black text-white keep-white shadow-lg">✓ Resolve →</button>
+        </div>
+      </div>`
+    : `<div class="rounded-2xl border border-dashed border-pink-500/30 bg-[#1a0513]/60 py-6 text-center text-xs text-pink-200/55">No pending requests right now. Next request will appear right here below the radar.</div>`}`;
+}
+
+function renderHistoryTab(): string {
+  const list = st.historyRich.length > 0 ? st.historyRich : st.history;
+  if (list.length === 0) return `<p class="py-10 text-center text-xs text-pink-200/55">No resolved tickets yet.</p>`;
+  return list.map((h) => {
+    const isComm = h.order_type === "food" || h.order_type === "grocery";
+    const mLbl = h.order_type === "grocery" ? "Kirana" : "Restaurant";
+    const hasParties = Boolean(h.customer_name || h.rider_name || h.merchant_name);
+    const cols = isComm && h.merchant_name ? "grid-cols-3" : (h.rider_name ? "grid-cols-2" : "grid-cols-1");
+    return `<div class="bg-card rounded-2xl border border-pink-500/40 bg-gradient-to-b from-[#250719] to-[#170512] p-3.5 text-xs space-y-2.5 shadow-lg">
+      <div class="flex items-start justify-between gap-2">
+        <div class="min-w-0">
+          <div class="flex flex-wrap items-center gap-1.5">
+            <span class="font-mono font-black text-pink-300">${esc(h.ticket_code)}</span>
+            <span class="rounded-full bg-pink-500/20 px-2 py-0.5 text-[9px] font-black uppercase text-pink-200">${esc(h.order_type)}</span>
+            ${actionBadgeHtml(h.action_type)}
+          </div>
+          <p class="mt-1 text-[10px] text-slate-300">${esc(fmtDT(h.closed_at))} · ${fmtDur(h.duration_seconds)}${h.rating ? ` · ★${h.rating}` : ""}</p>
+        </div>
+        <div class="text-right shrink-0">
+          <p class="font-mono text-sm font-black text-emerald-400">₹${Number(h.order_amount || 0).toFixed(0)}</p>
+          <p class="text-[9px] font-black text-pink-300">Earned +₹${Number(h.earned_inr || 1).toFixed(0)}</p>
+        </div>
+      </div>
+
+      ${hasParties ? `<div class="grid ${cols} gap-1.5 text-[10px]">
+        ${h.customer_name ? `<div class="bg-sub rounded-xl border border-blue-500/35 bg-blue-950/35 p-2 min-w-0"><p class="text-[8px] font-black uppercase text-blue-300">Customer</p><p class="font-bold text-white truncate">${esc(h.customer_name)}</p><p class="font-mono text-blue-200 truncate">${esc(h.customer_phone || "—")}</p></div>` : ""}
+        ${h.rider_name ? `<div class="bg-sub rounded-xl border border-emerald-500/35 bg-emerald-950/35 p-2 min-w-0"><p class="text-[8px] font-black uppercase text-emerald-300">Rider</p><p class="font-bold text-white truncate">${esc(h.rider_name)}</p><p class="font-mono text-emerald-200 truncate">${esc(h.rider_phone || "—")}</p></div>` : ""}
+        ${h.merchant_name ? `<div class="bg-sub rounded-xl border border-amber-500/35 bg-amber-950/35 p-2 min-w-0"><p class="text-[8px] font-black uppercase text-amber-300">${mLbl}</p><p class="font-bold text-white truncate">${esc(h.merchant_name)}</p><p class="font-mono text-amber-200 truncate">${esc(h.merchant_phone || "—")}</p></div>` : ""}
+      </div>` : `<p class="font-bold text-white">${esc(h.requester_name)} (${esc(h.requester_role)}) · ${esc(h.requester_phone || "")}</p>`}
+
+      ${(h.action_rule || h.action_reason) ? `<div class="rounded-xl border border-amber-400/35 bg-amber-950/25 px-2.5 py-2 text-[10px] space-y-0.5">
+        ${h.action_rule ? `<p class="font-black text-amber-300">Rule: ${esc(h.action_rule)}</p>` : ""}
+        ${h.action_reason ? `<p class="text-pink-100">Reason: ${esc(h.action_reason)}</p>` : ""}
+      </div>` : ""}
+      ${h.final_order_status ? `<p class="text-[10px] font-bold text-emerald-300">Final Order Status: <span class="uppercase">${esc(h.final_order_status)}</span></p>` : ""}
+    </div>`;
+  }).join("");
+}
+
+function renderWalletTab(): string {
+  const flt = Number(st.rep.floating_tickets || 0);
+  const deliv = st.history.filter((h) => h.final_order_status === "delivered").length;
+  const canc = st.history.filter((h) => h.final_order_status === "cancelled").length;
+
+  // Build chronological ledger combining tickets (+₹1 RED) and settlements (-₹XX GREEN CREDITED)
+  const combined = [
+    ...(st.ledger.tickets || []).map((t: any) => ({ ...t, ts: new Date(t.created_at || 0).getTime() })),
+    ...(st.ledger.settlements || []).map((s: any) => ({ ...s, ts: new Date(s.created_at || 0).getTime() })),
+  ].sort((a, b) => a.ts - b.ts);
+
+  let running = 0;
+  let totalCredited = 0;
+  let totalEarned = 0;
+  const withBal = combined.map((item) => {
+    const amt = Number(item.amount || 0);
+    if (item.entry_type === "ticket") {
+      running += amt;
+      totalEarned += amt;
+    } else {
+      running = Math.max(0, running - amt);
+      totalCredited += amt;
+    }
+    return { ...item, balAfter: running };
+  }).reverse();
+
+  return `<div class="space-y-3 text-xs">
+    <div class="grid grid-cols-3 gap-2 text-center">
+      <div class="bg-card rounded-2xl border border-pink-500/40 bg-[#210715] p-3"><p class="text-[9px] text-pink-300 font-bold">RESOLVED</p><p class="font-mono text-2xl font-black text-white">${st.history.length}</p></div>
+      <div class="bg-card rounded-2xl border border-emerald-500/40 bg-[#210715] p-3"><p class="text-[9px] text-emerald-300 font-bold">DELIVERED</p><p class="font-mono text-2xl font-black text-emerald-400">${deliv}</p></div>
+      <div class="bg-card rounded-2xl border border-red-500/40 bg-[#210715] p-3"><p class="text-[9px] text-red-300 font-bold">CANCELLED</p><p class="font-mono text-2xl font-black text-red-400">${canc}</p></div>
+    </div>
+
+    <div class="bg-card rounded-3xl border border-emerald-500/35 bg-[#210715] p-4 space-y-2"><p class="text-[10px] font-black uppercase text-emerald-300">Earnings Summary</p>
+      <div class="grid grid-cols-4 gap-1.5 text-center">${[["TODAY", st.rep.earnings_today], ["WEEK", st.rep.earnings_week], ["MONTH", st.rep.earnings_month], ["YEAR", st.rep.earnings_year]].map(([l, v]) => `<div class="bg-sub rounded-xl bg-[#14040d] p-2"><p class="text-[8px] text-slate-400">${l}</p><p class="font-mono font-black text-emerald-400">₹${Number(v || 0).toFixed(0)}</p></div>`).join("")}</div>
+    </div>
+
+    <!-- Floating Cash Window -->
+    <div class="bg-card rounded-3xl border border-pink-500/60 bg-gradient-to-b from-[#2c091c] to-[#17040f] p-4 space-y-3 shadow-xl">
+      <div class="flex justify-between items-center">
+        <div>
+          <p class="text-[10px] font-black uppercase text-pink-300">Floating Cash Window</p>
+          <p class="text-[10px] text-slate-300">Each ticket adds <span class="font-black text-red-400">+₹1</span> · Company pay deducts in <span class="font-black text-emerald-400">Green</span></p>
+        </div>
+        <span class="rounded-full px-3 py-1 font-mono text-xs font-black ${flt >= 100 ? "bg-emerald-500 text-slate-950" : "bg-red-600 text-white keep-white"}">₹${flt} DUE</span>
+      </div>
+      <div class="grid grid-cols-2 gap-2 text-center">
+        <div class="rounded-2xl border border-red-500/40 bg-red-950/35 p-2.5">
+          <p class="text-[9px] font-black uppercase text-red-300">Total Added (+1)</p>
+          <p class="font-mono text-xl font-black text-red-400">₹${totalEarned.toFixed(0)}</p>
+        </div>
+        <div class="rounded-2xl border border-emerald-500/40 bg-emerald-950/35 p-2.5">
+          <p class="text-[9px] font-black uppercase text-emerald-300">Company Credited</p>
+          <p class="font-mono text-xl font-black text-emerald-400">₹${totalCredited.toFixed(0)}</p>
+        </div>
+      </div>
+      <div class="h-3 rounded-full bg-[#14040d] overflow-hidden"><div class="h-full ${flt >= 100 ? "bg-emerald-500" : "bg-gradient-to-r from-red-500 to-pink-500"}" style="width:${Math.min(100, flt)}%"></div></div>
+      ${st.rep.last_settled_at ? `<p class="text-[10px] font-bold text-emerald-400">✓ Last Payment by Company: ₹${st.rep.last_settled_amount || 0} credited (${esc(fmtDT(st.rep.last_settled_at))})</p>` : ""}
+    </div>
+
+    <!-- Detailed Floating Cash History Ledger -->
+    <div class="bg-card rounded-3xl border border-pink-500/40 bg-[#1a0513] p-3.5 space-y-2">
+      <div class="flex items-center justify-between">
+        <h3 class="text-xs font-black uppercase text-pink-300">Detailed Floating Cash History</h3>
+        <span class="font-mono text-[10px] font-bold text-slate-400">${withBal.length} entries</span>
+      </div>
+      <div class="space-y-1.5 max-h-96 overflow-y-auto">
+        ${withBal.length === 0 ? `<p class="py-5 text-center text-[11px] text-pink-200/45">No floating cash transactions yet.</p>` : withBal.map((e) => {
+          const isTicket = e.entry_type === "ticket";
+          return isTicket
+            ? `<div class="flex items-center justify-between gap-2 rounded-xl border border-red-500/35 bg-red-950/25 px-3 py-2">
+                <div class="min-w-0">
+                  <p class="truncate text-[11px] font-black text-white">${esc(e.title)}</p>
+                  <p class="truncate text-[10px] text-pink-200/75">${esc(e.subtitle)} · ${esc(fmtDT(e.created_at))}</p>
+                </div>
+                <div class="text-right shrink-0">
+                  <span class="inline-block rounded-full bg-red-600 px-2 py-0.5 font-mono text-[10px] font-black text-white keep-white">+₹${Number(e.amount || 1).toFixed(0)}</span>
+                  <p class="mt-0.5 font-mono text-[9px] text-slate-400">Bal: ₹${Number(e.balAfter || 0).toFixed(0)}</p>
+                </div>
+              </div>`
+            : `<div class="flex items-center justify-between gap-2 rounded-xl border border-emerald-500/55 bg-emerald-950/40 px-3 py-2.5">
+                <div class="min-w-0">
+                  <p class="truncate text-[11px] font-black text-emerald-300">✓ ${esc(e.title)} · CREDITED</p>
+                  <p class="truncate text-[10px] text-emerald-100/80">${esc(e.subtitle)} · ${esc(fmtDT(e.created_at))}</p>
+                  ${e.proof_url ? `<a href="${esc(e.proof_url)}" target="_blank" class="text-[9px] font-bold text-sky-300 underline">View Proof ↗</a>` : ""}
+                </div>
+                <div class="text-right shrink-0">
+                  <span class="inline-block rounded-full bg-emerald-500 px-2.5 py-0.5 font-mono text-[10px] font-black text-slate-950">-₹${Number(e.amount || 0).toFixed(0)} PAID</span>
+                  <p class="mt-0.5 font-mono text-[9px] text-emerald-300">Bal: ₹${Number(e.balAfter || 0).toFixed(0)}</p>
+                </div>
+              </div>`;
+        }).join("")}
+      </div>
+    </div>
   </div>`;
 }
 
@@ -396,27 +649,10 @@ function render() {
   let body = "";
   syncCareRingtone();
   const flt = Number(st.rep.floating_tickets || 0);
-  const topAlert = (st.rep.is_online && !st.activeTicket && st.searching.length > 0) ? st.searching[0] : null;
   if (st.tab === "radar") {
-    body = st.activeTicket ? renderWorkspace() : `
-      <div class="bg-card rounded-3xl border border-pink-500/45 bg-[#210715] p-5 text-center space-y-3">
-        <div class="flex justify-between items-center gap-2">
-          <div class="text-left"><p class="text-[10px] font-black uppercase text-pink-300">CRWO Care Radar</p><p class="text-sm font-black text-white">${st.rep.is_online ? "🟢 ONLINE — Scanning" : "⚫ OFFLINE"}</p></div>
-          <button id="care-tog" type="button" class="rounded-2xl px-4 py-2 text-xs font-black ${st.rep.is_online ? "bg-red-600 text-white" : "bg-pink-600 text-white"}">${st.rep.is_online ? "Go Offline" : "Go Online"}</button>
-        </div>
-        <div class="relative mx-auto my-2 h-32 w-32 flex items-center justify-center">
-          ${st.rep.is_online ? `<span class="crwo-pink-ring"></span><span class="crwo-pink-ring crwo-pink-r2"></span><span class="crwo-pink-ring crwo-pink-r3"></span>` : ""}
-          <div class="relative h-14 w-14 rounded-full flex items-center justify-center text-2xl ${st.rep.is_online ? "bg-pink-600 text-white shadow-xl" : "bg-slate-800 text-slate-500"}">📡</div>
-        </div>
-      </div>
-      <div class="space-y-2.5">${st.searching.map((tk) => `
-        <div class="bg-card rounded-2xl border border-pink-400 bg-[#210715] p-4 space-y-2 text-xs shadow-xl">
-          <div class="flex justify-between"><span class="rounded-full bg-red-600 px-2.5 py-0.5 text-[9px] font-black uppercase text-white">by ${esc(tk.requester_role)}</span><span class="rounded-full bg-pink-500/25 px-2.5 py-0.5 text-[9px] font-black uppercase text-pink-200">${esc(tk.order_type)}</span></div>
-          <div class="flex justify-between"><div><p class="font-black text-white">${esc(tk.requester_name)}</p><p class="text-[10px] text-pink-200/70">📍 ${esc([tk.requester_city, tk.requester_district, tk.requester_state, tk.requester_pin].filter(Boolean).join(", "))}</p></div><b class="font-mono text-lg text-emerald-400">₹${Number(tk.order_amount || 0).toFixed(0)}</b></div>
-          <div class="grid grid-cols-2 gap-2"><button data-deny="${esc(tk.id)}" class="rounded-xl border border-pink-500/35 py-2 font-black text-pink-200">Deny</button><button data-acc="${esc(tk.id)}" class="rounded-xl bg-pink-600 py-2 font-black text-white">Resolve →</button></div>
-        </div>`).join("") || `<p class="py-8 text-center text-xs text-pink-200/50">No live requests right now. Alerts ring instantly here.</p>`}</div>`;
+    body = renderRadarTab();
   } else if (st.tab === "history") {
-    body = st.history.map((h) => `<div class="bg-card rounded-2xl border border-pink-500/30 bg-[#210715] p-3.5 text-xs space-y-1"><div class="flex justify-between"><span class="font-mono font-black text-pink-300">${esc(h.ticket_code)} · ${esc(String(h.order_type).toUpperCase())}</span><b class="text-emerald-400">+₹${Number(h.earned_inr || 0).toFixed(0)}</b></div><p class="font-bold text-white">${esc(h.requester_name)} (${esc(h.requester_role)})</p><p class="text-[10px] text-pink-200/70">${esc(fmtDT(h.closed_at))} · ${fmtDur(h.duration_seconds)}${h.rating ? ` · ★${h.rating}` : ""}</p></div>`).join("") || `<p class="py-8 text-center text-xs text-pink-200/50">No resolved tickets yet.</p>`;
+    body = renderHistoryTab();
   } else if (st.tab === "profile") {
     body = `<div class="space-y-3 text-xs">
       <div class="bg-card rounded-3xl border border-pink-500/35 bg-[#210715] p-4 space-y-3"><h3 class="font-black text-pink-300 uppercase">Profile &amp; Payout Details</h3>
@@ -450,56 +686,20 @@ function render() {
       <button id="care-out" type="button" class="w-full rounded-2xl border border-red-500/50 bg-red-950/30 py-3 font-black text-red-300">Sign Out</button>
     </div>`;
   } else {
-    const deliv = st.history.filter((h) => h.final_order_status === "delivered").length;
-    const canc = st.history.filter((h) => h.final_order_status === "cancelled").length;
-    body = `<div class="space-y-3 text-xs">
-      <div class="grid grid-cols-3 gap-2 text-center">
-        <div class="bg-card rounded-2xl border border-pink-500/40 bg-[#210715] p-3"><p class="text-[9px] text-pink-300 font-bold">RESOLVED</p><p class="font-mono text-2xl font-black text-white">${st.history.length}</p></div>
-        <div class="bg-card rounded-2xl border border-emerald-500/40 bg-[#210715] p-3"><p class="text-[9px] text-emerald-300 font-bold">DELIVERED</p><p class="font-mono text-2xl font-black text-emerald-400">${deliv}</p></div>
-        <div class="bg-card rounded-2xl border border-red-500/40 bg-[#210715] p-3"><p class="text-[9px] text-red-300 font-bold">CANCELLED</p><p class="font-mono text-2xl font-black text-red-400">${canc}</p></div>
-      </div>
-      <div class="bg-card rounded-3xl border border-emerald-500/35 bg-[#210715] p-4 space-y-2"><p class="text-[10px] font-black uppercase text-emerald-300">Earnings</p>
-        <div class="grid grid-cols-4 gap-1.5 text-center">${[["TODAY", st.rep.earnings_today], ["WEEK", st.rep.earnings_week], ["MONTH", st.rep.earnings_month], ["YEAR", st.rep.earnings_year]].map(([l, v]) => `<div class="bg-sub rounded-xl bg-[#14040d] p-2"><p class="text-[8px] text-slate-400">${l}</p><p class="font-mono font-black text-emerald-400">₹${Number(v || 0).toFixed(0)}</p></div>`).join("")}</div>
-      </div>
-      <div class="bg-card rounded-3xl border border-pink-500/50 bg-[#210715] p-4 space-y-2">
-        <div class="flex justify-between items-center"><p class="text-[10px] font-black uppercase text-pink-300">Floating Cash Tickets</p><span class="rounded-full px-2.5 py-0.5 font-mono font-black ${flt >= 100 ? "bg-emerald-500 text-slate-950" : "bg-red-600 text-white"}">${flt >= 100 ? "100 READY" : `+${flt}/100`}</span></div>
-        <div class="h-3 rounded-full bg-[#14040d] overflow-hidden"><div class="h-full ${flt >= 100 ? "bg-emerald-500" : "bg-pink-500"}" style="width:${Math.min(100, flt)}%"></div></div>
-        ${st.rep.last_settled_at ? `<p class="text-[10px] font-bold text-emerald-400">✓ Payment by Company: ${st.rep.last_settled_amount || 100} cleared (${esc(fmtDT(st.rep.last_settled_at))})</p>` : ""}
-      </div>
-    </div>`;
+    body = renderWalletTab();
   }
 
   root.innerHTML = `<div class="min-h-screen bg-pink-deep pb-24">
     <header class="sticky top-0 z-40 border-b border-pink-500/25 bg-[#14040d]/95 backdrop-blur-md px-3 py-2.5" style="padding-top:max(10px,env(safe-area-inset-top,10px))">
       <div class="flex items-center justify-between gap-2">
-        <div class="flex items-center gap-2 min-w-0"><img src="${esc(st.rep.avatar_url || "./crwo-care-logo.png")}" class="h-9 w-9 shrink-0 rounded-xl object-cover ring-1 ring-pink-400/70"/><div class="min-w-0"><p class="truncate text-sm font-black text-white">CRWO Care</p><p class="truncate text-[9px] font-bold text-pink-300">${st.rep.is_online ? "● Live Radar" : "○ Offline"}</p></div></div>
+        <div class="flex items-center gap-2 min-w-0"><img src="./crwo-care-logo.png" class="h-9 w-9 shrink-0 rounded-xl object-cover ring-1 ring-pink-400/70"/><div class="min-w-0"><p class="truncate text-sm font-black text-white">CRWO Care</p><p class="truncate text-[9px] font-bold text-pink-300">${st.rep.is_online ? "● Live Radar" : "○ Offline"}</p></div></div>
         <div class="flex items-center gap-1.5 shrink-0">${renderCrwoLangSelectHtml("border-pink-400/50 text-pink-200")}<button id="care-theme" class="rounded-xl border border-pink-500/40 bg-[#210715] px-2.5 py-1.5 text-xs">${st.theme === "dark" ? "☀️" : "🌙"}</button><button id="care-ref" class="rounded-xl bg-pink-600/25 border border-pink-400/40 px-2.5 py-1.5 text-xs font-black text-pink-200">↻</button></div>
       </div>
     </header>
     <main class="p-3 space-y-3">${body}</main>
     <nav class="fixed bottom-0 inset-x-0 z-40 border-t border-pink-500/25 bg-[#14040d]/95 px-2 pt-1.5" style="padding-bottom:max(8px,env(safe-area-inset-bottom,8px))">
-      <div class="grid grid-cols-4 gap-1">${([["radar","📡","Radar",st.searching.length],["history","📜","History",0],["profile","👤","Rate Card",0],["wallet","💰","Wallet",flt]] as Array<[TabId,string,string,number]>).map(([id,ic,lb,b]) => `<button data-tab="${id}" class="relative flex flex-col items-center rounded-2xl py-2 text-[10px] font-black ${st.tab === id ? "bg-pink-600 text-white" : "text-pink-200/60"}"><span class="text-base leading-none">${ic}</span><span class="mt-1">${lb}</span>${b > 0 ? `<span class="absolute right-2 top-1 rounded-full bg-red-600 px-1.5 text-[8px] text-white">${b}</span>` : ""}</button>`).join("")}</div>
+      <div class="grid grid-cols-4 gap-1">${([["radar","◎","Radar",st.searching.length],["history","📜","History",0],["profile","👤","Rate Card",0],["wallet","💰","Wallet",flt]] as Array<[TabId,string,string,number]>).map(([id,ic,lb,b]) => `<button data-tab="${id}" class="relative flex flex-col items-center rounded-2xl py-2 text-[10px] font-black ${st.tab === id ? "bg-pink-600 text-white" : "text-pink-200/60"}"><span class="text-base leading-none">${ic}</span><span class="mt-1">${lb}</span>${b > 0 ? `<span class="absolute right-2 top-1 rounded-full bg-red-600 px-1.5 text-[8px] text-white keep-white">${b}</span>` : ""}</button>`).join("")}</div>
     </nav>
-    
-    ${topAlert ? `<div class="fixed inset-0 z-[99998] flex items-center justify-center bg-black/92 p-4 backdrop-blur-md">
-      <div class="w-full max-w-sm rounded-3xl border-4 border-pink-500 bg-[#1a0511] p-6 text-center shadow-[0_0_50px_rgba(236,72,153,0.6)] space-y-4">
-        <div class="inline-flex items-center gap-2 rounded-full bg-red-600 px-4 py-1 text-[11px] font-black uppercase tracking-wider text-white animate-pulse">🚨 Incoming Help Request</div>
-        <div>
-          <p class="text-xs font-black uppercase text-pink-300">By ${esc(topAlert.requester_role)} · Order: ${esc(topAlert.order_type)}</p>
-          <h2 class="mt-1 text-2xl font-black text-white">${esc(topAlert.requester_name || "Live User")}</h2>
-          <p class="mt-1 text-xs text-pink-200/80">📍 ${esc([topAlert.requester_city, topAlert.requester_district, topAlert.requester_state, topAlert.requester_pin].filter(Boolean).join(", ") || "Live Location")}</p>
-        </div>
-        <div class="rounded-2xl border border-pink-500/40 bg-black/50 p-3">
-          <p class="text-[10px] font-bold uppercase text-pink-300">Order Amount</p>
-          <p class="font-mono text-3xl font-black text-emerald-400">₹${Number(topAlert.order_amount || 0).toFixed(0)}</p>
-          <p class="mt-0.5 text-[10px] text-amber-300 font-bold">Earn ₹${Number(st.rep.rate_per_minute_inr || 1).toFixed(0)} on Resolve (Flat / Chat)</p>
-        </div>
-        <div class="grid grid-cols-2 gap-3">
-          <button type="button" data-deny="${esc(topAlert.id)}" class="rounded-2xl border-2 border-slate-600 bg-slate-900 py-3.5 text-sm font-black text-slate-200">✕ DENY</button>
-          <button type="button" data-acc="${esc(topAlert.id)}" class="rounded-2xl bg-gradient-to-r from-pink-600 to-rose-500 py-3.5 text-sm font-black text-white shadow-xl">✓ RESOLVE</button>
-        </div>
-      </div>
-    </div>` : ""}
     <div id="care-toast" class="fixed bottom-20 left-1/2 -translate-x-1/2 z-[9999] rounded-xl bg-pink-600 px-4 py-2 text-xs font-black text-white shadow-2xl ${st.toastMsg ? "" : "hidden"}">${esc(st.toastMsg)}</div>
   </div>`;
   bindApp();
@@ -509,7 +709,6 @@ function bindAuth() {
   document.querySelectorAll<HTMLElement>("[data-amode]").forEach((b) => { b.onclick = () => { st.authMode = b.dataset.amode as any; st.err = ""; render(); }; });
   document.getElementById("care-si")?.addEventListener("submit", async (e) => {
     e.preventDefault();
-    // READ INPUT VALUES *BEFORE* calling render() (prevents empty-email Anonymous sign-in error!)
     const em = (document.getElementById("csi-em") as HTMLInputElement | null)?.value.trim() || "";
     const pw = (document.getElementById("csi-pw") as HTMLInputElement | null)?.value || "";
     if (!em || !pw) { st.err = "Please enter both email and password."; render(); return; }
@@ -525,7 +724,6 @@ function bindAuth() {
   });
   document.getElementById("care-su")?.addEventListener("submit", async (e) => {
     e.preventDefault();
-    // READ ALL INPUT VALUES *BEFORE* calling render()!
     const nm = (document.getElementById("csu-nm") as HTMLInputElement | null)?.value.trim() || "";
     const ph = (document.getElementById("csu-ph") as HTMLInputElement | null)?.value.trim() || "";
     const em = (document.getElementById("csu-em") as HTMLInputElement | null)?.value.trim() || "";
@@ -587,7 +785,6 @@ function bindApp() {
     render();
   });
   document.getElementById("care-out")?.addEventListener("click", async () => { await sb.auth.signOut(); st.rep = null; if (rtCh) { try { sb.removeChannel(rtCh); } catch {} rtCh = null; } render(); });
-  document.getElementById("care-jend")?.addEventListener("click", () => { st.jitsiRoom = ""; render(); });
   document.querySelectorAll<HTMLElement>("[data-tab]").forEach((b) => { b.onclick = () => { st.tab = b.dataset.tab as TabId; localStorage.setItem("crwo_care_tab", st.tab); render(); }; });
   document.getElementById("care-tog")?.addEventListener("click", async () => { const r = await sb.rpc("rep_toggle_online", { p_online: !st.rep.is_online }); if (!r.error) { st.rep = r.data; await loadData(); render(); } });
   document.querySelectorAll<HTMLElement>("[data-deny]").forEach((b) => { b.onclick = async () => { await sb.rpc("rep_deny_support_ticket", { p_ticket_id: b.dataset.deny }); await loadData(); render(); }; });
@@ -638,11 +835,11 @@ function bindApp() {
     await sb.from("live_support_messages").insert({ ticket_id: st.activeTicket.id, sender_id: st.rep.id, sender_role: "support", sender_name: st.rep.full_name, body });
   });
   document.getElementById("care-close-tk")?.addEventListener("click", async () => {
-    if (!confirm("Close ticket & mark RESOLVED? (+1 Credit & chat cleared from live order)")) return;
+    if (!confirm("Close ticket & mark RESOLVED? (+₹1 Credit & chat cleared from live order)")) return;
     const fv = (document.getElementById("care-fst") as HTMLSelectElement)?.value || null;
     const r = await sb.rpc("rep_close_support_ticket", { p_ticket_id: st.activeTicket.id, p_final_status: fv });
     if (r.error) { toast(r.error.message); return; }
-    toast(`Resolved! +₹${Number(r.data.earned_inr || 0).toFixed(0)} ✓`);
+    toast(`Resolved! +₹${Number(r.data.earned_inr || 1).toFixed(0)} ✓`);
     st.activeTicket = null; st.activeDetails = null; st.activeMsgs = [];
     await loadData(); render();
   });

@@ -3440,9 +3440,19 @@ var brandCls = r === '/ride' ? 'bg-blue-600 text-white shadow-blue-600/35' : r =
     var st = document.createElement("style");
     st.id = "crwo-care-css";
     st.textContent =
-      "@keyframes crwoCarePulse{0%{transform:scale(.55);opacity:.9}100%{transform:scale(2.1);opacity:0}}" +
-      ".crwo-care-ring{position:absolute;inset:0;border-radius:9999px;border:2px solid #f472b6;animation:crwoCarePulse 2.1s infinite ease-out;}" +
-      ".crwo-care-ring2{animation-delay:.7s}.crwo-care-ring3{animation-delay:1.4s}" +
+      "@keyframes crwoCircleRipple{0%{transform:scale(.32);opacity:.95}70%{opacity:.45}100%{transform:scale(1);opacity:0}}" +
+      "@keyframes crwoRadarSweep{0%{transform:rotate(0deg)}100%{transform:rotate(360deg)}}" +
+      "@keyframes crwoCoreGlow{0%,100%{box-shadow:0 0 12px rgba(244,114,182,.55),0 0 28px rgba(236,72,153,.3);transform:scale(1)}50%{box-shadow:0 0 24px rgba(52,211,153,.7),0 0 44px rgba(244,114,182,.45);transform:scale(1.08)}}" +
+      ".crwo-radar-stage{position:relative;width:176px;height:176px;margin:4px auto;border-radius:9999px;display:flex;align-items:center;justify-content:center;background:radial-gradient(circle,rgba(236,72,153,.16) 0%,rgba(190,24,93,.06) 52%,transparent 72%);border:1.5px solid rgba(244,114,182,.32);overflow:hidden;}" +
+      ".crwo-radar-sweep{position:absolute;inset:0;border-radius:9999px;background:conic-gradient(from 0deg,transparent 0deg,rgba(244,114,182,.38) 55deg,rgba(52,211,153,.22) 75deg,transparent 88deg);animation:crwoRadarSweep 2.8s linear infinite;}" +
+      ".crwo-care-ring{position:absolute;inset:0;border-radius:9999px;border:2px solid rgba(244,114,182,.85);animation:crwoCircleRipple 2.4s cubic-bezier(.22,1,.36,1) infinite;}" +
+      ".crwo-care-ring2{animation-delay:.8s;border-color:rgba(52,211,153,.75);}.crwo-care-ring3{animation-delay:1.6s;border-color:rgba(251,191,36,.65);}" +
+      ".crwo-radar-static{position:absolute;border-radius:9999px;border:1px dashed rgba(244,114,182,.28);}" +
+      ".crwo-radar-core{position:relative;width:24px;height:24px;border-radius:9999px;background:radial-gradient(circle,#6ee7b7 0%,#10b981 55%,#047857 100%);animation:crwoCoreGlow 1.9s ease-in-out infinite;}" +
+      ".crwo-radar-core-off{position:relative;width:24px;height:24px;border-radius:9999px;background:#475569;border:2px solid #64748b;}" +
+      ".care-select{background:linear-gradient(135deg,#2d0a1f 0%,#1a0b2e 100%)!important;color:#fdf2f8!important;border:1.5px solid #f472b6!important;font-weight:700!important;color-scheme:dark;}" +
+      ".care-select option{background-color:#1e0a1a!important;color:#fdf2f8!important;}" +
+      ".care-chat-inp{background:linear-gradient(135deg,#290b22 0%,#171230 100%)!important;color:#f8fafc!important;border:1.5px solid rgba(244,114,182,.6)!important;}" +
       ".crwo-tab-care-active{background-color:#db2777!important;color:#ffffff!important;box-shadow:0 2px 10px rgba(219,39,119,.45)!important;}" +
       "html.light .crwo-tab-care-active{background-color:#db2777!important;color:#ffffff!important;}" +
       "@keyframes crwoHdrTriGlow{0%,100%{filter:drop-shadow(0 0 2px rgba(239,68,68,.65))}50%{filter:drop-shadow(0 0 6px rgba(244,114,182,.95))}}" +
@@ -4370,6 +4380,21 @@ var brandCls = r === '/ride' ? 'bg-blue-600 text-white shadow-blue-600/35' : r =
   }
 
   // ===================== REPRESENTATIVE PORTAL (#/support) =====================
+  var _historyRich = [];
+  var _careLedger = { tickets: [], settlements: [] };
+  function _careActionBadge(actType) {
+    var t = String(actType || "").toLowerCase();
+    if (!t) return '<span class="rounded-full border border-emerald-500/40 bg-emerald-500/20 px-2 py-0.5 text-[9px] font-black uppercase text-emerald-300">✓ RESOLVED</span>';
+    if (t.indexOf("perm_block") > -1) return '<span class="rounded-full bg-red-600 px-2 py-0.5 text-[9px] font-black uppercase text-white">⛔ PERM BLOCK</span>';
+    if (t.indexOf("temp_block") > -1) return '<span class="rounded-full bg-orange-500 px-2 py-0.5 text-[9px] font-black uppercase text-slate-950">⏳ TEMP BLOCK</span>';
+    if (t.indexOf("penalty") > -1) return '<span class="rounded-full bg-amber-400 px-2 py-0.5 text-[9px] font-black uppercase text-slate-950">💸 PENALTY</span>';
+    if (t.indexOf("warning") > -1) return '<span class="rounded-full border border-yellow-400/70 bg-yellow-500/25 px-2 py-0.5 text-[9px] font-black uppercase text-yellow-200">⚠️ WARNING</span>';
+    if (t.indexOf("cancel") > -1) return '<span class="rounded-full bg-rose-700 px-2 py-0.5 text-[9px] font-black uppercase text-white">✕ CANCELLED</span>';
+    if (t.indexOf("transfer") > -1) return '<span class="rounded-full bg-sky-500 px-2 py-0.5 text-[9px] font-black uppercase text-slate-950">🔄 TRANSFER</span>';
+    if (t.indexOf("reschedule") > -1) return '<span class="rounded-full bg-fuchsia-600 px-2 py-0.5 text-[9px] font-black uppercase text-white">📅 RESCHEDULE</span>';
+    return '<span class="rounded-full bg-pink-600 px-2 py-0.5 text-[9px] font-black uppercase text-white">' + esc(t.replace(/_/g, " ")) + '</span>';
+  }
+
   async function loadRepData() {
     var s = _getState ? _getState() : null;
     if (!_sb || !s || !s.profile) return;
@@ -4397,6 +4422,11 @@ var brandCls = r === '/ride' ? 'bg-blue-600 text-white shadow-blue-600/35' : r =
     var q2 = await _sb.from("live_support_tickets").select("*").eq("representative_id", _rep.id).order("created_at", { ascending: false }).limit(80);
     var allMine = q2.data || [];
     _history = allMine.filter(function (t) { return t.status === "closed"; });
+    try {
+      var rr = await Promise.all([_sb.rpc("get_rep_ticket_history_details"), _sb.rpc("get_rep_wallet_ledger")]);
+      _historyRich = (!rr[0].error && Array.isArray(rr[0].data)) ? rr[0].data : _history;
+      if (!rr[1].error && rr[1].data) _careLedger = { tickets: Array.isArray(rr[1].data.tickets) ? rr[1].data.tickets : [], settlements: Array.isArray(rr[1].data.settlements) ? rr[1].data.settlements : [] };
+    } catch (e) { _historyRich = _history; }
     var openAssigned = allMine.find(function (t) { return t.status === "assigned"; });
     if (openAssigned && (!_activeTicket || _activeTicket.id !== openAssigned.id)) {
       _activeTicket = openAssigned;
@@ -4578,12 +4608,12 @@ var brandCls = r === '/ride' ? 'bg-blue-600 text-white shadow-blue-600/35' : r =
         sheet +
         '<div class="space-y-2 rounded-2xl border border-slate-800 bg-slate-950/70 p-3">' +
           '<label class="block text-[10px] font-black uppercase text-pink-300">Action Rule</label>' +
-          '<select id="cs-rule-sel" class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-white">' +
+          '<select id="cs-rule-sel" class="care-select w-full rounded-xl px-3 py-2.5 outline-none">' +
             rules.map(function (rl) { return '<option value="' + esc(rl) + '"' + (t.action_rule === rl ? " selected" : "") + '>' + esc(rl) + '</option>'; }).join("") +
           '</select>' +
           '<div class="grid gap-2 sm:grid-cols-2 md:grid-cols-3 pt-1">' + actionBtns + '</div>' +
           (isComm ? '<div class="flex flex-wrap items-center gap-2 pt-2 border-t border-slate-800"><span class="text-[10px] font-bold text-slate-400">Final Order Status:</span>' +
-            '<select id="cs-final-st" class="rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-white"><option value="">No Change</option><option value="prepared">Prepared / Packed</option><option value="picked_up">Collected by Rider</option><option value="delivered">Delivered to Customer</option><option value="cancelled">Cancelled</option></select>' +
+            '<select id="cs-final-st" class="care-select rounded-xl px-2.5 py-1.5 outline-none"><option value="">No Change</option><option value="prepared">Prepared / Packed</option><option value="picked_up">Collected by Rider</option><option value="delivered">Delivered to Customer</option><option value="cancelled">Cancelled</option></select>' +
             '<button id="cs-save-st" type="button" class="rounded-lg bg-sky-400 px-3 py-1.5 font-black text-slate-950">Update Status</button></div>' : '') +
         '</div>' +
         ((t.actions_log || []).length > 0 ? '<div class="rounded-2xl border border-emerald-500/35 bg-emerald-950/20 p-3 space-y-1"><p class="text-[10px] font-black uppercase text-emerald-300">Applied Actions (' + t.actions_log.length + ')</p>' +
@@ -4618,7 +4648,7 @@ var brandCls = r === '/ride' ? 'bg-blue-600 text-white shadow-blue-600/35' : r =
     var flt = Number(_rep.floating_tickets || 0);
     var pct = Math.min(100, flt);
     var navBtns = [
-      ["radar", "📡 Radar", _searching.length],
+      ["radar", "◎ Radar", _searching.length],
       ["history", "📜 Support History", _history.length],
       ["profile", "👤 Profile & Rate Card", 0],
       ["wallet", "💰 Wallet", flt]
@@ -4632,44 +4662,78 @@ var brandCls = r === '/ride' ? 'bg-blue-600 text-white shadow-blue-600/35' : r =
       if (_activeTicket) {
         body = renderDeepWorkspace();
       } else {
+        var _isOn = Boolean(_rep.is_online);
+        var _nxt = _searching.length > 0 ? _searching[0] : null;
         body =
-          '<div class="rounded-3xl border border-pink-600/40 bg-slate-900 p-5 text-center space-y-4">' +
-            '<div class="flex flex-wrap items-center justify-between gap-2">' +
-              '<div class="text-left"><p class="text-[10px] font-black uppercase text-pink-400">CRWO Live Care Radar</p><p class="text-sm font-black text-white">' + (_rep.is_online ? "🟢 ONLINE — Scanning All Live Orders" : "⚫ OFFLINE — Go Online to Receive Requests") + '</p></div>' +
-              '<button id="cs-tog-online" type="button" class="rounded-2xl px-5 py-2.5 text-xs font-black ' + (_rep.is_online ? "bg-red-600 text-white" : "bg-emerald-500 text-slate-950") + '">' + (_rep.is_online ? "Go Offline" : "Go Online") + '</button>' +
+          '<div class="rounded-3xl border border-pink-500/45 bg-gradient-to-r from-[#260719] via-[#1c0716] to-[#170a24] p-4 shadow-xl">' +
+            '<div class="flex items-center justify-between gap-3">' +
+              '<div class="flex items-center gap-3 min-w-0">' +
+                (_rep.avatar_url
+                  ? '<img src="' + esc(_rep.avatar_url) + '" class="h-12 w-12 shrink-0 rounded-2xl object-cover ring-2 ' + (_isOn ? 'ring-emerald-400' : 'ring-pink-400/50') + '"/>'
+                  : '<div class="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-pink-600 to-rose-500 text-base font-black text-white">' + esc(String(_rep.full_name || "C").slice(0,2).toUpperCase()) + '</div>') +
+                '<div class="min-w-0">' +
+                  '<p class="truncate text-sm font-black text-white">' + esc(_rep.full_name || "Representative") + '</p>' +
+                  '<p class="truncate font-mono text-[10px] text-pink-200">' + esc(_rep.phone || "") + '</p>' +
+                  '<div class="mt-0.5 flex items-center gap-1.5"><span class="rounded-full bg-amber-400/20 border border-amber-400/50 px-2 py-0.5 text-[9px] font-black text-amber-300">★ ' + Number(_rep.rating_avg || 5).toFixed(1) + '</span><span class="text-[9px] font-bold ' + (_isOn ? 'text-emerald-400' : 'text-slate-400') + '">' + (_isOn ? '● Online' : '○ Offline') + '</span></div>' +
+                '</div>' +
+              '</div>' +
+              '<button id="cs-tog-online" type="button" class="shrink-0 flex flex-col items-center justify-center rounded-2xl px-4 py-2 text-[10px] font-black shadow-lg ' + (_isOn ? 'bg-emerald-500 text-slate-950' : 'bg-slate-700 text-slate-200') + '"><span class="text-xs leading-none">' + (_isOn ? 'ON' : 'OFF') + '</span><span class="mt-0.5 text-[8px] uppercase">' + (_isOn ? 'Tap Offline' : 'Go Online') + '</span></button>' +
             '</div>' +
-            '<div class="relative mx-auto my-2 h-36 w-36 flex items-center justify-center">' +
-              (_rep.is_online ? '<span class="crwo-care-ring"></span><span class="crwo-care-ring crwo-care-ring2"></span><span class="crwo-care-ring crwo-care-ring3"></span>' : '') +
-              '<div class="relative h-16 w-16 rounded-full flex items-center justify-center font-black text-xl ' + (_rep.is_online ? "bg-pink-600 text-white shadow-xl" : "bg-slate-800 text-slate-500") + '">📡</div>' +
-            '</div>' +
-            '<p class="text-xs text-slate-400">Accepting: ' +
-              [_rep.accept_ride ? "Ride" : "", _rep.accept_parcel ? "Parcel" : "", _rep.accept_food ? "Food" : "", _rep.accept_grocery ? "Kirana" : ""].filter(Boolean).join(" · ") + '</p>' +
           '</div>' +
-          '<div class="space-y-2.5">' +
-            (_searching.length === 0
-              ? '<div class="rounded-2xl border border-dashed border-slate-800 bg-slate-900/60 p-8 text-center text-xs text-slate-500">No incoming help requests right now. New alerts will ring here instantly.</div>'
-              : _searching.map(function (tk) {
-                  return '<div class="rounded-2xl border border-red-500/60 bg-slate-900 p-4 shadow-xl space-y-2.5 text-xs">' +
-                    '<div class="flex flex-wrap items-center justify-between gap-2">' +
-                      '<span class="rounded-full bg-red-600 px-2.5 py-0.5 text-[10px] font-black uppercase text-white">🚨 Request by ' + esc(tk.requester_role) + '</span>' +
-                      '<span class="rounded-full bg-pink-600/20 px-2.5 py-0.5 text-[10px] font-black uppercase text-pink-300">Order: ' + esc(tk.order_type) + '</span>' +
-                    '</div>' +
-                    '<div class="flex justify-between gap-2"><div><p class="text-sm font-black text-white">' + esc(tk.requester_name || "User") + ' · ' + esc(tk.order_code || "") + '</p><p class="text-[11px] text-slate-400">📍 ' + esc([tk.requester_city, tk.requester_district, tk.requester_state, tk.requester_pin].filter(Boolean).join(", ") || "Location updating") + '</p></div><p class="font-mono text-lg font-black text-emerald-400">₹' + Number(tk.order_amount || 0).toFixed(0) + '</p></div>' +
-                    '<div class="grid grid-cols-2 gap-2 pt-1">' +
-                      '<button type="button" data-cs-deny="' + esc(tk.id) + '" class="rounded-xl border border-slate-700 bg-slate-950 py-2.5 font-black text-slate-300">Deny</button>' +
-                      '<button type="button" data-cs-accept="' + esc(tk.id) + '" class="rounded-xl bg-emerald-500 py-2.5 font-black text-slate-950">Resolve Now →</button>' +
-                    '</div>' +
-                  '</div>';
-                }).join("")) +
-          '</div>';
+          '<div class="w-full rounded-3xl border border-emerald-400/50 bg-gradient-to-r from-pink-700 via-fuchsia-700 to-emerald-600 p-4 text-center shadow-xl">' +
+            '<p class="text-[10px] font-black uppercase tracking-[0.2em] text-pink-100">Today&apos;s Total Earning</p>' +
+            '<p class="mt-0.5 font-mono text-4xl font-black text-white">₹' + Number(_rep.earnings_today || 0).toFixed(0) + '</p>' +
+            '<p class="mt-0.5 text-[10px] font-bold text-emerald-100">Flat ₹' + Number(_rep.rate_per_minute_inr || 1).toFixed(0) + ' / Resolved Chat · Floating: ' + flt + '/100</p>' +
+          '</div>' +
+          '<div class="rounded-3xl border border-pink-500/45 bg-[#1b0513] px-4 py-5 text-center space-y-2 shadow-xl">' +
+            '<p class="text-sm font-black uppercase tracking-[0.18em] text-pink-300">Radar</p>' +
+            '<p class="text-[11px] font-bold ' + (_isOn ? 'text-emerald-300' : 'text-slate-400') + '">' + (_isOn ? 'Scanning live requests...' : 'Turn ON toggle above to scan') + '</p>' +
+            '<div class="crwo-radar-stage">' +
+              '<div class="crwo-radar-static" style="width:128px;height:128px;"></div>' +
+              '<div class="crwo-radar-static" style="width:76px;height:76px;"></div>' +
+              (_isOn ? '<div class="crwo-radar-sweep"></div><span class="crwo-care-ring"></span><span class="crwo-care-ring crwo-care-ring2"></span><span class="crwo-care-ring crwo-care-ring3"></span><div class="crwo-radar-core"></div>' : '<div class="crwo-radar-core-off"></div>') +
+            '</div>' +
+            '<p class="text-[10px] text-pink-200/65">Accepting: ' + ([_rep.accept_ride ? "Ride" : "", _rep.accept_parcel ? "Parcel" : "", _rep.accept_food ? "Food" : "", _rep.accept_grocery ? "Kirana" : ""].filter(Boolean).join(" · ") || "None") + '</p>' +
+          '</div>' +
+          (_nxt
+            ? '<div class="rounded-3xl border-2 border-pink-400 bg-gradient-to-b from-[#2f0820] to-[#1a0513] p-4 shadow-xl space-y-3 text-xs">' +
+                '<div class="flex flex-wrap items-center justify-between gap-2">' +
+                  '<div class="flex items-center gap-1.5"><span class="rounded-full bg-red-600 px-2.5 py-0.5 text-[10px] font-black uppercase text-white animate-pulse">🚨 LIVE 1 / ' + _searching.length + '</span><span class="rounded-full bg-pink-500/25 border border-pink-400/50 px-2.5 py-0.5 text-[10px] font-black uppercase text-pink-200">by ' + esc(_nxt.requester_role) + '</span></div>' +
+                  '<span class="rounded-full bg-amber-400/20 border border-amber-400/50 px-2.5 py-0.5 text-[10px] font-black uppercase text-amber-300">' + esc(_nxt.order_type) + '</span>' +
+                '</div>' +
+                '<div class="flex justify-between gap-2"><div><p class="text-base font-black text-white">' + esc(_nxt.requester_name || "User") + '</p><p class="text-[11px] text-pink-200/80">📍 ' + esc([_nxt.requester_city, _nxt.requester_district, _nxt.requester_state, _nxt.requester_pin].filter(Boolean).join(", ") || "Location updating") + '</p>' + (_nxt.order_code ? '<p class="font-mono text-[10px] text-slate-300">Order: ' + esc(_nxt.order_code) + '</p>' : '') + '</div><div class="text-right shrink-0"><p class="text-[9px] font-bold uppercase text-emerald-300">Order Amt</p><p class="font-mono text-2xl font-black text-emerald-400">₹' + Number(_nxt.order_amount || 0).toFixed(0) + '</p></div></div>' +
+                '<div class="grid grid-cols-2 gap-2.5 pt-1">' +
+                  '<button type="button" data-cs-deny="' + esc(_nxt.id) + '" class="rounded-2xl border border-slate-600 bg-slate-800 py-3 font-black text-slate-200">✕ Deny</button>' +
+                  '<button type="button" data-cs-accept="' + esc(_nxt.id) + '" class="rounded-2xl bg-gradient-to-r from-pink-600 to-rose-500 py-3 font-black text-white shadow-lg">✓ Resolve →</button>' +
+                '</div>' +
+              '</div>'
+            : '<div class="rounded-2xl border border-dashed border-pink-500/30 bg-[#1a0513]/60 p-6 text-center text-xs text-pink-200/55">No pending requests right now. Next request will appear right here below the radar.</div>');
       }
     } else if (_tab === "history") {
-      body = '<div class="space-y-2.5">' + (_history.length === 0 ? '<div class="rounded-2xl border border-dashed border-slate-800 p-8 text-center text-xs text-slate-500">No resolved tickets yet.</div>' :
-        _history.map(function (h) {
-          return '<div class="rounded-2xl border border-slate-800 bg-slate-900 p-3.5 text-xs space-y-1">' +
-            '<div class="flex justify-between gap-2"><span class="font-mono font-black text-pink-300">' + esc(h.ticket_code) + ' · ' + esc(String(h.order_type).toUpperCase()) + '</span><span class="font-black text-emerald-400">+₹' + Number(h.earned_inr || 0).toFixed(0) + '</span></div>' +
-            '<p class="text-white font-bold">' + esc(h.requester_name) + ' (' + esc(h.requester_role) + ') · ' + esc(h.action_rule || "Resolved") + '</p>' +
-            '<p class="text-[10px] text-slate-400">' + fmtDT(h.closed_at || h.created_at) + ' · ' + fmtDur(h.duration_seconds) + (h.rating ? ' · ★ ' + h.rating + '/5' : '') + (h.settled_by_admin ? ' · <span class="text-emerald-400 font-bold">Settled ✓</span>' : '') + '</p>' +
+      var _hList = (_historyRich && _historyRich.length > 0) ? _historyRich : _history;
+      body = '<div class="space-y-2.5">' + (_hList.length === 0 ? '<div class="rounded-2xl border border-dashed border-pink-500/30 p-8 text-center text-xs text-pink-200/55">No resolved tickets yet.</div>' :
+        _hList.map(function (h) {
+          var isC = h.order_type === "food" || h.order_type === "grocery";
+          var mLbl = h.order_type === "grocery" ? "Kirana" : "Restaurant";
+          var hasP = Boolean(h.customer_name || h.rider_name || h.merchant_name);
+          var gCols = (isC && h.merchant_name) ? "sm:grid-cols-3" : (h.rider_name ? "sm:grid-cols-2" : "grid-cols-1");
+          return '<div class="rounded-2xl border border-pink-500/40 bg-gradient-to-b from-[#250719] to-[#170512] p-4 text-xs space-y-2.5 shadow-lg">' +
+            '<div class="flex items-start justify-between gap-2">' +
+              '<div class="min-w-0">' +
+                '<div class="flex flex-wrap items-center gap-1.5"><span class="font-mono font-black text-pink-300">' + esc(h.ticket_code) + '</span><span class="rounded-full bg-pink-500/20 px-2 py-0.5 text-[9px] font-black uppercase text-pink-200">' + esc(h.order_type) + '</span>' + _careActionBadge(h.action_type) + '</div>' +
+                '<p class="mt-1 text-[10px] text-slate-300">' + fmtDT(h.closed_at || h.created_at) + ' · ' + fmtDur(h.duration_seconds) + (h.rating ? ' · ★' + h.rating + '/5' : '') + '</p>' +
+              '</div>' +
+              '<div class="text-right shrink-0"><p class="font-mono text-sm font-black text-emerald-400">₹' + Number(h.order_amount || 0).toFixed(0) + '</p><p class="text-[9px] font-black text-pink-300">Earned +₹' + Number(h.earned_inr || 1).toFixed(0) + '</p></div>' +
+            '</div>' +
+            (hasP
+              ? '<div class="grid gap-1.5 ' + gCols + ' text-[10px]">' +
+                  (h.customer_name ? '<div class="rounded-xl border border-blue-500/35 bg-blue-950/35 p-2"><p class="text-[8px] font-black uppercase text-blue-300">Customer</p><p class="font-bold text-white truncate">' + esc(h.customer_name) + '</p><p class="font-mono text-blue-200 truncate">' + esc(h.customer_phone || "—") + '</p></div>' : '') +
+                  (h.rider_name ? '<div class="rounded-xl border border-emerald-500/35 bg-emerald-950/35 p-2"><p class="text-[8px] font-black uppercase text-emerald-300">Rider</p><p class="font-bold text-white truncate">' + esc(h.rider_name) + '</p><p class="font-mono text-emerald-200 truncate">' + esc(h.rider_phone || "—") + '</p></div>' : '') +
+                  (h.merchant_name ? '<div class="rounded-xl border border-amber-500/35 bg-amber-950/35 p-2"><p class="text-[8px] font-black uppercase text-amber-300">' + mLbl + '</p><p class="font-bold text-white truncate">' + esc(h.merchant_name) + '</p><p class="font-mono text-amber-200 truncate">' + esc(h.merchant_phone || "—") + '</p></div>' : '') +
+                '</div>'
+              : '<p class="text-white font-bold">' + esc(h.requester_name) + ' (' + esc(h.requester_role) + ')</p>') +
+            ((h.action_rule || h.action_reason) ? '<div class="rounded-xl border border-amber-400/35 bg-amber-950/25 px-3 py-2 text-[10px] space-y-0.5">' + (h.action_rule ? '<p class="font-black text-amber-300">Rule: ' + esc(h.action_rule) + '</p>' : '') + (h.action_reason ? '<p class="text-pink-100">Reason: ' + esc(h.action_reason) + '</p>' : '') + '</div>' : '') +
+            (h.final_order_status ? '<p class="text-[10px] font-bold text-emerald-300">Final Order Status: <span class="uppercase">' + esc(h.final_order_status) + '</span></p>' : '') +
           '</div>';
         }).join("")) + '</div>';
     } else if (_tab === "profile") {
@@ -4740,17 +4804,42 @@ var brandCls = r === '/ride' ? 'bg-blue-600 text-white shadow-blue-600/35' : r =
               '<div class="rounded-xl bg-slate-950 p-3"><p class="text-[9px] text-slate-400">YEARLY</p><p class="font-mono text-lg font-black text-emerald-400">₹' + Number(_rep.earnings_year || 0).toFixed(0) + '</p></div>' +
             '</div>' +
           '</div>' +
-          '<div class="rounded-3xl border border-red-500/45 bg-slate-900 p-5 space-y-3">' +
-            '<div class="flex items-center justify-between gap-2"><div><p class="text-[10px] font-black uppercase text-red-400">Floating Cash Tickets</p><p class="text-xs text-slate-400">Settled automatically at 100 tickets or every Saturday by Admin</p></div>' +
-            '<span class="rounded-full px-3 py-1 font-mono text-xs font-black ' + (flt >= 100 ? "bg-emerald-500 text-slate-950" : "bg-red-600 text-white") + '">' + (flt >= 100 ? "100 — READY" : ("+" + flt + " / 100")) + '</span></div>' +
-            '<div class="h-3.5 w-full rounded-full bg-slate-950 overflow-hidden"><div class="h-full transition-all ' + (flt >= 100 ? "bg-emerald-500" : "bg-red-500") + '" style="width:' + pct + '%"></div></div>' +
-            (_rep.last_settled_at ? '<div class="rounded-xl border border-emerald-500/50 bg-emerald-950/35 px-3 py-2 text-emerald-300 font-black">✓ Last Payment by Company: ' + (_rep.last_settled_amount || 100) + ' tickets cleared (' + fmtDT(_rep.last_settled_at) + ') · Floating reset to 0</div>' : '') +
-          '</div>' +
+          (function () {
+            var comb = (_careLedger.tickets || []).concat(_careLedger.settlements || []).map(function (x) {
+              return Object.assign({}, x, { _ts: new Date(x.created_at || 0).getTime() });
+            }).sort(function (a, b) { return a._ts - b._ts; });
+            var run = 0, totAdd = 0, totCred = 0;
+            var rows = comb.map(function (it) {
+              var am = Number(it.amount || 0);
+              if (it.entry_type === "ticket") { run += am; totAdd += am; }
+              else { run = Math.max(0, run - am); totCred += am; }
+              return Object.assign({}, it, { _bal: run });
+            }).reverse();
+            return '<div class="rounded-3xl border border-pink-500/60 bg-gradient-to-b from-[#2c091c] to-[#17040f] p-5 space-y-3 shadow-xl">' +
+              '<div class="flex items-center justify-between gap-2"><div><p class="text-[10px] font-black uppercase text-pink-300">Floating Cash Window</p><p class="text-xs text-slate-300">Each ticket adds <b class="text-red-400">+₹1</b> · Company payment deducts in <b class="text-emerald-400">Green</b></p></div>' +
+              '<span class="rounded-full px-3 py-1 font-mono text-xs font-black ' + (flt >= 100 ? "bg-emerald-500 text-slate-950" : "bg-red-600 text-white") + '">₹' + flt + ' DUE</span></div>' +
+              '<div class="grid grid-cols-2 gap-2 text-center">' +
+                '<div class="rounded-2xl border border-red-500/40 bg-red-950/35 p-2.5"><p class="text-[9px] font-black uppercase text-red-300">Total Added (+1)</p><p class="font-mono text-xl font-black text-red-400">₹' + totAdd.toFixed(0) + '</p></div>' +
+                '<div class="rounded-2xl border border-emerald-500/40 bg-emerald-950/35 p-2.5"><p class="text-[9px] font-black uppercase text-emerald-300">Company Credited</p><p class="font-mono text-xl font-black text-emerald-400">₹' + totCred.toFixed(0) + '</p></div>' +
+              '</div>' +
+              '<div class="h-3.5 w-full rounded-full bg-slate-950 overflow-hidden"><div class="h-full transition-all ' + (flt >= 100 ? "bg-emerald-500" : "bg-gradient-to-r from-red-500 to-pink-500") + '" style="width:' + pct + '%"></div></div>' +
+              (_rep.last_settled_at ? '<p class="text-[11px] font-bold text-emerald-400">✓ Last Payment by Company: ₹' + (_rep.last_settled_amount || 0) + ' credited (' + fmtDT(_rep.last_settled_at) + ')</p>' : '') +
+            '</div>' +
+            '<div class="rounded-3xl border border-pink-500/40 bg-[#1a0513] p-4 space-y-2">' +
+              '<div class="flex items-center justify-between"><h3 class="text-xs font-black uppercase text-pink-300">Detailed Floating Cash History</h3><span class="font-mono text-[10px] font-bold text-slate-400">' + rows.length + ' entries</span></div>' +
+              '<div class="space-y-1.5 max-h-96 overflow-y-auto">' +
+                (rows.length === 0 ? '<p class="py-6 text-center text-xs text-pink-200/45">No floating cash transactions yet.</p>' : rows.map(function (e) {
+                  return e.entry_type === "ticket"
+                    ? '<div class="flex items-center justify-between gap-2 rounded-xl border border-red-500/35 bg-red-950/25 px-3 py-2"><div class="min-w-0"><p class="truncate text-xs font-black text-white">' + esc(e.title) + '</p><p class="truncate text-[10px] text-pink-200/75">' + esc(e.subtitle) + ' · ' + fmtDT(e.created_at) + '</p></div><div class="text-right shrink-0"><span class="inline-block rounded-full bg-red-600 px-2 py-0.5 font-mono text-[10px] font-black text-white">+₹' + Number(e.amount || 1).toFixed(0) + '</span><p class="mt-0.5 font-mono text-[9px] text-slate-400">Bal: ₹' + Number(e._bal || 0).toFixed(0) + '</p></div></div>'
+                    : '<div class="flex items-center justify-between gap-2 rounded-xl border border-emerald-500/55 bg-emerald-950/40 px-3 py-2.5"><div class="min-w-0"><p class="truncate text-xs font-black text-emerald-300">✓ ' + esc(e.title) + ' · CREDITED</p><p class="truncate text-[10px] text-emerald-100/80">' + esc(e.subtitle) + ' · ' + fmtDT(e.created_at) + '</p>' + (e.proof_url ? '<a href="' + esc(e.proof_url) + '" target="_blank" class="text-[9px] font-bold text-sky-300 underline">View Proof ↗</a>' : '') + '</div><div class="text-right shrink-0"><span class="inline-block rounded-full bg-emerald-500 px-2.5 py-0.5 font-mono text-[10px] font-black text-slate-950">-₹' + Number(e.amount || 0).toFixed(0) + ' PAID</span><p class="mt-0.5 font-mono text-[9px] text-emerald-300">Bal: ₹' + Number(e._bal || 0).toFixed(0) + '</p></div></div>';
+                }).join("")) +
+              '</div>' +
+            '</div>';
+          })() +
         '</div>';
     }
 
-    var _wTop = (_rep.is_online && !_activeTicket && _searching.length > 0) ? _searching[0] : null;
-    var _wOv = _wTop ? ('<div class="fixed inset-0 z-[99995] flex items-center justify-center bg-black/90 p-4 backdrop-blur-md"><div class="w-full max-w-sm rounded-3xl border-4 border-pink-500 bg-[#1a0511] p-6 text-center shadow-2xl space-y-4"><div class="inline-flex rounded-full bg-red-600 px-4 py-1 text-[11px] font-black uppercase text-white animate-pulse">🚨 Incoming Help Request</div><div><p class="text-xs font-black uppercase text-pink-300">By ' + esc(_wTop.requester_role) + ' · Order: ' + esc(_wTop.order_type) + '</p><h2 class="text-2xl font-black text-white mt-1">' + esc(_wTop.requester_name || "Live User") + '</h2><p class="text-xs text-pink-200/80 mt-1">📍 ' + esc([_wTop.requester_city, _wTop.requester_district, _wTop.requester_state, _wTop.requester_pin].filter(Boolean).join(", ")) + '</p></div><p class="font-mono text-3xl font-black text-emerald-400">₹' + Number(_wTop.order_amount || 0).toFixed(0) + '</p><div class="grid grid-cols-2 gap-3"><button type="button" data-cs-deny="' + esc(_wTop.id) + '" class="rounded-2xl border border-slate-600 bg-slate-900 py-3 font-black text-white">✕ DENY</button><button type="button" data-cs-accept="' + esc(_wTop.id) + '" class="rounded-2xl bg-pink-600 py-3 font-black text-white">✓ RESOLVE</button></div></div></div>') : "";
+    var _wOv = "";
     return (
       _wOv + '<div class="mx-auto max-w-4xl px-3 py-5 space-y-4">' +
         '<div class="flex gap-1.5 overflow-x-auto rounded-2xl border border-slate-800 bg-slate-900 p-1.5">' + navBtns + '</div>' +
