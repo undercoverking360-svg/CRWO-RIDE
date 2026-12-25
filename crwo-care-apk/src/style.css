@@ -1,0 +1,19 @@
+html, body { margin: 0; padding: 0; font-family: system-ui, -apple-system, sans-serif; background: #14040d; color: #fdf2f8; -webkit-tap-highlight-color: transparent; }
+.no-scrollbar::-webkit-scrollbar { display: none; }
+.no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+@keyframes crwoCarePulse { 0% { transform: scale(0.55); opacity: 0.92; } 100% { transform: scale(2.1); opacity: 0; } }
+.crwo-pink-ring { position: absolute; inset: 0; border-radius: 9999px; border: 2px solid #f472b6; animation: crwoCarePulse 2.1s infinite ease-out; }
+.crwo-pink-r2 { animation-delay: 0.7s; }
+.crwo-pink-r3 { animation-delay: 1.4s; }
+
+/* Executive Light Mode (Pink Theme Safe) */
+html.crwo-light body, html.crwo-light .bg-pink-deep { background-color: #fdf2f8 !important; color: #1f0a16 !important; }
+html.crwo-light .bg-card { background-color: #ffffff !important; border-color: #f9a8d4 !important; color: #1f0a16 !important; }
+html.crwo-light .bg-sub { background-color: #fce7f3 !important; border-color: #f472b6 !important; color: #1f0a16 !important; }
+html.crwo-light .text-white { color: #1f0a16 !important; }
+html.crwo-light .text-pink-200, html.crwo-light .text-pink-300 { color: #be185d !important; }
+html.crwo-light .text-slate-300, html.crwo-light .text-slate-400 { color: #52525b !important; }
+html.crwo-light input, html.crwo-light select, html.crwo-light textarea { background-color: #ffffff !important; color: #1f0a16 !important; border-color: #ec4899 !important; }
+html.crwo-light .bg-pink-600, html.crwo-light .bg-pink-600 * { background-color: #db2777 !important; color: #ffffff !important; }
+html.crwo-light .bg-red-600, html.crwo-light .bg-red-600 * { background-color: #dc2626 !important; color: #ffffff !important; }
+html.crwo-light .bg-emerald-500, html.crwo-light .bg-emerald-500 * { background-color: #10b981 !important; color: #020617 !important; }

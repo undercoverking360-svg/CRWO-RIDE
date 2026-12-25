@@ -1,0 +1,26 @@
+{
+  "name": "crwo-care-apk",
+  "version": "1.0.0",
+  "description": "CRWO Care Support Representative Native Android App (Pink Theme · Radar · WebRTC)",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview --port 4178 --strictPort",
+    "cap:sync": "npx cap sync android"
+  },
+  "dependencies": {
+    "@capacitor/android": "^7.0.0",
+    "@capacitor/app": "^7.0.0",
+    "@capacitor/core": "^7.0.0",
+    "@capacitor/status-bar": "^7.0.0",
+    "@capgo/capacitor-updater": "^7.54.14",
+    "@supabase/supabase-js": "^2.49.1"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^7.0.0",
+    "typescript": "^5.7.2",
+    "vite": "^6.0.11"
+  }
+}

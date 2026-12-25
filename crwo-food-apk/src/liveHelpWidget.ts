@@ -5,10 +5,18 @@ export interface LiveHelpOptions {
   appRole: "customer" | "rider" | "restaurant" | "kirana";
 }
 
+interface ActiveOrderRef {
+  type: string;
+  id: string;
+  code: string;
+  reqRole: string;
+}
+
 let started = false;
 let opt: LiveHelpOptions | null = null;
 let myUid = "";
 let myName = "";
+let liveOrder: ActiveOrderRef | null = null;
 let ticket: any = null;
 let msgs: any[] = [];
 let modalOpen = false;
@@ -24,27 +32,47 @@ function injectStyles() {
   st.id = "crwo-lhw-css";
   st.textContent = `
     @keyframes crwoLhwPulse{0%{transform:scale(.55);opacity:.9}100%{transform:scale(2.1);opacity:0}}
-    .crwo-lhw-ring{position:absolute;inset:0;border-radius:9999px;border:2px solid #06b6d4;animation:crwoLhwPulse 2.1s infinite ease-out;}
+    .crwo-lhw-ring{position:absolute;inset:0;border-radius:9999px;border:2px solid #f472b6;animation:crwoLhwPulse 2.1s infinite ease-out;}
     .crwo-lhw-r2{animation-delay:.7s}.crwo-lhw-r3{animation-delay:1.4s}
-    #crwo-lhw-btn{position:fixed;right:12px;bottom:86px;z-index:9940;width:46px;height:46px;display:flex;align-items:center;justify-content:center;background:transparent;border:0;padding:0;filter:drop-shadow(0 5px 14px rgba(220,38,38,.55));cursor:pointer;}
-    #crwo-lhw-btn:active{transform:scale(.92)}
+    @keyframes crwoTriGlow{0%,100%{filter:drop-shadow(0 0 2px rgba(239,68,68,.65))}50%{filter:drop-shadow(0 0 7px rgba(244,114,182,.95))}}
+    #crwo-lhw-hdr-btn{display:inline-flex;align-items:center;gap:3px;height:28px;padding:0 7px;border-radius:9px;border:1px solid rgba(244,114,182,.65);background:rgba(220,38,38,.22);color:#fbcfe8;font-size:10px;font-weight:900;cursor:pointer;flex-shrink:0;animation:crwoTriGlow 2s infinite ease-in-out;}
+    #crwo-lhw-hdr-btn:active{transform:scale(.94)}
   `;
   document.head.appendChild(st);
 }
 
-function ensureBtn() {
-  if (!myUid) {
-    document.getElementById("crwo-lhw-btn")?.remove();
+function removeHeaderBtn() {
+  document.getElementById("crwo-lhw-hdr-btn")?.remove();
+}
+
+function syncHeaderBtn() {
+  // STRICT: Only show when user is logged in AND has an actual live order!
+  if (!myUid || !liveOrder) {
+    removeHeaderBtn();
     return;
   }
-  if (document.getElementById("crwo-lhw-btn")) return;
+  const existing = document.getElementById("crwo-lhw-hdr-btn") as HTMLButtonElement | null;
+  if (existing && existing.dataset.oid === liveOrder.id) return;
+  if (existing) existing.remove();
+
+  const header = document.querySelector("header");
+  if (!header) return;
+  // Mount cleanly at the start of the right-side header action cluster
+  const rightClusters = header.querySelectorAll("div.flex.items-center");
+  const target = (rightClusters.length > 0 ? rightClusters[rightClusters.length - 1] : header) as HTMLElement;
+
   const btn = document.createElement("button");
-  btn.id = "crwo-lhw-btn";
+  btn.id = "crwo-lhw-hdr-btn";
   btn.type = "button";
-  btn.title = "Live Order Help & Call Support";
-  btn.innerHTML = `<svg viewBox="0 0 48 44" width="44" height="40"><path d="M24 3L45 41H3L24 3z" fill="#dc2626" stroke="#fef08a" stroke-width="2.6" stroke-linejoin="round"/><rect x="22" y="15" width="4" height="14" rx="2" fill="#ffffff"/><circle cx="24" cy="34" r="2.6" fill="#fef08a"/></svg>`;
-  btn.onclick = () => { void openPickerOrConnect(); };
-  document.body.appendChild(btn);
+  btn.dataset.oid = liveOrder.id;
+  btn.title = `Live Order Help (${liveOrder.code || liveOrder.type.toUpperCase()})`;
+  btn.innerHTML = `<svg viewBox="0 0 24 22" width="13" height="12"><path d="M12 1L23 21H1L12 1z" fill="#dc2626" stroke="#fef08a" stroke-width="1.6" stroke-linejoin="round"/><rect x="11" y="7" width="2" height="7" rx="1" fill="#fff"/><circle cx="12" cy="17.2" r="1.4" fill="#fef08a"/></svg><span>Help</span>`;
+  btn.onclick = (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    if (liveOrder) void startTicket(liveOrder.type, liveOrder.id, liveOrder.reqRole);
+  };
+  target.insertBefore(btn, target.firstChild);
 }
 
 function ensureModal(): HTMLElement {
@@ -70,34 +98,49 @@ function openJitsi(room: string, title: string) {
     document.body.appendChild(jm);
   }
   jm.classList.remove("hidden");
-  jm.innerHTML = `
-    <div class="w-full h-[86vh] max-w-2xl flex flex-col rounded-3xl border border-cyan-500/60 bg-black overflow-hidden">
-      <div class="flex items-center justify-between gap-2 border-b border-zinc-800 px-3 py-2 text-xs">
-        <p class="truncate font-black text-cyan-300">📞 ${esc(title)}</p>
-        <div class="flex shrink-0 gap-1.5">
-          <a href="${esc(url)}" target="_blank" rel="noopener" class="rounded-lg bg-cyan-500 px-2.5 py-1.5 font-black text-slate-950">Open ↗</a>
-          <button id="crwo-lhw-jend" type="button" class="rounded-lg bg-red-600 px-3 py-1.5 font-black text-white">End</button>
-        </div>
+  jm.innerHTML = `<div class="w-full h-[86vh] max-w-2xl flex flex-col rounded-3xl border border-pink-500/60 bg-black overflow-hidden">
+    <div class="flex items-center justify-between gap-2 border-b border-pink-900/60 px-3 py-2 text-xs">
+      <p class="truncate font-black text-pink-300">📞 ${esc(title)}</p>
+      <div class="flex shrink-0 gap-1.5">
+        <a href="${esc(url)}" target="_blank" rel="noopener" class="rounded-lg bg-pink-600 px-2.5 py-1.5 font-black text-white">Open ↗</a>
+        <button id="crwo-lhw-jend" type="button" class="rounded-lg bg-red-600 px-3 py-1.5 font-black text-white">End</button>
       </div>
-      <iframe src="${esc(url)}" allow="camera; microphone; fullscreen; autoplay" class="w-full flex-1 border-0 bg-black"></iframe>
-    </div>`;
-  document.getElementById("crwo-lhw-jend")?.addEventListener("click", () => {
-    jm!.innerHTML = "";
-    jm!.classList.add("hidden");
-  });
+    </div>
+    <iframe src="${esc(url)}" allow="camera; microphone; fullscreen; autoplay" class="w-full flex-1 border-0 bg-black"></iframe>
+  </div>`;
+  document.getElementById("crwo-lhw-jend")?.addEventListener("click", () => { jm!.innerHTML = ""; jm!.classList.add("hidden"); });
+}
+
+async function detectLiveOrder() {
+  if (!opt || !myUid) { liveOrder = null; syncHeaderBtn(); return; }
+  const sb = opt.sb;
+  const role = opt.appRole;
+  let found: ActiveOrderRef | null = null;
+  try {
+    if (role === "customer" || role === "rider") {
+      const col = role === "rider" ? "rider_id" : "customer_id";
+      const [r1, r2, r3] = await Promise.all([
+        sb.from("rides").select("id,status").eq(col, myUid).in("status", ["searching", "accepted", "arrived", "started", "reached_drop"]).order("created_at", { ascending: false }).limit(1),
+        sb.from("parcel_orders").select("id,status").eq(col, myUid).in("status", ["searching", "accepted", "arrived", "picked_up", "started", "reached_drop"]).order("created_at", { ascending: false }).limit(1),
+        sb.from("commerce_orders").select("id,order_type,order_code,status").eq(col, myUid).not("status", "in", "(delivered,cancelled)").order("created_at", { ascending: false }).limit(1),
+      ]);
+      if (r1.data?.[0]) found = { type: "ride", id: r1.data[0].id, code: "RD" + String(r1.data[0].id).slice(0, 6).toUpperCase(), reqRole: role };
+      else if (r2.data?.[0]) found = { type: "parcel", id: r2.data[0].id, code: "PK" + String(r2.data[0].id).slice(0, 6).toUpperCase(), reqRole: role };
+      else if (r3.data?.[0]) found = { type: r3.data[0].order_type, id: r3.data[0].id, code: r3.data[0].order_code || "", reqRole: role };
+    } else {
+      const oType = role === "kirana" ? "grocery" : "food";
+      const r = await sb.from("commerce_orders").select("id,order_type,order_code,status").eq("merchant_id", myUid).eq("order_type", oType).not("status", "in", "(delivered,cancelled)").order("created_at", { ascending: false }).limit(1);
+      if (r.data?.[0]) found = { type: oType, id: r.data[0].id, code: r.data[0].order_code || "", reqRole: role };
+    }
+  } catch {}
+  liveOrder = found;
+  syncHeaderBtn();
 }
 
 async function checkPenaltiesBanner() {
   if (!opt || !myUid) return;
   try {
-    const r = await opt.sb
-      .from("account_penalties_warnings")
-      .select("*")
-      .eq("target_id", myUid)
-      .eq("is_active", true)
-      .eq("acknowledged", false)
-      .order("created_at", { ascending: false })
-      .limit(1);
+    const r = await opt.sb.from("account_penalties_warnings").select("*").eq("target_id", myUid).eq("is_active", true).eq("acknowledged", false).order("created_at", { ascending: false }).limit(1);
     const p = r.data?.[0];
     if (!p || document.getElementById("crwo-lhw-warn")) return;
     const b = document.createElement("div");
@@ -114,61 +157,16 @@ async function checkPenaltiesBanner() {
   } catch {}
 }
 
-async function openPickerOrConnect() {
-  if (!opt || !myUid) return;
-  const sb = opt.sb;
-  const role = opt.appRole;
-  const found: Array<{ type: string; id: string; label: string; reqRole: string }> = [];
-  try {
-    if (role === "customer" || role === "rider") {
-      const col = role === "rider" ? "rider_id" : "customer_id";
-      const [r1, r2, r3] = await Promise.all([
-        sb.from("rides").select("id,status,fare_amount").eq(col, myUid).in("status", ["searching", "accepted", "arrived", "started", "reached_drop"]).limit(5),
-        sb.from("parcel_orders").select("id,status,fare_amount").eq(col, myUid).in("status", ["searching", "accepted", "arrived", "picked_up", "started", "reached_drop"]).limit(5),
-        sb.from("commerce_orders").select("id,order_type,order_code,status,total_amount").eq(col, myUid).not("status", "in", "(delivered,cancelled)").limit(6),
-      ]);
-      (r1.data || []).forEach((x: any) => found.push({ type: "ride", id: x.id, label: `Ride • ₹${Number(x.fare_amount || 0).toFixed(0)} • ${x.status}`, reqRole: role }));
-      (r2.data || []).forEach((x: any) => found.push({ type: "parcel", id: x.id, label: `Parcel • ₹${Number(x.fare_amount || 0).toFixed(0)} • ${x.status}`, reqRole: role }));
-      (r3.data || []).forEach((x: any) => found.push({ type: x.order_type, id: x.id, label: `${x.order_type === "grocery" ? "Kirana" : "Food"} ${x.order_code || ""} • ₹${Number(x.total_amount || 0).toFixed(0)}`, reqRole: role }));
-    } else {
-      const oType = role === "kirana" ? "grocery" : "food";
-      const r = await sb.from("commerce_orders").select("id,order_type,order_code,status,total_amount").eq("merchant_id", myUid).eq("order_type", oType).not("status", "in", "(delivered,cancelled)").limit(8);
-      (r.data || []).forEach((x: any) => found.push({ type: oType, id: x.id, label: `${x.order_code || oType} • ₹${Number(x.total_amount || 0).toFixed(0)} • ${x.status}`, reqRole: role }));
-    }
-  } catch {}
-
-  if (found.length === 1) {
-    void startTicket(found[0].type, found[0].id, found[0].reqRole);
-    return;
-  }
-  modalOpen = true;
-  const m = ensureModal();
-  m.classList.remove("hidden");
-  m.innerHTML = `<div class="w-full max-w-sm rounded-3xl border border-cyan-500/50 bg-slate-950 p-5 text-xs text-white space-y-3">
-    <div class="flex justify-between items-center"><h3 class="text-sm font-black text-cyan-300">▲ Live Order Help Support</h3><button id="crwo-lhw-cx" class="text-slate-400 font-bold">Close</button></div>
-    ${found.length === 0
-      ? `<p class="text-center text-slate-400 py-5">No active live order right now. Use this red alert triangle during any live Ride, Parcel, Food, or Kirana order.</p>`
-      : `<p class="text-slate-300">Tap the live order to connect a representative:</p>${found.map((f) => `<button type="button" data-lhw-pick="${esc(f.type)}|${esc(f.id)}|${esc(f.reqRole)}" class="w-full rounded-xl border border-cyan-500/40 bg-slate-900 px-3 py-2.5 text-left font-bold text-white">${esc(f.label)} →</button>`).join("")}`}
-  </div>`;
-  document.getElementById("crwo-lhw-cx")?.addEventListener("click", () => { modalOpen = false; m.classList.add("hidden"); });
-  m.querySelectorAll<HTMLElement>("[data-lhw-pick]").forEach((el) => {
-    el.onclick = () => {
-      const [t, id, rr] = (el.dataset.lhwPick || "").split("|");
-      void startTicket(t, id, rr);
-    };
-  });
-}
-
 async function startTicket(orderType: string, orderId: string, reqRole: string) {
   if (!opt) return;
   modalOpen = true;
   const m = ensureModal();
   m.classList.remove("hidden");
-  m.innerHTML = `<div class="w-full max-w-sm rounded-3xl border border-cyan-500/50 bg-slate-950 p-6 text-center space-y-4 text-white">
-    <div class="relative mx-auto h-28 w-28 flex items-center justify-center"><span class="crwo-lhw-ring"></span><span class="crwo-lhw-ring crwo-lhw-r2"></span><span class="crwo-lhw-ring crwo-lhw-r3"></span><div class="relative h-14 w-14 rounded-full bg-cyan-500 flex items-center justify-center text-slate-950 font-black text-xl">▲</div></div>
-    <p class="text-sm font-black text-cyan-300">Searching Live Representative...</p>
-    <p class="text-xs text-slate-400">Your emergency alert is ringing on CRWO Care Radar.</p>
-    <button id="crwo-lhw-waitx" type="button" class="rounded-xl border border-slate-700 px-4 py-2 text-xs font-bold text-slate-300">Cancel</button>
+  m.innerHTML = `<div class="w-full max-w-sm rounded-3xl border border-pink-500/50 bg-[#14040d] p-6 text-center space-y-4 text-white">
+    <div class="relative mx-auto h-28 w-28 flex items-center justify-center"><span class="crwo-lhw-ring"></span><span class="crwo-lhw-ring crwo-lhw-r2"></span><span class="crwo-lhw-ring crwo-lhw-r3"></span><div class="relative h-14 w-14 rounded-full bg-pink-600 flex items-center justify-center text-white font-black text-xl">▲</div></div>
+    <p class="text-sm font-black text-pink-300">Searching Live Care Representative...</p>
+    <p class="text-xs text-pink-100/70">Linked to live ${esc(orderType.toUpperCase())} order.</p>
+    <button id="crwo-lhw-waitx" type="button" class="rounded-xl border border-pink-500/40 px-4 py-2 text-xs font-bold text-pink-200">Cancel</button>
   </div>`;
   document.getElementById("crwo-lhw-waitx")?.addEventListener("click", () => { modalOpen = false; m.classList.add("hidden"); });
 
@@ -195,11 +193,11 @@ function renderModal() {
   if (!modalOpen || !ticket || !opt) return;
   const m = ensureModal();
   if (ticket.status === "closed") {
-    m.innerHTML = `<div class="w-full max-w-sm rounded-3xl border border-emerald-500/50 bg-slate-950 p-6 text-center text-white space-y-4">
+    m.innerHTML = `<div class="w-full max-w-sm rounded-3xl border border-emerald-500/50 bg-[#14040d] p-6 text-center text-white space-y-4">
       <h3 class="text-lg font-black text-emerald-400">✓ Ticket Resolved &amp; Closed</h3>
       <p class="text-xs text-slate-300">Live chat history cleared from this order. Rate your experience:</p>
       ${ticket.rating ? `<p class="text-sm font-black text-amber-300">Rated ${ticket.rating}/5 ★</p>` : `<div class="flex justify-center gap-2">${[1, 2, 3, 4, 5].map((n) => `<button type="button" data-lhwr="${n}" class="h-10 w-10 rounded-xl border border-amber-400/50 bg-amber-400/15 font-black text-amber-300">${n}★</button>`).join("")}</div>`}
-      <button id="crwo-lhw-done" type="button" class="w-full rounded-xl bg-cyan-500 py-2.5 text-xs font-black text-slate-950">Done</button>
+      <button id="crwo-lhw-done" type="button" class="w-full rounded-xl bg-pink-600 py-2.5 text-xs font-black text-white">Done</button>
     </div>`;
     document.getElementById("crwo-lhw-done")?.addEventListener("click", () => { modalOpen = false; ticket = null; msgs = []; m.classList.add("hidden"); });
     m.querySelectorAll<HTMLElement>("[data-lhwr]").forEach((b) => {
@@ -212,32 +210,32 @@ function renderModal() {
     return;
   }
   if (ticket.status === "searching") {
-    m.innerHTML = `<div class="w-full max-w-sm rounded-3xl border border-cyan-500/50 bg-slate-950 p-6 text-center space-y-4 text-white">
-      <div class="relative mx-auto h-28 w-28 flex items-center justify-center"><span class="crwo-lhw-ring"></span><span class="crwo-lhw-ring crwo-lhw-r2"></span><span class="crwo-lhw-ring crwo-lhw-r3"></span><div class="relative h-14 w-14 rounded-full bg-cyan-500 flex items-center justify-center text-slate-950 font-black text-xl">▲</div></div>
-      <p class="text-[10px] font-black text-cyan-400 uppercase">${esc(ticket.ticket_code)} · ${esc(String(ticket.order_type).toUpperCase())}</p>
+    m.innerHTML = `<div class="w-full max-w-sm rounded-3xl border border-pink-500/50 bg-[#14040d] p-6 text-center space-y-4 text-white">
+      <div class="relative mx-auto h-28 w-28 flex items-center justify-center"><span class="crwo-lhw-ring"></span><span class="crwo-lhw-ring crwo-lhw-r2"></span><span class="crwo-lhw-ring crwo-lhw-r3"></span><div class="relative h-14 w-14 rounded-full bg-pink-600 flex items-center justify-center text-white font-black text-xl">▲</div></div>
+      <p class="text-[10px] font-black text-pink-300 uppercase">${esc(ticket.ticket_code)} · ${esc(String(ticket.order_type).toUpperCase())}</p>
       <p class="text-sm font-black">Searching Live Representative...</p>
-      <button id="crwo-lhw-bg" type="button" class="rounded-xl border border-slate-700 px-4 py-2 text-xs font-bold text-slate-300">Keep Searching</button>
+      <button id="crwo-lhw-bg" type="button" class="rounded-xl border border-pink-500/40 px-4 py-2 text-xs font-bold text-pink-200">Keep Searching</button>
     </div>`;
     document.getElementById("crwo-lhw-bg")?.addEventListener("click", () => { modalOpen = false; m.classList.add("hidden"); });
     return;
   }
-  m.innerHTML = `<div class="w-full max-w-sm max-h-[85vh] flex flex-col rounded-3xl border border-cyan-500/60 bg-slate-950 text-xs text-white overflow-hidden">
-    <div class="flex items-center justify-between gap-2 bg-cyan-950/40 border-b border-slate-800 p-3">
-      <div class="min-w-0"><p class="text-[9px] font-black uppercase text-cyan-300">● Connected · ${esc(ticket.ticket_code)}</p><p class="truncate font-black">${esc(ticket.representative_name || "Representative")}</p><p class="font-mono text-[10px] text-cyan-200">${esc(ticket.representative_phone || "")}</p></div>
+  m.innerHTML = `<div class="w-full max-w-sm max-h-[85vh] flex flex-col rounded-3xl border border-pink-500/60 bg-[#14040d] text-xs text-white overflow-hidden">
+    <div class="flex items-center justify-between gap-2 bg-pink-950/45 border-b border-pink-500/25 p-3">
+      <div class="min-w-0"><p class="text-[9px] font-black uppercase text-pink-300">● Connected · ${esc(ticket.ticket_code)}</p><p class="truncate font-black">${esc(ticket.representative_name || "Representative")}</p><p class="font-mono text-[10px] text-pink-200">${esc(ticket.representative_phone || "")}</p></div>
       <div class="flex shrink-0 gap-1.5">
         <button id="crwo-lhw-call" type="button" class="rounded-xl bg-emerald-500 px-3 py-1.5 font-black text-slate-950">📞 Call</button>
-        <button id="crwo-lhw-min" type="button" class="rounded-xl border border-slate-700 px-2 py-1.5 text-slate-400">✕</button>
+        <button id="crwo-lhw-min" type="button" class="rounded-xl border border-pink-500/40 px-2 py-1.5 text-pink-200">✕</button>
       </div>
     </div>
     <div id="crwo-lhw-scroll" class="flex-1 overflow-y-auto p-3 space-y-2 min-h-[220px] max-h-[45vh]">
-      ${msgs.length === 0 ? `<p class="text-center text-slate-500 py-6">Private chat connected. Explain your issue.</p>` : msgs.map((x) => {
+      ${msgs.length === 0 ? `<p class="text-center text-pink-200/40 py-6">Private chat connected. Explain your issue.</p>` : msgs.map((x) => {
         const me = x.sender_id === myUid;
-        return `<div class="${me ? "text-right" : "text-left"}"><span class="inline-block max-w-[85%] rounded-2xl px-3 py-1.5 text-left ${me ? "bg-cyan-500 text-slate-950 font-semibold" : "bg-slate-800 text-white"}">${esc(x.body)}</span></div>`;
+        return `<div class="${me ? "text-right" : "text-left"}"><span class="inline-block max-w-[85%] rounded-2xl px-3 py-1.5 text-left ${me ? "bg-pink-600 text-white font-semibold" : "bg-slate-800 text-white"}">${esc(x.body)}</span></div>`;
       }).join("")}
     </div>
-    <form id="crwo-lhw-form" class="flex gap-2 border-t border-slate-800 p-2">
-      <input id="crwo-lhw-inp" required placeholder="Type message..." class="min-w-0 flex-1 rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-white"/>
-      <button type="submit" class="rounded-xl bg-cyan-500 px-4 py-2 font-black text-slate-950">Send</button>
+    <form id="crwo-lhw-form" class="flex gap-2 border-t border-pink-500/25 p-2">
+      <input id="crwo-lhw-inp" required placeholder="Type message..." class="min-w-0 flex-1 rounded-xl border border-pink-500/35 bg-[#210715] px-3 py-2 text-white"/>
+      <button type="submit" class="rounded-xl bg-pink-600 px-4 py-2 font-black text-white">Send</button>
     </form>
   </div>`;
   const sc = document.getElementById("crwo-lhw-scroll"); if (sc) sc.scrollTop = sc.scrollHeight;
@@ -258,8 +256,13 @@ async function syncUser() {
     const u = s.data.session?.user;
     myUid = u?.id || "";
     myName = u?.user_metadata?.full_name || opt.appRole;
-    ensureBtn();
-    if (myUid) await checkPenaltiesBanner();
+    if (myUid) {
+      await detectLiveOrder();
+      await checkPenaltiesBanner();
+    } else {
+      liveOrder = null;
+      removeHeaderBtn();
+    }
   } catch {}
 }
 
@@ -270,5 +273,7 @@ export function startLiveHelpWidget(options: LiveHelpOptions): void {
   injectStyles();
   void syncUser();
   options.sb.auth.onAuthStateChange(() => { void syncUser(); });
-  window.setInterval(() => { void syncUser(); }, 15000);
+  // Keep header button re-attached across DOM re-renders cleanly (only if order is live!)
+  window.setInterval(() => { syncHeaderBtn(); }, 1000);
+  window.setInterval(() => { void syncUser(); }, 8000);
 }

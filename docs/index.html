@@ -953,8 +953,8 @@ html.light .crwo-logo-admin, html.crwo-light .crwo-logo-admin { background-color
       { p: "/food", l: "Food" },
       { p: "/kirana", l: "🛒 Kirana" }
     ];
-var brandCls = r === '/ride' ? 'bg-blue-600 text-white shadow-blue-600/35' : r === '/admin' ? 'crwo-logo-admin bg-black text-white border border-zinc-500 shadow-black/50' : r === '/support' ? 'bg-cyan-500 text-slate-950 shadow-cyan-500/35' : r === '/food' ? 'bg-amber-400 text-slate-950 shadow-amber-400/35' : r === '/kirana' ? 'bg-red-600 text-white shadow-red-600/35' : 'bg-emerald-500 text-slate-950 shadow-emerald-500/25';
-    var brandSub = r === '/ride' ? 'text-blue-400' : r === '/admin' ? 'text-zinc-300' : r === '/support' ? 'text-cyan-400' : r === '/food' ? 'text-amber-300' : r === '/kirana' ? 'text-red-400' : 'text-emerald-400';
+var brandCls = r === '/ride' ? 'bg-blue-600 text-white shadow-blue-600/35' : r === '/admin' ? 'crwo-logo-admin bg-black text-white border border-zinc-500 shadow-black/50' : r === '/support' ? 'bg-pink-600 text-white shadow-pink-600/35' : r === '/food' ? 'bg-amber-400 text-slate-950 shadow-amber-400/35' : r === '/kirana' ? 'bg-red-600 text-white shadow-red-600/35' : 'bg-emerald-500 text-slate-950 shadow-emerald-500/25';
+    var brandSub = r === '/ride' ? 'text-blue-400' : r === '/admin' ? 'text-zinc-300' : r === '/support' ? 'text-pink-400' : r === '/food' ? 'text-amber-300' : r === '/kirana' ? 'text-red-400' : 'text-emerald-400';
     return (
       '<header class="surface-base sticky top-0 z-50 overflow-x-hidden border-b border-emerald-500/15 bg-slate-950/90 backdrop-blur-lg">' +
         '<div class="flex w-full flex-wrap items-center justify-between gap-1.5 px-2 py-1.5 sm:h-14 sm:flex-nowrap sm:gap-2 sm:px-6 sm:py-0">' +
@@ -965,7 +965,7 @@ var brandCls = r === '/ride' ? 'bg-blue-600 text-white shadow-blue-600/35' : r =
           '<nav class="surface-card order-3 flex w-full items-center justify-around gap-0.5 rounded-xl border border-slate-800 bg-slate-900 p-0.5 sm:order-none sm:w-auto sm:justify-center sm:p-1">' +
             nav.map(function (i) {
               var act = r === i.p;
-              var nCls = act ? (i.p === "/ride" ? 'crwo-tab-blue-active bg-blue-600 text-white shadow' : i.p === "/captain" ? 'crwo-tab-emerald-active bg-emerald-500 text-slate-950 shadow' : i.p === "/admin" ? 'crwo-tab-admin-active bg-black text-white border border-zinc-500 shadow' : i.p === "/support" ? 'crwo-tab-care-active bg-cyan-500 text-slate-950 shadow' : i.p === "/food" ? 'crwo-tab-amber-active bg-amber-400 text-slate-950 shadow' : 'crwo-tab-red-active bg-red-600 text-white shadow') : (i.p === "/ride" ? 'text-blue-400 hover:text-blue-300' : i.p === "/captain" ? 'text-emerald-400 hover:text-emerald-300' : i.p === "/admin" ? 'txt-sub text-slate-300 hover:text-white' : i.p === "/support" ? 'text-cyan-300 hover:text-cyan-200' : i.p === "/food" ? 'text-amber-300 hover:text-amber-200' : 'text-red-300 hover:text-red-200');
+              var nCls = act ? (i.p === "/ride" ? 'crwo-tab-blue-active bg-blue-600 text-white shadow' : i.p === "/captain" ? 'crwo-tab-emerald-active bg-emerald-500 text-slate-950 shadow' : i.p === "/admin" ? 'crwo-tab-admin-active bg-black text-white border border-zinc-500 shadow' : i.p === "/support" ? 'crwo-tab-care-active bg-pink-600 text-white shadow' : i.p === "/food" ? 'crwo-tab-amber-active bg-amber-400 text-slate-950 shadow' : 'crwo-tab-red-active bg-red-600 text-white shadow') : (i.p === "/ride" ? 'text-blue-400 hover:text-blue-300' : i.p === "/captain" ? 'text-emerald-400 hover:text-emerald-300' : i.p === "/admin" ? 'txt-sub text-slate-300 hover:text-white' : i.p === "/support" ? 'text-pink-300 hover:text-pink-200' : i.p === "/food" ? 'text-amber-300 hover:text-amber-200' : 'text-red-300 hover:text-red-200');
               return '<a href="#' + i.p + '" class="flex-1 text-center whitespace-nowrap rounded-lg px-2 py-1 text-[11px] font-bold transition sm:flex-none sm:px-3 sm:text-xs ' + nCls + '">' + esc(i.l) + '</a>';
             }).join("") +
           '</nav>' +
@@ -1056,7 +1056,7 @@ var brandCls = r === '/ride' ? 'bg-blue-600 text-white shadow-blue-600/35' : r =
               '<a href="#/food" class="transition hover:text-amber-300">Food</a>' +
               '<a href="#/kirana" class="transition hover:text-red-300">Kirana</a>' +
               '<a href="#/admin" class="transition hover:text-emerald-400">' + esc(t.admin) + '</a>' +
-              '<a href="#/support" class="transition hover:text-cyan-300">Care</a>' +
+              '<a href="#/support" class="transition hover:text-pink-300">Care</a>' +
               '<span class="hidden h-3 w-px bg-slate-700 sm:inline-block"></span>' +
               '<a href="#/about" class="transition hover:text-emerald-400">' + esc(t.about) + '</a>' +
               '<a href="#/contact" class="transition hover:text-emerald-400">' + esc(t.contact) + '</a>' +
@@ -2754,13 +2754,14 @@ var brandCls = r === '/ride' ? 'bg-blue-600 text-white shadow-blue-600/35' : r =
 
         '<section class="surface-card rounded-3xl border border-sky-500/30 bg-slate-900/85 p-5 space-y-3">' +
           '<div class="flex flex-wrap items-center justify-between gap-2"><div><h2 class="txt-main text-lg font-bold text-white">🚀 App Version &amp; Force Update Control</h2><p class="txt-sub text-xs text-slate-400">1-click sync from GitHub <code class="text-sky-300">version.json</code> or manual push to Supabase <code class="text-sky-300">app_config</code>.</p></div><button id="btn-sync-gh-ver" type="button" class="rounded-xl bg-emerald-500 px-3.5 py-2 text-xs font-black text-slate-950 hover:bg-emerald-400">🔄 Sync All from GitHub</button></div>' +
-          '<div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">' +
+          '<div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">' +
             [
-              { k: "rider", lbl: "🛵 Rider APK", ver: "1.0.6", url: "https://github.com/undercoverking360-svg/CRWO-RIDE/releases/download/v1.0-rider/CRWO-Rider.apk" },
-              { k: "customer", lbl: "🙋 Customer APK", ver: "1.0.2", url: "https://github.com/undercoverking360-svg/CRWO-RIDE/releases/download/v1.0-customer/CRWO-Customer.apk" },
-              { k: "food", lbl: "🍔 Food Partner APK", ver: "1.0.29", url: "https://github.com/undercoverking360-svg/CRWO-RIDE/releases/download/v1.0-food/CRWO-Food.apk" },
-              { k: "kirana", lbl: "🛒 Kirana Partner APK", ver: "1.0.11", url: "https://github.com/undercoverking360-svg/CRWO-RIDE/releases/download/v1.0-kirana/CRWO-Kirana.apk" },
-              { k: "admin", lbl: "🛡️ Admin Console APK", ver: "1.0.0", url: "https://github.com/undercoverking360-svg/CRWO-RIDE/releases/download/v1.0-admin/CRWO-Admin.apk" }
+              { k: "rider", lbl: "🛵 Rider APK", ver: "1.0.72", url: "https://github.com/undercoverking360-svg/CRWO-RIDE/releases/download/v1.0-rider/CRWO-Rider.apk" },
+              { k: "customer", lbl: "🙋 Customer APK", ver: "1.0.63", url: "https://github.com/undercoverking360-svg/CRWO-RIDE/releases/download/v1.0-customer/CRWO-Customer.apk" },
+              { k: "food", lbl: "🍔 Food Partner APK", ver: "1.0.37", url: "https://github.com/undercoverking360-svg/CRWO-RIDE/releases/download/v1.0-food/CRWO-Food.apk" },
+              { k: "kirana", lbl: "🛒 Kirana Partner APK", ver: "1.0.19", url: "https://github.com/undercoverking360-svg/CRWO-RIDE/releases/download/v1.0-kirana/CRWO-Kirana.apk" },
+              { k: "admin", lbl: "🛡️ Admin Console APK", ver: "1.0.2", url: "https://github.com/undercoverking360-svg/CRWO-RIDE/releases/download/v1.0-admin/CRWO-Admin.apk" },
+              { k: "care", lbl: "🎧 Care Rep APK (Pink)", ver: "1.0.0", url: "https://github.com/undercoverking360-svg/CRWO-RIDE/releases/download/v1.0-care/CRWO-Care.apk" }
             ].map(function (ap) {
               return '<div class="surface-base rounded-2xl border border-slate-800 bg-slate-950 p-3.5 space-y-2 text-xs">' +
                 '<p class="font-black text-white">' + ap.lbl + '</p>' +
@@ -3400,7 +3401,7 @@ var brandCls = r === '/ride' ? 'bg-blue-600 text-white shadow-blue-600/35' : r =
     if (!el) {
       el = document.createElement("div");
       el.id = "crwo-care-toast";
-      el.className = "fixed bottom-20 left-1/2 -translate-x-1/2 z-[100020] rounded-xl border border-cyan-400/60 bg-slate-950 px-4 py-2 text-xs font-bold text-cyan-200 shadow-2xl max-w-[92vw] text-center";
+      el.className = "fixed bottom-20 left-1/2 -translate-x-1/2 z-[100020] rounded-xl border border-pink-400/60 bg-slate-950 px-4 py-2 text-xs font-bold text-pink-200 shadow-2xl max-w-[92vw] text-center";
       document.body.appendChild(el);
     }
     el.textContent = msg;
@@ -3428,12 +3429,14 @@ var brandCls = r === '/ride' ? 'bg-blue-600 text-white shadow-blue-600/35' : r =
     st.id = "crwo-care-css";
     st.textContent =
       "@keyframes crwoCarePulse{0%{transform:scale(.55);opacity:.9}100%{transform:scale(2.1);opacity:0}}" +
-      ".crwo-care-ring{position:absolute;inset:0;border-radius:9999px;border:2px solid #06b6d4;animation:crwoCarePulse 2.1s infinite ease-out;}" +
+      ".crwo-care-ring{position:absolute;inset:0;border-radius:9999px;border:2px solid #f472b6;animation:crwoCarePulse 2.1s infinite ease-out;}" +
       ".crwo-care-ring2{animation-delay:.7s}.crwo-care-ring3{animation-delay:1.4s}" +
-      ".crwo-tab-care-active{background-color:#06b6d4!important;color:#020617!important;box-shadow:0 2px 10px rgba(6,182,212,.45)!important;}" +
-      ".crwo-alert-tri{position:fixed;right:14px;bottom:84px;z-index:9940;width:48px;height:48px;display:flex;align-items:center;justify-content:center;filter:drop-shadow(0 6px 16px rgba(239,68,68,.55));cursor:pointer;transition:transform .15s;}" +
-      ".crwo-alert-tri:hover{transform:scale(1.1);}" +
-      "html.light .crwo-care-modal-box{background:#ffffff!important;color:#0f172a!important;border-color:#0891b2!important;}";
+      ".crwo-tab-care-active{background-color:#db2777!important;color:#ffffff!important;box-shadow:0 2px 10px rgba(219,39,119,.45)!important;}" +
+      "html.light .crwo-tab-care-active{background-color:#db2777!important;color:#ffffff!important;}" +
+      "@keyframes crwoHdrTriGlow{0%,100%{filter:drop-shadow(0 0 2px rgba(239,68,68,.65))}50%{filter:drop-shadow(0 0 6px rgba(244,114,182,.95))}}" +
+      "#crwo-care-hdr-btn{display:inline-flex;align-items:center;gap:4px;height:28px;padding:0 8px;border-radius:10px;border:1px solid rgba(244,114,182,.75);background:rgba(219,39,119,.24);color:#fbcfe8;font-size:10px;font-weight:900;cursor:pointer;flex-shrink:0;animation:crwoHdrTriGlow 2s infinite ease-in-out;}" +
+      "html.light #crwo-care-hdr-btn{background:#fce7f3!important;color:#be185d!important;border-color:#ec4899!important;}" +
+      "html.light .crwo-care-modal-box{background:#ffffff!important;color:#1f0a16!important;border-color:#db2777!important;}";
     document.head.appendChild(st);
   }
 
@@ -3454,46 +3457,76 @@ var brandCls = r === '/ride' ? 'bg-blue-600 text-white shadow-blue-600/35' : r =
     if (s.route === "/captain" && s.activeParcel && ["accepted", "arrived", "picked_up", "started", "reached_drop"].indexOf(s.activeParcel.status) > -1) {
       return { order_type: "parcel", order_id: s.activeParcel.id, order_code: "PK" + String(s.activeParcel.id || "").slice(0, 6).toUpperCase(), requester_role: "rider" };
     }
-    // Food / Kirana live order detection from DOM data attributes or global state
-    var liveEl = document.querySelector("[data-live-order-id][data-live-order-type]");
-    if (liveEl) {
-      return {
-        order_type: liveEl.getAttribute("data-live-order-type"),
-        order_id: liveEl.getAttribute("data-live-order-id"),
-        order_code: liveEl.getAttribute("data-live-order-code") || "",
-        requester_role: liveEl.getAttribute("data-live-req-role") || (role === "merchant" ? "restaurant" : role === "rider" ? "rider" : "customer")
-      };
-    }
     return null;
   }
 
+  var _polledLiveOrder = null;
+  var _lastLivePollAt = 0;
+
+  async function pollLiveOrderFromDb() {
+    var s = _getState ? _getState() : null;
+    if (!_sb || !s || !s.profile) { _polledLiveOrder = null; return; }
+    var uid = s.profile.id, role = s.profile.role;
+    try {
+      if (role === "customer" || role === "rider") {
+        var col = role === "rider" ? "rider_id" : "customer_id";
+        var res = await Promise.all([
+          _sb.from("rides").select("id,status").eq(col, uid).in("status", ["searching","accepted","arrived","started","reached_drop"]).order("created_at", { ascending: false }).limit(1),
+          _sb.from("parcel_orders").select("id,status").eq(col, uid).in("status", ["searching","accepted","arrived","picked_up","started","reached_drop"]).order("created_at", { ascending: false }).limit(1),
+          _sb.from("commerce_orders").select("id,order_type,order_code,status").eq(col, uid).not("status", "in", "(delivered,cancelled)").order("created_at", { ascending: false }).limit(1)
+        ]);
+        if (res[0].data && res[0].data[0]) _polledLiveOrder = { order_type: "ride", order_id: res[0].data[0].id, order_code: "RD" + String(res[0].data[0].id).slice(0,6).toUpperCase(), requester_role: role };
+        else if (res[1].data && res[1].data[0]) _polledLiveOrder = { order_type: "parcel", order_id: res[1].data[0].id, order_code: "PK" + String(res[1].data[0].id).slice(0,6).toUpperCase(), requester_role: role };
+        else if (res[2].data && res[2].data[0]) _polledLiveOrder = { order_type: res[2].data[0].order_type, order_id: res[2].data[0].id, order_code: res[2].data[0].order_code || "", requester_role: role };
+        else _polledLiveOrder = null;
+      } else if (role === "merchant") {
+        var rm = await _sb.from("commerce_orders").select("id,order_type,order_code,status").eq("merchant_id", uid).not("status", "in", "(delivered,cancelled)").order("created_at", { ascending: false }).limit(1);
+        if (rm.data && rm.data[0]) _polledLiveOrder = { order_type: rm.data[0].order_type, order_id: rm.data[0].id, order_code: rm.data[0].order_code || "", requester_role: rm.data[0].order_type === "grocery" ? "kirana" : "restaurant" };
+        else _polledLiveOrder = null;
+      } else {
+        _polledLiveOrder = null;
+      }
+    } catch (e) {}
+  }
+
   function renderCornerAlertBtn() {
-    var existing = document.getElementById("crwo-care-corner-btn");
+    // Remove old floating button if ever present
+    var oldFloat = document.getElementById("crwo-care-corner-btn");
+    if (oldFloat) oldFloat.remove();
+
+    var existing = document.getElementById("crwo-care-hdr-btn");
     var s = _getState ? _getState() : null;
     if (!s || !s.profile || s.route === "/support" || s.route === "/admin" || s.route === "/") {
       if (existing) existing.remove();
       return;
     }
-    if (!existing) {
-      existing = document.createElement("button");
-      existing.id = "crwo-care-corner-btn";
-      existing.type = "button";
-      existing.title = "Live Order Help & Call Support";
-      existing.setAttribute("aria-label", "Live Order Help Alert");
-      existing.className = "crwo-alert-tri";
-      existing.innerHTML =
-        '<svg viewBox="0 0 48 44" width="46" height="42">' +
-          '<path d="M24 3L45 41H3L24 3z" fill="#dc2626" stroke="#fef08a" stroke-width="2.6" stroke-linejoin="round"/>' +
-          '<rect x="22" y="15" width="4" height="14" rx="2" fill="#ffffff"/>' +
-          '<circle cx="24" cy="34" r="2.6" fill="#fef08a"/>' +
-        '</svg>';
-      existing.onclick = function () {
-        var ao = getActiveOrderFromState();
-        if (ao) window.__crwoOpenSupport(ao.order_type, ao.order_id, ao.requester_role);
-        else openOrderPickerFallback();
-      };
-      document.body.appendChild(existing);
+    if (Date.now() - _lastLivePollAt > 8000) {
+      _lastLivePollAt = Date.now();
+      pollLiveOrderFromDb().then(renderCornerAlertBtn);
     }
+    var ao = getActiveOrderFromState() || _polledLiveOrder;
+    // STRICT: Hidden completely if NO order is live!
+    if (!ao) {
+      if (existing) existing.remove();
+      return;
+    }
+    if (existing && existing.getAttribute("data-oid") === String(ao.order_id)) return;
+    if (existing) existing.remove();
+
+    var hdr = document.querySelector("header");
+    if (!hdr) return;
+    var anchor = document.getElementById("btn-dl-apps") || hdr.querySelector("div.flex.items-center:last-child");
+    var btn = document.createElement("button");
+    btn.id = "crwo-care-hdr-btn";
+    btn.type = "button";
+    btn.setAttribute("data-oid", String(ao.order_id));
+    btn.title = "Live Order Help (" + String(ao.order_code || ao.order_type).toUpperCase() + ")";
+    btn.innerHTML = '<svg viewBox="0 0 24 22" width="13" height="12"><path d="M12 1L23 21H1L12 1z" fill="#dc2626" stroke="#fef08a" stroke-width="1.6" stroke-linejoin="round"/><rect x="11" y="7" width="2" height="7" rx="1" fill="#fff"/><circle cx="12" cy="17.2" r="1.4" fill="#fef08a"/></svg><span>Help</span>';
+    btn.onclick = function () {
+      window.__crwoOpenSupport(ao.order_type, ao.order_id, ao.requester_role);
+    };
+    if (anchor && anchor.parentNode) anchor.parentNode.insertBefore(btn, anchor);
+    else hdr.appendChild(btn);
   }
 
   async function openOrderPickerFallback() {
@@ -3521,12 +3554,12 @@ var brandCls = r === '/ride' ? 'bg-blue-600 text-white shadow-blue-600/35' : r =
     var m = ensureCareModal();
     m.classList.remove("hidden");
     m.innerHTML =
-      '<div class="crwo-care-modal-box w-full max-w-md rounded-3xl border border-cyan-500/45 bg-slate-950 p-5 shadow-2xl space-y-3 text-xs">' +
-        '<div class="flex items-center justify-between"><h3 class="text-sm font-black text-cyan-300">Live Order Help Support</h3><button id="cc-close" class="text-slate-400 font-bold">Close</button></div>' +
+      '<div class="crwo-care-modal-box w-full max-w-md rounded-3xl border border-pink-600/45 bg-slate-950 p-5 shadow-2xl space-y-3 text-xs">' +
+        '<div class="flex items-center justify-between"><h3 class="text-sm font-black text-pink-300">Live Order Help Support</h3><button id="cc-close" class="text-slate-400 font-bold">Close</button></div>' +
         (found.length === 0
           ? '<p class="text-slate-300 py-4 text-center">No active live order right now. This triangular alert connects you live during an active Ride, Parcel, Food, or Kirana order.</p>'
           : '<p class="text-slate-300">Select the live order you need immediate help with:</p>' + found.map(function (f) {
-              return '<button type="button" data-ccpick="' + esc(f.type) + '|' + esc(f.id) + '|' + esc(f.role) + '" class="w-full rounded-xl border border-cyan-500/40 bg-slate-900 px-3 py-2.5 text-left font-bold text-white hover:bg-cyan-950/40">' + esc(f.label) + ' →</button>';
+              return '<button type="button" data-ccpick="' + esc(f.type) + '|' + esc(f.id) + '|' + esc(f.role) + '" class="w-full rounded-xl border border-pink-600/40 bg-slate-900 px-3 py-2.5 text-left font-bold text-white hover:bg-pink-950/40">' + esc(f.label) + ' →</button>';
             }).join("")) +
       '</div>';
     document.getElementById("cc-close").onclick = function () { m.classList.add("hidden"); };
@@ -3563,10 +3596,10 @@ var brandCls = r === '/ride' ? 'bg-blue-600 text-white shadow-blue-600/35' : r =
     }
     jm.classList.remove("hidden");
     jm.innerHTML =
-      '<div class="w-full max-w-3xl h-[82vh] flex flex-col rounded-3xl border border-cyan-500/60 bg-black overflow-hidden shadow-2xl">' +
+      '<div class="w-full max-w-3xl h-[82vh] flex flex-col rounded-3xl border border-pink-600/60 bg-black overflow-hidden shadow-2xl">' +
         '<div class="flex items-center justify-between gap-2 border-b border-zinc-800 px-4 py-2.5 text-xs">' +
-          '<div class="min-w-0"><p class="truncate font-black text-cyan-300">📞 ' + esc(_jitsiTitle) + '</p><p class="truncate text-[10px] text-zinc-400">Encrypted WebRTC Live Link · ' + esc(clean) + '</p></div>' +
-          '<div class="flex shrink-0 gap-2"><a href="' + esc(_jitsiUrl) + '" target="_blank" rel="noopener" class="rounded-lg bg-cyan-500 px-2.5 py-1.5 font-black text-slate-950">Open Tab ↗</a><button id="cj-end" type="button" class="rounded-lg bg-red-600 px-3 py-1.5 font-black text-white">End</button></div>' +
+          '<div class="min-w-0"><p class="truncate font-black text-pink-300">📞 ' + esc(_jitsiTitle) + '</p><p class="truncate text-[10px] text-zinc-400">Encrypted WebRTC Live Link · ' + esc(clean) + '</p></div>' +
+          '<div class="flex shrink-0 gap-2"><a href="' + esc(_jitsiUrl) + '" target="_blank" rel="noopener" class="rounded-lg bg-pink-600 px-2.5 py-1.5 font-black text-white">Open Tab ↗</a><button id="cj-end" type="button" class="rounded-lg bg-red-600 px-3 py-1.5 font-black text-white">End</button></div>' +
         '</div>' +
         '<iframe src="' + esc(_jitsiUrl) + '" allow="camera; microphone; fullscreen; display-capture; autoplay" class="w-full flex-1 border-0 bg-black"></iframe>' +
       '</div>';
@@ -3593,7 +3626,7 @@ var brandCls = r === '/ride' ? 'bg-blue-600 text-white shadow-blue-600/35' : r =
     _modalOpen = true;
     var m = ensureCareModal();
     m.classList.remove("hidden");
-    m.innerHTML = '<div class="crwo-care-modal-box w-full max-w-md rounded-3xl border border-cyan-500/45 bg-slate-950 p-6 text-center space-y-4"><div class="relative mx-auto h-28 w-28 flex items-center justify-center"><span class="crwo-care-ring"></span><span class="crwo-care-ring crwo-care-ring2"></span><span class="crwo-care-ring crwo-care-ring3"></span><div class="relative h-14 w-14 rounded-full bg-cyan-500 flex items-center justify-center text-slate-950 font-black text-xl">!</div></div><p class="text-sm font-black text-cyan-300">Connecting CRWO Care Representative...</p><p class="text-xs text-slate-400">Live radar searching online representatives for your order.</p><button id="cc-cancel-wait" type="button" class="rounded-xl border border-slate-700 px-4 py-2 text-xs font-bold text-slate-300">Cancel</button></div>';
+    m.innerHTML = '<div class="crwo-care-modal-box w-full max-w-md rounded-3xl border border-pink-600/45 bg-slate-950 p-6 text-center space-y-4"><div class="relative mx-auto h-28 w-28 flex items-center justify-center"><span class="crwo-care-ring"></span><span class="crwo-care-ring crwo-care-ring2"></span><span class="crwo-care-ring crwo-care-ring3"></span><div class="relative h-14 w-14 rounded-full bg-pink-600 flex items-center justify-center text-white font-black text-xl">!</div></div><p class="text-sm font-black text-pink-300">Connecting CRWO Care Representative...</p><p class="text-xs text-slate-400">Live radar searching online representatives for your order.</p><button id="cc-cancel-wait" type="button" class="rounded-xl border border-slate-700 px-4 py-2 text-xs font-bold text-slate-300">Cancel</button></div>';
     document.getElementById("cc-cancel-wait").onclick = function () { _modalOpen = false; m.classList.add("hidden"); };
 
     try {
@@ -3653,7 +3686,7 @@ var brandCls = r === '/ride' ? 'bg-blue-600 text-white shadow-blue-600/35' : r =
             '<div class="flex justify-center gap-2">' + [1, 2, 3, 4, 5].map(function (n) {
               return '<button type="button" data-ccrate="' + n + '" class="h-10 w-10 rounded-xl border border-amber-400/50 bg-amber-400/15 text-base font-black text-amber-300 hover:bg-amber-400 hover:text-slate-950">' + n + '★</button>';
             }).join("") + '</div></div>') +
-          '<button id="cc-done-x" type="button" class="w-full rounded-xl bg-cyan-500 py-2.5 text-xs font-black text-slate-950">Done</button>' +
+          '<button id="cc-done-x" type="button" class="w-full rounded-xl bg-pink-600 py-2.5 text-xs font-black text-white">Done</button>' +
         '</div>';
       document.getElementById("cc-done-x").onclick = function () { _modalOpen = false; _modalTicket = null; _modalMsgs = []; m.classList.add("hidden"); };
       m.querySelectorAll("[data-ccrate]").forEach(function (b) {
@@ -3669,12 +3702,12 @@ var brandCls = r === '/ride' ? 'bg-blue-600 text-white shadow-blue-600/35' : r =
 
     if (t.status === "searching") {
       m.innerHTML =
-        '<div class="crwo-care-modal-box w-full max-w-md rounded-3xl border border-cyan-500/45 bg-slate-950 p-6 text-center space-y-4">' +
+        '<div class="crwo-care-modal-box w-full max-w-md rounded-3xl border border-pink-600/45 bg-slate-950 p-6 text-center space-y-4">' +
           '<div class="relative mx-auto h-32 w-32 flex items-center justify-center">' +
             '<span class="crwo-care-ring"></span><span class="crwo-care-ring crwo-care-ring2"></span><span class="crwo-care-ring crwo-care-ring3"></span>' +
-            '<div class="relative h-14 w-14 rounded-full bg-cyan-500 flex items-center justify-center text-slate-950 font-black text-xl shadow-lg">▲</div>' +
+            '<div class="relative h-14 w-14 rounded-full bg-pink-600 flex items-center justify-center text-white font-black text-xl shadow-lg">▲</div>' +
           '</div>' +
-          '<div><p class="text-[10px] font-black uppercase tracking-wider text-cyan-400">' + esc(t.ticket_code) + ' · ' + esc(String(t.order_type).toUpperCase()) + '</p>' +
+          '<div><p class="text-[10px] font-black uppercase tracking-wider text-pink-400">' + esc(t.ticket_code) + ' · ' + esc(String(t.order_type).toUpperCase()) + '</p>' +
           '<h3 class="text-base font-black text-white mt-1">Searching Live Representative...</h3>' +
           '<p class="text-xs text-slate-400 mt-1">Your alert is ringing on CRWO Care Radar. Stay on this screen.</p></div>' +
           '<button id="cc-hide" type="button" class="rounded-xl border border-slate-700 px-4 py-2 text-xs font-bold text-slate-300">Keep Searching in Background</button>' +
@@ -3685,16 +3718,16 @@ var brandCls = r === '/ride' ? 'bg-blue-600 text-white shadow-blue-600/35' : r =
 
     // ASSIGNED -> Representative details + WebRTC Call + Private Chat!
     m.innerHTML =
-      '<div class="crwo-care-modal-box w-full max-w-md max-h-[88vh] flex flex-col rounded-3xl border border-cyan-500/55 bg-slate-950 shadow-2xl overflow-hidden text-xs">' +
-        '<div class="border-b border-slate-800 p-3.5 flex items-center justify-between gap-2 bg-cyan-950/35">' +
+      '<div class="crwo-care-modal-box w-full max-w-md max-h-[88vh] flex flex-col rounded-3xl border border-pink-600/55 bg-slate-950 shadow-2xl overflow-hidden text-xs">' +
+        '<div class="border-b border-slate-800 p-3.5 flex items-center justify-between gap-2 bg-pink-950/35">' +
           '<div class="min-w-0">' +
-            '<p class="text-[9px] font-black uppercase text-cyan-300">● Connected · ' + esc(t.ticket_code) + '</p>' +
+            '<p class="text-[9px] font-black uppercase text-pink-300">● Connected · ' + esc(t.ticket_code) + '</p>' +
             '<p class="text-sm font-black text-white truncate">' + esc(t.representative_name || "Representative") + '</p>' +
-            '<p class="text-[11px] font-mono text-cyan-200">' + esc(t.representative_phone || "") + '</p>' +
+            '<p class="text-[11px] font-mono text-pink-200">' + esc(t.representative_phone || "") + '</p>' +
           '</div>' +
           '<div class="flex shrink-0 items-center gap-1.5">' +
             '<button id="cc-webrtc-btn" type="button" class="rounded-xl bg-emerald-500 px-3 py-2 text-[11px] font-black text-slate-950">📞 Call</button>' +
-            (t.representative_phone ? '<a href="tel:' + esc(t.representative_phone) + '" class="rounded-xl border border-cyan-400/50 px-2.5 py-2 font-bold text-cyan-300">GSM</a>' : '') +
+            (t.representative_phone ? '<a href="tel:' + esc(t.representative_phone) + '" class="rounded-xl border border-pink-400/50 px-2.5 py-2 font-bold text-pink-300">GSM</a>' : '') +
             '<button id="cc-min" type="button" class="rounded-xl border border-slate-700 px-2 py-2 text-slate-400">✕</button>' +
           '</div>' +
         '</div>' +
@@ -3702,12 +3735,12 @@ var brandCls = r === '/ride' ? 'bg-blue-600 text-white shadow-blue-600/35' : r =
           (_modalMsgs.length === 0 ? '<p class="text-center text-slate-500 py-6">Private end-to-end support chat started. Explain your issue below.</p>' :
             _modalMsgs.map(function (msg) {
               var me = msg.sender_id === myId;
-              return '<div class="' + (me ? 'text-right' : 'text-left') + '"><div class="inline-block max-w-[85%] rounded-2xl px-3 py-2 text-left ' + (me ? 'bg-cyan-500 text-slate-950 font-semibold' : 'bg-slate-800 text-white') + '"><p class="text-[9px] opacity-70 font-bold">' + esc(msg.sender_name || msg.sender_role) + '</p><p>' + esc(msg.body) + '</p></div></div>';
+              return '<div class="' + (me ? 'text-right' : 'text-left') + '"><div class="inline-block max-w-[85%] rounded-2xl px-3 py-2 text-left ' + (me ? 'bg-pink-600 text-white font-semibold' : 'bg-slate-800 text-white') + '"><p class="text-[9px] opacity-70 font-bold">' + esc(msg.sender_name || msg.sender_role) + '</p><p>' + esc(msg.body) + '</p></div></div>';
             }).join("")) +
         '</div>' +
         '<form id="cc-send-form" class="border-t border-slate-800 p-2.5 flex gap-2">' +
-          '<input id="cc-inp" required placeholder="Type private message..." class="min-w-0 flex-1 rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-white outline-none focus:border-cyan-400"/>' +
-          '<button type="submit" class="rounded-xl bg-cyan-500 px-4 py-2 font-black text-slate-950">Send</button>' +
+          '<input id="cc-inp" required placeholder="Type private message..." class="min-w-0 flex-1 rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-white outline-none focus:border-pink-400"/>' +
+          '<button type="submit" class="rounded-xl bg-pink-600 px-4 py-2 font-black text-white">Send</button>' +
         '</form>' +
       '</div>';
 
@@ -3799,21 +3832,21 @@ var brandCls = r === '/ride' ? 'bg-blue-600 text-white shadow-blue-600/35' : r =
   function renderAuthForm() {
     return (
       '<div class="mx-auto max-w-md px-4 py-10">' +
-        '<div class="rounded-3xl border border-cyan-500/40 bg-slate-900 p-6 shadow-2xl space-y-4">' +
+        '<div class="rounded-3xl border border-pink-600/40 bg-slate-900 p-6 shadow-2xl space-y-4">' +
           '<div class="text-center space-y-1">' +
-            '<span class="inline-flex h-12 w-12 items-center justify-center rounded-2xl bg-cyan-500 text-slate-950 text-xl font-black shadow-lg">▲</span>' +
+            '<span class="inline-flex h-12 w-12 items-center justify-center rounded-2xl bg-pink-600 text-white text-xl font-black shadow-lg">▲</span>' +
             '<h1 class="text-xl font-black text-white">CRWO Care Representative Portal</h1>' +
-            '<p class="text-xs text-cyan-300">Live Order Support · Radar Dispatch · ₹1/min Rate Card</p>' +
+            '<p class="text-xs text-pink-300">Live Order Support · Radar Dispatch · ₹1/min Rate Card</p>' +
           '</div>' +
           '<div class="grid grid-cols-2 gap-1 rounded-xl bg-slate-950 p-1 text-xs font-black">' +
-            '<button type="button" data-cs-amode="signin" class="rounded-lg py-2 ' + (_authMode === "signin" ? "bg-cyan-500 text-slate-950" : "text-slate-400") + '">Sign In</button>' +
-            '<button type="button" data-cs-amode="signup" class="rounded-lg py-2 ' + (_authMode === "signup" ? "bg-cyan-500 text-slate-950" : "text-slate-400") + '">Sign Up</button>' +
+            '<button type="button" data-cs-amode="signin" class="rounded-lg py-2 ' + (_authMode === "signin" ? "bg-pink-600 text-white" : "text-slate-400") + '">Sign In</button>' +
+            '<button type="button" data-cs-amode="signup" class="rounded-lg py-2 ' + (_authMode === "signup" ? "bg-pink-600 text-white" : "text-slate-400") + '">Sign Up</button>' +
           '</div>' +
           (_authMode === "signin"
             ? '<form id="cs-signin-form" class="space-y-3 text-xs">' +
                 '<input id="cs-si-em" type="email" required placeholder="Gmail / Email *" class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 text-white"/>' +
                 '<input id="cs-si-pw" type="password" required placeholder="Password *" class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 text-white"/>' +
-                '<button type="submit" class="w-full rounded-xl bg-cyan-500 py-3 font-black text-slate-950">Sign In to Care Radar</button>' +
+                '<button type="submit" class="w-full rounded-xl bg-pink-600 py-3 font-black text-white">Sign In to Care Radar</button>' +
               '</form>'
             : '<form id="cs-signup-form" class="space-y-2.5 text-xs">' +
                 '<input id="cs-su-nm" required placeholder="Full Name *" class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-white"/>' +
@@ -3825,7 +3858,7 @@ var brandCls = r === '/ride' ? 'bg-blue-600 text-white shadow-blue-600/35' : r =
                   '<input id="cs-su-ct" required placeholder="City *" class="rounded-xl border border-slate-700 bg-slate-950 px-2.5 py-2 text-white"/>' +
                 '</div>' +
                 '<input id="cs-su-pw" type="password" minlength="6" required placeholder="Password (min 6 chars) *" class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-white"/>' +
-                '<button type="submit" class="w-full rounded-xl bg-cyan-500 py-3 font-black text-slate-950">Submit &amp; Create Representative Account</button>' +
+                '<button type="submit" class="w-full rounded-xl bg-pink-600 py-3 font-black text-white">Submit &amp; Create Representative Account</button>' +
               '</form>') +
         '</div>' +
       '</div>'
@@ -3852,15 +3885,15 @@ var brandCls = r === '/ride' ? 'bg-blue-600 text-white shadow-blue-600/35' : r =
       var totDist = (Number(d.distance_km || 0) + Number(d.pickup_distance_km || 0)).toFixed(1);
       sheet =
         '<div class="grid gap-2 sm:grid-cols-2">' +
-          '<div class="rounded-xl bg-slate-950 p-3"><p class="text-[9px] text-blue-400 font-black uppercase">Customer</p><p class="font-bold text-white">' + esc(d.customer_name || t.requester_name) + '</p><p class="font-mono text-cyan-300">' + esc(d.customer_phone || t.requester_phone) + '</p></div>' +
+          '<div class="rounded-xl bg-slate-950 p-3"><p class="text-[9px] text-blue-400 font-black uppercase">Customer</p><p class="font-bold text-white">' + esc(d.customer_name || t.requester_name) + '</p><p class="font-mono text-pink-300">' + esc(d.customer_phone || t.requester_phone) + '</p></div>' +
           '<div class="rounded-xl bg-slate-950 p-3"><p class="text-[9px] text-emerald-400 font-black uppercase">Rider</p><p class="font-bold text-white">' + esc(d.rider_name || "Unassigned") + '</p><p class="font-mono text-emerald-300">' + esc(d.rider_phone || "—") + ' · ' + esc(d.rider_vehicle || "") + '</p></div>' +
           '<div class="rounded-xl bg-slate-950 p-3"><p class="text-[9px] text-slate-400 font-bold uppercase">Ride Fare</p><p class="font-mono text-lg font-black text-white">₹' + Number(d.fare || t.order_amount || 0).toFixed(0) + '</p></div>' +
-          '<div class="rounded-xl bg-slate-950 p-3"><p class="text-[9px] text-slate-400 font-bold uppercase">Total Pickup + Drop Distance</p><p class="font-mono text-lg font-black text-cyan-300">' + totDist + ' km</p></div>' +
+          '<div class="rounded-xl bg-slate-950 p-3"><p class="text-[9px] text-slate-400 font-bold uppercase">Total Pickup + Drop Distance</p><p class="font-mono text-lg font-black text-pink-300">' + totDist + ' km</p></div>' +
         '</div>';
     } else if (isParcel) {
       sheet =
         '<div class="grid gap-2 sm:grid-cols-2">' +
-          '<div class="rounded-xl bg-slate-950 p-3"><p class="text-[9px] text-blue-400 font-black uppercase">Customer</p><p class="font-bold text-white">' + esc(d.customer_name || t.requester_name) + '</p><p class="font-mono text-cyan-300">' + esc(d.customer_phone || t.requester_phone) + '</p></div>' +
+          '<div class="rounded-xl bg-slate-950 p-3"><p class="text-[9px] text-blue-400 font-black uppercase">Customer</p><p class="font-bold text-white">' + esc(d.customer_name || t.requester_name) + '</p><p class="font-mono text-pink-300">' + esc(d.customer_phone || t.requester_phone) + '</p></div>' +
           '<div class="rounded-xl bg-slate-950 p-3"><p class="text-[9px] text-emerald-400 font-black uppercase">Rider</p><p class="font-bold text-white">' + esc(d.rider_name || "Unassigned") + '</p><p class="font-mono text-emerald-300">' + esc(d.rider_phone || "—") + ' · ' + esc(d.rider_vehicle || "") + '</p></div>' +
           '<div class="rounded-xl bg-slate-950 p-3"><p class="text-[9px] text-amber-300 font-bold uppercase">Pickup / Drop OTP</p><p class="font-mono text-sm font-black text-white">P: ' + esc(d.pickup_otp || "—") + ' · D: ' + esc(d.drop_otp || "—") + '</p></div>' +
           '<div class="rounded-xl bg-slate-950 p-3"><p class="text-[9px] text-slate-400 font-bold uppercase">Fare &amp; Goods</p><p class="font-mono font-black text-white">₹' + Number(d.fare || t.order_amount || 0).toFixed(0) + ' · ' + esc(d.weight_kg || "?") + ' kg · ' + esc(d.distance_km || 0) + ' km</p><p class="text-[10px] text-slate-400">' + esc(d.goods_description || "") + '</p></div>' +
@@ -3869,7 +3902,7 @@ var brandCls = r === '/ride' ? 'bg-blue-600 text-white shadow-blue-600/35' : r =
     } else {
       sheet =
         '<div class="grid gap-2 sm:grid-cols-3">' +
-          '<div class="rounded-xl bg-slate-950 p-3"><p class="text-[9px] text-blue-400 font-black uppercase">Customer</p><p class="font-bold text-white">' + esc(d.customer_name || t.requester_name) + '</p><p class="font-mono text-cyan-300">' + esc(d.customer_phone || t.requester_phone) + '</p></div>' +
+          '<div class="rounded-xl bg-slate-950 p-3"><p class="text-[9px] text-blue-400 font-black uppercase">Customer</p><p class="font-bold text-white">' + esc(d.customer_name || t.requester_name) + '</p><p class="font-mono text-pink-300">' + esc(d.customer_phone || t.requester_phone) + '</p></div>' +
           '<div class="rounded-xl bg-slate-950 p-3"><p class="text-[9px] text-emerald-400 font-black uppercase">Rider</p><p class="font-bold text-white">' + esc(d.rider_name || "Unassigned") + '</p><p class="font-mono text-emerald-300">' + esc(d.rider_phone || "—") + '</p></div>' +
           '<div class="rounded-xl bg-slate-950 p-3"><p class="text-[9px] text-amber-300 font-black uppercase">' + (t.order_type === "grocery" ? "Kirana Store" : "Restaurant") + '</p><p class="font-bold text-white">' + esc(d.merchant_name || "—") + '</p><p class="font-mono text-amber-300">' + esc(d.merchant_phone || "—") + '</p></div>' +
         '</div>' +
@@ -3877,9 +3910,9 @@ var brandCls = r === '/ride' ? 'bg-blue-600 text-white shadow-blue-600/35' : r =
           '<div class="rounded-xl bg-slate-950 p-2"><p class="text-[8px] text-slate-400">P · PICKUP OTP</p><p class="font-mono font-black text-amber-300">' + esc(d.pickup_otp || "—") + '</p></div>' +
           '<div class="rounded-xl bg-slate-950 p-2"><p class="text-[8px] text-slate-400">D · DROP OTP</p><p class="font-mono font-black text-emerald-400">' + esc(d.drop_otp || "—") + '</p></div>' +
           '<div class="rounded-xl bg-slate-950 p-2"><p class="text-[8px] text-slate-400">R · RETURN OTP</p><p class="font-mono font-black text-red-400">' + esc(d.return_otp || "—") + '</p></div>' +
-          '<div class="rounded-xl bg-slate-950 p-2"><p class="text-[8px] text-slate-400">T · TRANSFER OTP</p><p class="font-mono font-black text-cyan-300">' + esc(d.transfer_otp || "—") + '</p></div>' +
+          '<div class="rounded-xl bg-slate-950 p-2"><p class="text-[8px] text-slate-400">T · TRANSFER OTP</p><p class="font-mono font-black text-pink-300">' + esc(d.transfer_otp || "—") + '</p></div>' +
         '</div>' +
-        '<div class="flex flex-wrap justify-between gap-2 rounded-xl bg-slate-950 px-3 py-2 text-[11px]"><span>Order Amount: <b class="text-white">₹' + Number(d.fare || t.order_amount || 0).toFixed(0) + '</b></span><span>Mode: <b class="uppercase text-cyan-300">' + esc(d.payment_mode || t.payment_mode || "cod") + '</b></span><span>Status: <b class="uppercase text-amber-300">' + esc(d.status || "—") + '</b></span></div>';
+        '<div class="flex flex-wrap justify-between gap-2 rounded-xl bg-slate-950 px-3 py-2 text-[11px]"><span>Order Amount: <b class="text-white">₹' + Number(d.fare || t.order_amount || 0).toFixed(0) + '</b></span><span>Mode: <b class="uppercase text-pink-300">' + esc(d.payment_mode || t.payment_mode || "cod") + '</b></span><span>Status: <b class="uppercase text-amber-300">' + esc(d.status || "—") + '</b></span></div>';
     }
 
     var actionBtns = "";
@@ -3898,7 +3931,7 @@ var brandCls = r === '/ride' ? 'bg-blue-600 text-white shadow-blue-600/35' : r =
         '<button type="button" data-cs-act="temp_block|rider" class="rounded-xl bg-orange-500 px-3 py-2 font-black text-slate-950">Rider Temp Block</button>' +
         '<button type="button" data-cs-act="perm_block|rider" class="rounded-xl bg-red-600 px-3 py-2 font-black text-white">Rider Perm Block</button>' +
         '<button type="button" data-cs-act="perm_block|customer" class="rounded-xl bg-red-700 px-3 py-2 font-black text-white">Terminate Customer (False Ride)</button>' +
-        '<button type="button" data-cs-act="reschedule|parcel" class="rounded-xl bg-cyan-500 px-3 py-2 font-black text-slate-950">📅 Reschedule Next Day</button>' +
+        '<button type="button" data-cs-act="reschedule|parcel" class="rounded-xl bg-pink-600 px-3 py-2 font-black text-slate-950">📅 Reschedule Next Day</button>' +
         '<button type="button" data-cs-act="transfer_start|parcel" class="rounded-xl bg-amber-400 px-3 py-2 font-black text-slate-950">🔄 Urgent 10-Min Transfer</button>';
     } else {
       var mRole = t.order_type === "grocery" ? "kirana" : "restaurant";
@@ -3917,15 +3950,15 @@ var brandCls = r === '/ride' ? 'bg-blue-600 text-white shadow-blue-600/35' : r =
     }
 
     return (
-      '<div class="rounded-3xl border border-cyan-500/55 bg-slate-900 p-4 space-y-4 text-xs">' +
+      '<div class="rounded-3xl border border-pink-600/55 bg-slate-900 p-4 space-y-4 text-xs">' +
         '<div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-3">' +
-          '<div><p class="text-[10px] font-black uppercase text-cyan-400">ACTIVE RESOLUTION · ' + esc(t.ticket_code) + '</p>' +
+          '<div><p class="text-[10px] font-black uppercase text-pink-400">ACTIVE RESOLUTION · ' + esc(t.ticket_code) + '</p>' +
           '<h3 class="text-base font-black text-white">' + esc(String(t.order_type).toUpperCase()) + ' · ' + esc(d.order_code || t.order_code || "") + ' <span class="text-xs font-semibold text-slate-400">(by ' + esc(t.requester_role.toUpperCase()) + ')</span></h3></div>' +
           callBtns +
         '</div>' +
         sheet +
         '<div class="space-y-2 rounded-2xl border border-slate-800 bg-slate-950/70 p-3">' +
-          '<label class="block text-[10px] font-black uppercase text-cyan-300">Action Rule</label>' +
+          '<label class="block text-[10px] font-black uppercase text-pink-300">Action Rule</label>' +
           '<select id="cs-rule-sel" class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-white">' +
             rules.map(function (rl) { return '<option value="' + esc(rl) + '"' + (t.action_rule === rl ? " selected" : "") + '>' + esc(rl) + '</option>'; }).join("") +
           '</select>' +
@@ -3937,20 +3970,20 @@ var brandCls = r === '/ride' ? 'bg-blue-600 text-white shadow-blue-600/35' : r =
         ((t.actions_log || []).length > 0 ? '<div class="rounded-2xl border border-emerald-500/35 bg-emerald-950/20 p-3 space-y-1"><p class="text-[10px] font-black uppercase text-emerald-300">Applied Actions (' + t.actions_log.length + ')</p>' +
           t.actions_log.map(function (a) { return '<p class="text-[11px] text-emerald-100">• <b>' + esc(a.action) + '</b> (' + esc(a.target || "order") + '): ' + esc(a.reason || a.rule) + (a.amount > 0 ? ' · ₹' + a.amount : '') + (a.transfer_otp ? ' · OTP: ' + a.transfer_otp : '') + '</p>'; }).join("") + '</div>' : '') +
         '<div class="rounded-2xl border border-slate-800 bg-slate-950 overflow-hidden">' +
-          '<div class="bg-slate-900 px-3 py-2 text-[10px] font-black uppercase text-cyan-300">In-App Privacy Chat with ' + esc(t.requester_name || t.requester_role) + '</div>' +
+          '<div class="bg-slate-900 px-3 py-2 text-[10px] font-black uppercase text-pink-300">In-App Privacy Chat with ' + esc(t.requester_name || t.requester_role) + '</div>' +
           '<div id="cs-rep-chat-box" class="max-h-56 overflow-y-auto p-3 space-y-2">' +
             (_activeMsgs.length === 0 ? '<p class="text-center text-slate-500 py-4">Send a message to start resolving.</p>' :
               _activeMsgs.map(function (m) {
                 var me = m.sender_id === _rep.id;
-                return '<div class="' + (me ? 'text-right' : 'text-left') + '"><span class="inline-block max-w-[85%] rounded-2xl px-3 py-1.5 text-left ' + (me ? 'bg-cyan-500 text-slate-950 font-semibold' : 'bg-slate-800 text-white') + '">' + esc(m.body) + '</span></div>';
+                return '<div class="' + (me ? 'text-right' : 'text-left') + '"><span class="inline-block max-w-[85%] rounded-2xl px-3 py-1.5 text-left ' + (me ? 'bg-pink-600 text-white font-semibold' : 'bg-slate-800 text-white') + '">' + esc(m.body) + '</span></div>';
               }).join("")) +
           '</div>' +
           '<form id="cs-rep-chat-form" class="flex gap-2 border-t border-slate-800 p-2">' +
             '<input id="cs-rep-msg-inp" required placeholder="Reply to ' + esc(t.requester_name || "user") + '..." class="min-w-0 flex-1 rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-white"/>' +
-            '<button type="submit" class="rounded-xl bg-cyan-500 px-4 py-2 font-black text-slate-950">Send</button>' +
+            '<button type="submit" class="rounded-xl bg-pink-600 px-4 py-2 font-black text-white">Send</button>' +
           '</form>' +
         '</div>' +
-        '<button id="cs-close-ticket" type="button" class="w-full rounded-2xl bg-gradient-to-r from-emerald-500 to-cyan-400 py-3.5 text-sm font-black text-slate-950 shadow-lg">✓ Close Ticket &amp; Mark Resolved (+1 Ticket Credit)</button>' +
+        '<button id="cs-close-ticket" type="button" class="w-full rounded-2xl bg-gradient-to-r from-pink-600 to-rose-500 py-3.5 text-sm font-black text-white shadow-lg">✓ Close Ticket &amp; Mark Resolved (+1 Ticket Credit)</button>' +
       '</div>'
     );
   }
@@ -3968,7 +4001,7 @@ var brandCls = r === '/ride' ? 'bg-blue-600 text-white shadow-blue-600/35' : r =
       ["wallet", "💰 Wallet", flt]
     ].map(function (it) {
       var act = _tab === it[0];
-      return '<button type="button" data-cs-tab="' + it[0] + '" class="flex-1 whitespace-nowrap rounded-xl px-3 py-2 text-xs font-black transition ' + (act ? 'bg-cyan-500 text-slate-950 shadow' : 'text-slate-300 hover:bg-slate-800') + '">' + it[1] + (it[2] > 0 ? ' <span class="ml-1 rounded-full bg-red-600 px-1.5 text-[9px] text-white">' + it[2] + '</span>' : '') + '</button>';
+      return '<button type="button" data-cs-tab="' + it[0] + '" class="flex-1 whitespace-nowrap rounded-xl px-3 py-2 text-xs font-black transition ' + (act ? 'bg-pink-600 text-white shadow' : 'text-slate-300 hover:bg-slate-800') + '">' + it[1] + (it[2] > 0 ? ' <span class="ml-1 rounded-full bg-red-600 px-1.5 text-[9px] text-white">' + it[2] + '</span>' : '') + '</button>';
     }).join("");
 
     var body = "";
@@ -3977,14 +4010,14 @@ var brandCls = r === '/ride' ? 'bg-blue-600 text-white shadow-blue-600/35' : r =
         body = renderDeepWorkspace();
       } else {
         body =
-          '<div class="rounded-3xl border border-cyan-500/40 bg-slate-900 p-5 text-center space-y-4">' +
+          '<div class="rounded-3xl border border-pink-600/40 bg-slate-900 p-5 text-center space-y-4">' +
             '<div class="flex flex-wrap items-center justify-between gap-2">' +
-              '<div class="text-left"><p class="text-[10px] font-black uppercase text-cyan-400">CRWO Live Care Radar</p><p class="text-sm font-black text-white">' + (_rep.is_online ? "🟢 ONLINE — Scanning All Live Orders" : "⚫ OFFLINE — Go Online to Receive Requests") + '</p></div>' +
+              '<div class="text-left"><p class="text-[10px] font-black uppercase text-pink-400">CRWO Live Care Radar</p><p class="text-sm font-black text-white">' + (_rep.is_online ? "🟢 ONLINE — Scanning All Live Orders" : "⚫ OFFLINE — Go Online to Receive Requests") + '</p></div>' +
               '<button id="cs-tog-online" type="button" class="rounded-2xl px-5 py-2.5 text-xs font-black ' + (_rep.is_online ? "bg-red-600 text-white" : "bg-emerald-500 text-slate-950") + '">' + (_rep.is_online ? "Go Offline" : "Go Online") + '</button>' +
             '</div>' +
             '<div class="relative mx-auto my-2 h-36 w-36 flex items-center justify-center">' +
               (_rep.is_online ? '<span class="crwo-care-ring"></span><span class="crwo-care-ring crwo-care-ring2"></span><span class="crwo-care-ring crwo-care-ring3"></span>' : '') +
-              '<div class="relative h-16 w-16 rounded-full flex items-center justify-center font-black text-xl ' + (_rep.is_online ? "bg-cyan-500 text-slate-950 shadow-xl" : "bg-slate-800 text-slate-500") + '">📡</div>' +
+              '<div class="relative h-16 w-16 rounded-full flex items-center justify-center font-black text-xl ' + (_rep.is_online ? "bg-pink-600 text-white shadow-xl" : "bg-slate-800 text-slate-500") + '">📡</div>' +
             '</div>' +
             '<p class="text-xs text-slate-400">Accepting: ' +
               [_rep.accept_ride ? "Ride" : "", _rep.accept_parcel ? "Parcel" : "", _rep.accept_food ? "Food" : "", _rep.accept_grocery ? "Kirana" : ""].filter(Boolean).join(" · ") + '</p>' +
@@ -3996,7 +4029,7 @@ var brandCls = r === '/ride' ? 'bg-blue-600 text-white shadow-blue-600/35' : r =
                   return '<div class="rounded-2xl border border-red-500/60 bg-slate-900 p-4 shadow-xl space-y-2.5 text-xs">' +
                     '<div class="flex flex-wrap items-center justify-between gap-2">' +
                       '<span class="rounded-full bg-red-600 px-2.5 py-0.5 text-[10px] font-black uppercase text-white">🚨 Request by ' + esc(tk.requester_role) + '</span>' +
-                      '<span class="rounded-full bg-cyan-500/20 px-2.5 py-0.5 text-[10px] font-black uppercase text-cyan-300">Order: ' + esc(tk.order_type) + '</span>' +
+                      '<span class="rounded-full bg-pink-600/20 px-2.5 py-0.5 text-[10px] font-black uppercase text-pink-300">Order: ' + esc(tk.order_type) + '</span>' +
                     '</div>' +
                     '<div class="flex justify-between gap-2"><div><p class="text-sm font-black text-white">' + esc(tk.requester_name || "User") + ' · ' + esc(tk.order_code || "") + '</p><p class="text-[11px] text-slate-400">📍 ' + esc([tk.requester_city, tk.requester_district, tk.requester_state, tk.requester_pin].filter(Boolean).join(", ") || "Location updating") + '</p></div><p class="font-mono text-lg font-black text-emerald-400">₹' + Number(tk.order_amount || 0).toFixed(0) + '</p></div>' +
                     '<div class="grid grid-cols-2 gap-2 pt-1">' +
@@ -4011,7 +4044,7 @@ var brandCls = r === '/ride' ? 'bg-blue-600 text-white shadow-blue-600/35' : r =
       body = '<div class="space-y-2.5">' + (_history.length === 0 ? '<div class="rounded-2xl border border-dashed border-slate-800 p-8 text-center text-xs text-slate-500">No resolved tickets yet.</div>' :
         _history.map(function (h) {
           return '<div class="rounded-2xl border border-slate-800 bg-slate-900 p-3.5 text-xs space-y-1">' +
-            '<div class="flex justify-between gap-2"><span class="font-mono font-black text-cyan-300">' + esc(h.ticket_code) + ' · ' + esc(String(h.order_type).toUpperCase()) + '</span><span class="font-black text-emerald-400">+₹' + Number(h.earned_inr || 0).toFixed(0) + '</span></div>' +
+            '<div class="flex justify-between gap-2"><span class="font-mono font-black text-pink-300">' + esc(h.ticket_code) + ' · ' + esc(String(h.order_type).toUpperCase()) + '</span><span class="font-black text-emerald-400">+₹' + Number(h.earned_inr || 0).toFixed(0) + '</span></div>' +
             '<p class="text-white font-bold">' + esc(h.requester_name) + ' (' + esc(h.requester_role) + ') · ' + esc(h.action_rule || "Resolved") + '</p>' +
             '<p class="text-[10px] text-slate-400">' + fmtDT(h.closed_at || h.created_at) + ' · ' + fmtDur(h.duration_seconds) + (h.rating ? ' · ★ ' + h.rating + '/5' : '') + (h.settled_by_admin ? ' · <span class="text-emerald-400 font-bold">Settled ✓</span>' : '') + '</p>' +
           '</div>';
@@ -4019,18 +4052,18 @@ var brandCls = r === '/ride' ? 'bg-blue-600 text-white shadow-blue-600/35' : r =
     } else if (_tab === "profile") {
       body =
         '<div class="space-y-4 text-xs">' +
-          '<div class="rounded-3xl border border-cyan-500/35 bg-slate-900 p-5 space-y-3">' +
-            '<h3 class="text-sm font-black text-cyan-300">Representative Profile</h3>' +
+          '<div class="rounded-3xl border border-pink-600/35 bg-slate-900 p-5 space-y-3">' +
+            '<h3 class="text-sm font-black text-pink-300">Representative Profile</h3>' +
             '<div class="grid gap-2 sm:grid-cols-3">' +
               '<div class="rounded-xl bg-slate-950 p-3"><p class="text-[9px] text-slate-400">NAME</p><p class="font-black text-white">' + esc(_rep.full_name) + '</p></div>' +
               '<div class="rounded-xl bg-slate-950 p-3"><p class="text-[9px] text-slate-400">PHONE</p><p class="font-mono font-black text-white">' + esc(_rep.phone) + '</p></div>' +
               '<div class="rounded-xl bg-slate-950 p-3"><p class="text-[9px] text-slate-400">GMAIL</p><p class="truncate font-black text-white">' + esc(_rep.email) + '</p></div>' +
             '</div>' +
-            '<div class="pt-2 border-t border-slate-800 space-y-2"><p class="text-[10px] font-black uppercase text-cyan-300">Support Menu (Choose Request Types to Accept)</p>' +
+            '<div class="pt-2 border-t border-slate-800 space-y-2"><p class="text-[10px] font-black uppercase text-pink-300">Support Menu (Choose Request Types to Accept)</p>' +
               '<div class="grid grid-cols-2 sm:grid-cols-4 gap-2">' +
                 [["ride", "Ride"], ["parcel", "Parcel"], ["food", "Food"], ["grocery", "Kirana"]].map(function (m) {
                   var on = Boolean(_rep["accept_" + m[0]]);
-                  return '<label class="flex items-center justify-between rounded-xl border ' + (on ? "border-cyan-500/60 bg-cyan-950/30" : "border-slate-800 bg-slate-950") + ' px-3 py-2.5 font-bold text-white"><span>' + m[1] + '</span><input type="checkbox" data-cs-acc="' + m[0] + '"' + (on ? " checked" : "") + ' class="accent-cyan-400"/></label>';
+                  return '<label class="flex items-center justify-between rounded-xl border ' + (on ? "border-pink-600/60 bg-pink-950/30" : "border-slate-800 bg-slate-950") + ' px-3 py-2.5 font-bold text-white"><span>' + m[1] + '</span><input type="checkbox" data-cs-acc="' + m[0] + '"' + (on ? " checked" : "") + ' class="accent-pink-400"/></label>';
                 }).join("") +
               '</div>' +
             '</div>' +
@@ -4055,7 +4088,7 @@ var brandCls = r === '/ride' ? 'bg-blue-600 text-white shadow-blue-600/35' : r =
       body =
         '<div class="space-y-4 text-xs">' +
           '<div class="grid grid-cols-3 gap-2 text-center">' +
-            '<div class="rounded-2xl border border-cyan-500/40 bg-slate-900 p-3.5"><p class="text-[9px] text-cyan-300 font-bold uppercase">Total Support Resolved</p><p class="font-mono text-2xl font-black text-white mt-1">' + (_history.length) + '</p></div>' +
+            '<div class="rounded-2xl border border-pink-600/40 bg-slate-900 p-3.5"><p class="text-[9px] text-pink-300 font-bold uppercase">Total Support Resolved</p><p class="font-mono text-2xl font-black text-white mt-1">' + (_history.length) + '</p></div>' +
             '<div class="rounded-2xl border border-emerald-500/40 bg-slate-900 p-3.5"><p class="text-[9px] text-emerald-300 font-bold uppercase">Delivered Orders</p><p class="font-mono text-2xl font-black text-emerald-400 mt-1">' + delivCnt + '</p></div>' +
             '<div class="rounded-2xl border border-red-500/40 bg-slate-900 p-3.5"><p class="text-[9px] text-red-300 font-bold uppercase">Cancelled Orders</p><p class="font-mono text-2xl font-black text-red-400 mt-1">' + cancCnt + '</p></div>' +
           '</div>' +
@@ -4225,8 +4258,8 @@ var brandCls = r === '/ride' ? 'bg-blue-600 text-white shadow-blue-600/35' : r =
     host.id = "crwo-admin-care-panel";
     host.className = "mx-auto max-w-6xl px-3 pb-8";
     host.innerHTML =
-      '<div class="surface-card rounded-3xl border border-cyan-500/40 bg-slate-900 p-5 space-y-3 text-xs">' +
-        '<div class="flex flex-wrap items-center justify-between gap-2"><div><h2 class="text-base font-black text-cyan-300">🎧 Live Care Representatives &amp; Saturday / 100-Ticket Settlement</h2><p class="text-[11px] text-slate-400">Approve/settle floating tickets (+1 per resolved chat). Resets counter to 0 with green company payment confirmation.</p></div></div>' +
+      '<div class="surface-card rounded-3xl border border-pink-600/40 bg-slate-900 p-5 space-y-3 text-xs">' +
+        '<div class="flex flex-wrap items-center justify-between gap-2"><div><h2 class="text-base font-black text-pink-300">🎧 Live Care Representatives &amp; Saturday / 100-Ticket Settlement</h2><p class="text-[11px] text-slate-400">Approve/settle floating tickets (+1 per resolved chat). Resets counter to 0 with green company payment confirmation.</p></div></div>' +
         (_admReps.length === 0 ? '<p class="text-slate-500 py-4 text-center">No support representatives signed up yet.</p>' :
           '<div class="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">' + _admReps.map(function (rep) {
             var ft = Number(rep.floating_tickets || 0);
@@ -4745,6 +4778,13 @@ var brandCls = r === '/ride' ? 'bg-blue-600 text-white shadow-blue-600/35' : r =
               '<div class="min-w-0"><p class="text-sm font-black text-white">CRWO Admin (Operations Console)</p><p class="text-[11px] text-zinc-300 font-semibold">Bike/Parcel · Food · Kirana · KYC · Billing · OTA</p></div>' +
             '</div>' +
             '<a href="https://github.com/undercoverking360-svg/CRWO-RIDE/releases/download/v1.0-admin/CRWO-Admin.apk" target="_blank" rel="noopener" class="block w-full rounded-xl bg-black border border-zinc-400 py-2.5 text-center text-xs font-black text-white hover:bg-zinc-900">⬇ Download CRWO-Admin.apk</a>' +
+          '</div>' +
+          '<div class="rounded-2xl border border-pink-500/55 bg-gradient-to-br from-pink-950/50 via-[#14040d] to-rose-950/30 p-3.5 space-y-2.5 shadow-xl">' +
+            '<div class="flex items-center gap-3">' +
+              '<div class="flex h-12 w-12 shrink-0 flex-col items-center justify-center rounded-xl border bg-[#14040d] p-1 shadow-md" style="border-color:rgba(244,114,182,0.85)"><svg viewBox="0 0 36 36" class="h-7 w-7"><circle cx="18" cy="18" r="15" fill="#db2777"/><path d="M10 20v-2a8 8 0 0 1 16 0v2" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round"/><rect x="8" y="18" width="4" height="7" rx="1.5" fill="#fff"/><rect x="24" y="18" width="4" height="7" rx="1.5" fill="#fff"/><path d="M19 13l-3.5 5.5h3l-.8 4.5 3.5-5.5h-3L19 13z" fill="#fff"/></svg><span class="mt-0.5 text-[5.5px] font-black leading-none tracking-tight whitespace-nowrap" style="color:#fbcfe8">CRWO CARE</span></div>' +
+              '<div class="min-w-0"><p class="text-sm font-black text-white">CRWO Care (Support Representative)</p><p class="text-[11px] text-pink-300 font-semibold">Live Order Radar · WebRTC Call · ₹1/min · Pink UI</p></div>' +
+            '</div>' +
+            '<a href="https://github.com/undercoverking360-svg/CRWO-RIDE/releases/download/v1.0-care/CRWO-Care.apk" target="_blank" rel="noopener" class="block w-full rounded-xl bg-gradient-to-r from-pink-600 to-rose-500 py-2.5 text-center text-xs font-black text-white">⬇ Download CRWO-Care.apk</a>' +
           '</div>' +
         '</div>';
       var dx = document.getElementById("dl-x"); if (dx) dx.onclick = function () { m.classList.add("hidden"); };
