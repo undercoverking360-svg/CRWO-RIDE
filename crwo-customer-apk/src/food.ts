@@ -4,7 +4,7 @@ export const custFoodApkState = {
   loaded: false,
   vegFilter: "all" as "all" | "veg" | "nonveg",
   categoryFilter: "all",
-  cityFilter: "all",
+  cityFilter: (() => { try { return localStorage.getItem("crwo_food_city_v1") || "auto"; } catch { return "auto"; } })(),
   selectedRestId: "",
   search: "",
   restaurants: [] as any[],
@@ -170,18 +170,85 @@ function calcFoodGst(sub: number, merc?: any | null): { rate: number; amount: nu
   return hasGstin ? { rate: 5, amount: Math.round(sub * 0.05) } : { rate: 0, amount: 0 };
 }
 
+function getIstMinutesNow(): number {
+  try {
+    const parts = new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Kolkata", hour: "2-digit", minute: "2-digit", hour12: false }).formatToParts(new Date());
+    const h = Number(parts.find((p) => p.type === "hour")?.value || 0) % 24;
+    const m = Number(parts.find((p) => p.type === "minute")?.value || 0);
+    return h * 60 + m;
+  } catch {
+    const d = new Date(Date.now() + 330 * 60 * 1000);
+    return d.getUTCHours() * 60 + d.getUTCMinutes();
+  }
+}
+
 function isShopWithinHours(merc: any): boolean {
   const open = String(merc?.open_time || "").trim();
   const close = String(merc?.close_time || "").trim();
   if (!open || !close || !/^\d{2}:\d{2}$/.test(open) || !/^\d{2}:\d{2}$/.test(close)) return true;
-  const now = new Date();
-  const cur = now.getHours() * 60 + now.getMinutes();
+  const cur = getIstMinutesNow();
   const [oh, om] = open.split(":").map(Number);
   const [ch, cm] = close.split(":").map(Number);
   const oMin = oh * 60 + om;
   const cMin = ch * 60 + cm;
   if (oMin <= cMin) return cur >= oMin && cur <= cMin;
   return cur >= oMin || cur <= cMin;
+}
+
+function isFoodMerchantOpenNow(merc: any): boolean {
+  if (!merc) return false;
+  if (merc.is_permanently_blocked) return false;
+  if (merc.temp_block_until && new Date(merc.temp_block_until).getTime() > Date.now()) return false;
+  if (!merc.is_online) return false;
+  return isShopWithinHours(merc);
+}
+
+function getMerchantClosedLabel(merc: any): string {
+  if (!merc) return "CLOSED";
+  if (!merc.is_online) return "CLOSED · Offline";
+  if (!isShopWithinHours(merc)) return merc.open_time ? `CLOSED · Opens ${merc.open_time}` : "CLOSED · Shift Ended";
+  return "CLOSED";
+}
+
+function normCityName(c: unknown): string {
+  return String(c ?? "").trim().replace(/\s+/g, " ");
+}
+
+function resolveMerchantCity(merc: any, allMercs: any[]): string {
+  const direct = normCityName(merc?.city_village);
+  if (direct) return direct;
+  if (merc && isValidLatLng(merc.shop_lat, merc.shop_lng)) {
+    let best = "";
+    let bestD = Infinity;
+    for (const o of allMercs) {
+      const oc = normCityName(o?.city_village);
+      if (!oc || !isValidLatLng(o?.shop_lat, o?.shop_lng)) continue;
+      const dd = hKm(Number(merc.shop_lat), Number(merc.shop_lng), Number(o.shop_lat), Number(o.shop_lng));
+      if (dd <= 15 && dd < bestD) { bestD = dd; best = oc; }
+    }
+    if (best) return best;
+  }
+  return "";
+}
+
+function getSavedDefaultGpsCity(): string {
+  try {
+    const raw = localStorage.getItem("crwo_default_gps_v1");
+    if (!raw) return "";
+    return normCityName(JSON.parse(raw)?.city);
+  } catch { return ""; }
+}
+
+export function hydrateFoodCache() {
+  try {
+    const raw = localStorage.getItem("crwo_cached_food_v1");
+    if (!raw) return;
+    const j = JSON.parse(raw);
+    if (Array.isArray(j?.restaurants)) custFoodApkState.restaurants = j.restaurants;
+    if (Array.isArray(j?.items)) custFoodApkState.items = j.items;
+    if (j?.foodSettings) custFoodApkState.foodSettings = j.foodSettings;
+    if (custFoodApkState.restaurants.length > 0) custFoodApkState.loaded = true;
+  } catch {}
 }
 
 async function autoDetectUtr12(file: File): Promise<string | null> {
@@ -336,6 +403,13 @@ export async function refreshCustomerFoodApk(sb: SupabaseClient, customerId?: st
     custFoodApkState.chatMap = nextMap;
   }
   custFoodApkState.loaded = true;
+  try {
+    localStorage.setItem("crwo_cached_food_v1", JSON.stringify({
+      restaurants: custFoodApkState.restaurants,
+      items: custFoodApkState.items,
+      foodSettings: custFoodApkState.foodSettings,
+    }));
+  } catch {}
 }
 
 export function renderCustomerFoodTabHtml(pickup: { lat: number; lng: number; address?: string } | null): string {
@@ -345,12 +419,16 @@ export function renderCustomerFoodTabHtml(pickup: { lat: number; lng: number; ad
   });
   const cityMap: Record<string, string> = {};
   custFoodApkState.restaurants.forEach((m) => {
-    if (m.is_online && m.city_village) {
-      const raw = String(m.city_village).trim();
+    const raw = resolveMerchantCity(m, custFoodApkState.restaurants);
+    if (raw) {
       const key = raw.toLowerCase();
       if (!cityMap[key]) cityMap[key] = raw;
     }
   });
+  const savedGpsCity = getSavedDefaultGpsCity();
+  if (savedGpsCity && !cityMap[savedGpsCity.toLowerCase()]) {
+    cityMap[savedGpsCity.toLowerCase()] = savedGpsCity;
+  }
   const cities = Object.values(cityMap).sort((a, b) => a.localeCompare(b));
 
   const rawSelAddr = custFoodApkState.savedAddresses.find((a) => a.id === custFoodApkState.selectedAddrId) || null;
@@ -359,17 +437,16 @@ export function renderCustomerFoodTabHtml(pickup: { lat: number; lng: number; ad
   const refLat = selAddr ? Number(selAddr.lat) : validPickup ? Number(validPickup.lat) : null;
   const refLng = selAddr ? Number(selAddr.lng) : validPickup ? Number(validPickup.lng) : null;
 
-  let currentCityName = "";
-  if (selAddr?.city) {
-    currentCityName = String(selAddr.city).trim();
-  } else if (refLat != null && refLng != null) {
+  let currentCityName = normCityName(selAddr?.city) || savedGpsCity;
+  if (!currentCityName && refLat != null && refLng != null) {
     let bestDist = Infinity;
     custFoodApkState.restaurants.forEach((m) => {
-      if (m.is_online && m.city_village && m.shop_lat && m.shop_lng) {
+      const mc = resolveMerchantCity(m, custFoodApkState.restaurants);
+      if (mc && m.shop_lat && m.shop_lng) {
         const dd = hKm(refLat, refLng, m.shop_lat, m.shop_lng);
         if (dd <= 30 && dd < bestDist) {
           bestDist = dd;
-          currentCityName = String(m.city_village).trim();
+          currentCityName = mc;
         }
       }
     });
@@ -378,16 +455,24 @@ export function renderCustomerFoodTabHtml(pickup: { lat: number; lng: number; ad
     const pParts = String(pickup.address).split(",").map((x) => x.trim()).filter(Boolean);
     if (pParts.length >= 3) currentCityName = pParts[pParts.length - 3];
   }
-  const otherCities = cities.filter((c) => !currentCityName || c.toLowerCase() !== currentCityName.toLowerCase());
 
   const onlineRests = custFoodApkState.restaurants.filter((mr) => {
-    if (!mr.is_online) return false;
     if (custFoodApkState.cityFilter === "auto") {
-      if (refLat != null && refLng != null && mr.shop_lat && mr.shop_lng) {
+      if (refLat != null && refLng != null && isValidLatLng(mr.shop_lat, mr.shop_lng)) {
         return hKm(refLat, refLng, mr.shop_lat, mr.shop_lng) <= 30;
       }
+      if (currentCityName) {
+        const mc = resolveMerchantCity(mr, custFoodApkState.restaurants);
+        return !mc || mc.toLowerCase() === currentCityName.toLowerCase();
+      }
+      return true;
     } else if (custFoodApkState.cityFilter !== "all") {
-      return String(mr.city_village || "").trim().toLowerCase() === custFoodApkState.cityFilter.trim().toLowerCase();
+      const mc = resolveMerchantCity(mr, custFoodApkState.restaurants);
+      if (mc && mc.toLowerCase() === custFoodApkState.cityFilter.trim().toLowerCase()) return true;
+      if (!mc && refLat != null && refLng != null && isValidLatLng(mr.shop_lat, mr.shop_lng)) {
+        return hKm(refLat, refLng, mr.shop_lat, mr.shop_lng) <= 25;
+      }
+      return false;
     }
     return true;
   });
@@ -412,6 +497,9 @@ export function renderCustomerFoodTabHtml(pickup: { lat: number; lng: number; ad
       return rItems.some((it) => String(it.name || "").toLowerCase().includes(q));
     })
     .sort((a, b) => {
+      const ao = isFoodMerchantOpenNow(a) ? 1 : 0;
+      const bo = isFoodMerchantOpenNow(b) ? 1 : 0;
+      if (ao !== bo) return bo - ao;
       if (refLat != null && refLng != null && a.shop_lat && a.shop_lng && b.shop_lat && b.shop_lng) {
         return hKm(refLat, refLng, a.shop_lat, a.shop_lng) - hKm(refLat, refLng, b.shop_lat, b.shop_lng);
       }
@@ -664,7 +752,8 @@ export function renderCustomerFoodTabHtml(pickup: { lat: number; lng: number; ad
       <div class="flex items-center gap-1 flex-nowrap">
         <button id="apf-nearby" type="button" title="Nearby 30 km" class="shrink-0 rounded-xl border border-sky-500/40 bg-sky-500/15 px-2 py-2 text-[11px] font-bold text-sky-300">📍</button>
         <input id="apf-search" value="${esc(custFoodApkState.search)}" placeholder="Search..." class="min-w-0 flex-1 rounded-xl border border-slate-700 bg-slate-900 px-2.5 py-2 text-[11px] text-white placeholder-slate-400"/>
-        <select id="apf-city" class="shrink-0 max-w-[80px] rounded-xl border border-emerald-500/40 bg-slate-900 px-1 py-2 text-[10px] font-bold text-emerald-300">
+        <select id="apf-city" class="shrink-0 max-w-[96px] rounded-xl border border-emerald-500/40 bg-slate-900 px-1 py-2 text-[10px] font-bold text-emerald-300">
+          <option value="auto"${custFoodApkState.cityFilter === "auto" ? " selected" : ""}>${esc(currentCityName || "Nearby GPS")}</option>
           <option value="all"${custFoodApkState.cityFilter === "all" ? " selected" : ""}>All Cities</option>
           ${cities.map((c) => `<option value="${esc(c)}"${custFoodApkState.cityFilter.toLowerCase() === c.toLowerCase() ? " selected" : ""}>${esc(c)}</option>`).join("")}
         </select>
@@ -718,28 +807,31 @@ export function renderCustomerFoodTabHtml(pickup: { lat: number; lng: number; ad
                       .map((r) => {
                         const rCount = (restItemsMap[r.id] || []).length;
                         const distR = refLat != null && refLng != null && r.shop_lat && r.shop_lng ? hKm(refLat, refLng, r.shop_lat, r.shop_lng) : null;
-                        const openNow = isShopWithinHours(r);
+                        const openNow = isFoodMerchantOpenNow(r);
+                        const closedLbl = getMerchantClosedLabel(r);
+                        const dispCity = resolveMerchantCity(r, custFoodApkState.restaurants);
                         const rat = myRestRatingMap[r.id];
                         const avgRat = rat ? (rat.sum / rat.cnt).toFixed(1) : "";
-                        return `<button type="button" data-apfrest="${esc(r.id)}" class="w-full overflow-hidden rounded-3xl border border-slate-800 bg-slate-900 text-left shadow-lg transition active:scale-[0.99] hover:border-emerald-500/40">
+                        return `<button type="button" data-apfrest="${esc(r.id)}" class="w-full overflow-hidden rounded-3xl border ${openNow ? "border-slate-800 hover:border-emerald-500/40" : "border-red-500/45 opacity-80"} bg-slate-900 text-left shadow-lg transition active:scale-[0.99]">
                           <div class="relative">
                             ${
                               r.shop_image_url
-                                ? `<img src="${esc(r.shop_image_url)}" alt="${esc(r.shop_name)}" class="h-44 w-full object-cover"/>`
-                                : `<div class="flex h-40 w-full items-center justify-center bg-gradient-to-br from-slate-800 to-slate-900 text-5xl">🏪</div>`
+                                ? `<img src="${esc(r.shop_image_url)}" alt="${esc(r.shop_name)}" class="h-44 w-full object-cover ${openNow ? "" : "grayscale-[65%] brightness-75"}"/>`
+                                : `<div class="flex h-40 w-full items-center justify-center bg-gradient-to-br from-slate-800 to-slate-900 text-5xl ${openNow ? "" : "grayscale"}">🏪</div>`
                             }
-                            <span class="absolute left-3 top-3 rounded-full px-2.5 py-0.5 text-[10px] font-black shadow ${openNow ? "bg-emerald-500 text-slate-950" : "bg-red-500 text-white"}">${openNow ? "● OPEN" : "● CLOSED"}</span>
+                            ${!openNow ? `<div class="absolute inset-0 flex items-center justify-center bg-slate-950/45"><span class="rounded-2xl border-2 border-red-400 bg-red-600/95 px-4 py-1.5 text-sm font-black uppercase tracking-widest text-white shadow-2xl">CLOSED</span></div>` : ""}
+                            <span class="absolute left-3 top-3 rounded-full px-2.5 py-0.5 text-[10px] font-black shadow ${openNow ? "bg-emerald-500 text-slate-950" : "bg-red-600 text-white"}">${openNow ? "● OPEN" : esc("● " + closedLbl)}</span>
                             ${avgRat ? `<span class="absolute right-3 top-3 rounded-full bg-slate-950/90 px-2.5 py-0.5 text-[10px] font-black text-amber-300 border border-amber-400/40">★ ${avgRat}</span>` : ""}
                             ${!r.gstin ? `<span class="absolute bottom-2 left-3 rounded-full bg-slate-950/85 px-2.5 py-0.5 text-[9px] font-bold text-emerald-300 border border-emerald-500/30">0% GST</span>` : ""}
                           </div>
                           <div class="flex items-center justify-between gap-3 p-4">
                             <div class="min-w-0 flex-1 space-y-1">
                               <p class="truncate text-base font-black text-white">${esc(r.shop_name)}</p>
-                              <p class="truncate text-xs font-semibold text-emerald-400">${esc(r.city_village || "")}${distR != null ? ` · ${distR} km` : ""}${r.open_time && r.close_time ? ` · ${esc(r.open_time)}–${esc(r.close_time)}` : ""}</p>
+                              <p class="truncate text-xs font-semibold ${openNow ? "text-emerald-400" : "text-red-300"}">${esc(dispCity)}${distR != null ? ` · ${distR} km` : ""}${r.open_time && r.close_time ? ` · ${esc(r.open_time)}–${esc(r.close_time)}` : ""}</p>
                             </div>
                             <div class="shrink-0 text-right space-y-1">
                               <span class="inline-block rounded-full bg-amber-400/15 px-2.5 py-1 text-[10px] font-black text-amber-300">${rCount} ${rCount === 1 ? "Dish" : "Dishes"}</span>
-                              <p class="text-[11px] font-black text-emerald-400">View Menu →</p>
+                              <p class="text-[11px] font-black ${openNow ? "text-emerald-400" : "text-red-400"}">${openNow ? "View Menu →" : "Closed"}</p>
                             </div>
                           </div>
                         </button>`;
@@ -752,17 +844,25 @@ export function renderCustomerFoodTabHtml(pickup: { lat: number; lng: number; ad
                 <button id="apf-allr" type="button" class="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs font-black text-white">← All Restaurants</button>
                 <span class="text-[11px] font-bold text-amber-300">${list.length} ${list.length === 1 ? "Item" : "Items"}</span>
               </div>
-              <div class="overflow-hidden rounded-3xl border border-amber-400/40 bg-slate-900 shadow-lg">
-                ${
-                  selectedRest.shop_image_url
-                    ? `<img src="${esc(selectedRest.shop_image_url)}" alt="${esc(selectedRest.shop_name)}" class="h-44 w-full object-cover"/>`
-                    : `<div class="flex h-36 w-full items-center justify-center bg-slate-800 text-4xl">🏪</div>`
-                }
-                <div class="p-3.5 space-y-0.5">
-                  <p class="text-base font-black text-white">${esc(selectedRest.shop_name)}</p>
-                  <p class="text-xs font-semibold text-emerald-400">● Online · ${esc(selectedRest.city_village || "")}${refLat != null && refLng != null && selectedRest.shop_lat && selectedRest.shop_lng ? ` · ${hKm(refLat, refLng, selectedRest.shop_lat, selectedRest.shop_lng)} km` : ""}</p>
-                </div>
-              </div>
+              ${(() => {
+                const selOpen = isFoodMerchantOpenNow(selectedRest);
+                const selCity = resolveMerchantCity(selectedRest, custFoodApkState.restaurants);
+                return `<div class="overflow-hidden rounded-3xl border ${selOpen ? "border-amber-400/40" : "border-red-500/55"} bg-slate-900 shadow-lg">
+                  <div class="relative">
+                    ${
+                      selectedRest.shop_image_url
+                        ? `<img src="${esc(selectedRest.shop_image_url)}" alt="${esc(selectedRest.shop_name)}" class="h-44 w-full object-cover ${selOpen ? "" : "grayscale brightness-75"}"/>`
+                        : `<div class="flex h-36 w-full items-center justify-center bg-slate-800 text-4xl ${selOpen ? "" : "grayscale"}">🏪</div>`
+                    }
+                    ${!selOpen ? `<div class="absolute inset-0 flex items-center justify-center bg-slate-950/55"><span class="rounded-2xl border-2 border-red-400 bg-red-600/95 px-5 py-2 text-sm font-black uppercase tracking-widest text-white shadow-2xl">${esc(getMerchantClosedLabel(selectedRest))}</span></div>` : ""}
+                  </div>
+                  <div class="p-3.5 space-y-0.5">
+                    <p class="text-base font-black text-white">${esc(selectedRest.shop_name)}</p>
+                    <p class="text-xs font-semibold ${selOpen ? "text-emerald-400" : "text-red-400"}">${selOpen ? "● Open Now" : esc("● " + getMerchantClosedLabel(selectedRest))} · ${esc(selCity)}${refLat != null && refLng != null && selectedRest.shop_lat && selectedRest.shop_lng ? ` · ${hKm(refLat, refLng, selectedRest.shop_lat, selectedRest.shop_lng)} km` : ""}${selectedRest.open_time && selectedRest.close_time ? ` · ${esc(selectedRest.open_time)}–${esc(selectedRest.close_time)}` : ""}</p>
+                    ${!selOpen ? `<p class="mt-1 rounded-xl border border-red-500/35 bg-red-950/35 px-2.5 py-1.5 text-[11px] font-bold text-red-200">🔒 This restaurant is currently closed. Ordering is blocked until it opens.</p>` : ""}
+                  </div>
+                </div>`;
+              })()}
               ${
                 restCategories.length > 0
                   ? `<div class="flex gap-1.5 overflow-x-auto pb-1">
@@ -805,7 +905,9 @@ export function renderCustomerFoodTabHtml(pickup: { lat: number; lng: number; ad
                               <div class="flex items-center justify-between pt-1">
                                 <span class="font-mono text-base font-black text-emerald-400">₹${esc(it.price)}</span>
                                 ${
-                                  oos
+                                  !isFoodMerchantOpenNow(selectedRest)
+                                    ? `<button type="button" disabled class="cursor-not-allowed rounded-xl border border-red-500/40 bg-red-950/40 px-3 py-1.5 text-[10px] font-black text-red-300 opacity-85">CLOSED</button>`
+                                    : oos
                                     ? `<span class="rounded-xl border border-red-500/35 bg-red-950/40 px-3 py-1.5 text-[10px] font-black text-red-300">Out of Stock</span>`
                                     : qn > 0
                                     ? `<div class="flex items-center gap-2 rounded-xl border border-emerald-500 bg-emerald-500/15 px-2.5 py-1 text-xs font-black text-emerald-300"><button type="button" data-apfdec="${esc(it.id)}">−</button><span>${qn}</span><button type="button" data-apfadd="${esc(it.id)}">+</button></div>`
@@ -923,6 +1025,8 @@ export function renderCustomerFoodTabHtml(pickup: { lat: number; lng: number; ad
                       <p class="text-[11px] font-black text-amber-300">⏳ You already have 1 active Food order. Complete it before ordering again! (You can still book a Ride or Parcel from Book tab.)</p>
                       <button type="button" data-apf-track="${esc(activeFoodOrder.id)}" class="w-full rounded-xl bg-amber-400 py-2 text-xs font-black text-slate-950">Track Ongoing Food Order</button>
                     </div>`
+                  : !isFoodMerchantOpenNow(cartMerc)
+                  ? `<button type="button" disabled class="w-full cursor-not-allowed rounded-xl border border-red-500/45 bg-red-950/50 py-3 text-sm font-black text-red-300">🔒 ${esc(getMerchantClosedLabel(cartMerc))} — Ordering Blocked</button>`
                   : `<button id="apf-place" type="button" ${custFoodApkState.busy || over30 ? "disabled" : ""} class="w-full rounded-xl bg-emerald-500 py-3 text-sm font-black text-slate-950 disabled:opacity-50">${custFoodApkState.busy ? "Placing..." : `Place Order (₹${grand})`}</button>`
               }
             </div>`
@@ -1226,11 +1330,13 @@ export function bindCustomerFoodApkEvents(
   });
   document.getElementById("apf-city")?.addEventListener("change", (e) => {
     custFoodApkState.cityFilter = (e.target as HTMLSelectElement).value;
+    try { localStorage.setItem("crwo_food_city_v1", custFoodApkState.cityFilter); } catch {}
     custFoodApkState.selectedRestId = "";
     render();
   });
   document.getElementById("apf-nearby")?.addEventListener("click", () => {
     custFoodApkState.cityFilter = "auto";
+    try { localStorage.setItem("crwo_food_city_v1", "auto"); } catch {}
     custFoodApkState.selectedRestId = "";
     toast("Refreshing nearby restaurants (30 km)...");
     void refreshCustomerFoodApk(sb, profile?.id).then(render);
@@ -1271,6 +1377,11 @@ export function bindCustomerFoodApkEvents(
     b.onclick = () => {
       const it = custFoodApkState.items.find((x) => x.id === b.dataset.apfadd);
       if (!it || it.is_out_of_stock) return;
+      const mercChk = custFoodApkState.restaurants.find((x) => x.id === it.merchant_id);
+      if (!isFoodMerchantOpenNow(mercChk)) {
+        toast(`${mercChk?.shop_name || "Restaurant"} is currently CLOSED.`);
+        return;
+      }
       if (custFoodApkState.cartMerchantId && custFoodApkState.cartMerchantId !== it.merchant_id && custFoodApkState.cart.length > 0) {
         custFoodApkState.pendingSwitchItemId = it.id;
         render();
@@ -1311,6 +1422,11 @@ export function bindCustomerFoodApkEvents(
       const oid = b.dataset.apfReorder || "";
       const ord = custFoodApkState.orders.find((x) => x.id === oid);
       if (!ord || !Array.isArray(ord.items_json) || ord.items_json.length === 0) return;
+      const mercRe = custFoodApkState.restaurants.find((x) => x.id === ord.merchant_id);
+      if (!isFoodMerchantOpenNow(mercRe)) {
+        toast(`${mercRe?.shop_name || "Restaurant"} is currently CLOSED.`);
+        return;
+      }
       custFoodApkState.cart = ord.items_json.map((i: any) => ({
         item_id: i.item_id,
         name: i.name,
@@ -1454,6 +1570,11 @@ export function bindCustomerFoodApkEvents(
     if (!profile || custFoodApkState.busy) return;
     const mr = custFoodApkState.restaurants.find((x) => x.id === custFoodApkState.cartMerchantId);
     if (!mr || custFoodApkState.cart.length === 0) return;
+    if (!isFoodMerchantOpenNow(mr)) {
+      toast(`${mr.shop_name || "Restaurant"} is currently CLOSED — cannot place order.`);
+      render();
+      return;
+    }
     const selA = custFoodApkState.savedAddresses.find((a) => a.id === custFoodApkState.selectedAddrId) || null;
     const da = (selA ? selA.full_address : custFoodApkState.dropAddr || pickup?.address || "").trim();
     if (!da) { toast("Enter delivery address."); return; }

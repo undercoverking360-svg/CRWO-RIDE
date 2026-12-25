@@ -776,7 +776,7 @@ html.light [class*="bg-black/"] {
     authBusy: false,
     rejectedIds: [],
     adminSupport: [],
-    pickup: null,
+    pickup: (function () { try { var r = localStorage.getItem("crwo_default_gps_v1"); if (!r) return null; var j = JSON.parse(r); if (isFinite(Number(j.lat)) && isFinite(Number(j.lng)) && Math.abs(Number(j.lat)) > 0.001) return { lat: Number(j.lat), lng: Number(j.lng), address: String(j.address || "Saved Location"), city: String(j.city || "") }; } catch (e) {} return null; })(),
     editPickup: false,
     drop: null,
     dropResults: [],
@@ -3603,14 +3603,54 @@ var brandCls = r === '/ride' ? 'bg-blue-600 text-white shadow-blue-600/35' : r =
     var has = Boolean(merc && String(merc.gstin || "").trim().length >= 5);
     return has ? { rate: 5, amount: Math.round(sub * 0.05) } : { rate: 0, amount: 0 };
   }
-  function _wShopOpenNow(merc) {
-    if (!merc || !merc.is_online) return false;
-    var op = String(merc.open_time || "").trim(), cl = String(merc.close_time || "").trim();
+  function _wIstMinutesNow() {
+    try {
+      var parts = new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Kolkata", hour: "2-digit", minute: "2-digit", hour12: false }).formatToParts(new Date());
+      var h = Number((parts.find(function (p) { return p.type === "hour"; }) || {}).value || 0) % 24;
+      var m = Number((parts.find(function (p) { return p.type === "minute"; }) || {}).value || 0);
+      return h * 60 + m;
+    } catch (e) {
+      var d = new Date(Date.now() + 330 * 60 * 1000);
+      return d.getUTCHours() * 60 + d.getUTCMinutes();
+    }
+  }
+  function _wShopWithinHoursIST(merc) {
+    var op = String((merc && merc.open_time) || "").trim(), cl = String((merc && merc.close_time) || "").trim();
     if (!/^\d{2}:\d{2}$/.test(op) || !/^\d{2}:\d{2}$/.test(cl)) return true;
-    var now = new Date(), cur = now.getHours() * 60 + now.getMinutes();
+    var cur = _wIstMinutesNow();
     var oP = op.split(":"), cP = cl.split(":");
     var oMin = Number(oP[0]) * 60 + Number(oP[1]), cMin = Number(cP[0]) * 60 + Number(cP[1]);
     return oMin <= cMin ? (cur >= oMin && cur <= cMin) : (cur >= oMin || cur <= cMin);
+  }
+  function _wShopOpenNow(merc) {
+    if (!merc || merc.is_permanently_blocked) return false;
+    if (merc.temp_block_until && new Date(merc.temp_block_until).getTime() > Date.now()) return false;
+    if (!merc.is_online) return false;
+    return _wShopWithinHoursIST(merc);
+  }
+  function _wShopClosedLbl(merc) {
+    if (!merc) return "CLOSED";
+    if (!merc.is_online) return "CLOSED · Offline";
+    if (!_wShopWithinHoursIST(merc)) return merc.open_time ? ("CLOSED · Opens " + merc.open_time) : "CLOSED · Shift Ended";
+    return "CLOSED";
+  }
+  function _wSavedGpsCity() {
+    try { var r = localStorage.getItem("crwo_default_gps_v1"); if (!r) return ""; return String(JSON.parse(r).city || "").trim(); } catch (e) { return ""; }
+  }
+  function _wResolveMercCity(merc, allMercs) {
+    var direct = String((merc && merc.city_village) || "").trim().replace(/\s+/g, " ");
+    if (direct) return direct;
+    if (merc && _wIsValidLL(merc.shop_lat, merc.shop_lng)) {
+      var best = "", bestD = Infinity;
+      (allMercs || []).forEach(function (o) {
+        var oc = String((o && o.city_village) || "").trim().replace(/\s+/g, " ");
+        if (!oc || !_wIsValidLL(o.shop_lat, o.shop_lng)) return;
+        var dd = haversineKm(merc.shop_lat, merc.shop_lng, o.shop_lat, o.shop_lng);
+        if (dd <= 15 && dd < bestD) { bestD = dd; best = oc; }
+      });
+      if (best) return best;
+    }
+    return "";
   }
   function _wPrintCommerceBill(o, merc, rdr, isKirana) {
     var code = _wOrderCode(o, merc && merc.phone, isKirana);
@@ -3900,7 +3940,7 @@ var brandCls = r === '/ride' ? 'bg-blue-600 text-white shadow-blue-600/35' : r =
 
   // ===================== CUSTOMER FOOD ORDERING (100% APK PARITY) =====================
   var custFood = {
-    loaded: false, vegFilter: "all", categoryFilter: "all", cityFilter: "all",
+    loaded: false, vegFilter: "all", categoryFilter: "all", cityFilter: (function () { try { return localStorage.getItem("crwo_food_city_v1") || "auto"; } catch (e) { return "auto"; } })(),
     selectedRestId: "", search: "", viewMode: "menu", showHistory: false,
     restaurants: [], items: [], foodSettings: { pickup_per_km: 5, drop_per_km: 10 },
     savedAddresses: [], selectedAddrId: "", addrPickerOpen: false,
@@ -4152,19 +4192,27 @@ var brandCls = r === '/ride' ? 'bg-blue-600 text-white shadow-blue-600/35' : r =
     var mMap = {}; cf.restaurants.forEach(function (m) { mMap[m.id] = m; });
     var cityMap = {};
     cf.restaurants.forEach(function (m) {
-      if (m.is_online && m.city_village) { var raw = String(m.city_village).trim(), k = raw.toLowerCase(); if (!cityMap[k]) cityMap[k] = raw; }
+      var raw = _wResolveMercCity(m, cf.restaurants);
+      if (raw) { var k = raw.toLowerCase(); if (!cityMap[k]) cityMap[k] = raw; }
     });
+    var _fSavedCity = _wSavedGpsCity();
+    if (_fSavedCity && !cityMap[_fSavedCity.toLowerCase()]) cityMap[_fSavedCity.toLowerCase()] = _fSavedCity;
     var cities = Object.keys(cityMap).map(function (k) { return cityMap[k]; }).sort();
     var selAddr = cf.savedAddresses.find(function (a) { return a.id === cf.selectedAddrId; }) || null;
     var validPickup = state.pickup && _wIsValidLL(state.pickup.lat, state.pickup.lng) ? state.pickup : null;
     var refLat = selAddr ? Number(selAddr.lat) : (validPickup ? Number(validPickup.lat) : null);
     var refLng = selAddr ? Number(selAddr.lng) : (validPickup ? Number(validPickup.lng) : null);
+    var _fCurCity = (selAddr && selAddr.city) || _fSavedCity || "";
     var onlineRests = cf.restaurants.filter(function (mr) {
-      if (!mr.is_online) return false;
-      if (cf.cityFilter === "auto" && refLat !== null && refLng !== null && _wIsValidLL(mr.shop_lat, mr.shop_lng)) {
-        if (haversineKm(refLat, refLng, mr.shop_lat, mr.shop_lng) > 30) return false;
-      } else if (cf.cityFilter !== "all" && cf.cityFilter !== "auto") {
-        if (String(mr.city_village || "").trim().toLowerCase() !== String(cf.cityFilter).trim().toLowerCase()) return false;
+      var mc = _wResolveMercCity(mr, cf.restaurants);
+      if (cf.cityFilter === "auto") {
+        if (refLat !== null && refLng !== null && _wIsValidLL(mr.shop_lat, mr.shop_lng)) {
+          if (haversineKm(refLat, refLng, mr.shop_lat, mr.shop_lng) > 30) return false;
+        }
+      } else if (cf.cityFilter !== "all") {
+        var tgt = String(cf.cityFilter).trim().toLowerCase();
+        var nearOk = !mc && refLat !== null && refLng !== null && _wIsValidLL(mr.shop_lat, mr.shop_lng) && haversineKm(refLat, refLng, mr.shop_lat, mr.shop_lng) <= 25;
+        if ((!mc || mc.toLowerCase() !== tgt) && !nearOk) return false;
       }
       return true;
     });
@@ -4183,6 +4231,8 @@ var brandCls = r === '/ride' ? 'bg-blue-600 text-white shadow-blue-600/35' : r =
       if (String(mr.shop_name || "").toLowerCase().indexOf(q) !== -1 || String(mr.city_village || "").toLowerCase().indexOf(q) !== -1) return true;
       return rI.some(function (it) { return String(it.name || "").toLowerCase().indexOf(q) !== -1 || String(it.category || "").toLowerCase().indexOf(q) !== -1; });
     }).sort(function (a, b) {
+      var ao = _wShopOpenNow(a) ? 1 : 0, bo = _wShopOpenNow(b) ? 1 : 0;
+      if (ao !== bo) return bo - ao;
       if (refLat !== null && refLng !== null && _wIsValidLL(a.shop_lat, a.shop_lng) && _wIsValidLL(b.shop_lat, b.shop_lng)) {
         return haversineKm(refLat, refLng, a.shop_lat, a.shop_lng) - haversineKm(refLat, refLng, b.shop_lat, b.shop_lng);
       }
@@ -4223,7 +4273,7 @@ var brandCls = r === '/ride' ? 'bg-blue-600 text-white shadow-blue-600/35' : r =
     var searchRow = '<div class="flex items-center gap-1 flex-nowrap">' +
       '<button id="cf-autogps" type="button" title="Nearby 30 km" class="shrink-0 rounded-xl border border-sky-500/40 bg-sky-500/15 px-2 py-2 text-[11px] font-bold text-sky-300">📍</button>' +
       '<input id="cf-search" value="' + esc(cf.search) + '" placeholder="Search..." class="min-w-0 flex-1 rounded-xl border border-slate-700 bg-slate-900 px-2.5 py-2 text-[11px] text-white placeholder-slate-400"/>' +
-      '<select id="cf-city" class="shrink-0 max-w-[84px] rounded-xl border border-emerald-500/40 bg-slate-900 px-1 py-2 text-[10px] font-bold text-emerald-300"><option value="all"' + (cf.cityFilter === "all" ? ' selected="selected"' : '') + '>All Cities</option>' + cities.map(function (c) { return '<option value="' + esc(c) + '"' + (cf.cityFilter.toLowerCase() === c.toLowerCase() ? ' selected="selected"' : '') + '>' + esc(c) + '</option>'; }).join("") + '</select>' +
+      '<select id="cf-city" class="shrink-0 max-w-[96px] rounded-xl border border-emerald-500/40 bg-slate-900 px-1 py-2 text-[10px] font-bold text-emerald-300"><option value="auto"' + (cf.cityFilter === "auto" ? ' selected="selected"' : '') + '>' + esc(_fCurCity || "Nearby GPS") + '</option><option value="all"' + (cf.cityFilter === "all" ? ' selected="selected"' : '') + '>All Cities</option>' + cities.map(function (c) { return '<option value="' + esc(c) + '"' + (cf.cityFilter.toLowerCase() === c.toLowerCase() ? ' selected="selected"' : '') + '>' + esc(c) + '</option>'; }).join("") + '</select>' +
       '<div class="flex shrink-0 rounded-xl border border-slate-800 bg-slate-900 p-0.5 text-[9px] font-bold">' + ["all","veg","nonveg"].map(function (v) {
         var cls = cf.vegFilter === v ? (v === "veg" ? "bg-emerald-500 text-slate-950" : (v === "nonveg" ? "bg-red-500 text-white" : "bg-amber-400 text-slate-950")) : "text-slate-400";
         return '<button type="button" data-cfveg="' + v + '" class="rounded-lg px-1.5 py-1.5 ' + cls + '">' + (v === "nonveg" ? "Non" : (v === "veg" ? "Veg" : "All")) + '</button>';
@@ -4246,10 +4296,11 @@ var brandCls = r === '/ride' ? 'bg-blue-600 text-white shadow-blue-600/35' : r =
             var rCount = (restItemsMap[r.id] || []).length;
             var openNow = _wShopOpenNow(r);
             var rt = myRatMap[r.id];
-            return '<button type="button" data-cfrest="' + esc(r.id) + '" class="w-full overflow-hidden rounded-3xl border border-slate-800 bg-slate-900 text-left shadow-lg transition hover:border-emerald-500/40">' +
+            return '<button type="button" data-cfrest="' + esc(r.id) + '" class="w-full overflow-hidden rounded-3xl border ' + (openNow ? "border-slate-800 hover:border-emerald-500/40" : "border-red-500/50 opacity-80") + ' bg-slate-900 text-left shadow-lg transition">' +
               '<div class="relative">' +
-                (r.shop_image_url ? '<img src="' + esc(r.shop_image_url) + '" alt="' + esc(r.shop_name) + '" class="h-48 sm:h-56 w-full object-cover"/>' : '<div class="flex h-44 w-full items-center justify-center bg-slate-800 text-5xl">🏪</div>') +
-                '<span class="absolute left-3 top-3 rounded-full px-2.5 py-0.5 text-[10px] font-black shadow ' + (openNow ? "bg-emerald-500 text-slate-950" : "bg-red-500 text-white") + '">' + (openNow ? "● OPEN" : "● CLOSED") + '</span>' +
+                (r.shop_image_url ? '<img src="' + esc(r.shop_image_url) + '" alt="' + esc(r.shop_name) + '" class="h-48 sm:h-56 w-full object-cover' + (openNow ? "" : " grayscale brightness-75") + '"/>' : '<div class="flex h-44 w-full items-center justify-center bg-slate-800 text-5xl">🏪</div>') +
+                (!openNow ? '<div class="absolute inset-0 flex items-center justify-center bg-slate-950/45"><span class="rounded-2xl border-2 border-red-400 bg-red-600/95 px-4 py-1.5 text-sm font-black uppercase tracking-widest text-white shadow-2xl">CLOSED</span></div>' : '') +
+                '<span class="absolute left-3 top-3 rounded-full px-2.5 py-0.5 text-[10px] font-black shadow ' + (openNow ? "bg-emerald-500 text-slate-950" : "bg-red-600 text-white") + '">' + (openNow ? "● OPEN" : esc("● " + _wShopClosedLbl(r))) + '</span>' +
                 (rt ? '<span class="absolute right-3 top-3 rounded-full bg-slate-950/90 px-2.5 py-0.5 text-[10px] font-black text-amber-300 border border-amber-400/40">★ ' + (rt.sum / rt.cnt).toFixed(1) + '</span>' : '') +
                 (!r.gstin ? '<span class="absolute bottom-2 left-3 rounded-full bg-slate-950/85 px-2.5 py-0.5 text-[9px] font-bold text-emerald-300 border border-emerald-500/30">0% GST</span>' : '') +
               '</div>' +
@@ -4265,10 +4316,10 @@ var brandCls = r === '/ride' ? 'bg-blue-600 text-white shadow-blue-600/35' : r =
         }).join("") + '</div>' : '') +
         (list.length === 0 ? '<div class="rounded-3xl border border-slate-800 bg-slate-900 p-8 text-center text-xs text-slate-400">No menu items match this filter.</div>' :
           '<div class="grid gap-3 sm:grid-cols-2">' + list.map(function (it) {
-            var qInCart = cartQtyMap[it.id] || 0, oos = Boolean(it.is_out_of_stock);
+            var qInCart = cartQtyMap[it.id] || 0, oos = Boolean(it.is_out_of_stock), restOpen = _wShopOpenNow(selectedRest);
             return '<div class="flex flex-col justify-between gap-2.5 rounded-3xl border ' + (oos ? "border-red-500/30 opacity-75" : "border-slate-800") + ' bg-slate-900 p-3.5 shadow-lg">' +
               '<div class="flex gap-3"><div class="min-w-0 flex-1 space-y-1"><div class="flex flex-wrap items-center gap-1.5"><span class="text-[10px] font-bold ' + (it.is_veg ? "text-emerald-400" : "text-red-400") + '">● ' + (it.is_veg ? "VEG" : "NON-VEG") + ' · ⏱ ' + esc(it.prep_time_min || 20) + 'm</span>' + (it.category ? '<span class="rounded-full bg-slate-800 px-2 py-0.5 text-[9px] font-bold text-amber-300">' + esc(it.category) + '</span>' : '') + (oos ? '<span class="rounded-full bg-red-500/20 px-2 py-0.5 text-[9px] font-black text-red-300">SOLD OUT</span>' : '') + '</div><p class="font-black text-white text-sm leading-snug">' + esc(it.name) + '</p>' + (it.description ? '<p class="line-clamp-2 text-[10px] text-slate-400">' + esc(it.description) + '</p>' : '') + '<p class="text-[10px] text-slate-400">' + esc(it.unit || "1 plate") + ' · Min ' + esc(it.min_qty || 1) + '</p></div>' + (it.image_url ? '<img src="' + esc(it.image_url) + '" class="h-20 w-20 shrink-0 rounded-2xl object-cover' + (oos ? " grayscale" : "") + '"/>' : '<div class="flex h-20 w-20 shrink-0 items-center justify-center rounded-2xl bg-slate-800 text-2xl">🍛</div>') + '</div>' +
-              '<div class="flex items-center justify-between border-t border-slate-800/80 pt-2"><span class="font-mono text-lg font-black text-emerald-400">₹' + esc(it.price) + '</span>' + (oos ? '<span class="rounded-xl border border-red-500/35 bg-red-950/40 px-3 py-1.5 text-[10px] font-black text-red-300">Out of Stock</span>' : (qInCart > 0 ? '<div class="flex items-center gap-2 rounded-xl border border-emerald-500 bg-emerald-500/15 px-2 py-1 text-xs font-black text-emerald-300"><button type="button" data-cfdec="' + esc(it.id) + '" class="px-1.5 text-sm">−</button><span>' + qInCart + '</span><button type="button" data-cfadd="' + esc(it.id) + '" class="px-1.5 text-sm">+</button></div>' : '<button type="button" data-cfadd="' + esc(it.id) + '" class="rounded-xl bg-emerald-500 px-4 py-1.5 text-xs font-black text-slate-950 shadow">ADD +</button>')) + '</div></div>';
+              '<div class="flex items-center justify-between border-t border-slate-800/80 pt-2"><span class="font-mono text-lg font-black text-emerald-400">₹' + esc(it.price) + '</span>' + (!restOpen ? '<button type="button" disabled="disabled" class="cursor-not-allowed rounded-xl border border-red-500/40 bg-red-950/45 px-3 py-1.5 text-[10px] font-black text-red-300">CLOSED</button>' : (oos ? '<span class="rounded-xl border border-red-500/35 bg-red-950/40 px-3 py-1.5 text-[10px] font-black text-red-300">Out of Stock</span>' : (qInCart > 0 ? '<div class="flex items-center gap-2 rounded-xl border border-emerald-500 bg-emerald-500/15 px-2 py-1 text-xs font-black text-emerald-300"><button type="button" data-cfdec="' + esc(it.id) + '" class="px-1.5 text-sm">−</button><span>' + qInCart + '</span><button type="button" data-cfadd="' + esc(it.id) + '" class="px-1.5 text-sm">+</button></div>' : '<button type="button" data-cfadd="' + esc(it.id) + '" class="rounded-xl bg-emerald-500 px-4 py-1.5 text-xs font-black text-slate-950 shadow">ADD +</button>'))) + '</div></div>';
           }).join("") + '</div>') + '</div>';
     }
 
@@ -4318,8 +4369,8 @@ var brandCls = r === '/ride' ? 'bg-blue-600 text-white shadow-blue-600/35' : r =
     var hbk = document.getElementById("cf-hist-back"); if (hbk) hbk.onclick = function () { cf.viewMode = "menu"; cf.showHistory = false; render(); };
     var ol = document.getElementById("cf-open-live"); if (ol) ol.onclick = function () { cf.overlayDismissedOrderId = ""; var ao = cf.orders.find(function (o) { return _wIsActiveSt(o.status); }); if (ao && ["preparing","ready","ready_for_pickup","assigned","rider_assigned","picked_up","out_for_delivery","reached_drop"].indexOf(ao.status) === -1) { cf.viewMode = "history"; cf.showHistory = true; } render(); };
     var ovc = document.getElementById("cf-ov-close"); if (ovc) ovc.onclick = function () { var ao = cf.orders.find(function (o) { return _wIsActiveSt(o.status); }); if (ao) cf.overlayDismissedOrderId = ao.id; render(); };
-    var cSel = document.getElementById("cf-city"); if (cSel) cSel.onchange = function () { cf.cityFilter = cSel.value; cf.selectedRestId = ""; render(); };
-    var agps = document.getElementById("cf-autogps"); if (agps) agps.onclick = function () { cf.cityFilter = "auto"; cf.selectedAddrId = ""; detectGps(); toast("Refreshing nearby restaurants (30 km)..."); setTimeout(function () { loadCustomerFoodData().then(render); }, 1000); };
+    var cSel = document.getElementById("cf-city"); if (cSel) cSel.onchange = function () { cf.cityFilter = cSel.value; try { localStorage.setItem("crwo_food_city_v1", cf.cityFilter); } catch (e) {} cf.selectedRestId = ""; render(); };
+    var agps = document.getElementById("cf-autogps"); if (agps) agps.onclick = function () { cf.cityFilter = "auto"; try { localStorage.setItem("crwo_food_city_v1", "auto"); } catch (e) {} cf.selectedAddrId = ""; detectGps(); toast("Refreshing nearby restaurants (30 km)..."); setTimeout(function () { loadCustomerFoodData().then(render); }, 1000); };
     document.querySelectorAll("[data-cfveg]").forEach(function (b) { b.onclick = function () { cf.vegFilter = b.getAttribute("data-cfveg") || "all"; render(); }; });
     document.querySelectorAll("[data-cfcat]").forEach(function (b) { b.onclick = function () { cf.categoryFilter = b.getAttribute("data-cfcat") || "all"; render(); }; });
     document.querySelectorAll("[data-cfrest]").forEach(function (b) { b.onclick = function () { var rid = b.getAttribute("data-cfrest") || ""; cf.selectedRestId = cf.selectedRestId === rid ? "" : rid; cf.categoryFilter = "all"; render(); }; });
@@ -4332,6 +4383,7 @@ var brandCls = r === '/ride' ? 'bg-blue-600 text-white shadow-blue-600/35' : r =
     };
     document.querySelectorAll("[data-cfadd]").forEach(function (b) { b.onclick = function () {
       var it = cf.items.find(function (x) { return x.id === b.getAttribute("data-cfadd"); }); if (!it || it.is_out_of_stock) return;
+      var _fmc = cf.restaurants.find(function (x) { return x.id === it.merchant_id; }); if (!_wShopOpenNow(_fmc)) { toast((_fmc && _fmc.shop_name || "Restaurant") + " is currently CLOSED."); return; }
       if (cf.cartMerchantId && cf.cartMerchantId !== it.merchant_id && cf.cart.length > 0) { cf.pendingSwitchItemId = it.id; render(); return; }
       addIt(it); render();
     }; });
@@ -4421,6 +4473,7 @@ var brandCls = r === '/ride' ? 'bg-blue-600 text-white shadow-blue-600/35' : r =
     if (pl) pl.onclick = async function () {
       if (!state.profile || cf.busy) return;
       var mr = cf.restaurants.find(function (x) { return x.id === cf.cartMerchantId; }); if (!mr || cf.cart.length === 0) return;
+      if (!_wShopOpenNow(mr)) { toast((mr.shop_name || "Restaurant") + " is currently CLOSED — ordering blocked."); render(); return; }
       var selA = cf.savedAddresses.find(function (a) { return a.id === cf.selectedAddrId; }) || null;
       var da = (selA ? selA.full_address : (cf.dropAddr || (state.pickup ? state.pickup.address || "" : ""))).trim();
       if (!da) { toast("Enter delivery address."); return; }
@@ -4469,7 +4522,7 @@ var brandCls = r === '/ride' ? 'bg-blue-600 text-white shadow-blue-600/35' : r =
 
   // ===================== CUSTOMER KIRANA ORDERING (100% APK PARITY) =====================
   var custKirana = {
-    loaded: false, viewMode: "store", showHistory: false, selectedShopId: "", search: "", cat: "All", cityFilter: "all",
+    loaded: false, viewMode: "store", showHistory: false, selectedShopId: "", search: "", cat: "All", cityFilter: (function () { try { return localStorage.getItem("crwo_kirana_city_v1") || "auto"; } catch (e) { return "auto"; } })(),
     shops: [], allItems: [], items: [], cart: {}, orders: [], savedAddresses: [], selectedAddrId: "", addrPickerOpen: false,
     dropAddr: "", dropLat: null, dropLng: null, note: "", payMode: "cod", utr: "", proofFile: null,
     busy: false, riderMap: {}, shopMap: {}, chatMap: {}, queryMap: {}, overlayDismissedOrderId: "",
@@ -4534,12 +4587,18 @@ var brandCls = r === '/ride' ? 'bg-blue-600 text-white shadow-blue-600/35' : r =
       return _wRenderRadarCss() + _wRenderLiveOverlay(liveOrder, ck.shopMap[liveOrder.merchant_id], ck.riderMap[liveOrder.rider_id], ck.chatMap[liveOrder.id] || [], true) + _wRenderCancelModal();
     }
     var viewMode = ck.viewMode || (ck.showHistory ? "history" : "store");
-    var cities = []; ck.shops.forEach(function (m) { var c = String(m.city_village || "").trim(); if (c && cities.indexOf(c) === -1) cities.push(c); });
+    var _kCityMap = {};
+    var _kAllRef = (ck.shops || []).concat((typeof custFood !== "undefined" && custFood.restaurants) || []);
+    ck.shops.forEach(function (m) { var c = _wResolveMercCity(m, _kAllRef); if (c) { var k = c.toLowerCase(); if (!_kCityMap[k]) _kCityMap[k] = c; } });
+    var _kSavedCity = _wSavedGpsCity();
+    if (_kSavedCity && !_kCityMap[_kSavedCity.toLowerCase()]) _kCityMap[_kSavedCity.toLowerCase()] = _kSavedCity;
+    var cities = Object.keys(_kCityMap).map(function (k) { return _kCityMap[k]; }).sort();
+    var _kCurCity = _kSavedCity || (validPickup && validPickup.city) || "";
     var shopItemsMap = {}; ck.allItems.forEach(function (it) { if (!shopItemsMap[it.merchant_id]) shopItemsMap[it.merchant_id] = []; shopItemsMap[it.merchant_id].push(it); });
     var searchRow = '<div class="flex items-center gap-1.5 flex-nowrap">' +
-      '<button id="ck-gps" type="button" title="Detect GPS" class="shrink-0 rounded-xl border border-red-500/40 bg-red-600/15 px-2.5 py-2 text-[11px] font-bold text-red-300">📍</button>' +
+      '<button id="ck-gps" type="button" title="Nearby Kirana stores" class="shrink-0 rounded-xl border border-red-500/40 bg-red-600/15 px-2.5 py-2 text-[11px] font-bold text-red-300">📍</button>' +
       '<input id="ck-search" value="' + esc(ck.search) + '" placeholder="Search Kirana store or item..." class="min-w-0 flex-1 rounded-xl border border-red-500/35 bg-slate-900 px-3 py-2 text-[11px] text-white placeholder-slate-400"/>' +
-      (cities.length > 0 ? '<select id="ck-city" class="shrink-0 max-w-[88px] rounded-xl border border-red-500/40 bg-slate-900 px-1.5 py-2 text-[10px] font-bold text-red-300"><option value="all"' + (ck.cityFilter === "all" ? ' selected="selected"' : '') + '>All Cities</option>' + cities.map(function (c) { return '<option value="' + esc(c) + '"' + (ck.cityFilter.toLowerCase() === c.toLowerCase() ? ' selected="selected"' : '') + '>' + esc(c) + '</option>'; }).join("") + '</select>' : '') +
+      '<select id="ck-city" class="shrink-0 max-w-[96px] rounded-xl border border-red-500/40 bg-slate-900 px-1.5 py-2 text-[10px] font-bold text-red-300"><option value="auto"' + (ck.cityFilter === "auto" ? ' selected="selected"' : '') + '>' + esc(_kCurCity || "Nearby GPS") + '</option><option value="all"' + (ck.cityFilter === "all" ? ' selected="selected"' : '') + '>All Cities</option>' + cities.map(function (c) { return '<option value="' + esc(c) + '"' + (ck.cityFilter.toLowerCase() === c.toLowerCase() ? ' selected="selected"' : '') + '>' + esc(c) + '</option>'; }).join("") + '</select>' +
       '<button id="ck-hist-btn" type="button" class="shrink-0 whitespace-nowrap rounded-xl border ' + (viewMode !== "store" ? "border-red-500 bg-red-600 text-white" : "border-red-500/45 bg-red-600/15 text-red-300") + ' px-2.5 py-2 text-[11px] font-black">📜 History (' + ck.orders.length + ')</button>' +
     '</div>';
     var liveBanner = liveOrder ? '<button id="ck-open-live" type="button" class="flex w-full items-center justify-between gap-2 rounded-2xl border border-red-500/60 bg-gradient-to-r from-red-600/30 to-emerald-600/20 px-3.5 py-2.5 text-left text-xs shadow-lg"><div class="min-w-0"><p class="font-black text-white">● Live: ' + esc(_wOrderCode(liveOrder, null, true)) + ' · ' + esc(String(liveOrder.status).replace(/_/g, " ").toUpperCase()) + '</p><p class="text-[10px] font-bold text-emerald-300">Drop OTP: ' + esc(liveOrder.drop_otp || "----") + ' · Tap to track, chat or cancel</p></div><span class="shrink-0 rounded-xl bg-red-600 px-2.5 py-1 text-[10px] font-black text-white">Open →</span></button>' : '';
@@ -4557,12 +4616,22 @@ var brandCls = r === '/ride' ? 'bg-blue-600 text-white shadow-blue-600/35' : r =
     if (!selShop) {
       var qS = ck.search.trim().toLowerCase();
       var shopsVis = ck.shops.filter(function (s) {
-        if (ck.cityFilter !== "all" && String(s.city_village || "").trim().toLowerCase() !== ck.cityFilter.toLowerCase()) return false;
+        var mc = _wResolveMercCity(s, _kAllRef);
+        if (ck.cityFilter === "auto") {
+          if (pLat !== null && pLng !== null && _wIsValidLL(s.shop_lat, s.shop_lng)) {
+            if (haversineKm(pLat, pLng, s.shop_lat, s.shop_lng) > 30) return false;
+          }
+        } else if (ck.cityFilter !== "all") {
+          var tgt = String(ck.cityFilter).trim().toLowerCase();
+          var nearOk = !mc && pLat !== null && pLng !== null && _wIsValidLL(s.shop_lat, s.shop_lng) && haversineKm(pLat, pLng, s.shop_lat, s.shop_lng) <= 25;
+          if ((!mc || mc.toLowerCase() !== tgt) && !nearOk) return false;
+        }
         if (!qS) return true;
-        if (String(s.shop_name || "").toLowerCase().indexOf(qS) > -1 || String(s.city_village || "").toLowerCase().indexOf(qS) > -1) return true;
+        if (String(s.shop_name || "").toLowerCase().indexOf(qS) > -1 || mc.toLowerCase().indexOf(qS) > -1) return true;
         return (shopItemsMap[s.id] || []).some(function (it) { return String(it.name || "").toLowerCase().indexOf(qS) > -1 || String(it.category || "").toLowerCase().indexOf(qS) > -1; });
       }).sort(function (a, b) {
-        if (Boolean(a.is_online) !== Boolean(b.is_online)) return a.is_online ? -1 : 1;
+        var ao = _wShopOpenNow(a) ? 1 : 0, bo = _wShopOpenNow(b) ? 1 : 0;
+        if (ao !== bo) return bo - ao;
         if (pLat !== null && pLng !== null && _wIsValidLL(a.shop_lat, a.shop_lng) && _wIsValidLL(b.shop_lat, b.shop_lng)) {
           return haversineKm(pLat, pLng, a.shop_lat, a.shop_lng) - haversineKm(pLat, pLng, b.shop_lat, b.shop_lng);
         }
@@ -4570,14 +4639,17 @@ var brandCls = r === '/ride' ? 'bg-blue-600 text-white shadow-blue-600/35' : r =
       });
       return '<div class="space-y-3">' + searchRow + liveBanner +
         '<div class="flex items-center justify-between px-1"><h3 class="text-[11px] font-black uppercase tracking-wider text-red-400">🛒 Kirana Stores (' + shopsVis.length + ' · ≤ ' + esc(gs.max_radius_km || 10) + ' km)</h3></div>' +
-        (shopsVis.length === 0 ? '<div class="rounded-3xl border border-dashed border-red-500/35 bg-slate-900 p-8 text-center text-xs text-slate-400">' + (ck.loaded ? "No Kirana stores found yet." : "Loading Kirana stores...") + '</div>' :
+        (shopsVis.length === 0 ? '<div class="rounded-3xl border border-dashed border-red-500/35 bg-slate-900 p-8 text-center text-xs text-slate-400">' + (ck.loaded ? "No Kirana stores found for this filter." : "Loading Kirana stores...") + '</div>' :
           shopsVis.map(function (m) {
             var km = (pLat !== null && pLng !== null && _wIsValidLL(m.shop_lat, m.shop_lng)) ? haversineKm(pLat, pLng, m.shop_lat, m.shop_lng) : null;
             var cnt = (shopItemsMap[m.id] || []).length;
-            return '<button type="button" data-ckshop="' + esc(m.id) + '" class="w-full overflow-hidden rounded-3xl border border-red-500/35 bg-slate-900 text-left shadow-lg hover:border-red-400">' +
-              '<div class="relative">' + (m.shop_image_url ? '<img src="' + esc(m.shop_image_url) + '" class="h-44 w-full object-cover"/>' : '<div class="flex h-36 w-full items-center justify-center bg-red-950/35 text-5xl">🛒</div>') +
-                '<span class="absolute left-3 top-3 rounded-full px-2.5 py-0.5 text-[10px] font-black shadow ' + (m.is_online ? "bg-emerald-500 text-slate-950" : "bg-slate-700 text-slate-200") + '">' + (m.is_online ? "● OPEN" : "● OFFLINE") + '</span></div>' +
-              '<div class="flex items-center justify-between gap-3 p-4"><div class="min-w-0"><p class="truncate text-base font-black text-white">' + esc(m.shop_name) + '</p><p class="text-xs font-semibold text-red-300">' + esc(m.city_village || "") + (km !== null ? ' · ' + km + ' km' : '') + ' · ' + cnt + ' items</p></div><span class="shrink-0 rounded-full bg-red-600/20 px-2.5 py-1 text-[10px] font-black text-red-300">Deliv ₹' + ckDelivFee(km || 1.5) + '</span></div>' +
+            var openNow = _wShopOpenNow(m);
+            var dispCity = _wResolveMercCity(m, _kAllRef);
+            return '<button type="button" data-ckshop="' + esc(m.id) + '" class="w-full overflow-hidden rounded-3xl border ' + (openNow ? "border-red-500/35 hover:border-red-400" : "border-red-500/55 opacity-80") + ' bg-slate-900 text-left shadow-lg">' +
+              '<div class="relative">' + (m.shop_image_url ? '<img src="' + esc(m.shop_image_url) + '" class="h-44 w-full object-cover' + (openNow ? "" : " grayscale brightness-75") + '"/>' : '<div class="flex h-36 w-full items-center justify-center bg-red-950/35 text-5xl">🛒</div>') +
+                (!openNow ? '<div class="absolute inset-0 flex items-center justify-center bg-slate-950/45"><span class="rounded-2xl border-2 border-red-400 bg-red-600/95 px-4 py-1.5 text-sm font-black uppercase tracking-widest text-white shadow-2xl">CLOSED</span></div>' : '') +
+                '<span class="absolute left-3 top-3 rounded-full px-2.5 py-0.5 text-[10px] font-black shadow ' + (openNow ? "bg-emerald-500 text-slate-950" : "bg-red-600 text-white") + '">' + (openNow ? "● OPEN" : esc("● " + _wShopClosedLbl(m))) + '</span></div>' +
+              '<div class="flex items-center justify-between gap-3 p-4"><div class="min-w-0"><p class="truncate text-base font-black text-white">' + esc(m.shop_name) + '</p><p class="text-xs font-semibold ' + (openNow ? "text-red-300" : "text-red-400") + '">' + esc(dispCity) + (km !== null ? ' · ' + km + ' km' : '') + ' · ' + cnt + ' items</p></div><span class="shrink-0 rounded-full bg-red-600/20 px-2.5 py-1 text-[10px] font-black text-red-300">' + (openNow ? ('Deliv ₹' + ckDelivFee(km || 1.5)) : "Closed") + '</span></div>' +
             '</button>';
           }).join("")) + _wRenderCancelModal() + '</div>';
     }
@@ -4598,13 +4670,14 @@ var brandCls = r === '/ride' ? 'bg-blue-600 text-white shadow-blue-600/35' : r =
       '<div class="flex items-center justify-between gap-2 rounded-2xl border border-red-500/40 bg-slate-900 p-3"><div class="min-w-0"><p class="truncate font-black text-white">' + esc(selShop.shop_name) + '</p><p class="text-[10px] text-red-300">' + distKm + ' km · ~' + estDelivMin + ' min ETA · Delivery ₹' + ckDelivFee(distKm) + ' (Customer Pays)</p></div><button id="ck-back" type="button" class="shrink-0 rounded-xl border border-slate-700 px-3 py-1.5 text-xs font-bold text-slate-300">← Stores</button></div>' +
       '<div class="flex gap-1.5 overflow-x-auto pb-1">' + cats.map(function (c) { return '<button type="button" data-ckcat="' + esc(c) + '" class="shrink-0 rounded-full px-3 py-1 text-[10px] font-bold ' + (ck.cat === c ? "bg-red-600 text-white" : "border border-slate-700 bg-slate-900 text-slate-300") + '">' + esc(c) + '</button>'; }).join("") + '</div>' +
       '<div class="grid gap-2 sm:grid-cols-2">' + (itemsVis.length === 0 ? '<p class="sm:col-span-2 py-8 text-center text-xs text-slate-500">No items listed yet.</p>' : itemsVis.map(function (it) {
-        var qty = Number(ck.cart[it.id] || 0), minQ = Math.max(1, Number(it.min_qty || 1)), oos = Boolean(it.is_out_of_stock);
+        var qty = Number(ck.cart[it.id] || 0), minQ = Math.max(1, Number(it.min_qty || 1)), oos = Boolean(it.is_out_of_stock), shopOpen = _wShopOpenNow(selShop);
         return '<div class="flex items-center gap-3 rounded-2xl border ' + (oos ? "border-slate-800 opacity-55" : "border-red-500/25") + ' bg-slate-900 p-3">' +
           (it.image_url ? '<img src="' + esc(it.image_url) + '" class="h-14 w-14 shrink-0 rounded-xl object-cover"/>' : '<div class="flex h-14 w-14 shrink-0 items-center justify-center rounded-xl bg-red-600/15 text-2xl">🛍️</div>') +
           '<div class="min-w-0 flex-1"><p class="truncate text-xs font-black text-white">' + esc(it.name) + '</p><p class="text-[10px] text-slate-400">' + esc(it.unit || "1 pc") + ' · Min ' + minQ + '</p><p class="font-mono text-sm font-black text-red-400">₹' + Number(it.price || 0).toFixed(0) + '</p></div>' +
-          (oos ? '<span class="rounded-lg bg-slate-800 px-2 py-1 text-[10px] font-bold text-slate-400">OOS</span>' :
-            (qty === 0 ? '<button type="button" data-ckadd="' + esc(it.id) + '" data-minq="' + minQ + '" class="shrink-0 rounded-xl bg-red-600 px-3 py-2 text-xs font-black text-white">Add</button>' :
-              '<div class="flex shrink-0 items-center gap-1.5 rounded-xl bg-red-600 px-2 py-1 text-xs font-black text-white"><button type="button" data-ckdec="' + esc(it.id) + '" data-minq="' + minQ + '">−</button><span>' + qty + '</span><button type="button" data-ckinc="' + esc(it.id) + '">+</button></div>')) + '</div>';
+          (!shopOpen ? '<button type="button" disabled="disabled" class="shrink-0 cursor-not-allowed rounded-lg border border-red-500/40 bg-red-950/45 px-2.5 py-1.5 text-[10px] font-black text-red-300">CLOSED</button>' :
+            (oos ? '<span class="rounded-lg bg-slate-800 px-2 py-1 text-[10px] font-bold text-slate-400">OOS</span>' :
+              (qty === 0 ? '<button type="button" data-ckadd="' + esc(it.id) + '" data-minq="' + minQ + '" class="shrink-0 rounded-xl bg-red-600 px-3 py-2 text-xs font-black text-white">Add</button>' :
+                '<div class="flex shrink-0 items-center gap-1.5 rounded-xl bg-red-600 px-2 py-1 text-xs font-black text-white"><button type="button" data-ckdec="' + esc(it.id) + '" data-minq="' + minQ + '">−</button><span>' + qty + '</span><button type="button" data-ckinc="' + esc(it.id) + '">+</button></div>'))) + '</div>';
       }).join("")) + '</div>' +
       (cartRows.length > 0 ? '<div class="rounded-3xl border-2 border-red-500/50 bg-slate-950 p-4 space-y-2.5 text-xs">' +
         '<div class="flex justify-between"><span>Items (' + cartRows.length + ')</span><b>₹' + itemsTotal.toFixed(0) + '</b></div>' +
@@ -4627,17 +4700,17 @@ var brandCls = r === '/ride' ? 'bg-blue-600 text-white shadow-blue-600/35' : r =
     _wEnsureCommerceRealtime();
     _wBindCancelModal();
     var srch = document.getElementById("ck-search"); if (srch) srch.oninput = function () { var pos = srch.selectionStart || srch.value.length; ck.search = srch.value; render(); var n = document.getElementById("ck-search"); if (n) { n.focus(); try { n.setSelectionRange(pos, pos); } catch (e) {} } };
-    var cs = document.getElementById("ck-city"); if (cs) cs.onchange = function () { ck.cityFilter = cs.value; ck.selectedShopId = ""; render(); };
+    var cs = document.getElementById("ck-city"); if (cs) cs.onchange = function () { ck.cityFilter = cs.value; try { localStorage.setItem("crwo_kirana_city_v1", ck.cityFilter); } catch (e) {} ck.selectedShopId = ""; render(); };
     var hb = document.getElementById("ck-hist-btn"); if (hb) hb.onclick = function () { ck.viewMode = (ck.viewMode === "history" ? "store" : "history"); ck.showHistory = (ck.viewMode === "history"); ck.reportOrderId = ""; render(); if (ck.viewMode === "history") loadCustomerKiranaWebData().then(render); };
     var hbk = document.getElementById("ck-hist-back"); if (hbk) hbk.onclick = function () { ck.viewMode = "store"; ck.showHistory = false; render(); };
     var ol = document.getElementById("ck-open-live"); if (ol) ol.onclick = function () { ck.overlayDismissedOrderId = ""; render(); };
     var ovc = document.getElementById("ck-ov-close"); if (ovc) ovc.onclick = function () { var ao = ck.orders.find(function (o) { return _wIsActiveSt(o.status); }); if (ao) ck.overlayDismissedOrderId = ao.id; render(); };
-    var gp = document.getElementById("ck-gps"); if (gp) gp.onclick = function () { detectGps(); toast("Refreshing GPS..."); setTimeout(function () { loadCustomerKiranaWebData().then(render); }, 1000); };
+    var gp = document.getElementById("ck-gps"); if (gp) gp.onclick = function () { ck.cityFilter = "auto"; try { localStorage.setItem("crwo_kirana_city_v1", "auto"); } catch (e) {} detectGps(); toast("Refreshing nearby Kirana stores..."); setTimeout(function () { loadCustomerKiranaWebData().then(render); }, 1000); };
     var bk = document.getElementById("ck-back"); if (bk) bk.onclick = function () { ck.selectedShopId = ""; ck.cart = {}; render(); };
     document.querySelectorAll("[data-ckshop]").forEach(function (b) { b.onclick = async function () { ck.selectedShopId = b.getAttribute("data-ckshop") || ""; ck.cart = {}; ck.items = ck.allItems.filter(function (it) { return it.merchant_id === ck.selectedShopId; }); await loadCustomerKiranaWebData(); render(); }; });
     document.querySelectorAll("[data-ckcat]").forEach(function (b) { b.onclick = function () { ck.cat = b.getAttribute("data-ckcat") || "All"; render(); }; });
-    document.querySelectorAll("[data-ckadd]").forEach(function (b) { b.onclick = function () { ck.cart[b.getAttribute("data-ckadd")] = Number(b.getAttribute("data-minq") || 1); render(); }; });
-    document.querySelectorAll("[data-ckinc]").forEach(function (b) { b.onclick = function () { var id = b.getAttribute("data-ckinc"); ck.cart[id] = Number(ck.cart[id] || 0) + 1; render(); }; });
+    document.querySelectorAll("[data-ckadd]").forEach(function (b) { b.onclick = function () { var _s = ck.shops.find(function (x) { return x.id === ck.selectedShopId; }); if (!_wShopOpenNow(_s)) { toast((_s && _s.shop_name || "Kirana store") + " is currently CLOSED."); return; } ck.cart[b.getAttribute("data-ckadd")] = Number(b.getAttribute("data-minq") || 1); render(); }; });
+    document.querySelectorAll("[data-ckinc]").forEach(function (b) { b.onclick = function () { var _s = ck.shops.find(function (x) { return x.id === ck.selectedShopId; }); if (!_wShopOpenNow(_s)) { toast((_s && _s.shop_name || "Kirana store") + " is currently CLOSED."); return; } var id = b.getAttribute("data-ckinc"); ck.cart[id] = Number(ck.cart[id] || 0) + 1; render(); }; });
     document.querySelectorAll("[data-ckdec]").forEach(function (b) { b.onclick = function () { var id = b.getAttribute("data-ckdec"), mq = Number(b.getAttribute("data-minq") || 1), nxt = Number(ck.cart[id] || 0) - 1; ck.cart[id] = nxt < mq ? 0 : nxt; render(); }; });
     var oa = document.getElementById("ck-open-addr"); if (oa) oa.onclick = function () { ck.addrPickerOpen = true; render(); };
     var ax = document.getElementById("ck-addr-x"); if (ax) ax.onclick = function () { ck.addrPickerOpen = false; render(); };
@@ -4722,6 +4795,7 @@ var brandCls = r === '/ride' ? 'bg-blue-600 text-white shadow-blue-600/35' : r =
     if (pl) pl.onclick = async function () {
       if (ck.busy || !state.profile) return;
       var sh = ck.shops.find(function (x) { return x.id === ck.selectedShopId; }); if (!sh) return;
+      if (!_wShopOpenNow(sh)) { toast((sh.shop_name || "Kirana store") + " is currently CLOSED — ordering blocked."); render(); return; }
       var ex = ck.orders.find(function (o) { return _wIsActiveSt(o.status); });
       if (ex) { toast("You already have an active Kirana order. Complete or cancel it first."); ck.overlayDismissedOrderId = ""; render(); return; }
       var addr = String(ck.dropAddr || (state.pickup ? state.pickup.address : "")).trim();
@@ -8823,7 +8897,9 @@ var brandCls = r === '/ride' ? 'bg-blue-600 text-white shadow-blue-600/35' : r =
     async function onPos(pos) {
       var lat = pos.coords.latitude, lng = pos.coords.longitude;
       var addr = await reverseAddr(lat, lng);
-      state.pickup = { lat: lat, lng: lng, address: addr };
+      var _gpsCity = ""; try { var _pp = String(addr || "").split(",").map(function (x) { return x.trim(); }).filter(Boolean); if (_pp.length >= 3) _gpsCity = _pp[_pp.length - 3]; } catch (e) {}
+      state.pickup = { lat: lat, lng: lng, address: addr, city: _gpsCity };
+      try { localStorage.setItem("crwo_default_gps_v1", JSON.stringify({ lat: lat, lng: lng, address: addr, city: _gpsCity, ts: Date.now() })); } catch (e) {}
       if (state.drop) await calcRoute();
       render();
     }

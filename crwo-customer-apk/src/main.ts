@@ -29,8 +29,8 @@ import {
   notifyUpdaterReady,
 } from "./updater";
 import { startNetworkGuard, verifyInternetNow } from "./networkGuard";
-import { bindCustomerFoodApkEvents, custFoodApkState, refreshCustomerFoodApk, renderCustomerFoodTabHtml } from "./food";
-import { bindCustomerKiranaEvents, custKiranaState, refreshCustomerKirana, renderCustomerKiranaTabHtml } from "./kirana";
+import { bindCustomerFoodApkEvents, custFoodApkState, hydrateFoodCache, refreshCustomerFoodApk, renderCustomerFoodTabHtml } from "./food";
+import { bindCustomerKiranaEvents, custKiranaState, hydrateKiranaCache, refreshCustomerKirana, renderCustomerKiranaTabHtml } from "./kirana";
 
 const CONFIG = {
   SUPABASE_URL: "https://fkwncejhcahnqfmvbban.supabase.co",
@@ -126,25 +126,80 @@ interface PlaceResult {
   distanceKm: number | null;
 }
 
+const DEFAULT_GPS_KEY = "crwo_default_gps_v1";
+const CACHED_PROFILE_KEY = "crwo_cached_profile_v1";
+
+function loadDefaultSavedGps(): PlacePoint | null {
+  try {
+    const raw = localStorage.getItem(DEFAULT_GPS_KEY);
+    if (!raw) return null;
+    const j = JSON.parse(raw);
+    const lat = Number(j?.lat);
+    const lng = Number(j?.lng);
+    if (!Number.isFinite(lat) || !Number.isFinite(lng) || (Math.abs(lat) < 0.001 && Math.abs(lng) < 0.001)) return null;
+    return { lat, lng, address: String(j?.address || "Saved Location") };
+  } catch { return null; }
+}
+
+function saveDefaultGps(lat: number, lng: number, address: string, city?: string) {
+  try {
+    const la = Number(lat);
+    const ln = Number(lng);
+    if (!Number.isFinite(la) || !Number.isFinite(ln) || (Math.abs(la) < 0.001 && Math.abs(ln) < 0.001)) return;
+    let resolvedCity = String(city || "").trim();
+    if (!resolvedCity) {
+      const parts = String(address || "").split(",").map((x) => x.trim()).filter(Boolean);
+      if (parts.length >= 3) resolvedCity = parts[parts.length - 3];
+    }
+    const prevRaw = localStorage.getItem(DEFAULT_GPS_KEY);
+    const prev = prevRaw ? JSON.parse(prevRaw) : {};
+    const finalCity = resolvedCity || String(prev?.city || "").trim();
+    localStorage.setItem(DEFAULT_GPS_KEY, JSON.stringify({
+      lat: la,
+      lng: ln,
+      address: String(address || "Current Location"),
+      city: finalCity,
+      ts: Date.now(),
+    }));
+  } catch {}
+}
+
+function loadCachedProfile(): any | null {
+  try {
+    const raw = localStorage.getItem(CACHED_PROFILE_KEY);
+    return raw ? JSON.parse(raw) : null;
+  } catch { return null; }
+}
+
+function saveCachedProfile(p: any | null) {
+  try {
+    if (p) localStorage.setItem(CACHED_PROFILE_KEY, JSON.stringify(p));
+    else localStorage.removeItem(CACHED_PROFILE_KEY);
+  } catch {}
+}
+
+const initialCachedProfile = loadCachedProfile();
+const initialSavedGps = loadDefaultSavedGps();
+
 const state = {
   lang: localStorage.getItem("crwo_lang") || "en",
   theme: (localStorage.getItem("crwo_theme") || "dark") as "dark" | "light",
   tab: "book" as "book" | "history" | "profile" | "food" | "kirana",
-  authLoaded: false,
+  authLoaded: Boolean(initialCachedProfile),
   authMode: "signin" as "signin" | "signup",
   authBusy: false,
   bookingBusy: false,
   cancelling: false,
   rideSessionSeq: 0,
   lastCompletedTimerRideId: null as string | null,
-  profile: null as any,
+  profile: initialCachedProfile as any,
   rateCards: {
     bike: { vehicle_type: "bike", base_fare: 15, per_km_rate: 6, min_fare: 20 },
     auto: { vehicle_type: "auto", base_fare: 25, per_km_rate: 10, min_fare: 30 },
     cab: { vehicle_type: "cab", base_fare: 45, per_km_rate: 14, min_fare: 60 },
   } as Record<VehicleType, RateCard>,
-  pickup: null as PlacePoint | null,
-  gpsStatus: "idle" as "idle" | "detecting" | "ready" | "error",
+  pickup: initialSavedGps,
+  gpsStatus: initialSavedGps ? ("ready" as const) : ("idle" as const),
   gpsError: "",
   editPickup: false,
   drop: null as PlacePoint | null,
@@ -569,6 +624,7 @@ async function handleSharedLocationPayload(detail: any) {
   gpsRunSeq++;
   lastPickupAccuracy = null;
   state.pickup = { lat, lng, address: addr };
+  saveDefaultGps(lat, lng, addr, resolvedPrefill?.city || "");
   state.gpsStatus = "ready";
   state.gpsError = "";
   state.editPickup = false;
@@ -954,6 +1010,10 @@ async function detectGps(forceFresh = false) {
     state.pickup = { lat, lng, address: addr };
     state.gpsStatus = "ready";
     state.gpsError = "";
+    saveDefaultGps(lat, lng, addr);
+    void reverseAddrParts(lat, lng).then((parts) => {
+      if (parts?.city) saveDefaultGps(lat, lng, addr, parts.city);
+    });
     if (state.drop) await calcRoute();
     render();
   };
@@ -1189,6 +1249,18 @@ function mountMap() {
   const box = document.getElementById("free-map");
   if (!box) return;
   if (state.map) {
+    const curContainer = state.map.getContainer();
+    if (curContainer && curContainer !== box) {
+      box.replaceWith(curContainer);
+      curContainer.id = "free-map";
+      try { state.map.resize(); } catch {}
+      syncMapMarkersAndRoute();
+      return;
+    }
+    if (curContainer === box) {
+      syncMapMarkersAndRoute();
+      return;
+    }
     try { state.map.remove(); } catch {}
     state.map = null;
     state.pickupMarker = null;
@@ -1902,6 +1974,7 @@ function bindEvents() {
   if (lo) {
     lo.onclick = async () => {
       await sb.auth.signOut();
+      saveCachedProfile(null);
       state.profile = null;
       state.activeRide = null;
       state.assignedOwner = null;
@@ -1980,6 +2053,7 @@ function bindEvents() {
       gpsRunSeq++;
       lastPickupAccuracy = null;
       state.pickup = { lat: Number(a.lat), lng: Number(a.lng), address: safeAddrText(a.full_address, "Saved Location") };
+      saveDefaultGps(Number(a.lat), Number(a.lng), state.pickup.address, a.city || "");
       state.gpsStatus = "ready";
       state.editPickup = false;
       state.tab = "book";
@@ -2035,6 +2109,10 @@ function bindEvents() {
               lng: Number(b.getAttribute("data-plng")),
               address: safeAddrText(b.getAttribute("data-plbl"), "Pickup Location"),
             };
+            saveDefaultGps(state.pickup.lat, state.pickup.lng, state.pickup.address);
+            void reverseAddrParts(state.pickup.lat, state.pickup.lng).then((parts) => {
+              if (parts?.city && state.pickup) saveDefaultGps(state.pickup.lat, state.pickup.lng, state.pickup.address, parts.city);
+            });
             state.gpsStatus = "ready";
             state.editPickup = false;
             if (state.drop) await calcRoute();
@@ -2369,6 +2447,7 @@ function bindEvents() {
         .single();
       if (r.data) {
         state.profile = r.data;
+        saveCachedProfile(r.data);
         toast(hidePhone ? "Privacy Mode ON — Number hidden from riders!" : "Profile updated!");
         render();
       } else if (r.error) {
@@ -2516,6 +2595,7 @@ async function handleAuth(e: Event) {
       state.profile = up.data;
     }
     state.authBusy = false;
+    saveCachedProfile(state.profile);
     await onLoggedIn();
     render();
   } catch (ex: any) {
@@ -2913,44 +2993,61 @@ const UPDATER_OPTS = {
   accentClass: "blue" as const,
 };
 
-async function checkAppUpdate() {
+let lastUpdateCheckAt = 0;
+async function checkAppUpdate(force = false) {
+  const now = Date.now();
+  if (!force && now - lastUpdateCheckAt < 5 * 60 * 1000) return;
+  lastUpdateCheckAt = now;
   await runUpdaterCheck(UPDATER_OPTS);
 }
 
 async function boot() {
   notifyUpdaterReady();
   applyTheme();
+  hydrateFoodCache();
+  hydrateKiranaCache();
+  render();
   startNetworkGuard({
     probeUrl: `${CONFIG.SUPABASE_URL}/auth/v1/health`,
     accentClass: "blue",
     appLabel: "CRWO User",
     onOnline: () => {
-      void checkAppUpdate();
+      void checkAppUpdate(false);
     },
   });
-  await initNative();
-  void checkAppUpdate();
+  void initNative();
+  void checkAppUpdate(true);
   if (isNative) {
     CapApp.addListener("appStateChange", ({ isActive }) => {
       if (isActive) {
         void verifyInternetNow();
-        void checkAppUpdate();
+        void checkAppUpdate(false);
       }
     });
   }
-  render();
+  window.addEventListener("crwo-shared-location", (ev: any) => {
+    void handleSharedLocationPayload(ev?.detail);
+  });
+  const prevProfileJson = JSON.stringify(state.profile || null);
   try {
     const s = await sb.auth.getSession();
     if (s.data?.session?.user) {
       const pr = await sb.from("profiles").select("*").eq("id", s.data.session.user.id).maybeSingle();
-      state.profile = pr.data;
+      if (pr.data) {
+        state.profile = pr.data;
+        saveCachedProfile(pr.data);
+      }
+    } else if (state.profile) {
+      state.profile = null;
+      saveCachedProfile(null);
     }
   } catch {}
   state.authLoaded = true;
-  if (state.profile) await onLoggedIn();
-  window.addEventListener("crwo-shared-location", (ev: any) => {
-    void handleSharedLocationPayload(ev?.detail);
-  });
+  if (state.profile) {
+    await onLoggedIn();
+  } else if (JSON.stringify(state.profile || null) !== prevProfileJson) {
+    render();
+  }
   try {
     const bridge = (window as unknown as { CrwoSharedLocation?: { consume?: () => string } }).CrwoSharedLocation;
     const raw = bridge?.consume?.();
@@ -2964,7 +3061,7 @@ async function boot() {
     pendingSharedDetail = null;
     void handleSharedLocationPayload(saved);
   }
-  render();
+  if (!state.profile) render();
 }
 
 void boot();

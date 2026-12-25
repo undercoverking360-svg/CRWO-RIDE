@@ -1910,7 +1910,7 @@ function render() {
           <div class="flex shrink-0 items-center gap-1">
             ${renderCrwoLangSelectHtml("border-amber-400/45 text-amber-300 !max-w-[66px]")}
             <button id="btn-delivery-hdr" type="button" class="rounded-full px-2 py-1 text-[10px] font-black shadow ${state.tab === "delivery" ? "bg-amber-400 text-slate-950" : "border border-amber-400/50 bg-amber-500/15 text-amber-300"}">Delivery</button>
-            <button id="btn-online-tog" type="button" class="rounded-full px-2 py-1 text-[10px] font-black shadow ${m.is_online ? "bg-emerald-500 text-slate-950" : "border border-slate-700 bg-slate-900 text-slate-300"}">${m.is_online ? "● ON" : "○ OFF"}</button>
+            <button id="btn-online-tog" type="button" class="rounded-full px-2 py-1 text-[10px] font-black shadow ${m.is_online && isWithinShiftHoursIST(m) ? "bg-emerald-500 text-slate-950" : "border border-red-500/60 bg-red-950/60 text-red-300"}">${m.is_online && isWithinShiftHoursIST(m) ? "● ON" : m.is_online ? "CLOSED" : "○ OFF"}</button>
             <button id="btn-theme-tog" type="button" title="Toggle Theme" class="rounded-xl border ${state.theme === "light" ? "border-slate-300 bg-slate-100 text-slate-800" : "border-slate-700 bg-slate-900 text-amber-300"} px-1.5 py-1.5 text-[11px]">${state.theme === "light" ? "🌙" : "☀️"}</button>
             <button id="btn-logout" type="button" title="Logout" class="rounded-xl border ${state.theme === "light" ? "border-slate-300 bg-slate-100 text-slate-700" : "border-slate-700 bg-slate-900 text-slate-300"} px-1.5 py-1.5 text-[11px] font-bold">↪</button>
           </div>
@@ -2575,6 +2575,10 @@ function bindMainEvents() {
   document.getElementById("btn-online-tog")?.addEventListener("click", async () => {
     unlockSirenAudio();
     const next = !state.merchant.is_online;
+    if (next && !isWithinShiftHoursIST(state.merchant)) {
+      toast(`Shift hours are ${state.merchant.open_time}–${state.merchant.close_time} IST. Update shop timings to go ONLINE now.`);
+      return;
+    }
     state.merchant.is_online = next;
     render();
     const up = await sb.from("merchants").update({ is_online: next }).eq("id", state.merchant.id);
@@ -3173,7 +3177,75 @@ function bindMainEvents() {
   });
 }
 
-async function checkAppUpdate() {
+
+function getIstMinutesNowM(): number {
+  try {
+    const parts = new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Kolkata", hour: "2-digit", minute: "2-digit", hour12: false }).formatToParts(new Date());
+    const h = Number(parts.find((p) => p.type === "hour")?.value || 0) % 24;
+    const m = Number(parts.find((p) => p.type === "minute")?.value || 0);
+    return h * 60 + m;
+  } catch {
+    const d = new Date(Date.now() + 330 * 60 * 1000);
+    return d.getUTCHours() * 60 + d.getUTCMinutes();
+  }
+}
+
+function isWithinShiftHoursIST(m: any): boolean {
+  const open = String(m?.open_time || "").trim();
+  const close = String(m?.close_time || "").trim();
+  if (!open || !close || !/^\d{2}:\d{2}$/.test(open) || !/^\d{2}:\d{2}$/.test(close)) return true;
+  const cur = getIstMinutesNowM();
+  const [oh, om] = open.split(":").map(Number);
+  const [ch, cm] = close.split(":").map(Number);
+  const oMin = oh * 60 + om;
+  const cMin = ch * 60 + cm;
+  if (oMin <= cMin) return cur >= oMin && cur <= cMin;
+  return cur >= oMin || cur <= cMin;
+}
+
+let lastAutoOfflineAttemptAt = 0;
+async function checkShiftAutoOffline() {
+  const m = state.merchant;
+  if (!m?.id) return;
+  if (m.is_online && !isWithinShiftHoursIST(m) && Date.now() - lastAutoOfflineAttemptAt > 60_000) {
+    lastAutoOfflineAttemptAt = Date.now();
+    m.is_online = false;
+    await sb.from("merchants").update({ is_online: false }).eq("id", m.id);
+    toast(`Shift ended (${m.close_time || "closing time"}) — Kitchen auto-switched OFFLINE.`);
+    render();
+  }
+}
+
+let cityBackfillTried = false;
+async function autoBackfillMerchantCityIfEmpty() {
+  if (cityBackfillTried) return;
+  const m = state.merchant;
+  if (!m?.id || String(m.city_village || "").trim()) return;
+  const lat = Number(m.shop_lat);
+  const lng = Number(m.shop_lng);
+  if (!Number.isFinite(lat) || !Number.isFinite(lng) || (Math.abs(lat) < 0.001 && Math.abs(lng) < 0.001)) return;
+  cityBackfillTried = true;
+  try {
+    const r = await fetch(`https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${lat}&lon=${lng}`);
+    const j = await r.json();
+    const ad = j?.address || {};
+    const cityVal = String(ad.city || ad.town || ad.village || ad.suburb || ad.county || "").trim();
+    if (!cityVal) return;
+    const patch: any = { city_village: cityVal };
+    if (!String(m.district || "").trim() && (ad.state_district || ad.county)) patch.district = String(ad.state_district || ad.county).trim();
+    if (!String(m.state || "").trim() && ad.state) patch.state = String(ad.state).trim();
+    if (!String(m.pin_code || "").trim() && ad.postcode) patch.pin_code = String(ad.postcode).trim();
+    if (!String(m.area_locality || "").trim() && (ad.suburb || ad.neighbourhood || ad.road)) patch.area_locality = String(ad.suburb || ad.neighbourhood || ad.road).trim();
+    const up = await sb.from("merchants").update(patch).eq("id", m.id).select("*").maybeSingle();
+    if (up.data) state.merchant = up.data;
+  } catch {}
+}
+
+let lastFoodUpdCheckAt = 0;
+async function checkAppUpdate(force = false) {
+  const now = Date.now();
+  if (!force && now - lastFoodUpdCheckAt < 5 * 60 * 1000) return;
+  lastFoodUpdCheckAt = now;
   await runUpdaterCheck({
     sb,
     appKey: "food",
@@ -3192,11 +3264,13 @@ async function boot() {
     accentClass: "amber",
     appLabel: "CRWO Food",
     onOnline: () => {
-      void checkAppUpdate();
+      void checkAppUpdate(false);
+      void checkShiftAutoOffline();
+      void autoBackfillMerchantCityIfEmpty();
       if (state.merchant) void loadAllData(true).then(render);
     },
   });
-  void checkAppUpdate();
+  void checkAppUpdate(true);
   if (isNative) {
     try {
       await StatusBar.setOverlaysWebView({ overlay: false }).catch(() => {});
@@ -3204,10 +3278,13 @@ async function boot() {
       await StatusBar.setBackgroundColor({ color: state.theme === "light" ? "#ffffff" : "#020617" }).catch(() => {});
       await LocalNotifications.requestPermissions().catch(() => {});
     } catch {}
+    setInterval(() => { void checkShiftAutoOffline(); }, 60_000);
     CapApp.addListener("appStateChange", ({ isActive }) => {
       if (isActive) {
         void verifyInternetNow();
-        void checkAppUpdate();
+        void checkAppUpdate(false);
+        void checkShiftAutoOffline();
+        void autoBackfillMerchantCityIfEmpty();
         if (state.merchant) {
           void loadAllData(true).then(() => {
             if (state.tab === "menu" && !state.sirenOrder) return;

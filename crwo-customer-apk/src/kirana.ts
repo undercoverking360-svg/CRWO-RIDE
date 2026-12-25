@@ -3,7 +3,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 export const custKiranaState = {
   loaded: false,
   viewMode: "store" as "store" | "history",
-  cityFilter: "all",
+  cityFilter: (() => { try { return localStorage.getItem("crwo_kirana_city_v1") || "auto"; } catch { return "auto"; } })(),
   selectedShopId: "",
   categoryFilter: "all",
   searchQ: "",
@@ -293,10 +293,113 @@ export async function refreshCustomerKirana(sb: SupabaseClient, userId: string) 
   }
   if (addrRes.data) custKiranaState.savedAddresses = addrRes.data;
   custKiranaState.loaded = true;
+  try {
+    localStorage.setItem("crwo_cached_kirana_v1", JSON.stringify({
+      shops: custKiranaState.shops,
+      allItems: custKiranaState.allItems,
+      settings: custKiranaState.settings,
+    }));
+  } catch {}
+}
+
+function getIstMinutesNowK(): number {
+  try {
+    const parts = new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Kolkata", hour: "2-digit", minute: "2-digit", hour12: false }).formatToParts(new Date());
+    const h = Number(parts.find((p) => p.type === "hour")?.value || 0) % 24;
+    const m = Number(parts.find((p) => p.type === "minute")?.value || 0);
+    return h * 60 + m;
+  } catch {
+    const d = new Date(Date.now() + 330 * 60 * 1000);
+    return d.getUTCHours() * 60 + d.getUTCMinutes();
+  }
+}
+
+function isKiranaWithinHours(r: any): boolean {
+  const open = String(r?.open_time || "").trim();
+  const close = String(r?.close_time || "").trim();
+  if (!open || !close || !/^\d{2}:\d{2}$/.test(open) || !/^\d{2}:\d{2}$/.test(close)) return true;
+  const cur = getIstMinutesNowK();
+  const [oh, om] = open.split(":").map(Number);
+  const [ch, cm] = close.split(":").map(Number);
+  const oMin = oh * 60 + om;
+  const cMin = ch * 60 + cm;
+  if (oMin <= cMin) return cur >= oMin && cur <= cMin;
+  return cur >= oMin || cur <= cMin;
 }
 
 function isShopOpen(r: any): boolean {
-  return Boolean(r?.is_online);
+  if (!r) return false;
+  if (r.is_permanently_blocked) return false;
+  if (r.temp_block_until && new Date(r.temp_block_until).getTime() > Date.now()) return false;
+  if (!r.is_online) return false;
+  return isKiranaWithinHours(r);
+}
+
+function getKiranaClosedLabel(r: any): string {
+  if (!r) return "CLOSED";
+  if (!r.is_online) return "CLOSED · Offline";
+  if (!isKiranaWithinHours(r)) return r.open_time ? `CLOSED · Opens ${r.open_time}` : "CLOSED · Shift Ended";
+  return "CLOSED";
+}
+
+function isValidLLK(lat: unknown, lng: unknown): boolean {
+  const la = Number(lat);
+  const ln = Number(lng);
+  return Number.isFinite(la) && Number.isFinite(ln) && Math.abs(la) <= 90 && Math.abs(ln) <= 180 && !(Math.abs(la) < 0.001 && Math.abs(ln) < 0.001);
+}
+
+function normCityK(c: unknown): string {
+  return String(c ?? "").trim().replace(/\s+/g, " ");
+}
+
+function getSavedDefaultGpsCityK(): string {
+  try {
+    const raw = localStorage.getItem("crwo_default_gps_v1");
+    if (!raw) return "";
+    return normCityK(JSON.parse(raw)?.city);
+  } catch { return ""; }
+}
+
+function getKnownMerchantRefsK(): any[] {
+  try {
+    const raw = localStorage.getItem("crwo_cached_food_v1");
+    const j = raw ? JSON.parse(raw) : null;
+    const foodM = Array.isArray(j?.restaurants) ? j.restaurants : [];
+    return [...custKiranaState.shops, ...foodM];
+  } catch { return custKiranaState.shops; }
+}
+
+function resolveKiranaCity(m: any): string {
+  const direct = normCityK(m?.city_village);
+  if (direct) return direct;
+  if (m && isValidLLK(m.shop_lat, m.shop_lng)) {
+    let best = "";
+    let bestD = Infinity;
+    for (const o of getKnownMerchantRefsK()) {
+      const oc = normCityK(o?.city_village);
+      if (!oc || !isValidLLK(o?.shop_lat, o?.shop_lng)) continue;
+      const dd = hKm(Number(m.shop_lat), Number(m.shop_lng), Number(o.shop_lat), Number(o.shop_lng));
+      if (dd <= 15 && dd < bestD) { bestD = dd; best = oc; }
+    }
+    if (best) return best;
+  }
+  return "";
+}
+
+export function hydrateKiranaCache() {
+  try {
+    const raw = localStorage.getItem("crwo_cached_kirana_v1");
+    if (!raw) return;
+    const j = JSON.parse(raw);
+    if (Array.isArray(j?.shops)) {
+      custKiranaState.shops = j.shops;
+      custKiranaState.shopMap = {};
+      j.shops.forEach((m: any) => { custKiranaState.shopMap[m.id] = m; });
+    }
+    if (Array.isArray(j?.allItems)) custKiranaState.allItems = j.allItems;
+    if (j?.settings) custKiranaState.settings = { ...custKiranaState.settings, ...j.settings };
+    if (custKiranaState.shops.length > 0) custKiranaState.loaded = true;
+  } catch {}
 }
 
 function renderKiranaRadarInlineCss(): string {
@@ -498,7 +601,36 @@ export function renderCustomerKiranaTabHtml(pickup: { lat: number; lng: number; 
   const liveOrder = activeOrders[0] || null;
   const showOverlay = liveOrder && s.overlayDismissedOrderId !== liveOrder.id;
 
-  const cities = Array.from(new Set(s.shops.map((m) => String(m.city_village || "").trim()).filter(Boolean)));
+  const cityMap: Record<string, string> = {};
+  s.shops.forEach((m) => {
+    const raw = resolveKiranaCity(m);
+    if (raw) {
+      const k = raw.toLowerCase();
+      if (!cityMap[k]) cityMap[k] = raw;
+    }
+  });
+  const savedGpsCity = getSavedDefaultGpsCityK();
+  if (savedGpsCity && !cityMap[savedGpsCity.toLowerCase()]) {
+    cityMap[savedGpsCity.toLowerCase()] = savedGpsCity;
+  }
+  const cities = Object.values(cityMap).sort((a, b) => a.localeCompare(b));
+
+  let currentCityName = savedGpsCity;
+  if (!currentCityName && refLat != null && refLng != null) {
+    let bestD = Infinity;
+    s.shops.forEach((m) => {
+      const mc = resolveKiranaCity(m);
+      if (mc && isValidLLK(m.shop_lat, m.shop_lng)) {
+        const dd = hKm(refLat, refLng, m.shop_lat, m.shop_lng);
+        if (dd <= 30 && dd < bestD) { bestD = dd; currentCityName = mc; }
+      }
+    });
+  }
+  if (!currentCityName && pickup?.address) {
+    const pp = String(pickup.address).split(",").map((x) => x.trim()).filter(Boolean);
+    if (pp.length >= 3) currentCityName = pp[pp.length - 3];
+  }
+
   const shopItemsMap: Record<string, any[]> = {};
   s.allItems.forEach((it) => {
     if (!shopItemsMap[it.merchant_id]) shopItemsMap[it.merchant_id] = [];
@@ -508,16 +640,30 @@ export function renderCustomerKiranaTabHtml(pickup: { lat: number; lng: number; 
   const q = s.searchQ.trim().toLowerCase();
   const visibleShops = s.shops
     .filter((m) => {
-      if (s.cityFilter !== "all" && String(m.city_village || "").trim().toLowerCase() !== s.cityFilter.toLowerCase()) return false;
+      const mc = resolveKiranaCity(m);
+      if (s.cityFilter === "auto") {
+        if (refLat != null && refLng != null && isValidLLK(m.shop_lat, m.shop_lng)) {
+          if (hKm(refLat, refLng, m.shop_lat, m.shop_lng) > 30) return false;
+        } else if (currentCityName && mc && mc.toLowerCase() !== currentCityName.toLowerCase()) {
+          return false;
+        }
+      } else if (s.cityFilter !== "all") {
+        const target = s.cityFilter.trim().toLowerCase();
+        const cityHit = mc && mc.toLowerCase() === target;
+        const nearFallback = !mc && refLat != null && refLng != null && isValidLLK(m.shop_lat, m.shop_lng) && hKm(refLat, refLng, m.shop_lat, m.shop_lng) <= 25;
+        if (!cityHit && !nearFallback) return false;
+      }
       if (!q) return true;
-      const hitShop = String(m.shop_name || "").toLowerCase().includes(q) || String(m.city_village || "").toLowerCase().includes(q);
+      const hitShop = String(m.shop_name || "").toLowerCase().includes(q) || mc.toLowerCase().includes(q);
       const hitItem = (shopItemsMap[m.id] || []).some(
         (it) => String(it.name || "").toLowerCase().includes(q) || String(it.category || "").toLowerCase().includes(q)
       );
       return hitShop || hitItem;
     })
     .sort((a, b) => {
-      if (Boolean(a.is_online) !== Boolean(b.is_online)) return a.is_online ? -1 : 1;
+      const ao = isShopOpen(a) ? 1 : 0;
+      const bo = isShopOpen(b) ? 1 : 0;
+      if (ao !== bo) return bo - ao;
       if (refLat != null && refLng != null && a.shop_lat && b.shop_lat) {
         return hKm(refLat, refLng, a.shop_lat, a.shop_lng) - hKm(refLat, refLng, b.shop_lat, b.shop_lng);
       }
@@ -573,6 +719,7 @@ export function renderCustomerKiranaTabHtml(pickup: { lat: number; lng: number; 
       <button id="apk-gps" type="button" title="Nearby Kirana stores" class="shrink-0 rounded-xl border border-red-500/40 bg-red-600/15 px-2 py-2 text-[11px] font-bold text-red-300">📍</button>
       <input id="apk-search" value="${esc(s.searchQ)}" placeholder="Search Kirana..." class="min-w-0 flex-1 rounded-xl border border-slate-700 bg-slate-900 px-2.5 py-2 text-[11px] text-white placeholder-slate-400"/>
       <select id="apk-city" class="shrink-0 max-w-[96px] rounded-xl border border-red-500/40 bg-slate-900 px-1.5 py-2 text-[10px] font-bold text-red-300">
+        <option value="auto"${s.cityFilter === "auto" ? " selected" : ""}>${esc(currentCityName || "Nearby GPS")}</option>
         <option value="all"${s.cityFilter === "all" ? " selected" : ""}>All Cities</option>
         ${cities.map((c) => `<option value="${esc(c)}"${s.cityFilter.toLowerCase() === c.toLowerCase() ? " selected" : ""}>${esc(c)}</option>`).join("")}
       </select>
@@ -703,25 +850,28 @@ export function renderCustomerKiranaTabHtml(pickup: { lat: number; lng: number; 
                   const rat = ratingMap[m.id];
                   const avgRat = rat ? (rat.sum / rat.cnt).toFixed(1) : "";
                   const delivFee = calcKiranaDeliveryFee(distR ?? 1.5);
-                  return `<button type="button" data-apkshop="${esc(m.id)}" class="w-full overflow-hidden rounded-3xl border border-slate-800 bg-slate-900 text-left shadow-lg transition active:scale-[0.99] hover:border-red-500/50">
+                  const dispCity = resolveKiranaCity(m);
+                  const closedLbl = getKiranaClosedLabel(m);
+                  return `<button type="button" data-apkshop="${esc(m.id)}" class="w-full overflow-hidden rounded-3xl border ${openNow ? "border-slate-800 hover:border-red-500/50" : "border-red-500/50 opacity-80"} bg-slate-900 text-left shadow-lg transition active:scale-[0.99]">
                     <div class="relative">
                       ${
                         m.shop_image_url
-                          ? `<img src="${esc(m.shop_image_url)}" alt="${esc(m.shop_name)}" class="h-48 w-full object-cover"/>`
-                          : `<div class="flex h-44 w-full items-center justify-center bg-gradient-to-br from-red-950/60 via-slate-900 to-slate-950 text-6xl">🛒</div>`
+                          ? `<img src="${esc(m.shop_image_url)}" alt="${esc(m.shop_name)}" class="h-48 w-full object-cover ${openNow ? "" : "grayscale-[65%] brightness-75"}"/>`
+                          : `<div class="flex h-44 w-full items-center justify-center bg-gradient-to-br from-red-950/60 via-slate-900 to-slate-950 text-6xl ${openNow ? "" : "grayscale"}">🛒</div>`
                       }
-                      <span class="absolute left-3 top-3 rounded-full px-2.5 py-0.5 text-[10px] font-black shadow ${openNow ? "bg-emerald-500 text-slate-950" : "bg-red-600 text-white"}">${openNow ? "● OPEN" : "● CLOSED"}</span>
+                      ${!openNow ? `<div class="absolute inset-0 flex items-center justify-center bg-slate-950/45"><span class="rounded-2xl border-2 border-red-400 bg-red-600/95 px-4 py-1.5 text-sm font-black uppercase tracking-widest text-white shadow-2xl">CLOSED</span></div>` : ""}
+                      <span class="absolute left-3 top-3 rounded-full px-2.5 py-0.5 text-[10px] font-black shadow ${openNow ? "bg-emerald-500 text-slate-950" : "bg-red-600 text-white"}">${openNow ? "● OPEN" : esc("● " + closedLbl)}</span>
                       ${avgRat ? `<span class="absolute right-3 top-3 rounded-full bg-slate-950/90 px-2.5 py-0.5 text-[10px] font-black text-amber-300 border border-amber-400/40">★ ${avgRat}</span>` : ""}
                       <span class="absolute bottom-2.5 left-3 rounded-full bg-slate-950/90 px-2.5 py-0.5 text-[10px] font-black text-red-300 border border-red-500/40">Deliv ₹${delivFee}</span>
                     </div>
                     <div class="flex items-center justify-between gap-3 p-4">
                       <div class="min-w-0 flex-1 space-y-1">
                         <p class="truncate text-base font-black text-white">${esc(m.shop_name)}</p>
-                        <p class="truncate text-xs font-semibold text-emerald-400">${esc(m.city_village || "")}${distR != null ? ` · ${distR} km` : ""}${m.open_time && m.close_time ? ` · ${esc(m.open_time)}–${esc(m.close_time)}` : ""}</p>
+                        <p class="truncate text-xs font-semibold ${openNow ? "text-emerald-400" : "text-red-300"}">${esc(dispCity)}${distR != null ? ` · ${distR} km` : ""}${m.open_time && m.close_time ? ` · ${esc(m.open_time)}–${esc(m.close_time)}` : ""}</p>
                       </div>
                       <div class="shrink-0 text-right space-y-1">
                         <span class="inline-block rounded-full bg-red-600/20 px-2.5 py-1 text-[10px] font-black text-red-300">${cnt} ${cnt === 1 ? "Item" : "Items"}</span>
-                        <p class="text-[11px] font-black text-emerald-400">View Store →</p>
+                        <p class="text-[11px] font-black ${openNow ? "text-emerald-400" : "text-red-400"}">${openNow ? "View Store →" : "Closed"}</p>
                       </div>
                     </div>
                     ${q ? (() => {
@@ -745,20 +895,28 @@ export function renderCustomerKiranaTabHtml(pickup: { lat: number; lng: number; 
         <button id="apk-allshops" type="button" class="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs font-black text-white">← All Stores</button>
         <span class="text-[11px] font-bold text-red-300">${filteredItems.length} ${filteredItems.length === 1 ? "Item" : "Items"}</span>
       </div>
-      <div class="overflow-hidden rounded-3xl border border-red-500/45 bg-slate-900 shadow-lg">
-        ${
-          selectedShop.shop_image_url
-            ? `<img src="${esc(selectedShop.shop_image_url)}" alt="${esc(selectedShop.shop_name)}" class="h-48 w-full object-cover"/>`
-            : `<div class="flex h-40 w-full items-center justify-center bg-gradient-to-br from-red-950/60 via-slate-900 to-slate-950 text-5xl">🛒</div>`
-        }
-        <div class="flex items-center justify-between gap-2 p-3.5">
-          <div class="min-w-0 space-y-0.5">
-            <p class="truncate text-base font-black text-white">${esc(selectedShop.shop_name)}</p>
-            <p class="truncate text-xs font-semibold text-emerald-400">● ${selectedShop.is_online ? "Online" : "Offline"} · ${esc(selectedShop.city_village || "")} · ${distKm} km · Deliv ₹${calcKiranaDeliveryFee(distKm)}</p>
+      ${(() => {
+        const selOpen = isShopOpen(selectedShop);
+        const selCity = resolveKiranaCity(selectedShop);
+        return `<div class="overflow-hidden rounded-3xl border ${selOpen ? "border-red-500/45" : "border-red-500/75"} bg-slate-900 shadow-lg">
+          <div class="relative">
+            ${
+              selectedShop.shop_image_url
+                ? `<img src="${esc(selectedShop.shop_image_url)}" alt="${esc(selectedShop.shop_name)}" class="h-48 w-full object-cover ${selOpen ? "" : "grayscale brightness-75"}"/>`
+                : `<div class="flex h-40 w-full items-center justify-center bg-gradient-to-br from-red-950/60 via-slate-900 to-slate-950 text-5xl ${selOpen ? "" : "grayscale"}">🛒</div>`
+            }
+            ${!selOpen ? `<div class="absolute inset-0 flex items-center justify-center bg-slate-950/55"><span class="rounded-2xl border-2 border-red-400 bg-red-600/95 px-5 py-2 text-sm font-black uppercase tracking-widest text-white shadow-2xl">${esc(getKiranaClosedLabel(selectedShop))}</span></div>` : ""}
           </div>
-          ${selectedShop.phone ? `<a href="tel:${esc(selectedShop.phone)}" class="shrink-0 rounded-xl bg-red-600 px-3 py-2 text-[11px] font-black text-white">📞 Call</a>` : ""}
-        </div>
-      </div>
+          <div class="flex items-center justify-between gap-2 p-3.5">
+            <div class="min-w-0 space-y-0.5">
+              <p class="truncate text-base font-black text-white">${esc(selectedShop.shop_name)}</p>
+              <p class="truncate text-xs font-semibold ${selOpen ? "text-emerald-400" : "text-red-400"}">${selOpen ? "● Open Now" : esc("● " + getKiranaClosedLabel(selectedShop))} · ${esc(selCity)} · ${distKm} km · Deliv ₹${calcKiranaDeliveryFee(distKm)}</p>
+              ${!selOpen ? `<p class="mt-1 rounded-xl border border-red-500/35 bg-red-950/35 px-2.5 py-1 text-[10px] font-bold text-red-200">🔒 Store is currently closed. Add to Cart is blocked.</p>` : ""}
+            </div>
+            ${selectedShop.phone ? `<a href="tel:${esc(selectedShop.phone)}" class="shrink-0 rounded-xl bg-red-600 px-3 py-2 text-[11px] font-black text-white">📞 Call</a>` : ""}
+          </div>
+        </div>`;
+      })()}
 
       ${
         categories.length > 0
@@ -794,7 +952,9 @@ export function renderCustomerKiranaTabHtml(pickup: { lat: number; lng: number; 
                       <div class="flex items-center justify-between pt-1">
                         <span class="font-mono text-base font-black text-emerald-400">₹${esc(it.price)}</span>
                         ${
-                          oos
+                          !isShopOpen(selectedShop)
+                            ? `<button type="button" disabled class="cursor-not-allowed rounded-xl border border-red-500/40 bg-red-950/45 px-3 py-1.5 text-[10px] font-black text-red-300 opacity-85">CLOSED</button>`
+                            : oos
                             ? `<span class="rounded-xl border border-red-500/35 bg-red-950/40 px-3 py-1.5 text-[10px] font-black text-red-300">Out of Stock</span>`
                             : qn > 0
                             ? `<div class="flex items-center gap-2 rounded-xl border border-red-500 bg-red-600/20 px-2.5 py-1 text-xs font-black text-red-200"><button type="button" data-apkdec="${esc(it.id)}" data-kmin="${minQ}">−</button><span>${qn}</span><button type="button" data-apkinc="${esc(it.id)}">+</button></div>`
@@ -852,7 +1012,9 @@ export function renderCustomerKiranaTabHtml(pickup: { lat: number; lng: number; 
                     </div>`
                   : ""
               }
-              <button id="apk-place" type="button" ${s.placing ? "disabled" : ""} class="w-full rounded-2xl bg-red-600 py-3.5 text-sm font-black text-white shadow-lg disabled:opacity-50">${s.placing ? "Placing Order..." : `Place Kirana Order · ₹${grandTotal.toFixed(0)}`}</button>
+              ${!isShopOpen(selectedShop)
+                ? `<button type="button" disabled class="w-full cursor-not-allowed rounded-2xl border border-red-500/45 bg-red-950/50 py-3.5 text-sm font-black text-red-300">🔒 ${esc(getKiranaClosedLabel(selectedShop))} — Ordering Blocked</button>`
+                : `<button id="apk-place" type="button" ${s.placing ? "disabled" : ""} class="w-full rounded-2xl bg-red-600 py-3.5 text-sm font-black text-white shadow-lg disabled:opacity-50">${s.placing ? "Placing Order..." : `Place Kirana Order · ₹${grandTotal.toFixed(0)}`}</button>`}
             </div>`
           : ""
       }
@@ -907,12 +1069,15 @@ export function bindCustomerKiranaEvents(
     };
   }
   document.getElementById("apk-gps")?.addEventListener("click", () => {
-    s.cityFilter = "all";
+    s.cityFilter = "auto";
+    try { localStorage.setItem("crwo_kirana_city_v1", "auto"); } catch {}
+    s.selectedShopId = "";
     toast("Refreshing nearby Kirana stores...");
     void refreshCustomerKirana(sb, profile.id).then(render);
   });
   document.getElementById("apk-city")?.addEventListener("change", (e) => {
     s.cityFilter = (e.target as HTMLSelectElement).value;
+    try { localStorage.setItem("crwo_kirana_city_v1", s.cityFilter); } catch {}
     s.selectedShopId = "";
     render();
   });
@@ -936,8 +1101,23 @@ export function bindCustomerKiranaEvents(
     };
   });
   document.querySelectorAll<HTMLElement>("[data-apkcat]").forEach((b) => { b.onclick = () => { s.categoryFilter = b.dataset.apkcat || "all"; render(); }; });
-  document.querySelectorAll<HTMLElement>("[data-apkadd]").forEach((b) => { b.onclick = () => { s.cart[b.dataset.apkadd || ""] = Number(b.dataset.kmin || 1); render(); }; });
-  document.querySelectorAll<HTMLElement>("[data-apkinc]").forEach((b) => { b.onclick = () => { const id = b.dataset.apkinc || ""; s.cart[id] = Number(s.cart[id] || 0) + 1; render(); }; });
+  document.querySelectorAll<HTMLElement>("[data-apkadd]").forEach((b) => {
+    b.onclick = () => {
+      const sh = s.shops.find((x) => x.id === s.selectedShopId);
+      if (!isShopOpen(sh)) { toast(`${sh?.shop_name || "Kirana store"} is currently CLOSED.`); return; }
+      s.cart[b.dataset.apkadd || ""] = Number(b.dataset.kmin || 1);
+      render();
+    };
+  });
+  document.querySelectorAll<HTMLElement>("[data-apkinc]").forEach((b) => {
+    b.onclick = () => {
+      const sh = s.shops.find((x) => x.id === s.selectedShopId);
+      if (!isShopOpen(sh)) { toast(`${sh?.shop_name || "Kirana store"} is currently CLOSED.`); return; }
+      const id = b.dataset.apkinc || "";
+      s.cart[id] = Number(s.cart[id] || 0) + 1;
+      render();
+    };
+  });
   document.querySelectorAll<HTMLElement>("[data-apkdec]").forEach((b) => {
     b.onclick = () => {
       const id = b.dataset.apkdec || "";
@@ -973,6 +1153,11 @@ export function bindCustomerKiranaEvents(
     if (s.placing) return;
     const sh = s.shops.find((x) => x.id === s.selectedShopId);
     if (!sh) return;
+    if (!isShopOpen(sh)) {
+      toast(`${sh.shop_name || "Kirana store"} is currently CLOSED — cannot place order.`);
+      render();
+      return;
+    }
     const liveEx = s.orders.find((o) => ACTIVE_STATUSES.includes(o.status));
     if (liveEx) {
       toast("You already have an active Kirana order. Complete or cancel it first.");
@@ -1129,6 +1314,8 @@ export function bindCustomerKiranaEvents(
     b.onclick = () => {
       const o = s.orders.find((x) => x.id === b.dataset.apkreorder);
       if (!o) return;
+      const shRe = s.shops.find((x) => x.id === o.merchant_id);
+      if (!isShopOpen(shRe)) { toast(`${shRe?.shop_name || "Kirana store"} is currently CLOSED.`); return; }
       s.selectedShopId = o.merchant_id;
       s.cart = {};
       (Array.isArray(o.items_json) ? o.items_json : []).forEach((it: any) => { if (it.id) s.cart[it.id] = Number(it.qty || 1); });
