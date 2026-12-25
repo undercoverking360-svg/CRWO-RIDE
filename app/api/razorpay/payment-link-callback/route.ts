@@ -1,8 +1,8 @@
 import { NextResponse } from "next/server";
 import { getSupabaseAdmin } from "@/lib/razorpayServer";
 import {
-  fetchCashfreeLinkStatus,
-  finalizeCashfreeLinkPayment,
+  fetchCashfreeOrderStatus,
+  finalizeCashfreeOrderPayment,
 } from "@/lib/cashfreeServer";
 
 export const preferredRegion = ["bom1"];
@@ -42,19 +42,18 @@ function htmlPage(title: string, message: string, returnTo?: string, ok = true) 
 export async function GET(req: Request) {
   try {
     const url = new URL(req.url);
-    const linkId = (
+    const orderId = (
+      url.searchParams.get("order_id") ||
       url.searchParams.get("link_id") ||
-      url.searchParams.get("cf_link_id") ||
       ""
     ).trim();
     const returnTo = url.searchParams.get("returnTo") ?? "";
 
-    if (!linkId) {
-      return htmlPage("Missing Reference", "Payment link reference ID was missing.", returnTo, false);
+    if (!orderId) {
+      return htmlPage("Missing Reference", "Payment order reference ID was missing.", returnTo, false);
     }
 
-    // Authoritative server-to-server verification directly with Cashfree API
-    const verify = await fetchCashfreeLinkStatus(linkId);
+    const verify = await fetchCashfreeOrderStatus(orderId);
     if (!verify.ok) {
       return htmlPage(
         "Verification Pending",
@@ -74,11 +73,11 @@ export async function GET(req: Request) {
     }
 
     const admin = getSupabaseAdmin();
-    const fin = await finalizeCashfreeLinkPayment(
+    const fin = await finalizeCashfreeOrderPayment(
       admin,
-      linkId,
+      orderId,
       verify.paymentRef,
-      "cashfree_api_verified"
+      "cashfree_order_verified"
     );
 
     if (!fin.ok) {

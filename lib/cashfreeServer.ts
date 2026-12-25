@@ -9,11 +9,13 @@ export function getCashfreeConfig() {
   const appId = (process.env.CASHFREE_APP_ID ?? "").trim();
   const secretKey = (process.env.CASHFREE_SECRET_KEY ?? "").trim();
   const env = (process.env.CASHFREE_ENV ?? "production").trim().toLowerCase();
+  const mode: "sandbox" | "production" =
+    env === "sandbox" || env === "test" ? "sandbox" : "production";
   const baseUrl =
-    env === "sandbox" || env === "test"
+    mode === "sandbox"
       ? "https://sandbox.cashfree.com/pg"
       : "https://api.cashfree.com/pg";
-  return { appId, secretKey, env, baseUrl };
+  return { appId, secretKey, env, mode, baseUrl };
 }
 
 export function getCashfreeHeaders(appId: string, secretKey: string): Record<string, string> {
@@ -51,83 +53,81 @@ export function verifyCashfreeWebhookSignature(
   return crypto.timingSafeEqual(expectedBuf, actualBuf);
 }
 
-/** Fetches authoritative Payment Link status directly from Cashfree servers. */
-export async function fetchCashfreeLinkStatus(linkId: string): Promise<{
+/** Fetches authoritative PG Order status directly from Cashfree servers. */
+export async function fetchCashfreeOrderStatus(orderId: string): Promise<{
   ok: boolean;
   status: string;
-  cfLinkId: string;
+  cfOrderId: string;
   paymentRef: string;
+  amount: number;
   raw?: unknown;
 }> {
   const { appId, secretKey, baseUrl } = getCashfreeConfig();
-  if (!appId || !secretKey || !linkId) {
-    return { ok: false, status: "CONFIG_ERROR", cfLinkId: "", paymentRef: "" };
+  if (!appId || !secretKey || !orderId) {
+    return { ok: false, status: "CONFIG_ERROR", cfOrderId: "", paymentRef: "", amount: 0 };
   }
-  const res = await fetch(`${baseUrl}/links/${encodeURIComponent(linkId)}`, {
+  const res = await fetch(`${baseUrl}/orders/${encodeURIComponent(orderId)}`, {
     method: "GET",
     headers: getCashfreeHeaders(appId, secretKey),
     cache: "no-store",
   });
   const data = (await res.json().catch(() => ({}))) as {
-    cf_link_id?: string | number;
-    link_id?: string;
-    link_status?: string;
-    link_amount_paid?: number;
+    cf_order_id?: string | number;
+    order_id?: string;
+    order_status?: string;
+    order_amount?: number;
   };
   if (!res.ok) {
-    return { ok: false, status: "FETCH_FAILED", cfLinkId: "", paymentRef: "", raw: data };
+    return { ok: false, status: "FETCH_FAILED", cfOrderId: "", paymentRef: "", amount: 0, raw: data };
   }
-  const status = String(data.link_status ?? "").toUpperCase();
-  const cfLinkId = String(data.cf_link_id ?? linkId);
+  const status = String(data.order_status ?? "").toUpperCase();
+  const cfOrderId = String(data.cf_order_id ?? orderId);
+  const amount = Number(data.order_amount ?? 0);
+  let paymentRef = `cf_${cfOrderId}`;
 
-  // Try fetching latest payment reference from link orders (non-fatal if empty)
-  let paymentRef = `cf_${cfLinkId}`;
+  // Grab exact bank/UPI cf_payment_id when PAID (non-fatal if empty)
   if (status === "PAID") {
     try {
-      const ordRes = await fetch(`${baseUrl}/links/${encodeURIComponent(linkId)}/orders`, {
+      const pRes = await fetch(`${baseUrl}/orders/${encodeURIComponent(orderId)}/payments`, {
         method: "GET",
         headers: getCashfreeHeaders(appId, secretKey),
         cache: "no-store",
       });
-      if (ordRes.ok) {
-        const orders = (await ordRes.json().catch(() => [])) as Array<{
-          cf_order_id?: string | number;
-          order_id?: string;
-          order_status?: string;
+      if (pRes.ok) {
+        const payments = (await pRes.json().catch(() => [])) as Array<{
+          cf_payment_id?: string | number;
+          bank_reference?: string;
+          payment_status?: string;
         }>;
-        const paidOrd = Array.isArray(orders)
-          ? orders.find((o) => String(o?.order_status ?? "").toUpperCase() === "PAID") || orders[0]
+        const hit = Array.isArray(payments)
+          ? payments.find((p) => String(p?.payment_status ?? "").toUpperCase() === "SUCCESS") || payments[0]
           : null;
-        if (paidOrd?.cf_order_id) {
-          paymentRef = `cf_${String(paidOrd.cf_order_id)}`;
-        } else if (paidOrd?.order_id) {
-          paymentRef = String(paidOrd.order_id);
-        }
+        if (hit?.cf_payment_id) paymentRef = `cf_${String(hit.cf_payment_id)}`;
       }
     } catch {}
   }
 
-  return { ok: true, status, cfLinkId, paymentRef, raw: data };
+  return { ok: true, status, cfOrderId, paymentRef, amount, raw: data };
 }
 
 /**
  * Atomically claims an order in razorpay_orders (created -> paid) and credits
  * food_floating_cash_ledger or payment_history + profiles exactly ONCE.
  */
-export async function finalizeCashfreeLinkPayment(
+export async function finalizeCashfreeOrderPayment(
   admin: SupabaseClient,
-  linkId: string,
+  orderId: string,
   paymentRef: string,
   verifiedSig: string
 ): Promise<{ ok: boolean; alreadyPaid?: boolean; error?: string; paymentRef?: string }> {
   const { data: orderRow } = await admin
     .from("razorpay_orders")
     .select("*")
-    .eq("id", linkId)
+    .eq("id", orderId)
     .maybeSingle();
 
   if (!orderRow) {
-    return { ok: false, error: "Payment link order record not found." };
+    return { ok: false, error: "Payment order record not found." };
   }
 
   if (orderRow.status === "paid") {
@@ -137,13 +137,12 @@ export async function finalizeCashfreeLinkPayment(
   const { data: claimedOrder } = await admin
     .from("razorpay_orders")
     .update({ status: "paid" })
-    .eq("id", linkId)
+    .eq("id", orderId)
     .eq("status", "created")
     .select("*")
     .maybeSingle();
 
   if (!claimedOrder) {
-    // Another concurrent request (webhook or callback) already claimed it
     return { ok: true, alreadyPaid: true, paymentRef };
   }
 

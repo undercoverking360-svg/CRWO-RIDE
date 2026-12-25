@@ -1,8 +1,8 @@
 import { NextResponse } from "next/server";
 import { getSupabaseAdmin } from "@/lib/razorpayServer";
 import {
-  fetchCashfreeLinkStatus,
-  finalizeCashfreeLinkPayment,
+  fetchCashfreeOrderStatus,
+  finalizeCashfreeOrderPayment,
   getCashfreeConfig,
   verifyCashfreeWebhookSignature,
 } from "@/lib/cashfreeServer";
@@ -10,7 +10,7 @@ import {
 export const preferredRegion = ["bom1"];
 
 export async function GET() {
-  return NextResponse.json({ ok: true, service: "CRWO Cashfree Webhook" });
+  return NextResponse.json({ ok: true, service: "CRWO Cashfree Webhook (Orders PG)" });
 }
 
 export async function POST(req: Request) {
@@ -32,35 +32,25 @@ export async function POST(req: Request) {
     const payload = JSON.parse(rawBody || "{}") as {
       type?: string;
       data?: {
-        link_id?: string;
-        link_status?: string;
-        cf_link_id?: string | number;
-        order?: { order_id?: string; cf_order_id?: string | number; order_status?: string };
+        order?: { order_id?: string; order_status?: string };
         payment?: { cf_payment_id?: string | number; payment_status?: string };
       };
     };
 
-    const linkId = String(payload?.data?.link_id ?? "").trim();
-    const linkStatus = String(payload?.data?.link_status ?? "").toUpperCase();
-    const orderStatus = String(payload?.data?.order?.order_status ?? "").toUpperCase();
+    const orderId = String(payload?.data?.order?.order_id ?? "").trim();
     const payStatus = String(payload?.data?.payment?.payment_status ?? "").toUpperCase();
+    const ordStatus = String(payload?.data?.order?.order_status ?? "").toUpperCase();
 
-    if (!linkId) {
-      return NextResponse.json({ ok: true, ignored: "No link_id in payload" });
+    if (!orderId) {
+      return NextResponse.json({ ok: true, ignored: "No order_id in payload" });
     }
 
-    const isPaidEvent =
-      linkStatus === "PAID" ||
-      orderStatus === "PAID" ||
-      payStatus === "SUCCESS" ||
-      payload.type === "PAYMENT_LINK_EVENT";
-
-    if (!isPaidEvent) {
-      return NextResponse.json({ ok: true, ignored: linkStatus || payload.type || "non_paid" });
+    if (payStatus && payStatus !== "SUCCESS" && ordStatus !== "PAID") {
+      return NextResponse.json({ ok: true, ignored: payStatus });
     }
 
-    // Double-check authoritatively via Cashfree API
-    const check = await fetchCashfreeLinkStatus(linkId);
+    // Authoritative server-to-server check directly with Cashfree Orders API
+    const check = await fetchCashfreeOrderStatus(orderId);
     if (!check.ok || check.status !== "PAID") {
       return NextResponse.json({ ok: true, status: check.status });
     }
@@ -70,9 +60,9 @@ export async function POST(req: Request) {
       : check.paymentRef;
 
     const admin = getSupabaseAdmin();
-    const fin = await finalizeCashfreeLinkPayment(
+    const fin = await finalizeCashfreeOrderPayment(
       admin,
-      linkId,
+      orderId,
       paymentRef,
       signature.slice(0, 64) || "cashfree_webhook_verified"
     );
@@ -83,7 +73,7 @@ export async function POST(req: Request) {
 
     return NextResponse.json({
       ok: true,
-      linkId,
+      orderId,
       paymentRef,
       alreadyPaid: Boolean(fin.alreadyPaid),
     });

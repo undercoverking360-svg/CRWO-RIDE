@@ -26,7 +26,7 @@ export async function POST(req: Request) {
     });
 
   try {
-    const { appId, secretKey, baseUrl } = getCashfreeConfig();
+    const { appId, secretKey, mode, baseUrl } = getCashfreeConfig();
     if (!appId || !secretKey) {
       return json({ error: "Cashfree server keys are not configured." }, 500);
     }
@@ -88,13 +88,14 @@ export async function POST(req: Request) {
     }
 
     const amountPaise = Math.round(finalAmountInr * 100);
-    const linkId = `crwo_${user.id.slice(0, 8)}_${Date.now()}`;
+    const orderId = `crwo_${user.id.slice(0, 8)}_${Date.now()}`;
     const originUrl = new URL(req.url).origin;
-    const returnTo = encodeURIComponent(String(body.returnTo || ""));
-    const returnUrl = `${originUrl}/api/razorpay/payment-link-callback?link_id=${encodeURIComponent(linkId)}&returnTo=${returnTo}`;
+    const returnToRaw = String(body.returnTo || "");
+    const returnTo = encodeURIComponent(returnToRaw);
+    const returnUrl = `${originUrl}/api/razorpay/payment-link-callback?order_id=${encodeURIComponent(orderId)}&returnTo=${returnTo}`;
     const notifyUrl = `${originUrl}/api/cashfree/webhook`;
 
-    const linkPurpose =
+    const orderNote =
       purpose === "donation"
         ? "CRWO Support Donation (0% Commission)"
         : purpose === "subscription_99"
@@ -103,29 +104,26 @@ export async function POST(req: Request) {
             ? "CRWO Floating COD Deposit"
             : "CRWO 2% Maintenance Cash Clearance";
 
-    const plRes = await fetch(`${baseUrl}/links`, {
+    // Use standard Cashfree PG Orders API (/pg/orders) — enabled by default on all active accounts!
+    const ordRes = await fetch(`${baseUrl}/orders`, {
       method: "POST",
       headers: getCashfreeHeaders(appId, secretKey),
       body: JSON.stringify({
-        link_id: linkId,
-        link_amount: finalAmountInr,
-        link_currency: "INR",
-        link_purpose: linkPurpose,
+        order_id: orderId,
+        order_amount: finalAmountInr,
+        order_currency: "INR",
         customer_details: {
+          customer_id: user.id.replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 45),
           customer_name: prof?.full_name || "CRWO Captain",
           customer_phone: normalizeIndianPhone(prof?.phone),
           customer_email: user.email || "customer@crwo.in",
         },
-        link_notify: {
-          send_sms: false,
-          send_email: false,
-        },
-        link_meta: {
+        order_meta: {
           return_url: returnUrl,
           notify_url: notifyUrl,
-          upi_intent: true,
         },
-        link_notes: {
+        order_note: orderNote,
+        order_tags: {
           user_id: user.id,
           purpose,
           merchant_id: purpose === "food_floating_cash" ? String(body.merchantId || "") : "",
@@ -133,21 +131,21 @@ export async function POST(req: Request) {
       }),
     });
 
-    const plJson = (await plRes.json().catch(() => ({}))) as {
-      link_id?: string;
-      cf_link_id?: string | number;
-      link_url?: string;
+    const ordJson = (await ordRes.json().catch(() => ({}))) as {
+      order_id?: string;
+      cf_order_id?: string | number;
+      payment_session_id?: string;
       message?: string;
     };
 
-    if (!plRes.ok || !plJson.link_url) {
+    if (!ordRes.ok || !ordJson.payment_session_id) {
       return json(
-        { error: plJson.message || "Failed to create Cashfree payment link." },
+        { error: ordJson.message || "Failed to create Cashfree payment order." },
         502
       );
     }
 
-    const storedId = String(plJson.link_id || linkId);
+    const storedId = String(ordJson.order_id || orderId);
     const { error: insertErr } = await admin.from("razorpay_orders").insert({
       id: storedId,
       user_id: user.id,
@@ -158,18 +156,21 @@ export async function POST(req: Request) {
     });
 
     if (insertErr) {
-      return json({ error: "Failed to persist server payment link intent." }, 500);
+      return json({ error: "Failed to persist server payment order intent." }, 500);
     }
+
+    const checkoutUrl = `${originUrl}/pay?session=${encodeURIComponent(ordJson.payment_session_id)}&order_id=${encodeURIComponent(storedId)}&amt=${encodeURIComponent(finalAmountInr.toFixed(2))}&mode=${mode}&label=${encodeURIComponent(orderNote)}&returnTo=${returnTo}`;
 
     return json({
       paymentLinkId: storedId,
-      shortUrl: plJson.link_url,
+      shortUrl: checkoutUrl,
+      paymentSessionId: ordJson.payment_session_id,
       amountPaise,
       gateway: "cashfree",
     });
   } catch (err) {
     return json(
-      { error: err instanceof Error ? err.message : "Cashfree payment link error." },
+      { error: err instanceof Error ? err.message : "Cashfree order error." },
       500
     );
   }
