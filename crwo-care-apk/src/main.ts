@@ -507,7 +507,7 @@ function bindApp() {
     const file = (e.target as HTMLInputElement).files?.[0];
     if (!file || !st.rep) return;
     toast("Uploading photo...");
-    const path = `care-${st.rep.id}-${Date.now()}.jpg`;
+    const path = `${st.rep.id}/care-${Date.now()}.jpg`;
     const up = await sb.storage.from("avatars").upload(path, file, { upsert: true });
     if (up.error) { toast(up.error.message); return; }
     const url = sb.storage.from("avatars").getPublicUrl(path).data.publicUrl;

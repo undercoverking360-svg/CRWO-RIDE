@@ -970,8 +970,8 @@ var brandCls = r === '/ride' ? 'bg-blue-600 text-white shadow-blue-600/35' : r =
             }).join("") +
           '</nav>' +
           '<div class="flex items-center gap-1 sm:gap-1.5 shrink-0">' +
-            '<a href="#/donate" title="Support / Donate CRWO" class="crwo-donate-glow inline-flex h-7 sm:h-8 items-center gap-1 rounded-xl border border-amber-400/50 bg-amber-500/15 px-2 text-[11px] font-bold text-amber-300 hover:bg-amber-400 hover:text-slate-950"><span class="text-rose-400">♥</span><span class="hidden sm:inline">Donate</span></a>' +
-            '<button id="btn-dl-apps" type="button" title="Download Android Apps" class="inline-flex h-7 sm:h-8 items-center gap-1 rounded-xl border border-emerald-500/40 bg-emerald-500/15 px-2 text-[11px] font-bold text-emerald-300 hover:bg-emerald-500 hover:text-slate-950"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg><span class="hidden sm:inline">Apps</span></button>' +
+            '<a href="#/donate" title="Support / Donate CRWO" class="crwo-donate-glow inline-flex h-7 sm:h-8 items-center gap-1 rounded-xl border border-amber-400/50 bg-amber-500/15 px-2 text-[11px] font-bold text-amber-300 hover:bg-amber-400 hover:text-slate-950"><span class="text-rose-400">♥</span><span class="text-[10px] sm:text-[11px]">Donate</span></a>' +
+            '<button id="btn-dl-apps" type="button" title="Download Android Apps" class="inline-flex h-7 sm:h-8 items-center gap-1 rounded-xl border border-emerald-500/40 bg-emerald-500/15 px-2 text-[11px] font-bold text-emerald-300 hover:bg-emerald-500 hover:text-slate-950"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg><span class="text-[10px] sm:text-[11px]">Apps</span></button>' +
             '<button id="btn-theme" type="button" title="Dark / Light" class="surface-card inline-flex h-7 w-7 sm:h-8 sm:w-8 items-center justify-center rounded-xl border border-emerald-500/30 bg-slate-900 text-emerald-300">' +
               (state.theme === "light"
                 ? '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>'
@@ -4213,7 +4213,7 @@ var brandCls = r === '/ride' ? 'bg-blue-600 text-white shadow-blue-600/35' : r =
     if (avInp) avInp.onchange = async function () {
       var f = avInp.files && avInp.files[0]; if (!f || !_rep) return;
       toast("Uploading profile photo...");
-      var pth = "care-" + _rep.id + "-" + Date.now() + ".jpg";
+      var pth = _rep.id + "/care-" + Date.now() + ".jpg";
       var up = await _sb.storage.from("avatars").upload(pth, f, { upsert: true });
       if (up.error) { toast(up.error.message); return; }
       var url = _sb.storage.from("avatars").getPublicUrl(pth).data.publicUrl;
