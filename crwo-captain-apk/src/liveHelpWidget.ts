@@ -54,6 +54,71 @@ function showMiniToast(msg: string) {
   window.setTimeout(() => t.remove(), 2800);
 }
 
+
+function digitsOnly(v: unknown): string {
+  return String(v ?? "").replace(/\D/g, "").slice(-10);
+}
+
+function maskTelLinksForPrivacy() {
+  if (typeof document === "undefined") return;
+  const links = document.querySelectorAll<HTMLAnchorElement>('a[href^="tel:"]');
+  links.forEach((a) => {
+    if (a.closest("footer") || a.dataset.crwoAllowTel === "1") return;
+    const rawHref = a.getAttribute("href") || "";
+    const rawNum = rawHref.replace(/^tel:/i, "").replace(/\D/g, "");
+    if (/^(112|100|101|102|108|1091|1098)$/.test(rawNum)) return;
+    const telDigits = digitsOnly(rawNum);
+    if (!a.dataset.crwoTel && telDigits) a.dataset.crwoTel = telDigits;
+    // Remove direct dialer href so phone number is NEVER leaked to dialer!
+    a.setAttribute("href", "#crwo-private-call");
+    const txt = (a.textContent || "").trim();
+    if (/\d{7,}/.test(txt)) {
+      a.textContent = "📞 Private Call";
+    }
+    a.title = "Private CRWO Web Call (Number Hidden)";
+  });
+}
+
+function attachPrivateCallInterceptor() {
+  if ((window as any).__crwoPrivCallHooked) return;
+  (window as any).__crwoPrivCallHooked = true;
+  document.addEventListener("click", (e) => {
+    const tgt = e.target as HTMLElement | null;
+    const a = tgt?.closest?.('a[href^="tel:"], a[href="#crwo-private-call"]') as HTMLAnchorElement | null;
+    if (!a || a.closest("footer") || a.dataset.crwoAllowTel === "1") return;
+    e.preventDefault();
+    e.stopPropagation();
+    const rawClick = (a.getAttribute("href") || "").replace(/^tel:/i, "").replace(/\D/g, "");
+    if (/^(112|100|101|102|108|1091|1098)$/.test(rawClick)) return;
+    const wantDigits = a.dataset.crwoTel || digitsOnly(rawClick);
+    if (!liveOrder || !opt || !myUid) {
+      showMiniToast("🔒 Number hidden — Web Call works on active orders.");
+      return;
+    }
+    const peers = (liveOrder.peers || []).filter((p) => p.id && p.id !== myUid);
+    const exact = wantDigits ? peers.find((p) => digitsOnly(p.phone) === wantDigits) : null;
+    if (exact) {
+      void startCrwoVoiceCall({
+        sb: opt.sb,
+        orderType: liveOrder.type,
+        orderId: liveOrder.id,
+        myId: myUid,
+        myName: myName || opt.appRole,
+        myRole: opt.appRole,
+        myPhone,
+        calleeId: exact.id,
+        calleeRole: exact.role,
+        peerName: exact.name || exact.label,
+        peerRole: exact.role,
+        peerPhone: exact.phone || "",
+        mode: "outgoing",
+      });
+    } else {
+      openDirectCallPicker(liveOrder);
+    }
+  }, true);
+}
+
 function injectStyles() {
   if (document.getElementById("crwo-lhw-css")) return;
   const st = document.createElement("style");
@@ -120,7 +185,7 @@ function openDirectCallPicker(order: ActiveOrderRef) {
     <p class="text-[11px] text-slate-300">Call directly without creating a Help Support ticket:</p>
     <div class="space-y-2">
       ${peers.map((p, idx) => `<button type="button" data-pidx="${idx}" class="w-full flex items-center justify-between rounded-2xl border border-emerald-500/40 bg-emerald-500/10 px-3.5 py-2.5 text-left">
-        <div class="min-w-0"><p class="text-xs font-black text-white truncate">${esc(p.name || p.label)}</p><p class="text-[10px] font-bold uppercase text-emerald-300">${esc(p.label)}${p.phone ? ` • ${esc(p.phone)}` : ""}</p></div>
+        <div class="min-w-0"><p class="text-xs font-black text-white truncate">${esc(p.name || p.label)}</p><p class="text-[10px] font-bold uppercase text-emerald-300">${esc(p.label)} • 🔒 Number Hidden</p></div>
         <span class="rounded-full bg-emerald-500 px-2.5 py-1 text-[10px] font-black text-slate-950">Call</span>
       </button>`).join("")}
     </div>
@@ -459,8 +524,9 @@ export function startLiveHelpWidget(options: LiveHelpOptions): void {
   if (started) { void syncUser(); return; }
   started = true;
   injectStyles();
+  attachPrivateCallInterceptor();
   void syncUser();
   options.sb.auth.onAuthStateChange(() => { void syncUser(); });
-  window.setInterval(() => { syncHeaderBar(); }, 1000);
+  window.setInterval(() => { syncHeaderBar(); maskTelLinksForPrivacy(); }, 1000);
   window.setInterval(() => { void detectLiveOrder(); }, 5000);
 }

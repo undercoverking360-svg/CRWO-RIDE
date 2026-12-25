@@ -3629,7 +3629,7 @@ var brandCls = r === '/ride' ? 'bg-blue-600 text-white shadow-blue-600/35' : r =
         '<p class="text-[11px] text-slate-300">Call directly without creating a Help Support ticket:</p>' +
         '<div class="space-y-2">' + peers.map(function (p, i) {
           return '<button type="button" data-dcpi="' + i + '" class="w-full flex items-center justify-between rounded-2xl border border-emerald-500/40 bg-emerald-500/10 px-3.5 py-2.5 text-left">' +
-            '<div class="min-w-0"><p class="text-xs font-black text-white truncate">' + esc(p.name || p.label) + '</p><p class="text-[10px] font-bold uppercase text-emerald-300">' + esc(p.label) + (p.phone ? ' • ' + esc(p.phone) : '') + '</p></div>' +
+            '<div class="min-w-0"><p class="text-xs font-black text-white truncate">' + esc(p.name || p.label) + '</p><p class="text-[10px] font-bold uppercase text-emerald-300">' + esc(p.label) + ' • 🔒 Number Hidden' + '</p></div>' +
             '<span class="rounded-full bg-emerald-500 px-2.5 py-1 text-[10px] font-black text-slate-950">Call</span></button>';
         }).join("") + '</div>' +
       '</div>';
@@ -3639,6 +3639,56 @@ var brandCls = r === '/ride' ? 'bg-blue-600 text-white shadow-blue-600/35' : r =
     pk.querySelectorAll("[data-dcpi]").forEach(function (b) {
       b.onclick = function () { var p = peers[Number(b.getAttribute("data-dcpi"))]; if (p) dial(p); };
     });
+  }
+
+  function _dcDigits(v) { return String(v || "").replace(/\D/g, "").slice(-10); }
+  function maskTelLinksWeb() {
+    var s = _getState ? _getState() : null;
+    if (s && (s.route === "/admin" || s.route === "/support" || s.route === "/contact")) return;
+    document.querySelectorAll('a[href^="tel:"]').forEach(function (a) {
+      if (a.closest("footer") || a.getAttribute("data-crwo-allow-tel") === "1") return;
+      var raw = a.getAttribute("href") || "";
+      var rawN = raw.replace(/^tel:/i, "").replace(/\D/g, "");
+      if (/^(112|100|101|102|108|1091|1098)$/.test(rawN)) return;
+      var dig = _dcDigits(rawN);
+      if (!a.getAttribute("data-crwo-tel") && dig) a.setAttribute("data-crwo-tel", dig);
+      a.setAttribute("href", "#crwo-private-call");
+      var txt = (a.textContent || "").trim();
+      if (/\d{7,}/.test(txt)) a.textContent = "📞 Private Call";
+      a.title = "Private CRWO Web Call (Number Hidden)";
+    });
+  }
+  function attachWebPrivCallHook() {
+    if (window.__crwoWebPrivHooked) return;
+    window.__crwoWebPrivHooked = true;
+    document.addEventListener("click", function (e) {
+      var s = _getState ? _getState() : null;
+      if (s && (s.route === "/admin" || s.route === "/support" || s.route === "/contact")) return;
+      var a = e.target && e.target.closest ? e.target.closest('a[href^="tel:"], a[href="#crwo-private-call"]') : null;
+      if (!a || a.closest("footer") || a.getAttribute("data-crwo-allow-tel") === "1") return;
+      e.preventDefault();
+      e.stopPropagation();
+      var rawC = (a.getAttribute("href") || "").replace(/^tel:/i, "").replace(/\D/g, "");
+      if (/^(112|100|101|102|108|1091|1098)$/.test(rawC)) return;
+      var want = a.getAttribute("data-crwo-tel") || _dcDigits(rawC);
+      var ao = _polledLiveOrder || getActiveOrderFromState();
+      if (!ao || !s || !s.profile) {
+        _dcShowToast("🔒 Number hidden — Web Call works during live orders.");
+        return;
+      }
+      var peers = (ao.peers || []).filter(function (p) { return p.id && p.id !== s.profile.id; });
+      var exact = want ? peers.find(function (p) { return _dcDigits(p.phone) === want; }) : null;
+      if (exact) {
+        startDirectVoiceCall({
+          orderType: ao.order_type, orderId: ao.order_id,
+          calleeId: exact.id, calleeRole: exact.role,
+          peerName: exact.name || exact.label, peerRole: exact.role, peerPhone: exact.phone || "",
+          mode: "outgoing"
+        });
+      } else {
+        openDirectCallPickerWeb(ao);
+      }
+    }, true);
   }
 
   function renderCornerAlertBtn() {
@@ -3869,11 +3919,11 @@ var brandCls = r === '/ride' ? 'bg-blue-600 text-white shadow-blue-600/35' : r =
         '<div class="w-full max-w-xs rounded-[32px] border border-emerald-500/45 bg-gradient-to-b from-[#042117] via-slate-950 to-black p-7 text-center text-white shadow-2xl space-y-4">' +
           '<div class="space-y-1"><span class="inline-block rounded-full bg-emerald-500/20 border border-emerald-400/45 px-3 py-0.5 text-[10px] font-black uppercase text-emerald-300">' + esc(_dcBadge(opts.orderType)) + '</span><p id="wvc-st" class="text-xs font-bold text-amber-200">' + esc(statusText) + '</p><p id="wvc-ql" class="text-[10px] font-bold text-slate-400"></p></div>' +
           '<div class="mx-auto flex h-24 w-24 items-center justify-center rounded-full bg-gradient-to-br from-emerald-500 to-teal-500 text-3xl font-black text-slate-950 shadow-xl ' + (showAnswer ? 'animate-pulse' : '') + '">' + ini + '</div>' +
-          '<div><h3 class="text-xl font-black">' + esc(peerName) + '</h3>' + (rl ? '<p class="text-[11px] font-bold uppercase text-emerald-300 mt-0.5">' + esc(rl) + '</p>' : '') + (peerPhone ? '<p class="font-mono text-xs text-slate-400 mt-0.5">' + esc(peerPhone) + '</p>' : '') + '</div>' +
+          '<div><h3 class="text-xl font-black">' + esc(peerName) + '</h3>' + (rl ? '<p class="text-[11px] font-bold uppercase text-emerald-300 mt-0.5">' + esc(rl) + '</p>' : '') + '<p class="text-[10px] font-bold text-slate-500 mt-0.5">🔒 Number Hidden • Private Call</p>' + '</div>' +
           '<button id="wvc-unblock" type="button" class="hidden mx-auto rounded-full bg-amber-400 px-4 py-1.5 text-[11px] font-black text-slate-950 animate-pulse">🔊 Tap to Enable Sound</button>' +
           (showAnswer
-            ? '<div class="grid grid-cols-2 gap-4 pt-1"><button id="wvc-dec" type="button" class="flex flex-col items-center gap-1.5"><span class="flex h-14 w-14 items-center justify-center rounded-full bg-red-600 text-xl font-black">✕</span><span class="text-[10px] font-bold text-red-300">Decline</span></button><button id="wvc-ans" type="button" class="flex flex-col items-center gap-1.5"><span class="flex h-14 w-14 items-center justify-center rounded-full bg-emerald-500 text-xl font-black text-slate-950 animate-bounce">📞</span><span class="text-[10px] font-bold text-emerald-300">Answer</span></button></div>' + (peerPhone ? '<a href="tel:' + esc(peerPhone) + '" class="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/40 bg-emerald-500/10 px-3 py-1 text-[10px] font-bold text-emerald-300">📱 Direct SIM Call</a>' : '')
-            : '<div class="flex justify-center gap-5 pt-1"><button id="wvc-mute" type="button" class="flex h-12 w-12 items-center justify-center rounded-full border border-slate-700 bg-slate-900 text-lg">' + (muted ? '🔇' : '🎤') + '</button>' + (peerPhone ? '<a href="tel:' + esc(peerPhone) + '" class="flex h-12 w-12 items-center justify-center rounded-full border border-emerald-500/40 bg-emerald-500/15 text-lg">📱</a>' : '') + '<button id="cj-end" type="button" class="flex h-14 w-14 items-center justify-center rounded-full bg-red-600 text-xl font-black">✕</button></div>') +
+            ? '<div class="grid grid-cols-2 gap-4 pt-1"><button id="wvc-dec" type="button" class="flex flex-col items-center gap-1.5"><span class="flex h-14 w-14 items-center justify-center rounded-full bg-red-600 text-xl font-black">✕</span><span class="text-[10px] font-bold text-red-300">Decline</span></button><button id="wvc-ans" type="button" class="flex flex-col items-center gap-1.5"><span class="flex h-14 w-14 items-center justify-center rounded-full bg-emerald-500 text-xl font-black text-slate-950 animate-bounce">📞</span><span class="text-[10px] font-bold text-emerald-300">Answer</span></button></div>'
+            : '<div class="flex justify-center gap-5 pt-1"><button id="wvc-mute" type="button" class="flex h-12 w-12 items-center justify-center rounded-full border border-slate-700 bg-slate-900 text-lg">' + (muted ? '🔇' : '🎤') + '</button>' + '<button id="cj-end" type="button" class="flex h-14 w-14 items-center justify-center rounded-full bg-red-600 text-xl font-black">✕</button></div>') +
           '<p id="wvc-err" class="hidden text-[11px] text-amber-300"></p>' +
         '</div>';
       var endB = document.getElementById("cj-end"); if (endB) endB.onclick = function () { cleanup(true, "ended"); };
@@ -3885,7 +3935,7 @@ var brandCls = r === '/ride' ? 'bg-blue-600 text-white shadow-blue-600/35' : r =
       if (pc) return true;
       ensureAudio();
       if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-        var er0 = document.getElementById("wvc-err"); if (er0) { er0.textContent = "Mic unavailable — tap Phone icon for SIM call."; er0.classList.remove("hidden"); }
+        var er0 = document.getElementById("wvc-err"); if (er0) { er0.textContent = "Mic unavailable on this device — please update app."; er0.classList.remove("hidden"); }
         return false;
       }
       try {
@@ -3893,7 +3943,7 @@ var brandCls = r === '/ride' ? 'bg-blue-600 text-white shadow-blue-600/35' : r =
       } catch (e1) {
         try { stream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false }); }
         catch (e2) {
-          var er = document.getElementById("wvc-err"); if (er) { er.textContent = "Allow mic permission — or tap Phone icon for direct SIM call."; er.classList.remove("hidden"); }
+          var er = document.getElementById("wvc-err"); if (er) { er.textContent = "Please allow microphone permission to talk privately."; er.classList.remove("hidden"); }
           return false;
         }
       }
@@ -3925,8 +3975,8 @@ var brandCls = r === '/ride' ? 'bg-blue-600 text-white shadow-blue-600/35' : r =
             iceRestarted = true; setSt("Switching relay..."); setQl("🟡 Trying relay server...", "#fde047");
             try { pc.restartIce(); } catch (e) {}
           } else {
-            setSt("Network blocked — use Phone button");
-            var er3 = document.getElementById("wvc-err"); if (er3) { er3.textContent = "Could not relay audio — tap 📱 Phone for direct SIM call."; er3.classList.remove("hidden"); }
+            setSt("Connection lost — please retry");
+            var er3 = document.getElementById("wvc-err"); if (er3) { er3.textContent = "Weak network — tap End and retry Web Call."; er3.classList.remove("hidden"); }
           }
         }
       }
@@ -5004,8 +5054,10 @@ var brandCls = r === '/ride' ? 'bg-blue-600 text-white shadow-blue-600/35' : r =
     _sb = sbClient;
     _getState = getStateFn;
     injectCareStyles();
+    attachWebPrivCallHook();
     setInterval(function () {
       renderCornerAlertBtn();
+      maskTelLinksWeb();
       ensureDirectCallListener();
       var s = _getState ? _getState() : null;
       if (s && s.route === "/admin") injectAdminSupportPanel();

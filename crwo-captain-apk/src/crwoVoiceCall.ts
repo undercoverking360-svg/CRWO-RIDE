@@ -244,7 +244,7 @@ function renderActiveCallUi(params: VoiceCallParams, statusText: string, showAns
       <div>
         <h3 class="text-xl font-black">${esc(params.peerName || "CRWO User")}</h3>
         ${roleTxt ? `<p class="text-[11px] font-bold uppercase tracking-wide text-emerald-300 mt-0.5">${esc(roleTxt)}</p>` : ""}
-        ${params.peerPhone ? `<p class="mt-0.5 font-mono text-xs text-slate-400">${esc(params.peerPhone)}</p>` : ""}
+        <p class="mt-0.5 text-[10px] font-bold text-slate-500">🔒 Number Hidden • Private Call</p>
       </div>
       <button id="crwo-vc-unblock" type="button" class="hidden mx-auto rounded-full bg-amber-400 px-4 py-1.5 text-[11px] font-black text-slate-950 animate-pulse">🔊 Tap to Enable Sound</button>
       ${showAnswer ? `
@@ -252,10 +252,9 @@ function renderActiveCallUi(params: VoiceCallParams, statusText: string, showAns
           <button id="crwo-vc-dec" type="button" class="flex flex-col items-center gap-1.5"><span class="flex h-14 w-14 items-center justify-center rounded-full bg-red-600 text-xl font-black shadow-lg">✕</span><span class="text-[10px] font-bold text-red-300">Decline</span></button>
           <button id="crwo-vc-ans" type="button" class="flex flex-col items-center gap-1.5"><span class="flex h-14 w-14 items-center justify-center rounded-full bg-emerald-500 text-xl font-black text-slate-950 shadow-lg animate-bounce">📞</span><span class="text-[10px] font-bold text-emerald-300">Answer</span></button>
         </div>
-        ${params.peerPhone ? `<a href="tel:${esc(params.peerPhone)}" class="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/40 bg-emerald-500/10 px-3 py-1 text-[10px] font-bold text-emerald-300">📱 Direct SIM Call</a>` : ""}` : `
+` : `
         <div class="flex items-center justify-center gap-5 pt-1">
           <button id="crwo-vc-mute" type="button" class="flex flex-col items-center gap-1"><span class="flex h-12 w-12 items-center justify-center rounded-full border border-slate-700 bg-slate-900 text-lg">${muted ? "🔇" : "🎤"}</span><span class="text-[10px] text-slate-300">${muted ? "Unmute" : "Mute"}</span></button>
-          ${params.peerPhone ? `<a href="tel:${esc(params.peerPhone)}" class="flex flex-col items-center gap-1"><span class="flex h-12 w-12 items-center justify-center rounded-full border border-emerald-500/40 bg-emerald-500/15 text-lg">📱</span><span class="text-[10px] text-emerald-300">Phone</span></a>` : ""}
           <button id="crwo-vc-end" type="button" class="flex flex-col items-center gap-1"><span class="flex h-14 w-14 items-center justify-center rounded-full bg-red-600 text-xl font-black shadow-lg">✕</span><span class="text-[10px] font-bold text-red-300">End</span></button>
         </div>`}
       <p id="crwo-vc-err" class="hidden text-[11px] font-semibold text-amber-300"></p>
@@ -330,7 +329,7 @@ function startCallTimer() {
 
 async function getAudioStream(): Promise<MediaStream | null> {
   if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-    showErr("Voice call unavailable on this WebView — tap Phone icon for direct SIM call.");
+    showErr("Voice call unavailable on this device. Please update your app or use Web.");
     return null;
   }
   try {
@@ -342,7 +341,7 @@ async function getAudioStream(): Promise<MediaStream | null> {
     try {
       return await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
     } catch {
-      showErr("Mic permission blocked — allow microphone or tap Phone icon for SIM call.");
+      showErr("Microphone permission blocked — please allow mic to talk privately.");
       return null;
     }
   }
@@ -397,8 +396,8 @@ async function setupPcAndMic(params: VoiceCallParams, pendingIce: RTCIceCandidat
         setQual("🟡 Trying relay server...", "#fde047");
         try { pc.restartIce(); } catch {}
       } else {
-        setStatus("Network blocked — use Phone button");
-        showErr("Could not relay audio on this network — tap 📱 Phone for direct SIM call.");
+        setStatus("Connection lost — please retry");
+        showErr("Weak network — tap End and retry Web Call.");
       }
     }
   };
