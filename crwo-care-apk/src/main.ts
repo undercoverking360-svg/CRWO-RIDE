@@ -132,33 +132,81 @@ function unlockCareAudio() {
     if (audioCtx!.state === "suspended") void audioCtx!.resume();
   } catch {}
 }
-function beep() {
+function beep(orderType?: string) {
   try {
     unlockCareAudio();
     if (!audioCtx) return;
-    const now = audioCtx.currentTime;
-    const playTone = (freq: number, start: number, dur: number) => {
-      const o = audioCtx!.createOscillator(), g = audioCtx!.createGain();
+    const ctx = audioCtx!;
+    const now = ctx.currentTime;
+    const t = String(orderType || (st.searching[0]?.order_type) || "ride").toLowerCase();
+    if (t === "parcel") {
+      // Parcel: Extra-Loud Express Dispatch Double-Horn
+      const bursts = [
+        { freq: 1320, off: 0.0, dur: 0.16, gain: 0.58 },
+        { freq: 990, off: 0.18, dur: 0.14, gain: 0.55 },
+        { freq: 1320, off: 0.36, dur: 0.16, gain: 0.62 },
+        { freq: 1760, off: 0.54, dur: 0.28, gain: 0.65 },
+      ];
+      for (const b of bursts) {
+        const o = ctx.createOscillator(), g = ctx.createGain();
+        o.type = "square"; o.frequency.setValueAtTime(b.freq, now + b.off);
+        g.gain.setValueAtTime(0.001, now + b.off); g.gain.exponentialRampToValueAtTime(b.gain, now + b.off + 0.015); g.gain.exponentialRampToValueAtTime(0.001, now + b.off + b.dur);
+        o.connect(g); g.connect(ctx.destination); o.start(now + b.off); o.stop(now + b.off + b.dur + 0.02);
+        const o2 = ctx.createOscillator(), g2 = ctx.createGain();
+        o2.type = "triangle"; o2.frequency.setValueAtTime(b.freq / 2, now + b.off);
+        g2.gain.setValueAtTime(0.001, now + b.off); g2.gain.exponentialRampToValueAtTime(b.gain * 0.55, now + b.off + 0.015); g2.gain.exponentialRampToValueAtTime(0.001, now + b.off + b.dur);
+        o2.connect(g2); g2.connect(ctx.destination); o2.start(now + b.off); o2.stop(now + b.off + b.dur + 0.02);
+      }
+      if (navigator.vibrate) navigator.vibrate([260, 80, 260, 80, 360]);
+    } else if (t === "grocery" || t === "kirana") {
+      // Kirana: Loud Metallic Store-Bell Triple Chime
+      const notes = [
+        { freq: 1046.5, off: 0.0, dur: 0.16, gain: 0.52 },
+        { freq: 1568.0, off: 0.14, dur: 0.18, gain: 0.55 },
+        { freq: 1318.5, off: 0.34, dur: 0.16, gain: 0.52 },
+        { freq: 1760.0, off: 0.5, dur: 0.34, gain: 0.58 },
+      ];
+      for (const n of notes) {
+        const o = ctx.createOscillator(), g = ctx.createGain();
+        o.type = "sawtooth"; o.frequency.setValueAtTime(n.freq, now + n.off);
+        g.gain.setValueAtTime(0.001, now + n.off); g.gain.exponentialRampToValueAtTime(n.gain, now + n.off + 0.012); g.gain.exponentialRampToValueAtTime(0.001, now + n.off + n.dur);
+        o.connect(g); g.connect(ctx.destination); o.start(now + n.off); o.stop(now + n.off + n.dur + 0.02);
+      }
+      if (navigator.vibrate) navigator.vibrate([200, 90, 200, 90, 280]);
+    } else if (t === "food") {
+      // Food: Urgent Two-Tone Siren (no vibration)
+      const o = ctx.createOscillator(), g = ctx.createGain();
       o.type = "sawtooth";
-      o.frequency.setValueAtTime(freq, start);
-      g.gain.setValueAtTime(0.001, start);
-      g.gain.linearRampToValueAtTime(0.32, start + 0.04);
-      g.gain.exponentialRampToValueAtTime(0.001, start + dur);
-      o.connect(g); g.connect(audioCtx!.destination);
-      o.start(start); o.stop(start + dur);
-    };
-    playTone(880, now, 0.28);
-    playTone(1175, now + 0.30, 0.28);
-    playTone(988, now + 0.62, 0.38);
-    if (navigator.vibrate) navigator.vibrate([350, 120, 350]);
+      o.frequency.setValueAtTime(680, now);
+      o.frequency.linearRampToValueAtTime(1120, now + 0.3);
+      o.frequency.linearRampToValueAtTime(680, now + 0.6);
+      o.frequency.linearRampToValueAtTime(1120, now + 0.9);
+      g.gain.setValueAtTime(0.001, now); g.gain.exponentialRampToValueAtTime(0.45, now + 0.03);
+      g.gain.setValueAtTime(0.45, now + 0.88); g.gain.exponentialRampToValueAtTime(0.001, now + 0.95);
+      o.connect(g); g.connect(ctx.destination); o.start(now); o.stop(now + 0.98);
+    } else {
+      // Ride: Classic Temple Bell
+      const partials = [
+        { freq: 659.25, gain: 0.34, dur: 1.3 },
+        { freq: 1318.5, gain: 0.2, dur: 1.0 },
+        { freq: 1975.5, gain: 0.12, dur: 0.75 },
+      ];
+      for (const p of partials) {
+        const o = ctx.createOscillator(), g = ctx.createGain();
+        o.type = "sine"; o.frequency.setValueAtTime(p.freq, now);
+        g.gain.setValueAtTime(0.001, now); g.gain.exponentialRampToValueAtTime(p.gain, now + 0.02); g.gain.exponentialRampToValueAtTime(0.0008, now + p.dur);
+        o.connect(g); g.connect(ctx.destination); o.start(now); o.stop(now + p.dur + 0.05);
+      }
+      if (navigator.vibrate) navigator.vibrate([240, 120, 240]);
+    }
   } catch {}
 }
 function syncCareRingtone() {
   const shouldRing = Boolean(st.rep && st.rep.is_approved && !st.rep.is_blocked && st.rep.is_online && !st.activeTicket && st.searching.length > 0);
   if (shouldRing && !ringActive) {
     ringActive = true;
-    beep();
-    ringTimer = window.setInterval(() => { beep(); }, 1800);
+    beep(st.searching[0]?.order_type);
+    ringTimer = window.setInterval(() => { beep(st.searching[0]?.order_type); }, 1350);
   } else if (!shouldRing && ringActive) {
     ringActive = false;
     if (ringTimer) { window.clearInterval(ringTimer); ringTimer = null; }
@@ -191,7 +239,7 @@ async function loadData() {
     if (tk.order_type === "food" && !st.rep.accept_food) return false;
     if (tk.order_type === "grocery" && !st.rep.accept_grocery) return false;
     nextIds[tk.id] = true;
-    if (!lastIds[tk.id] && st.rep.is_online) beep();
+    if (!lastIds[tk.id] && st.rep.is_online) { beep(tk.order_type); try { (window as any).CrwoNative?.bringToFront?.(); } catch {} }
     return true;
   });
   lastIds = nextIds;

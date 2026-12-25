@@ -9,6 +9,8 @@ import android.content.SharedPreferences;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import java.util.Locale;
+import android.speech.tts.TextToSpeech;
 import android.os.PowerManager;
 import android.print.PrintAttributes;
 import android.print.PrintDocumentAdapter;
@@ -28,6 +30,43 @@ import com.getcapacitor.BridgeWebChromeClient;
 import com.getcapacitor.BridgeWebViewClient;
 
 public class MainActivity extends BridgeActivity {
+    private TextToSpeech crwoTts;
+
+    private class CrwoUnifiedNative {
+        @JavascriptInterface
+        public boolean canDrawOverlays() {
+            return Build.VERSION.SDK_INT < Build.VERSION_CODES.M || Settings.canDrawOverlays(MainActivity.this);
+        }
+        @JavascriptInterface
+        public void openOverlaySettings() {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                runOnUiThread(() -> {
+                    try { startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:" + getPackageName()))); } catch (Exception ignored) {}
+                });
+            }
+        }
+        @JavascriptInterface
+        public void bringToFront() {
+            runOnUiThread(() -> {
+                try {
+                    Intent i = new Intent(MainActivity.this, MainActivity.class);
+                    i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_REORDER_TO_FRONT | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+                    startActivity(i);
+                } catch (Exception ignored) {}
+            });
+        }
+        @JavascriptInterface
+        public void speakTts(final String text) {
+            if (text == null || text.isEmpty()) return;
+            runOnUiThread(() -> {
+                try { if (crwoTts != null) crwoTts.speak(text, TextToSpeech.QUEUE_FLUSH, null, "crwo_" + System.currentTimeMillis()); } catch (Exception ignored) {}
+            });
+        }
+        @JavascriptInterface
+        public void stopTts() {
+            runOnUiThread(() -> { try { if (crwoTts != null) crwoTts.stop(); } catch (Exception ignored) {} });
+        }
+    }
     private PermissionRequest pendingAudioPermReq = null;
     private static final int REQ_RECORD_AUDIO = 9412;
 
@@ -52,6 +91,17 @@ public class MainActivity extends BridgeActivity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
+            setShowWhenLocked(true);
+            setTurnScreenOn(true);
+        }
+        try {
+            crwoTts = new TextToSpeech(this, st -> {
+                if (st == TextToSpeech.SUCCESS) {
+                    try { crwoTts.setLanguage(new Locale("en", "IN")); crwoTts.setSpeechRate(0.95f); } catch (Exception ignored) {}
+                }
+            });
+        } catch (Exception ignored) {}
 
         try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
@@ -82,6 +132,7 @@ public class MainActivity extends BridgeActivity {
             WebView wv = this.bridge.getWebView();
             wv.addJavascriptInterface(new FoodNativeBridge(), "CrwoFoodNative");
             wv.getSettings().setMediaPlaybackRequiresUserGesture(false);
+            wv.addJavascriptInterface(new CrwoUnifiedNative(), "CrwoNative");
             wv.setWebChromeClient(new BridgeWebChromeClient(this.bridge) {
                 @Override
                 public void onGeolocationPermissionsShowPrompt(String origin, GeolocationPermissions.Callback callback) {

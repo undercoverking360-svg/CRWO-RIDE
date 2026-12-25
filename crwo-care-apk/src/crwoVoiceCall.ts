@@ -50,12 +50,17 @@ let sigCh: RealtimeChannel | null = null;
 let remoteAudio: HTMLAudioElement | null = null;
 let timerInt: number | null = null;
 let ringInt: number | null = null;
+let ringStopTimer: number | null = null;
+let ttsInt: number | null = null;
 let statsInt: number | null = null;
 let statusPollInt: number | null = null;
 let autoMissTimer: number | null = null;
 let callStart = 0;
+let callDurationText = "00:00";
 let muted = false;
 let callActive = false;
+let minimized = false;
+let activeParams: VoiceCallParams | null = null;
 let activeCallId = "";
 let activeRoom = "";
 let pendingOffer: RTCSessionDescriptionInit | null = null;
@@ -65,13 +70,11 @@ let answering = false;
 let iceRestarted = false;
 let prevBytesRx = 0;
 
-// Root incoming listener state
 let directListenUid = "";
 let directListenCh: RealtimeChannel | null = null;
 let directPollInt: number | null = null;
 const seenCallIds = new Set<string>();
 
-// Legacy room listener state (kept for Care chat compatibility)
 let listenCh: RealtimeChannel | null = null;
 let listenRoom = "";
 let callCtx: AudioContext | null = null;
@@ -84,37 +87,115 @@ function cleanRoom(r: string): string {
   return String(r || "").replace(/[^a-zA-Z0-9_-]/g, "");
 }
 
-function playRingTone() {
+function roleLabel(r?: string): string {
+  const s = String(r || "").toLowerCase();
+  if (s === "rider") return "Rider";
+  if (s === "customer") return "Customer";
+  if (s === "restaurant") return "Restaurant";
+  if (s === "kirana") return "Kirana Store";
+  if (s === "care" || s === "representative") return "CRWO Care";
+  return s ? s.charAt(0).toUpperCase() + s.slice(1) : "";
+}
+
+function orderBadge(t?: string): string {
+  const s = String(t || "").toLowerCase();
+  if (s === "grocery" || s === "kirana") return "KIRANA CALL";
+  if (s === "food") return "FOOD CALL";
+  if (s === "parcel") return "PARCEL CALL";
+  if (s === "care") return "CARE CALL";
+  return "DIRECT VOICE";
+}
+
+function speakAnnouncement(text: string) {
+  try {
+    const nat = (window as any).CrwoNative;
+    if (nat && typeof nat.speakTts === "function") {
+      nat.speakTts(text);
+      return;
+    }
+  } catch {}
+  try {
+    if ("speechSynthesis" in window) {
+      window.speechSynthesis.cancel();
+      const u = new SpeechSynthesisUtterance(text);
+      u.lang = "en-IN";
+      u.rate = 0.96;
+      u.pitch = 1.05;
+      u.volume = 1.0;
+      window.speechSynthesis.speak(u);
+    }
+  } catch {}
+}
+
+function stopSpeech() {
+  try {
+    const nat = (window as any).CrwoNative;
+    if (nat && typeof nat.stopTts === "function") nat.stopTts();
+  } catch {}
+  try {
+    if ("speechSynthesis" in window) window.speechSynthesis.cancel();
+  } catch {}
+}
+
+function playLoudCallRing(orderType?: string) {
   try {
     const Ctx = (window as any).AudioContext || (window as any).webkitAudioContext;
     if (!Ctx) return;
     callCtx = callCtx || new Ctx();
     if (callCtx!.state === "suspended") void callCtx!.resume();
     const now = callCtx!.currentTime;
-    const tone = (f: number, st: number, d: number) => {
+    const t = String(orderType || "ride").toLowerCase();
+    const tone = (f: number, st: number, d: number, type: OscillatorType = "sine", vol = 0.42) => {
       const o = callCtx!.createOscillator();
       const g = callCtx!.createGain();
-      o.type = "sine";
-      o.frequency.setValueAtTime(f, st);
-      g.gain.setValueAtTime(0.001, st);
-      g.gain.linearRampToValueAtTime(0.22, st + 0.04);
-      g.gain.exponentialRampToValueAtTime(0.001, st + d);
+      o.type = type;
+      o.frequency.setValueAtTime(f, now + st);
+      g.gain.setValueAtTime(0.001, now + st);
+      g.gain.exponentialRampToValueAtTime(vol, now + st + 0.02);
+      g.gain.exponentialRampToValueAtTime(0.001, now + st + d);
       o.connect(g);
       g.connect(callCtx!.destination);
-      o.start(st);
-      o.stop(st + d);
+      o.start(now + st);
+      o.stop(now + st + d + 0.02);
     };
-    tone(440, now, 0.34);
-    tone(554.37, now + 0.36, 0.34);
-    tone(659.25, now + 0.72, 0.3);
-    if (navigator.vibrate) navigator.vibrate([260, 130, 260]);
+    if (t === "parcel") {
+      tone(1320, 0.0, 0.16, "square", 0.55);
+      tone(990, 0.18, 0.14, "square", 0.52);
+      tone(1320, 0.36, 0.16, "square", 0.56);
+      tone(1760, 0.54, 0.25, "square", 0.58);
+    } else if (t === "grocery" || t === "kirana") {
+      tone(1046.5, 0.0, 0.16, "sawtooth", 0.48);
+      tone(1568.0, 0.14, 0.18, "sawtooth", 0.52);
+      tone(1318.5, 0.34, 0.16, "sawtooth", 0.48);
+      tone(1760.0, 0.5, 0.3, "sawtooth", 0.54);
+    } else if (t === "food") {
+      const o = callCtx!.createOscillator();
+      const g = callCtx!.createGain();
+      o.type = "sawtooth";
+      o.frequency.setValueAtTime(680, now);
+      o.frequency.linearRampToValueAtTime(1120, now + 0.3);
+      o.frequency.linearRampToValueAtTime(680, now + 0.6);
+      o.frequency.linearRampToValueAtTime(1120, now + 0.9);
+      g.gain.setValueAtTime(0.001, now);
+      g.gain.exponentialRampToValueAtTime(0.45, now + 0.03);
+      g.gain.exponentialRampToValueAtTime(0.001, now + 0.95);
+      o.connect(g); g.connect(callCtx!.destination);
+      o.start(now); o.stop(now + 0.98);
+    } else {
+      tone(659.25, 0.0, 0.5, "sine", 0.48);
+      tone(1318.5, 0.0, 0.45, "sine", 0.35);
+      tone(880.0, 0.38, 0.45, "sine", 0.42);
+    }
+    if (navigator.vibrate) navigator.vibrate([320, 120, 320, 120, 280]);
   } catch {}
 }
 
 function stopRing() {
   if (ringInt) { window.clearInterval(ringInt); ringInt = null; }
+  if (ringStopTimer) { window.clearTimeout(ringStopTimer); ringStopTimer = null; }
+  if (ttsInt) { window.clearInterval(ttsInt); ttsInt = null; }
   if (autoMissTimer) { window.clearTimeout(autoMissTimer); autoMissTimer = null; }
-  // Release WebAudio focus so Android WebView routes WebRTC call audio cleanly!
+  stopSpeech();
   if (callCtx) {
     try { void callCtx.close(); } catch {}
     callCtx = null;
@@ -160,36 +241,71 @@ function getModal(): HTMLElement {
   if (!el) {
     el = document.createElement("div");
     el.id = "crwo-vc-modal";
-    el.className = "fixed inset-0 z-[100085] flex items-center justify-center bg-black/95 p-5 backdrop-blur-md";
+    el.className = "fixed inset-0 z-[100085] flex items-center justify-center bg-black/92 p-5 backdrop-blur-md";
     document.body.appendChild(el);
   }
-  el.classList.remove("hidden");
   return el;
+}
+
+function syncHeaderCallHighlight() {
+  const btns = document.querySelectorAll<HTMLElement>("#crwo-lhw-call-btn, #crwo-direct-call-btn");
+  btns.forEach((b) => {
+    if (callActive) {
+      b.style.background = "linear-gradient(90deg,#10b981,#f43f5e)";
+      b.style.boxShadow = "0 0 14px rgba(16,185,129,0.85)";
+      b.style.borderColor = "#fef08a";
+      b.innerHTML = timerInt ? `<span>●</span><span>${callDurationText}</span>` : `<span>📞</span><span>In Call</span>`;
+    } else {
+      b.style.background = "#059669";
+      b.style.boxShadow = "";
+      b.style.borderColor = "rgba(110,231,183,.85)";
+      b.innerHTML = `<span>📞</span><span>Web Call</span>`;
+    }
+  });
+}
+
+function renderMiniPill() {
+  let pill = document.getElementById("crwo-vc-pill");
+  if (!callActive || !minimized || !activeParams) {
+    pill?.remove();
+    return;
+  }
+  if (!pill) {
+    pill = document.createElement("button");
+    pill.id = "crwo-vc-pill";
+    pill.type = "button";
+    pill.style.cssText = "position:fixed;right:12px;top:92px;z-index:100080;display:flex;align-items:center;gap:8px;padding:8px 14px;border-radius:9999px;border:2px solid #fef08a;background:linear-gradient(90deg,#059669,#db2777);color:#ffffff;font-size:11px;font-weight:900;box-shadow:0 8px 28px rgba(0,0,0,.6);cursor:pointer;";
+    document.body.appendChild(pill);
+    pill.onclick = () => {
+      minimized = false;
+      document.getElementById("crwo-vc-modal")?.classList.remove("hidden");
+      pill?.remove();
+    };
+  }
+  const stTxt = timerInt ? callDurationText : "Live Call";
+  pill.innerHTML = `<span style="width:8px;height:8px;border-radius:9999px;background:#fef08a;display:inline-block;"></span><span>${esc(activeParams.peerName)} · ${esc(stTxt)}</span><span style="font-size:10px;opacity:.9;">↗</span>`;
+}
+
+function minimizeCall() {
+  if (!callActive) return;
+  minimized = true;
+  document.getElementById("crwo-vc-modal")?.classList.add("hidden");
+  renderMiniPill();
+  syncHeaderCallHighlight();
+}
+
+export function expandCrwoVoiceCallIfActive(): boolean {
+  if (!callActive) return false;
+  minimized = false;
+  document.getElementById("crwo-vc-pill")?.remove();
+  document.getElementById("crwo-vc-modal")?.classList.remove("hidden");
+  return true;
 }
 
 function fmtTime(sec: number): string {
   const m = Math.floor(sec / 60);
   const s = sec % 60;
   return `${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
-}
-
-function roleLabel(r?: string): string {
-  const s = String(r || "").toLowerCase();
-  if (s === "rider") return "Rider";
-  if (s === "customer") return "Customer";
-  if (s === "restaurant") return "Restaurant";
-  if (s === "kirana") return "Kirana Store";
-  if (s === "care" || s === "representative") return "CRWO Care";
-  return s ? s.charAt(0).toUpperCase() + s.slice(1) : "";
-}
-
-function orderBadge(t?: string): string {
-  const s = String(t || "").toLowerCase();
-  if (s === "grocery" || s === "kirana") return "KIRANA CALL";
-  if (s === "food") return "FOOD CALL";
-  if (s === "parcel") return "PARCEL CALL";
-  if (s === "care") return "CARE CALL";
-  return "DIRECT VOICE";
 }
 
 export async function updateDirectCallStatus(sb: SupabaseClient | undefined, callId: string, status: string) {
@@ -206,12 +322,15 @@ export function endCrwoVoiceCall(sb?: SupabaseClient, sendHangup = true, dbStatu
   const cid = activeCallId;
   activeCallId = "";
   activeRoom = "";
+  activeParams = null;
   pendingOffer = null;
   lastOfferSent = null;
   localCandidates = [];
   answering = false;
   iceRestarted = false;
   prevBytesRx = 0;
+  minimized = false;
+  callDurationText = "00:00";
   if (sendHangup && sigCh) {
     try { void sigCh.send({ type: "broadcast", event: "hangup", payload: {} }); } catch {}
   }
@@ -224,17 +343,22 @@ export function endCrwoVoiceCall(sb?: SupabaseClient, sendHangup = true, dbStatu
   sigCh = null;
   if (remoteAudio) { try { remoteAudio.srcObject = null; remoteAudio.remove(); } catch {} remoteAudio = null; }
   document.getElementById("crwo-vc-modal")?.remove();
+  document.getElementById("crwo-vc-pill")?.remove();
   callActive = false;
   muted = false;
+  syncHeaderCallHighlight();
 }
 
 function renderActiveCallUi(params: VoiceCallParams, statusText: string, showAnswer = false) {
   const el = getModal();
+  if (minimized) el.classList.add("hidden");
+  else el.classList.remove("hidden");
   const initials = esc(String(params.peerName || "C").trim().slice(0, 2).toUpperCase());
   const roleTxt = roleLabel(params.peerRole);
   el.innerHTML = `
-    <div class="w-full max-w-xs rounded-[32px] border border-emerald-500/45 bg-gradient-to-b from-[#042117] via-slate-950 to-black p-7 text-center text-white shadow-2xl space-y-5">
-      <div class="space-y-1.5">
+    <div class="relative w-full max-w-xs rounded-[32px] border border-emerald-500/45 bg-gradient-to-b from-[#042117] via-slate-950 to-black p-6 text-center text-white shadow-2xl space-y-5">
+      <button id="crwo-vc-min" type="button" title="Minimize Call (keeps call running)" class="absolute right-4 top-4 flex h-9 w-9 items-center justify-center rounded-full border border-slate-600/80 bg-slate-900/90 text-base font-black text-slate-200 hover:bg-slate-800">✕</button>
+      <div class="space-y-1.5 pt-1">
         <span class="inline-block rounded-full border border-emerald-400/45 bg-emerald-500/15 px-3 py-0.5 text-[10px] font-black uppercase tracking-wider text-emerald-300">${esc(orderBadge(params.orderType))}</span>
         <p id="crwo-vc-status" class="text-xs font-bold text-amber-200">${esc(statusText)}</p>
         <p id="crwo-vc-qual" class="text-[10px] font-bold text-slate-400"></p>
@@ -252,16 +376,17 @@ function renderActiveCallUi(params: VoiceCallParams, statusText: string, showAns
         <div class="grid grid-cols-2 gap-4 pt-1">
           <button id="crwo-vc-dec" type="button" class="flex flex-col items-center gap-1.5"><span class="flex h-14 w-14 items-center justify-center rounded-full bg-red-600 text-xl font-black shadow-lg">✕</span><span class="text-[10px] font-bold text-red-300">Decline</span></button>
           <button id="crwo-vc-ans" type="button" class="flex flex-col items-center gap-1.5"><span class="flex h-14 w-14 items-center justify-center rounded-full bg-emerald-500 text-xl font-black text-slate-950 shadow-lg animate-bounce">📞</span><span class="text-[10px] font-bold text-emerald-300">Answer</span></button>
-        </div>
-` : `
+        </div>` : `
         <div class="flex items-center justify-center gap-5 pt-1">
           <button id="crwo-vc-mute" type="button" class="flex flex-col items-center gap-1"><span class="flex h-12 w-12 items-center justify-center rounded-full border border-slate-700 bg-slate-900 text-lg">${muted ? "🔇" : "🎤"}</span><span class="text-[10px] text-slate-300">${muted ? "Unmute" : "Mute"}</span></button>
           ${params.peerShowPhone && params.peerPhone ? `<a href="tel:${esc(params.peerPhone)}" data-crwo-allow-tel="1" class="flex flex-col items-center gap-1"><span class="flex h-12 w-12 items-center justify-center rounded-full border border-emerald-500/45 bg-emerald-500/15 text-lg">📱</span><span class="text-[10px] font-bold text-emerald-300">Ph Call</span></a>` : ""}
           <button id="crwo-vc-end" type="button" class="flex flex-col items-center gap-1"><span class="flex h-14 w-14 items-center justify-center rounded-full bg-red-600 text-xl font-black shadow-lg">✕</span><span class="text-[10px] font-bold text-red-300">End</span></button>
         </div>`}
       <p id="crwo-vc-err" class="hidden text-[11px] font-semibold text-amber-300"></p>
+      <p class="text-[9px] text-slate-500">Tap top-right ✕ to minimize (call stays active)</p>
     </div>`;
 
+  document.getElementById("crwo-vc-min")?.addEventListener("click", () => minimizeCall());
   document.getElementById("crwo-vc-end")?.addEventListener("click", () => endCrwoVoiceCall(params.sb, true, "ended"));
   document.getElementById("crwo-vc-dec")?.addEventListener("click", () => endCrwoVoiceCall(params.sb, true, "declined"));
   document.getElementById("crwo-vc-unblock")?.addEventListener("click", (e) => {
@@ -274,6 +399,7 @@ function renderActiveCallUi(params: VoiceCallParams, statusText: string, showAns
     const btn = document.getElementById("crwo-vc-mute");
     if (btn) btn.innerHTML = `<span class="flex h-12 w-12 items-center justify-center rounded-full border border-slate-700 bg-slate-900 text-lg">${muted ? "🔇" : "🎤"}</span><span class="text-[10px] text-slate-300">${muted ? "Unmute" : "Mute"}</span>`;
   });
+  syncHeaderCallHighlight();
 }
 
 function setStatus(txt: string) {
@@ -295,19 +421,23 @@ function startCallTimer() {
   if (timerInt) return;
   stopRing();
   callStart = Date.now();
+  callDurationText = "00:00";
   setStatus("Connected • 00:00");
+  syncHeaderCallHighlight();
+  renderMiniPill();
   timerInt = window.setInterval(() => {
     const sec = Math.floor((Date.now() - callStart) / 1000);
-    setStatus(`Connected • ${fmtTime(sec)}`);
+    callDurationText = fmtTime(sec);
+    setStatus(`Connected • ${callDurationText}`);
+    syncHeaderCallHighlight();
+    renderMiniPill();
   }, 1000);
   if (!statsInt && pc) {
     statsInt = window.setInterval(async () => {
       if (!pc || !callActive) return;
       try {
         const stats = await pc.getStats();
-        let bytesRx = 0;
-        let isRelay = false;
-        let rttMs = 0;
+        let bytesRx = 0, isRelay = false, rttMs = 0;
         stats.forEach((rep: any) => {
           if (rep.type === "inbound-rtp" && rep.kind === "audio") bytesRx += Number(rep.bytesReceived || 0);
           if (rep.type === "candidate-pair" && rep.state === "succeeded" && rep.nominated) {
@@ -319,11 +449,8 @@ function startCallTimer() {
         });
         const delta = bytesRx - prevBytesRx;
         prevBytesRx = bytesRx;
-        if (delta > 0) {
-          setQual(`${isRelay ? "🟡 Relay Audio" : "🟢 Direct HD"}${rttMs ? ` • ${rttMs}ms` : ""}`, isRelay ? "#fde047" : "#34d399");
-        } else {
-          setQual("🔴 Waiting for voice packets...", "#fb7185");
-        }
+        if (delta > 0) setQual(`${isRelay ? "🟡 Relay Audio" : "🟢 Direct HD"}${rttMs ? ` • ${rttMs}ms` : ""}`, isRelay ? "#fde047" : "#34d399");
+        else setQual("🔴 Waiting for voice packets...", "#fb7185");
       } catch {}
     }, 2000);
   }
@@ -335,17 +462,10 @@ async function getAudioStream(): Promise<MediaStream | null> {
     return null;
   }
   try {
-    return await navigator.mediaDevices.getUserMedia({
-      audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
-      video: false,
-    });
+    return await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true }, video: false });
   } catch {
-    try {
-      return await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
-    } catch {
-      showErr("Microphone permission blocked — please allow mic to talk privately.");
-      return null;
-    }
+    try { return await navigator.mediaDevices.getUserMedia({ audio: true, video: false }); }
+    catch { showErr("Microphone permission blocked — please allow mic to talk privately."); return null; }
   }
 }
 
@@ -360,63 +480,52 @@ async function setupPcAndMic(params: VoiceCallParams, pendingIce: RTCIceCandidat
   localStream.getTracks().forEach((t) => pc!.addTrack(t, localStream!));
   pc.ontrack = (ev) => {
     const a = ensureRemoteAudio();
-    const stream = ev.streams && ev.streams[0] ? ev.streams[0] : new MediaStream([ev.track]);
-    a.srcObject = stream;
+    a.srcObject = ev.streams && ev.streams[0] ? ev.streams[0] : new MediaStream([ev.track]);
     tryPlayRemoteAudio();
-    // Do NOT start timer falsely here — wait until ICE actually connects!
-    if (pc && (pc.iceConnectionState === "connected" || pc.iceConnectionState === "completed")) {
-      startCallTimer();
-    } else {
-      setStatus("Connecting audio...");
-    }
+    if (pc && (pc.iceConnectionState === "connected" || pc.iceConnectionState === "completed")) startCallTimer();
+    else setStatus("Connecting audio...");
   };
   pc.onicecandidate = (ev) => {
     if (ev.candidate) {
       const cj = ev.candidate.toJSON ? ev.candidate.toJSON() : ev.candidate;
       localCandidates.push(cj);
-      if (sigCh) {
-        void sigCh.send({ type: "broadcast", event: "ice", payload: { candidate: cj, from: params.myId } });
-      }
+      if (sigCh) void sigCh.send({ type: "broadcast", event: "ice", payload: { candidate: cj, from: params.myId } });
     }
   };
   const checkConnected = () => {
     if (!pc) return;
-    const ist = pc.iceConnectionState;
-    const cst = pc.connectionState;
+    const ist = pc.iceConnectionState, cst = pc.connectionState;
     if (ist === "connected" || ist === "completed" || cst === "connected") {
-      tryPlayRemoteAudio();
-      startCallTimer();
+      tryPlayRemoteAudio(); startCallTimer();
     } else if (ist === "checking" || cst === "connecting") {
       setStatus("Establishing audio...");
     } else if (ist === "disconnected") {
-      setStatus("Reconnecting...");
-      setQual("🟡 Network shift — restoring audio...", "#fde047");
+      setStatus("Reconnecting..."); setQual("🟡 Network shift — restoring audio...", "#fde047");
     } else if (ist === "failed" || cst === "failed") {
       if (!iceRestarted && params.mode === "outgoing" && typeof pc.restartIce === "function") {
-        iceRestarted = true;
-        setStatus("Switching relay...");
-        setQual("🟡 Trying relay server...", "#fde047");
+        iceRestarted = true; setStatus("Switching relay..."); setQual("🟡 Trying relay server...", "#fde047");
         try { pc.restartIce(); } catch {}
       } else {
-        setStatus("Connection lost — please retry");
-        showErr("Weak network — tap End and retry Web Call.");
+        setStatus("Connection lost — please retry"); showErr("Weak network — tap End and retry Web Call.");
       }
     }
   };
   pc.oniceconnectionstatechange = checkConnected;
   pc.onconnectionstatechange = checkConnected;
-
   if (pendingIce.length && pc.remoteDescription) {
-    for (const c of pendingIce.splice(0)) {
-      try { await pc.addIceCandidate(new RTCIceCandidate(c)); } catch {}
-    }
+    for (const c of pendingIce.splice(0)) { try { await pc.addIceCandidate(new RTCIceCandidate(c)); } catch {} }
   }
   return true;
 }
 
 export async function startCrwoVoiceCall(params: VoiceCallParams): Promise<void> {
-  if (callActive) return;
+  if (callActive) {
+    expandCrwoVoiceCallIfActive();
+    return;
+  }
   callActive = true;
+  minimized = false;
+  activeParams = params;
   const rm = cleanRoom(
     params.room || `dc_${params.orderType || "call"}_${String(params.orderId || "").slice(0, 8)}_${Date.now().toString(36)}`
   );
@@ -429,11 +538,31 @@ export async function startCrwoVoiceCall(params: VoiceCallParams): Promise<void>
   iceRestarted = false;
   prevBytesRx = 0;
 
-  // Unlock audio tag early inside user gesture (critical on PC Chrome & Android WebView!)
   ensureRemoteAudio();
   renderActiveCallUi(params, params.mode === "outgoing" ? "Ringing..." : "Incoming Call...", params.mode === "incoming");
-  playRingTone();
-  ringInt = window.setInterval(playRingTone, 2200);
+
+  // On incoming call: bring app right to front over other apps + play distinct loud ring + 18s TTS announcement!
+  if (params.mode === "incoming") {
+    try { (window as any).CrwoNative?.bringToFront?.(); } catch {}
+    const rLbl = roleLabel(params.peerRole) || "User";
+    const announceMsg = `Call from ${params.peerName || "CRWO User"}, ${rLbl}, from live order`;
+    playLoudCallRing(params.orderType);
+    speakAnnouncement(announceMsg);
+    ringInt = window.setInterval(() => playLoudCallRing(params.orderType), 1600);
+    ttsInt = window.setInterval(() => speakAnnouncement(announceMsg), 4800);
+    // Stop loud ring + announcement cleanly after 18 seconds (per spec: 15-20s!)
+    ringStopTimer = window.setTimeout(() => {
+      if (ringInt) { window.clearInterval(ringInt); ringInt = null; }
+      if (ttsInt) { window.clearInterval(ttsInt); ttsInt = null; }
+      stopSpeech();
+    }, 18000);
+  } else {
+    playLoudCallRing("ride");
+    ringInt = window.setInterval(() => playLoudCallRing("ride"), 2400);
+    ringStopTimer = window.setTimeout(() => {
+      if (ringInt) { window.clearInterval(ringInt); ringInt = null; }
+    }, 18000);
+  }
 
   autoMissTimer = window.setTimeout(() => {
     if (!timerInt && callActive) {
@@ -447,29 +576,16 @@ export async function startCrwoVoiceCall(params: VoiceCallParams): Promise<void>
 
   const replayLocalIce = () => {
     if (!sigCh || !callActive) return;
-    for (const c of localCandidates) {
-      void sigCh.send({ type: "broadcast", event: "ice", payload: { candidate: c, from: params.myId } });
-    }
+    for (const c of localCandidates) void sigCh.send({ type: "broadcast", event: "ice", payload: { candidate: c, from: params.myId } });
   };
 
   const sendOfferNow = () => {
-    const sdpToSend = (pc && pc.localDescription && pc.localDescription.type === "offer")
-      ? pc.localDescription
-      : lastOfferSent;
+    const sdpToSend = (pc && pc.localDescription && pc.localDescription.type === "offer") ? pc.localDescription : lastOfferSent;
     if (!sigCh || !sdpToSend || !callActive) return;
     void sigCh.send({
-      type: "broadcast",
-      event: "offer",
-      payload: {
-        sdp: sdpToSend,
-        from: params.myId,
-        fromName: params.myName,
-        fromRole: params.myRole || "",
-        fromPhone: params.myPhone || "",
-        room: rm,
-      },
+      type: "broadcast", event: "offer",
+      payload: { sdp: sdpToSend, from: params.myId, fromName: params.myName, fromRole: params.myRole || "", fromPhone: params.myPhone || "", room: rm },
     });
-    // Always replay gathered ICE candidates (including TURN relay!) so receiver never misses them!
     replayLocalIce();
   };
 
@@ -477,13 +593,10 @@ export async function startCrwoVoiceCall(params: VoiceCallParams): Promise<void>
     if (!answering || !pc || !sigCh || pc.remoteDescription) return;
     try {
       await pc.setRemoteDescription(new RTCSessionDescription(offer));
-      for (const c of pendingIce.splice(0)) {
-        try { await pc.addIceCandidate(new RTCIceCandidate(c)); } catch {}
-      }
+      for (const c of pendingIce.splice(0)) { try { await pc.addIceCandidate(new RTCIceCandidate(c)); } catch {} }
       const answer = await pc.createAnswer();
       await pc.setLocalDescription(answer);
-      const ansSdp = pc.localDescription || answer;
-      void sigCh.send({ type: "broadcast", event: "answer", payload: { sdp: ansSdp, from: params.myId } });
+      void sigCh.send({ type: "broadcast", event: "answer", payload: { sdp: pc.localDescription || answer, from: params.myId } });
       replayLocalIce();
       setStatus("Establishing audio...");
     } catch {}
@@ -491,46 +604,29 @@ export async function startCrwoVoiceCall(params: VoiceCallParams): Promise<void>
 
   sigCh
     .on("broadcast", { event: "ready" }, ({ payload }: any) => {
-      if (params.mode === "outgoing" && payload?.from !== params.myId) {
-        stopRing();
-        setStatus("Establishing audio...");
-        sendOfferNow();
-      }
+      if (params.mode === "outgoing" && payload?.from !== params.myId) { stopRing(); setStatus("Establishing audio..."); sendOfferNow(); }
     })
     .on("broadcast", { event: "offer" }, async ({ payload }: any) => {
       if (params.mode !== "incoming" || !payload || payload.from === params.myId || !payload.sdp) return;
       pendingOffer = payload.sdp;
-      if (answering && pc && !pc.remoteDescription) {
-        await acceptIncomingOffer(payload.sdp);
-      }
+      if (answering && pc && !pc.remoteDescription) await acceptIncomingOffer(payload.sdp);
     })
     .on("broadcast", { event: "answer" }, async ({ payload }: any) => {
-      if (!pc || payload?.from === params.myId || !payload?.sdp) return;
-      if (pc.remoteDescription) return;
+      if (!pc || payload?.from === params.myId || !payload?.sdp || pc.remoteDescription) return;
       try {
         stopRing();
         await pc.setRemoteDescription(new RTCSessionDescription(payload.sdp));
-        for (const c of pendingIce.splice(0)) {
-          try { await pc.addIceCandidate(new RTCIceCandidate(c)); } catch {}
-        }
+        for (const c of pendingIce.splice(0)) { try { await pc.addIceCandidate(new RTCIceCandidate(c)); } catch {} }
         setStatus("Establishing audio...");
-        // Only start timer when ICE actually connects (oniceconnectionstatechange)!
-        if (pc.iceConnectionState === "connected" || pc.iceConnectionState === "completed") {
-          startCallTimer();
-        }
+        if (pc.iceConnectionState === "connected" || pc.iceConnectionState === "completed") startCallTimer();
       } catch {}
     })
     .on("broadcast", { event: "ice" }, async ({ payload }: any) => {
       if (!payload || payload.from === params.myId || !payload.candidate) return;
-      if (pc && pc.remoteDescription) {
-        try { await pc.addIceCandidate(new RTCIceCandidate(payload.candidate)); } catch {}
-      } else {
-        pendingIce.push(payload.candidate);
-      }
+      if (pc && pc.remoteDescription) { try { await pc.addIceCandidate(new RTCIceCandidate(payload.candidate)); } catch {} }
+      else pendingIce.push(payload.candidate);
     })
-    .on("broadcast", { event: "hangup" }, () => {
-      if (callActive) endCrwoVoiceCall(params.sb, false);
-    });
+    .on("broadcast", { event: "hangup" }, () => { if (callActive) endCrwoVoiceCall(params.sb, false); });
 
   await sigCh.subscribe();
 
@@ -538,23 +634,12 @@ export async function startCrwoVoiceCall(params: VoiceCallParams): Promise<void>
     if (params.calleeId && !activeCallId) {
       try {
         const ins = await params.sb.from("direct_calls").insert({
-          room: rm,
-          order_type: params.orderType || "ride",
-          order_id: params.orderId || null,
-          caller_id: params.myId,
-          caller_name: params.myName || "CRWO User",
-          caller_role: params.myRole || "",
-          caller_phone: params.myPhone || "",
-          callee_id: params.calleeId,
-          callee_name: params.peerName || "CRWO User",
-          callee_role: params.calleeRole || params.peerRole || "",
-          callee_phone: params.peerPhone || "",
+          room: rm, order_type: params.orderType || "ride", order_id: params.orderId || null,
+          caller_id: params.myId, caller_name: params.myName || "CRWO User", caller_role: params.myRole || "", caller_phone: params.myPhone || "",
+          callee_id: params.calleeId, callee_name: params.peerName || "CRWO User", callee_role: params.calleeRole || params.peerRole || "", callee_phone: params.peerPhone || "",
           status: "ringing",
         }).select("id").single();
-        if (ins.data?.id) {
-          activeCallId = String(ins.data.id);
-          seenCallIds.add(activeCallId);
-        }
+        if (ins.data?.id) { activeCallId = String(ins.data.id); seenCallIds.add(activeCallId); }
       } catch {}
     }
 
@@ -564,17 +649,9 @@ export async function startCrwoVoiceCall(params: VoiceCallParams): Promise<void>
         try {
           const sr = await params.sb.from("direct_calls").select("status").eq("id", activeCallId).maybeSingle();
           const st = sr.data?.status;
-          if (st === "declined") {
-            setStatus("Call declined");
-            stopRing(); stopStatusPoll();
-            window.setTimeout(() => endCrwoVoiceCall(params.sb, false), 900);
-          } else if (st === "ended" || st === "missed") {
-            endCrwoVoiceCall(params.sb, false);
-          } else if (st === "answered" && lastOfferSent && pc && !pc.remoteDescription) {
-            stopRing();
-            setStatus("Establishing audio...");
-            sendOfferNow();
-          }
+          if (st === "declined") { setStatus("Call declined"); stopRing(); stopStatusPoll(); window.setTimeout(() => endCrwoVoiceCall(params.sb, false), 900); }
+          else if (st === "ended" || st === "missed") endCrwoVoiceCall(params.sb, false);
+          else if (st === "answered" && lastOfferSent && pc && !pc.remoteDescription) { stopRing(); setStatus("Establishing audio..."); sendOfferNow(); }
         } catch {}
       }, 2200);
     }
@@ -585,7 +662,6 @@ export async function startCrwoVoiceCall(params: VoiceCallParams): Promise<void>
     await pc.setLocalDescription(offer);
     lastOfferSent = offer;
     sendOfferNow();
-
     let retries = 0;
     const ping = window.setInterval(() => {
       retries += 1;
@@ -599,15 +675,12 @@ export async function startCrwoVoiceCall(params: VoiceCallParams): Promise<void>
         try {
           const sr = await params.sb.from("direct_calls").select("status").eq("id", activeCallId).maybeSingle();
           const st = sr.data?.status;
-          if (st === "ended" || st === "missed" || st === "declined") {
-            endCrwoVoiceCall(params.sb, false);
-          }
+          if (st === "ended" || st === "missed" || st === "declined") endCrwoVoiceCall(params.sb, false);
         } catch {}
       }, 2200);
     }
 
     document.getElementById("crwo-vc-ans")?.addEventListener("click", async () => {
-      // Stop ringtone & unlock audio element RIGHT inside the user's click gesture!
       stopRing();
       ensureRemoteAudio();
       tryPlayRemoteAudio();
@@ -617,9 +690,7 @@ export async function startCrwoVoiceCall(params: VoiceCallParams): Promise<void>
       const ok = await setupPcAndMic(params, pendingIce);
       if (!ok || !pc) return;
       void sigCh?.send({ type: "broadcast", event: "ready", payload: { from: params.myId } });
-      if (pendingOffer) {
-        await acceptIncomingOffer(pendingOffer);
-      }
+      if (pendingOffer) await acceptIncomingOffer(pendingOffer);
       let r = 0;
       const rPing = window.setInterval(() => {
         r += 1;
@@ -650,18 +721,9 @@ function handleIncomingDirectRow(sb: SupabaseClient, myId: string, myName: strin
       }
     } catch {}
     await startCrwoVoiceCall({
-      sb,
-      room: row.room,
-      callId: row.id,
-      orderType: row.order_type || "ride",
-      orderId: row.order_id || null,
-      myId,
-      myName: myName || "CRWO User",
-      peerName: row.caller_name || "CRWO User",
-      peerRole: row.caller_role || "",
-      peerPhone: showP ? (row.caller_phone || "") : "",
-      peerShowPhone: showP,
-      mode: "incoming",
+      sb, room: row.room, callId: row.id, orderType: row.order_type || "ride", orderId: row.order_id || null,
+      myId, myName: myName || "CRWO User", peerName: row.caller_name || "CRWO User", peerRole: row.caller_role || "",
+      peerPhone: showP ? (row.caller_phone || "") : "", peerShowPhone: showP, mode: "incoming",
     });
   })();
 }
@@ -676,26 +738,18 @@ export function startDirectCallListener(sb: SupabaseClient, myId: string, myName
     if (!directListenUid || callActive) return;
     try {
       const sinceIso = new Date(Date.now() - 55000).toISOString();
-      const res = await sb
-        .from("direct_calls")
-        .select("*")
-        .eq("callee_id", myId)
-        .eq("status", "ringing")
-        .gte("created_at", sinceIso)
-        .order("created_at", { ascending: false })
-        .limit(1);
+      const res = await sb.from("direct_calls").select("*").eq("callee_id", myId).eq("status", "ringing").gte("created_at", sinceIso).order("created_at", { ascending: false }).limit(1);
       if (res.data?.[0]) handleIncomingDirectRow(sb, myId, myName, res.data[0]);
     } catch {}
   };
 
   void poll();
-  directListenCh = sb
-    .channel(`crwo-dc-in-${myId}`)
+  directListenCh = sb.channel(`crwo-dc-in-${myId}`)
     .on("postgres_changes", { event: "INSERT", schema: "public", table: "direct_calls", filter: `callee_id=eq.${myId}` }, (p: any) => {
       handleIncomingDirectRow(sb, myId, myName, p.new);
     })
     .subscribe();
-  directPollInt = window.setInterval(() => { void poll(); }, 3000);
+  directPollInt = window.setInterval(() => { void poll(); }, 2500);
 }
 
 export function stopDirectCallListener(sb?: SupabaseClient): void {
@@ -716,15 +770,9 @@ export function listenForIncomingCrwoCalls(sb: SupabaseClient, room: string, myI
       if (callActive || !payload || payload.from === myId) return;
       if (activeRoom === clean) return;
       void startCrwoVoiceCall({
-        sb,
-        room: clean,
-        myId,
-        myName,
-        peerName: payload.fromName || "CRWO User",
-        peerRole: payload.fromRole || "",
-        peerPhone: payload.fromPhone || peerPhone || "",
-        mode: "incoming",
-        offer: payload.sdp,
+        sb, room: clean, myId, myName,
+        peerName: payload.fromName || "CRWO User", peerRole: payload.fromRole || "",
+        peerPhone: payload.fromPhone || peerPhone || "", mode: "incoming", offer: payload.sdp,
       });
     })
     .subscribe();

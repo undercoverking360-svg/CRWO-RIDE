@@ -3410,25 +3410,7 @@ var brandCls = r === '/ride' ? 'bg-blue-600 text-white shadow-blue-600/35' : r =
     el._t = setTimeout(function () { el.classList.add("hidden"); }, 3400);
   }
   var _wRingTimer = null;
-  function playAlertBeep() {
-    try {
-      var Ctx = window.AudioContext || window.webkitAudioContext;
-      if (!Ctx) return;
-      _audioCtx = _audioCtx || new Ctx();
-      if (_audioCtx.state === "suspended") _audioCtx.resume();
-      var now = _audioCtx.currentTime;
-      [[880,0,0.25],[1175,0.28,0.25],[988,0.58,0.34]].forEach(function (t) {
-        var o = _audioCtx.createOscillator(), g = _audioCtx.createGain();
-        o.type = "sawtooth"; o.frequency.setValueAtTime(t[0], now + t[1]);
-        g.gain.setValueAtTime(0.001, now + t[1]);
-        g.gain.linearRampToValueAtTime(0.28, now + t[1] + 0.03);
-        g.gain.exponentialRampToValueAtTime(0.001, now + t[1] + t[2]);
-        o.connect(g); g.connect(_audioCtx.destination);
-        o.start(now + t[1]); o.stop(now + t[1] + t[2]);
-      });
-      if (navigator.vibrate) navigator.vibrate([300, 120, 300]);
-    } catch (e) {}
-  }
+  function playAlertBeep(ot) { _dcPlayRing(ot || (_searching[0] && _searching[0].order_type) || 'ride'); }
   function syncWebCareRing() {
     var should = Boolean(_rep && _rep.is_approved && !_rep.is_blocked && _rep.is_online && !_activeTicket && _searching.length > 0);
     if (should && !_wRingTimer) { playAlertBeep(); _wRingTimer = setInterval(playAlertBeep, 1900); }
@@ -3495,24 +3477,64 @@ var brandCls = r === '/ride' ? 'bg-blue-600 text-white shadow-blue-600/35' : r =
   var _dcSeenIds = {};
   var _dcCtx = null;
 
-  function _dcPlayRing() {
+  function _dcSpeak(text) {
+    try { if (window.CrwoNative && typeof window.CrwoNative.speakTts === "function") { window.CrwoNative.speakTts(text); return; } } catch (e) {}
+    try {
+      if ("speechSynthesis" in window) {
+        window.speechSynthesis.cancel();
+        var u = new SpeechSynthesisUtterance(text);
+        u.lang = "en-IN"; u.rate = 0.96; u.pitch = 1.05; u.volume = 1.0;
+        window.speechSynthesis.speak(u);
+      }
+    } catch (e) {}
+  }
+  function _dcStopSpeak() {
+    try { if (window.CrwoNative && typeof window.CrwoNative.stopTts === "function") window.CrwoNative.stopTts(); } catch (e) {}
+    try { if ("speechSynthesis" in window) window.speechSynthesis.cancel(); } catch (e) {}
+  }
+  function _dcPlayRing(orderType) {
     try {
       var Ctx = window.AudioContext || window.webkitAudioContext;
       if (!Ctx) return;
       _dcCtx = _dcCtx || new Ctx();
       if (_dcCtx.state === "suspended") _dcCtx.resume();
       var now = _dcCtx.currentTime;
-      [[440, 0, 0.34], [554.37, 0.36, 0.34], [659.25, 0.72, 0.3]].forEach(function (t) {
+      var t = String(orderType || "ride").toLowerCase();
+      function tone(f, st, d, typ, vol) {
         var o = _dcCtx.createOscillator(), g = _dcCtx.createGain();
-        o.type = "sine"; o.frequency.setValueAtTime(t[0], now + t[1]);
-        g.gain.setValueAtTime(0.001, now + t[1]);
-        g.gain.linearRampToValueAtTime(0.24, now + t[1] + 0.04);
-        g.gain.exponentialRampToValueAtTime(0.001, now + t[1] + t[2]);
-        o.connect(g); g.connect(_dcCtx.destination);
-        o.start(now + t[1]); o.stop(now + t[1] + t[2]);
-      });
-      if (navigator.vibrate) navigator.vibrate([300, 140, 300]);
+        o.type = typ || "sine"; o.frequency.setValueAtTime(f, now + st);
+        g.gain.setValueAtTime(0.001, now + st); g.gain.exponentialRampToValueAtTime(vol || 0.42, now + st + 0.02); g.gain.exponentialRampToValueAtTime(0.001, now + st + d);
+        o.connect(g); g.connect(_dcCtx.destination); o.start(now + st); o.stop(now + st + d + 0.02);
+      }
+      if (t === "parcel") {
+        tone(1320, 0.0, 0.16, "square", 0.55); tone(990, 0.18, 0.14, "square", 0.52);
+        tone(1320, 0.36, 0.16, "square", 0.56); tone(1760, 0.54, 0.25, "square", 0.58);
+      } else if (t === "grocery" || t === "kirana") {
+        tone(1046.5, 0.0, 0.16, "sawtooth", 0.48); tone(1568.0, 0.14, 0.18, "sawtooth", 0.52);
+        tone(1318.5, 0.34, 0.16, "sawtooth", 0.48); tone(1760.0, 0.5, 0.3, "sawtooth", 0.54);
+      } else if (t === "food") {
+        var o = _dcCtx.createOscillator(), g = _dcCtx.createGain();
+        o.type = "sawtooth"; o.frequency.setValueAtTime(680, now); o.frequency.linearRampToValueAtTime(1120, now + 0.3); o.frequency.linearRampToValueAtTime(680, now + 0.6); o.frequency.linearRampToValueAtTime(1120, now + 0.9);
+        g.gain.setValueAtTime(0.001, now); g.gain.exponentialRampToValueAtTime(0.45, now + 0.03); g.gain.exponentialRampToValueAtTime(0.001, now + 0.95);
+        o.connect(g); g.connect(_dcCtx.destination); o.start(now); o.stop(now + 0.98);
+      } else {
+        tone(659.25, 0.0, 0.5, "sine", 0.48); tone(1318.5, 0.0, 0.45, "sine", 0.35); tone(880.0, 0.38, 0.45, "sine", 0.42);
+      }
+      if (navigator.vibrate) navigator.vibrate([320, 120, 320]);
     } catch (e) {}
+  }
+  function _dcSyncHeaderCallHighlight(active, txt) {
+    var b = document.getElementById("crwo-direct-call-btn");
+    if (!b) return;
+    if (active) {
+      b.style.background = "linear-gradient(90deg,#10b981,#f43f5e)";
+      b.style.boxShadow = "0 0 14px rgba(16,185,129,0.85)";
+      b.style.borderColor = "#fef08a";
+      b.innerHTML = "<span>●</span><span>" + esc(txt || "In Call") + "</span>";
+    } else {
+      b.style.background = "#059669"; b.style.boxShadow = ""; b.style.borderColor = "rgba(110,231,183,.85)";
+      b.innerHTML = "<span>📞</span><span>Web Call</span>";
+    }
   }
 
   function _dcShowToast(msg) {
@@ -3851,7 +3873,8 @@ var brandCls = r === '/ride' ? 'bg-blue-600 text-white shadow-blue-600/35' : r =
   }
 
   function startDirectVoiceCall(opts) {
-    if (_dcActive || !_sb) return;
+    if (_dcActive) { var _jm0 = document.getElementById("crwo-jitsi-modal"); if (_jm0) _jm0.classList.remove("hidden"); var _pl0 = document.getElementById("crwo-vc-pill"); if (_pl0) _pl0.remove(); return; }
+    if (!_sb) return;
     var stObj = _getState ? _getState() : null;
     var myId = opts.myId || ((stObj && stObj.profile) ? stObj.profile.id : "");
     var myName = opts.myName || ((stObj && stObj.profile) ? (stObj.profile.full_name || "CRWO User") : "CRWO User");
@@ -3892,7 +3915,7 @@ var brandCls = r === '/ride' ? 'bg-blue-600 text-white shadow-blue-600/35' : r =
       jm.className = "fixed inset-0 z-[100085] flex items-center justify-center bg-black/95 p-5 backdrop-blur-md";
       document.body.appendChild(jm);
     }
-    var pc = null, stream = null, rAudio = null, tInt = null, rInt = null, sPoll = null, stInt = null, missT = null, sCh = null;
+    var pc = null, stream = null, rAudio = null, tInt = null, rInt = null, rStopT = null, ttsInt = null, sPoll = null, stInt = null, missT = null, sCh = null, minimized = false, durTxt = "00:00";
     var muted = false, answering = false, lastOffer = null, pendingOffer = null, pendingIce = [], localIce = [], iceRestarted = false, prevRx = 0;
     function ensureAudio() {
       if (!rAudio) {
@@ -3915,8 +3938,22 @@ var brandCls = r === '/ride' ? 'bg-blue-600 text-white shadow-blue-600/35' : r =
     }
     function stopRings() {
       if (rInt) { clearInterval(rInt); rInt = null; }
+      if (rStopT) { clearTimeout(rStopT); rStopT = null; }
+      if (ttsInt) { clearInterval(ttsInt); ttsInt = null; }
       if (missT) { clearTimeout(missT); missT = null; }
+      _dcStopSpeak();
       if (_dcCtx) { try { _dcCtx.close(); } catch (e) {} _dcCtx = null; }
+    }
+    function renderPill() {
+      var p = document.getElementById("crwo-vc-pill");
+      if (!_dcActive || !minimized) { if (p) p.remove(); return; }
+      if (!p) {
+        p = document.createElement("button"); p.id = "crwo-vc-pill"; p.type = "button";
+        p.style.cssText = "position:fixed;right:12px;top:92px;z-index:100080;display:flex;align-items:center;gap:8px;padding:8px 14px;border-radius:9999px;border:2px solid #fef08a;background:linear-gradient(90deg,#059669,#db2777);color:#fff;font-size:11px;font-weight:900;box-shadow:0 8px 28px rgba(0,0,0,.6);cursor:pointer;";
+        document.body.appendChild(p);
+        p.onclick = function () { minimized = false; jm.classList.remove("hidden"); p.remove(); };
+      }
+      p.innerHTML = '<span style="width:8px;height:8px;border-radius:9999px;background:#fef08a;display:inline-block;"></span><span>' + esc(peerName) + " · " + esc(tInt ? durTxt : "Live Call") + '</span><span>↗</span>';
     }
     function setSt(t) { var el = document.getElementById("wvc-st"); if (el) el.textContent = t; }
     function setQl(t, c) { var el = document.getElementById("wvc-ql"); if (el) { el.textContent = t; el.style.color = c || "#94a3b8"; } }
@@ -3934,14 +3971,14 @@ var brandCls = r === '/ride' ? 'bg-blue-600 text-white shadow-blue-600/35' : r =
       if (stream) { stream.getTracks().forEach(function (t) { try { t.stop(); } catch (e) {} }); stream = null; }
       if (sCh) { try { _sb.removeChannel(sCh); } catch (e) {} sCh = null; }
       if (rAudio) { try { rAudio.srcObject = null; rAudio.remove(); } catch (e) {} rAudio = null; }
-      jm.innerHTML = ""; jm.classList.add("hidden");
+      var _pp = document.getElementById("crwo-vc-pill"); if (_pp) _pp.remove(); _dcSyncHeaderCallHighlight(false); jm.innerHTML = ""; jm.classList.add("hidden");
     }
     function startTimer() {
       if (tInt) return;
       stopRings();
-      setSt("Connected • 00:00");
+      durTxt = "00:00"; setSt("Connected • 00:00"); _dcSyncHeaderCallHighlight(true, durTxt); renderPill();
       var s0 = Date.now();
-      tInt = setInterval(function () { var sc = Math.floor((Date.now() - s0) / 1000); var m = Math.floor(sc / 60), x = sc % 60; setSt("Connected • " + String(m).padStart(2,"0") + ":" + String(x).padStart(2,"0")); }, 1000);
+      tInt = setInterval(function () { var sc = Math.floor((Date.now() - s0) / 1000); var m = Math.floor(sc / 60), x = sc % 60; durTxt = String(m).padStart(2,"0") + ":" + String(x).padStart(2,"0"); setSt("Connected • " + durTxt); _dcSyncHeaderCallHighlight(true, durTxt); renderPill(); }, 1000);
       if (!stInt && pc) {
         stInt = setInterval(async function () {
           if (!pc || !_dcActive) return;
@@ -3968,7 +4005,7 @@ var brandCls = r === '/ride' ? 'bg-blue-600 text-white shadow-blue-600/35' : r =
       var ini = esc(String(peerName || "C").trim().slice(0, 2).toUpperCase());
       var rl = _dcRoleLabel(peerRole);
       jm.innerHTML =
-        '<div class="w-full max-w-xs rounded-[32px] border border-emerald-500/45 bg-gradient-to-b from-[#042117] via-slate-950 to-black p-7 text-center text-white shadow-2xl space-y-4">' +
+        '<div class="relative w-full max-w-xs rounded-[32px] border border-emerald-500/45 bg-gradient-to-b from-[#042117] via-slate-950 to-black p-6 text-center text-white shadow-2xl space-y-4"><button id="wvc-min" type="button" title="Minimize call" class="absolute right-4 top-4 flex h-9 w-9 items-center justify-center rounded-full border border-slate-600 bg-slate-900 text-base font-black text-slate-200">✕</button>' +
           '<div class="space-y-1"><span class="inline-block rounded-full bg-emerald-500/20 border border-emerald-400/45 px-3 py-0.5 text-[10px] font-black uppercase text-emerald-300">' + esc(_dcBadge(opts.orderType)) + '</span><p id="wvc-st" class="text-xs font-bold text-amber-200">' + esc(statusText) + '</p><p id="wvc-ql" class="text-[10px] font-bold text-slate-400"></p></div>' +
           '<div class="mx-auto flex h-24 w-24 items-center justify-center rounded-full bg-gradient-to-br from-emerald-500 to-teal-500 text-3xl font-black text-slate-950 shadow-xl ' + (showAnswer ? 'animate-pulse' : '') + '">' + ini + '</div>' +
           '<div><h3 class="text-xl font-black">' + esc(peerName) + '</h3>' + (rl ? '<p class="text-[11px] font-bold uppercase text-emerald-300 mt-0.5">' + esc(rl) + '</p>' : '') + (peerShowPhone && peerPhone ? '<p class="font-mono text-xs text-emerald-300 mt-0.5">' + esc(peerPhone) + '</p>' : '<p class="text-[10px] font-bold text-slate-500 mt-0.5">🔒 Number Hidden • Private Call</p>') + '</div>' +
@@ -3978,7 +4015,9 @@ var brandCls = r === '/ride' ? 'bg-blue-600 text-white shadow-blue-600/35' : r =
             : '<div class="flex justify-center gap-5 pt-1"><button id="wvc-mute" type="button" class="flex h-12 w-12 items-center justify-center rounded-full border border-slate-700 bg-slate-900 text-lg">' + (muted ? '🔇' : '🎤') + '</button>' + (peerShowPhone && peerPhone ? '<a href="tel:' + esc(peerPhone) + '" data-crwo-allow-tel="1" class="flex h-12 w-12 items-center justify-center rounded-full border border-emerald-500/45 bg-emerald-500/15 text-lg" title="Ph Call">📱</a>' : '') + '<button id="cj-end" type="button" class="flex h-14 w-14 items-center justify-center rounded-full bg-red-600 text-xl font-black">✕</button></div>') +
           '<p id="wvc-err" class="hidden text-[11px] text-amber-300"></p>' +
         '</div>';
+      var minB = document.getElementById("wvc-min"); if (minB) minB.onclick = function () { minimized = true; jm.classList.add("hidden"); renderPill(); _dcSyncHeaderCallHighlight(true, tInt ? durTxt : "In Call"); };
       var endB = document.getElementById("cj-end"); if (endB) endB.onclick = function () { cleanup(true, "ended"); };
+      _dcSyncHeaderCallHighlight(true, tInt ? durTxt : "In Call");
       var decB = document.getElementById("wvc-dec"); if (decB) decB.onclick = function () { cleanup(true, "declined"); };
       var ub = document.getElementById("wvc-unblock"); if (ub) ub.onclick = function () { ub.classList.add("hidden"); tryPlayAudio(); };
       var muteB = document.getElementById("wvc-mute"); if (muteB) muteB.onclick = function () { muted = !muted; if (stream) stream.getAudioTracks().forEach(function (t) { t.enabled = !muted; }); muteB.textContent = muted ? "🔇" : "🎤"; };
@@ -4061,8 +4100,18 @@ var brandCls = r === '/ride' ? 'bg-blue-600 text-white shadow-blue-600/35' : r =
 
     ensureAudio();
     renderUi(isOut ? "Ringing..." : "Incoming Call...", !isOut);
-    _dcPlayRing();
-    rInt = setInterval(_dcPlayRing, 2200);
+    if (!isOut) {
+      try { if (window.CrwoNative && typeof window.CrwoNative.bringToFront === "function") window.CrwoNative.bringToFront(); } catch (e) {}
+      var _ann = "Call from " + (peerName || "CRWO User") + ", " + (_dcRoleLabel(peerRole) || "User") + ", from live order";
+      _dcPlayRing(opts.orderType); _dcSpeak(_ann);
+      rInt = setInterval(function () { _dcPlayRing(opts.orderType); }, 1600);
+      ttsInt = setInterval(function () { _dcSpeak(_ann); }, 4800);
+      rStopT = setTimeout(function () { if (rInt) { clearInterval(rInt); rInt = null; } if (ttsInt) { clearInterval(ttsInt); ttsInt = null; } _dcStopSpeak(); }, 18000);
+    } else {
+      _dcPlayRing("ride");
+      rInt = setInterval(function () { _dcPlayRing("ride"); }, 2400);
+      rStopT = setTimeout(function () { if (rInt) { clearInterval(rInt); rInt = null; } }, 18000);
+    }
     missT = setTimeout(function () { if (!tInt && _dcActive) cleanup(true, "missed"); }, 45000);
 
     (async function () {
