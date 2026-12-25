@@ -14,6 +14,9 @@ import android.print.PrintAttributes;
 import android.print.PrintDocumentAdapter;
 import android.print.PrintManager;
 import android.provider.Settings;
+import android.Manifest;
+import android.content.pm.PackageManager;
+import android.webkit.PermissionRequest;
 import android.webkit.GeolocationPermissions;
 import android.webkit.JavascriptInterface;
 import android.webkit.WebResourceRequest;
@@ -25,6 +28,24 @@ import com.getcapacitor.BridgeWebChromeClient;
 import com.getcapacitor.BridgeWebViewClient;
 
 public class MainActivity extends BridgeActivity {
+    private PermissionRequest pendingAudioPermReq = null;
+    private static final int REQ_RECORD_AUDIO = 9412;
+
+    @Override
+    public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode == REQ_RECORD_AUDIO && pendingAudioPermReq != null) {
+            final PermissionRequest req = pendingAudioPermReq;
+            pendingAudioPermReq = null;
+            boolean ok = grantResults.length > 0 && grantResults[0] == PackageManager.PERMISSION_GRANTED;
+            runOnUiThread(() -> {
+                try {
+                    if (ok) req.grant(req.getResources());
+                    else req.deny();
+                } catch (Exception ignored) {}
+            });
+        }
+    }
     private static final String CHANNEL_ID = "crwo_food_silent_v4";
     private WebView activePrintWebView = null;
 
@@ -60,10 +81,35 @@ public class MainActivity extends BridgeActivity {
         if (this.bridge != null && this.bridge.getWebView() != null) {
             WebView wv = this.bridge.getWebView();
             wv.addJavascriptInterface(new FoodNativeBridge(), "CrwoFoodNative");
+            wv.getSettings().setMediaPlaybackRequiresUserGesture(false);
             wv.setWebChromeClient(new BridgeWebChromeClient(this.bridge) {
                 @Override
                 public void onGeolocationPermissionsShowPrompt(String origin, GeolocationPermissions.Callback callback) {
                     callback.invoke(origin, true, false);
+                }
+
+                @Override
+                public void onPermissionRequest(final PermissionRequest request) {
+                    runOnUiThread(() -> {
+                        try {
+                            boolean needsAudio = false;
+                            for (String res : request.getResources()) {
+                                if (PermissionRequest.RESOURCE_AUDIO_CAPTURE.equals(res)) {
+                                    needsAudio = true;
+                                    break;
+                                }
+                            }
+                            if (needsAudio && Build.VERSION.SDK_INT >= Build.VERSION_CODES.M
+                                && checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+                                pendingAudioPermReq = request;
+                                requestPermissions(new String[]{ Manifest.permission.RECORD_AUDIO }, REQ_RECORD_AUDIO);
+                            } else {
+                                request.grant(request.getResources());
+                            }
+                        } catch (Exception ignored) {
+                            try { request.grant(request.getResources()); } catch (Exception ignored2) {}
+                        }
+                    });
                 }
             });
             wv.setWebViewClient(new BridgeWebViewClient(this.bridge) {

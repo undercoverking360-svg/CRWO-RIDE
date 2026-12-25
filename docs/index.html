@@ -3764,6 +3764,18 @@ var brandCls = r === '/ride' ? 'bg-blue-600 text-white shadow-blue-600/35' : r =
     var peerName = opts.peerName || "CRWO User";
     var peerRole = opts.peerRole || "";
     var peerPhone = opts.peerPhone || "";
+    var RTC_CFG = {
+      iceServers: [
+        { urls: "stun:stun.l.google.com:19302" },
+        { urls: "stun:stun1.l.google.com:19302" },
+        { urls: "stun:stun.cloudflare.com:3478" },
+        { urls: "stun:openrelay.metered.ca:80" },
+        { urls: "turn:openrelay.metered.ca:80", username: "openrelayproject", credential: "openrelayproject" },
+        { urls: "turn:openrelay.metered.ca:443", username: "openrelayproject", credential: "openrelayproject" },
+        { urls: "turn:openrelay.metered.ca:443?transport=tcp", username: "openrelayproject", credential: "openrelayproject" }
+      ],
+      iceCandidatePoolSize: 4
+    };
     var jm = document.getElementById("crwo-jitsi-modal");
     if (!jm) {
       jm = document.createElement("div");
@@ -3771,73 +3783,158 @@ var brandCls = r === '/ride' ? 'bg-blue-600 text-white shadow-blue-600/35' : r =
       jm.className = "fixed inset-0 z-[100085] flex items-center justify-center bg-black/95 p-5 backdrop-blur-md";
       document.body.appendChild(jm);
     }
-    var pc = null, stream = null, rAudio = null, tInt = null, rInt = null, sPoll = null, missT = null, sCh = null, muted = false, answering = false, lastOffer = null, pendingOffer = null, pendingIce = [];
-    function stopRings() { if (rInt) { clearInterval(rInt); rInt = null; } if (missT) { clearTimeout(missT); missT = null; } }
+    var pc = null, stream = null, rAudio = null, tInt = null, rInt = null, sPoll = null, stInt = null, missT = null, sCh = null;
+    var muted = false, answering = false, lastOffer = null, pendingOffer = null, pendingIce = [], localIce = [], iceRestarted = false, prevRx = 0;
+    function ensureAudio() {
+      if (!rAudio) {
+        rAudio = document.createElement("audio");
+        rAudio.autoplay = true; rAudio.muted = false; rAudio.volume = 1.0;
+        rAudio.setAttribute("playsinline", "true");
+        rAudio.setAttribute("webkit-playsinline", "true");
+        rAudio.style.cssText = "position:fixed;width:1px;height:1px;opacity:0.01;pointer-events:none;bottom:0;left:0;";
+        document.body.appendChild(rAudio);
+      }
+      return rAudio;
+    }
+    function tryPlayAudio() {
+      if (!rAudio) return;
+      rAudio.muted = false; rAudio.volume = 1.0;
+      var p = rAudio.play();
+      if (p && typeof p.catch === "function") {
+        p.catch(function () { var ub = document.getElementById("wvc-unblock"); if (ub) ub.classList.remove("hidden"); });
+      }
+    }
+    function stopRings() {
+      if (rInt) { clearInterval(rInt); rInt = null; }
+      if (missT) { clearTimeout(missT); missT = null; }
+      if (_dcCtx) { try { _dcCtx.close(); } catch (e) {} _dcCtx = null; }
+    }
+    function setSt(t) { var el = document.getElementById("wvc-st"); if (el) el.textContent = t; }
+    function setQl(t, c) { var el = document.getElementById("wvc-ql"); if (el) { el.textContent = t; el.style.color = c || "#94a3b8"; } }
     function cleanup(sendHangup, dbStatus) {
       if (!_dcActive) return;
       _dcActive = false;
       stopRings();
       if (tInt) { clearInterval(tInt); tInt = null; }
       if (sPoll) { clearInterval(sPoll); sPoll = null; }
+      if (stInt) { clearInterval(stInt); stInt = null; }
       var cid = _dcCallId; _dcCallId = "";
       if (sendHangup && sCh) { try { sCh.send({ type: "broadcast", event: "hangup", payload: {} }); } catch (e) {} }
       if (sendHangup && cid && _sb) { try { _sb.from("direct_calls").update({ status: dbStatus || "ended", updated_at: new Date().toISOString() }).eq("id", cid); } catch (e) {} }
       if (pc) { try { pc.close(); } catch (e) {} pc = null; }
       if (stream) { stream.getTracks().forEach(function (t) { try { t.stop(); } catch (e) {} }); stream = null; }
       if (sCh) { try { _sb.removeChannel(sCh); } catch (e) {} sCh = null; }
-      if (rAudio) { try { rAudio.remove(); } catch (e) {} rAudio = null; }
+      if (rAudio) { try { rAudio.srcObject = null; rAudio.remove(); } catch (e) {} rAudio = null; }
       jm.innerHTML = ""; jm.classList.add("hidden");
     }
     function startTimer() {
       if (tInt) return;
       stopRings();
-      var stEl = document.getElementById("wvc-st"); if (stEl) stEl.textContent = "Connected • 00:00";
+      setSt("Connected • 00:00");
       var s0 = Date.now();
-      tInt = setInterval(function () { var sc = Math.floor((Date.now() - s0) / 1000); var m = Math.floor(sc / 60), x = sc % 60; if (stEl) stEl.textContent = "Connected • " + String(m).padStart(2,"0") + ":" + String(x).padStart(2,"0"); }, 1000);
+      tInt = setInterval(function () { var sc = Math.floor((Date.now() - s0) / 1000); var m = Math.floor(sc / 60), x = sc % 60; setSt("Connected • " + String(m).padStart(2,"0") + ":" + String(x).padStart(2,"0")); }, 1000);
+      if (!stInt && pc) {
+        stInt = setInterval(async function () {
+          if (!pc || !_dcActive) return;
+          try {
+            var stats = await pc.getStats();
+            var rx = 0, isRel = false, rtt = 0;
+            stats.forEach(function (rep) {
+              if (rep.type === "inbound-rtp" && rep.kind === "audio") rx += Number(rep.bytesReceived || 0);
+              if (rep.type === "candidate-pair" && rep.state === "succeeded" && rep.nominated) {
+                if (rep.currentRoundTripTime) rtt = Math.round(rep.currentRoundTripTime * 1000);
+                var loc = stats.get(rep.localCandidateId), rem = stats.get(rep.remoteCandidateId);
+                if ((loc && loc.candidateType === "relay") || (rem && rem.candidateType === "relay")) isRel = true;
+              }
+            });
+            var delta = rx - prevRx; prevRx = rx;
+            if (delta > 0) setQl((isRel ? "🟡 Relay Audio" : "🟢 Direct HD") + (rtt ? " • " + rtt + "ms" : ""), isRel ? "#fde047" : "#34d399");
+            else setQl("🔴 Waiting for voice packets...", "#fb7185");
+          } catch (e) {}
+        }, 2000);
+      }
     }
     function renderUi(statusText, showAnswer) {
       jm.classList.remove("hidden");
       var ini = esc(String(peerName || "C").trim().slice(0, 2).toUpperCase());
       var rl = _dcRoleLabel(peerRole);
       jm.innerHTML =
-        '<div class="w-full max-w-xs rounded-[32px] border border-emerald-500/45 bg-gradient-to-b from-[#042117] via-slate-950 to-black p-7 text-center text-white shadow-2xl space-y-5">' +
-          '<div><span class="inline-block rounded-full bg-emerald-500/20 border border-emerald-400/45 px-3 py-0.5 text-[10px] font-black uppercase text-emerald-300">' + esc(_dcBadge(opts.orderType)) + '</span><p id="wvc-st" class="mt-1 text-xs font-bold text-amber-200">' + esc(statusText) + '</p></div>' +
+        '<div class="w-full max-w-xs rounded-[32px] border border-emerald-500/45 bg-gradient-to-b from-[#042117] via-slate-950 to-black p-7 text-center text-white shadow-2xl space-y-4">' +
+          '<div class="space-y-1"><span class="inline-block rounded-full bg-emerald-500/20 border border-emerald-400/45 px-3 py-0.5 text-[10px] font-black uppercase text-emerald-300">' + esc(_dcBadge(opts.orderType)) + '</span><p id="wvc-st" class="text-xs font-bold text-amber-200">' + esc(statusText) + '</p><p id="wvc-ql" class="text-[10px] font-bold text-slate-400"></p></div>' +
           '<div class="mx-auto flex h-24 w-24 items-center justify-center rounded-full bg-gradient-to-br from-emerald-500 to-teal-500 text-3xl font-black text-slate-950 shadow-xl ' + (showAnswer ? 'animate-pulse' : '') + '">' + ini + '</div>' +
           '<div><h3 class="text-xl font-black">' + esc(peerName) + '</h3>' + (rl ? '<p class="text-[11px] font-bold uppercase text-emerald-300 mt-0.5">' + esc(rl) + '</p>' : '') + (peerPhone ? '<p class="font-mono text-xs text-slate-400 mt-0.5">' + esc(peerPhone) + '</p>' : '') + '</div>' +
+          '<button id="wvc-unblock" type="button" class="hidden mx-auto rounded-full bg-amber-400 px-4 py-1.5 text-[11px] font-black text-slate-950 animate-pulse">🔊 Tap to Enable Sound</button>' +
           (showAnswer
-            ? '<div class="grid grid-cols-2 gap-4 pt-2"><button id="wvc-dec" type="button" class="flex flex-col items-center gap-1.5"><span class="flex h-14 w-14 items-center justify-center rounded-full bg-red-600 text-xl font-black">✕</span><span class="text-[10px] font-bold text-red-300">Decline</span></button><button id="wvc-ans" type="button" class="flex flex-col items-center gap-1.5"><span class="flex h-14 w-14 items-center justify-center rounded-full bg-emerald-500 text-xl font-black text-slate-950 animate-bounce">📞</span><span class="text-[10px] font-bold text-emerald-300">Answer</span></button></div>' + (peerPhone ? '<a href="tel:' + esc(peerPhone) + '" class="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/40 bg-emerald-500/10 px-3 py-1 text-[10px] font-bold text-emerald-300">📱 Direct SIM Call</a>' : '')
-            : '<div class="flex justify-center gap-5 pt-2"><button id="wvc-mute" type="button" class="flex h-12 w-12 items-center justify-center rounded-full border border-slate-700 bg-slate-900 text-lg">' + (muted ? '🔇' : '🎤') + '</button>' + (peerPhone ? '<a href="tel:' + esc(peerPhone) + '" class="flex h-12 w-12 items-center justify-center rounded-full border border-emerald-500/40 bg-emerald-500/15 text-lg">📱</a>' : '') + '<button id="cj-end" type="button" class="flex h-14 w-14 items-center justify-center rounded-full bg-red-600 text-xl font-black">✕</button></div>') +
+            ? '<div class="grid grid-cols-2 gap-4 pt-1"><button id="wvc-dec" type="button" class="flex flex-col items-center gap-1.5"><span class="flex h-14 w-14 items-center justify-center rounded-full bg-red-600 text-xl font-black">✕</span><span class="text-[10px] font-bold text-red-300">Decline</span></button><button id="wvc-ans" type="button" class="flex flex-col items-center gap-1.5"><span class="flex h-14 w-14 items-center justify-center rounded-full bg-emerald-500 text-xl font-black text-slate-950 animate-bounce">📞</span><span class="text-[10px] font-bold text-emerald-300">Answer</span></button></div>' + (peerPhone ? '<a href="tel:' + esc(peerPhone) + '" class="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/40 bg-emerald-500/10 px-3 py-1 text-[10px] font-bold text-emerald-300">📱 Direct SIM Call</a>' : '')
+            : '<div class="flex justify-center gap-5 pt-1"><button id="wvc-mute" type="button" class="flex h-12 w-12 items-center justify-center rounded-full border border-slate-700 bg-slate-900 text-lg">' + (muted ? '🔇' : '🎤') + '</button>' + (peerPhone ? '<a href="tel:' + esc(peerPhone) + '" class="flex h-12 w-12 items-center justify-center rounded-full border border-emerald-500/40 bg-emerald-500/15 text-lg">📱</a>' : '') + '<button id="cj-end" type="button" class="flex h-14 w-14 items-center justify-center rounded-full bg-red-600 text-xl font-black">✕</button></div>') +
           '<p id="wvc-err" class="hidden text-[11px] text-amber-300"></p>' +
         '</div>';
       var endB = document.getElementById("cj-end"); if (endB) endB.onclick = function () { cleanup(true, "ended"); };
       var decB = document.getElementById("wvc-dec"); if (decB) decB.onclick = function () { cleanup(true, "declined"); };
+      var ub = document.getElementById("wvc-unblock"); if (ub) ub.onclick = function () { ub.classList.add("hidden"); tryPlayAudio(); };
       var muteB = document.getElementById("wvc-mute"); if (muteB) muteB.onclick = function () { muted = !muted; if (stream) stream.getAudioTracks().forEach(function (t) { t.enabled = !muted; }); muteB.textContent = muted ? "🔇" : "🎤"; };
     }
     async function setupMicPc() {
       if (pc) return true;
+      ensureAudio();
       if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
         var er0 = document.getElementById("wvc-err"); if (er0) { er0.textContent = "Mic unavailable — tap Phone icon for SIM call."; er0.classList.remove("hidden"); }
         return false;
       }
       try {
         stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true }, video: false });
-      } catch (e) {
-        var er = document.getElementById("wvc-err"); if (er) { er.textContent = "Allow mic permission — or tap Phone icon for direct SIM call."; er.classList.remove("hidden"); }
-        return false;
+      } catch (e1) {
+        try { stream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false }); }
+        catch (e2) {
+          var er = document.getElementById("wvc-err"); if (er) { er.textContent = "Allow mic permission — or tap Phone icon for direct SIM call."; er.classList.remove("hidden"); }
+          return false;
+        }
       }
-      pc = new RTCPeerConnection({ iceServers: [{ urls: "stun:stun.l.google.com:19302" }, { urls: "stun:stun1.l.google.com:19302" }] });
+      pc = new RTCPeerConnection(RTC_CFG);
       stream.getTracks().forEach(function (t) { pc.addTrack(t, stream); });
       pc.ontrack = function (ev) {
-        rAudio = document.createElement("audio"); rAudio.autoplay = true; rAudio.srcObject = ev.streams[0]; document.body.appendChild(rAudio); rAudio.play().catch(function () {});
-        startTimer();
+        var a = ensureAudio();
+        a.srcObject = (ev.streams && ev.streams[0]) ? ev.streams[0] : new MediaStream([ev.track]);
+        tryPlayAudio();
+        if (pc && (pc.iceConnectionState === "connected" || pc.iceConnectionState === "completed")) startTimer();
+        else setSt("Connecting audio...");
       };
-      pc.onicecandidate = function (ev) { if (ev.candidate && sCh) sCh.send({ type: "broadcast", event: "ice", payload: { candidate: ev.candidate, from: myId } }); };
-      pc.onconnectionstatechange = function () { if (pc && pc.connectionState === "connected") startTimer(); };
+      pc.onicecandidate = function (ev) {
+        if (ev.candidate) {
+          var cj = ev.candidate.toJSON ? ev.candidate.toJSON() : ev.candidate;
+          localIce.push(cj);
+          if (sCh) sCh.send({ type: "broadcast", event: "ice", payload: { candidate: cj, from: myId } });
+        }
+      };
+      function checkConn() {
+        if (!pc) return;
+        var ist = pc.iceConnectionState, cst = pc.connectionState;
+        if (ist === "connected" || ist === "completed" || cst === "connected") { tryPlayAudio(); startTimer(); }
+        else if (ist === "checking" || cst === "connecting") setSt("Establishing audio...");
+        else if (ist === "disconnected") { setSt("Reconnecting..."); setQl("🟡 Weak network — reconnecting...", "#fde047"); }
+        else if (ist === "failed" || cst === "failed") {
+          if (!iceRestarted && isOut && typeof pc.restartIce === "function") {
+            iceRestarted = true; setSt("Switching relay..."); setQl("🟡 Trying relay server...", "#fde047");
+            try { pc.restartIce(); } catch (e) {}
+          } else {
+            setSt("Network blocked — use Phone button");
+            var er3 = document.getElementById("wvc-err"); if (er3) { er3.textContent = "Could not relay audio — tap 📱 Phone for direct SIM call."; er3.classList.remove("hidden"); }
+          }
+        }
+      }
+      pc.oniceconnectionstatechange = checkConn;
+      pc.onconnectionstatechange = checkConn;
       return true;
     }
+    function replayIce() {
+      if (!sCh || !_dcActive) return;
+      for (var i = 0; i < localIce.length; i++) sCh.send({ type: "broadcast", event: "ice", payload: { candidate: localIce[i], from: myId } });
+    }
     function sendOffer() {
-      if (!sCh || !lastOffer || !_dcActive) return;
-      sCh.send({ type: "broadcast", event: "offer", payload: { sdp: lastOffer, from: myId, fromName: myName, fromRole: myRole, fromPhone: myPhone, room: clean } });
+      var sdp = (pc && pc.localDescription && pc.localDescription.type === "offer") ? pc.localDescription : lastOffer;
+      if (!sCh || !sdp || !_dcActive) return;
+      sCh.send({ type: "broadcast", event: "offer", payload: { sdp: sdp, from: myId, fromName: myName, fromRole: myRole, fromPhone: myPhone, room: clean } });
+      replayIce();
     }
     async function acceptOffer(off) {
       if (!answering || !pc || !sCh || pc.remoteDescription) return;
@@ -3846,11 +3943,13 @@ var brandCls = r === '/ride' ? 'bg-blue-600 text-white shadow-blue-600/35' : r =
         while (pendingIce.length) { try { await pc.addIceCandidate(new RTCIceCandidate(pendingIce.shift())); } catch (e) {} }
         var ans = await pc.createAnswer();
         await pc.setLocalDescription(ans);
-        sCh.send({ type: "broadcast", event: "answer", payload: { sdp: ans, from: myId } });
-        var stEl = document.getElementById("wvc-st"); if (stEl) stEl.textContent = "Connecting audio...";
+        sCh.send({ type: "broadcast", event: "answer", payload: { sdp: pc.localDescription || ans, from: myId } });
+        replayIce();
+        setSt("Establishing audio...");
       } catch (e) {}
     }
 
+    ensureAudio();
     renderUi(isOut ? "Ringing..." : "Incoming Call...", !isOut);
     _dcPlayRing();
     rInt = setInterval(_dcPlayRing, 2200);
@@ -3859,11 +3958,7 @@ var brandCls = r === '/ride' ? 'bg-blue-600 text-white shadow-blue-600/35' : r =
     (async function () {
       sCh = _sb.channel("crwo-vc-" + clean, { config: { broadcast: { self: false } } });
       sCh.on("broadcast", { event: "ready" }, function (m) {
-        if (isOut && m.payload && m.payload.from !== myId) {
-          stopRings();
-          var stEl = document.getElementById("wvc-st"); if (stEl) stEl.textContent = "Connecting audio...";
-          sendOffer();
-        }
+        if (isOut && m.payload && m.payload.from !== myId) { stopRings(); setSt("Establishing audio..."); sendOffer(); }
       }).on("broadcast", { event: "offer" }, async function (m) {
         if (isOut || !m.payload || m.payload.from === myId || !m.payload.sdp) return;
         pendingOffer = m.payload.sdp;
@@ -3874,7 +3969,8 @@ var brandCls = r === '/ride' ? 'bg-blue-600 text-white shadow-blue-600/35' : r =
         try {
           await pc.setRemoteDescription(new RTCSessionDescription(m.payload.sdp));
           while (pendingIce.length) { try { await pc.addIceCandidate(new RTCIceCandidate(pendingIce.shift())); } catch (e) {} }
-          startTimer();
+          setSt("Establishing audio...");
+          if (pc.iceConnectionState === "connected" || pc.iceConnectionState === "completed") startTimer();
         } catch (e) {}
       }).on("broadcast", { event: "ice" }, async function (m) {
         if (!m.payload || m.payload.from === myId || !m.payload.candidate) return;
@@ -3907,7 +4003,7 @@ var brandCls = r === '/ride' ? 'bg-blue-600 text-white shadow-blue-600/35' : r =
         }
         var ok = await setupMicPc();
         if (!ok || !pc) return;
-        var offer = await pc.createOffer();
+        var offer = await pc.createOffer({ offerToReceiveAudio: true });
         await pc.setLocalDescription(offer);
         lastOffer = offer;
         sendOffer();
@@ -3927,8 +4023,10 @@ var brandCls = r === '/ride' ? 'bg-blue-600 text-white shadow-blue-600/35' : r =
         var ansB = document.getElementById("wvc-ans");
         if (ansB) ansB.onclick = async function () {
           stopRings();
+          ensureAudio();
+          tryPlayAudio();
           answering = true;
-          renderUi("Connecting audio...", false);
+          renderUi("Establishing audio...", false);
           if (_dcCallId) { try { _sb.from("direct_calls").update({ status: "answered", updated_at: new Date().toISOString() }).eq("id", _dcCallId); } catch (e) {} }
           var ok2 = await setupMicPc();
           if (!ok2 || !pc) return;
