@@ -21,7 +21,7 @@ public class CrwoFoodMessagingService extends MessagingService {
         super.onMessageReceived(remoteMessage);
 
         Map<String, String> data = remoteMessage.getData();
-        if (data == null || !"incoming_food_order".equals(data.get("type"))) {
+        String _mt = data != null ? data.get("type") : null; if (data == null || (!"incoming_food_order".equals(_mt) && !"incoming_call".equals(_mt) && !"incoming_grocery".equals(_mt))) {
             return;
         }
 

@@ -25,7 +25,7 @@ public class CrwoMessagingService extends MessagingService {
 
         Map<String, String> data = remoteMessage.getData();
         String msgType = data != null ? data.get("type") : null;
-        if (data == null || (!"incoming_ride".equals(msgType) && !"incoming_parcel".equals(msgType))) {
+        if (data == null || (!"incoming_ride".equals(msgType) && !"incoming_parcel".equals(msgType) && !"incoming_food".equals(msgType) && !"incoming_grocery".equals(msgType) && !"incoming_call".equals(msgType) && !"incoming_support".equals(msgType))) {
             return;
         }
 

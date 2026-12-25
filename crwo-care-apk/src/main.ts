@@ -286,7 +286,7 @@ function ensureRealtime() {
     .on("postgres_changes", { event: "UPDATE", schema: "public", table: "support_representatives", filter: `id=eq.${st.rep.id}` }, async () => { await loadData(); render(); })
     .on("postgres_changes", { event: "*", schema: "public", table: "support_settlements", filter: `representative_id=eq.${st.rep.id}` }, async () => { await loadData(); render(); })
     .on("postgres_changes", { event: "INSERT", schema: "public", table: "live_support_messages" }, (p: any) => {
-      if (st.activeTicket && p.new.ticket_id === st.activeTicket.id) { st.activeMsgs.push(p.new); render(); }
+      if (st.activeTicket && p.new.ticket_id === st.activeTicket.id && !st.activeMsgs.some((x) => x.id === p.new.id)) { st.activeMsgs.push(p.new); render(); }
     })
     .subscribe();
 }
@@ -437,7 +437,7 @@ function renderWorkspace(): string {
       <div id="care-chat-box" class="max-h-52 overflow-y-auto p-3 space-y-2">
         ${st.activeMsgs.map((m) => {
           const mine = m.sender_id === st.rep.id;
-          return `<div class="${mine ? "text-right" : "text-left"}"><span class="inline-block max-w-[85%] rounded-2xl px-3.5 py-2 text-left text-[12px] font-semibold shadow ${mine ? "bg-gradient-to-r from-pink-600 to-rose-500 text-white keep-white" : "bg-gradient-to-r from-indigo-600/80 to-sky-600/80 text-white keep-white"}">${esc(m.body)}</span></div>`;
+          return `<div style="display:flex;justify-content:${mine ? "flex-end" : "flex-start"};margin:4px 0;"><div style="max-width:85%;padding:8px 12px;border-radius:16px;font-size:12px;font-weight:700;line-height:1.35;color:#ffffff;background:${mine ? "linear-gradient(135deg,#db2777,#f43f5e)" : "linear-gradient(135deg,#2563eb,#0ea5e9)"};box-shadow:0 3px 10px rgba(0,0,0,0.35);"><div style="font-size:9px;opacity:0.8;margin-bottom:2px;text-transform:uppercase;">${esc(m.sender_name || (mine ? "Care" : "User"))}</div><div>${esc(m.body)}</div></div></div>`;
         }).join("") || `<p class="py-5 text-center text-pink-200/55">Private chat started. Type your reply below.</p>`}
       </div>
       <form id="care-chat-form" class="flex gap-2 border-t border-pink-500/30 bg-[#190517] p-2.5">
@@ -880,7 +880,9 @@ function bindApp() {
     e.preventDefault();
     const inp = document.getElementById("care-msg-inp") as HTMLInputElement;
     const body = inp.value.trim(); if (!body) return; inp.value = "";
-    await sb.from("live_support_messages").insert({ ticket_id: st.activeTicket.id, sender_id: st.rep.id, sender_role: "support", sender_name: st.rep.full_name, body });
+    const insM = await sb.from("live_support_messages").insert({ ticket_id: st.activeTicket.id, sender_id: st.rep.id, sender_role: "support", sender_name: st.rep.full_name, body }).select("*").single();
+    if (insM.error) { toast(insM.error.message); return; }
+    if (insM.data && !st.activeMsgs.some((x) => x.id === insM.data.id)) { st.activeMsgs.push(insM.data); render(); }
   });
   document.getElementById("care-close-tk")?.addEventListener("click", async () => {
     if (!confirm("Close ticket & mark RESOLVED? (+₹1 Credit & chat cleared from live order)")) return;
@@ -902,6 +904,16 @@ async function boot() {
   st.ready = true;
   render();
   window.setInterval(() => { if (st.rep && st.rep.is_online && !st.activeTicket) { void loadData().then(render); } }, 5000);
+  window.setInterval(async () => {
+    if (!st.rep || !st.activeTicket) return;
+    try {
+      const ms = await sb.from("live_support_messages").select("*").eq("ticket_id", st.activeTicket.id).order("created_at", { ascending: true });
+      if (!ms.error && Array.isArray(ms.data) && ms.data.length !== st.activeMsgs.length) {
+        st.activeMsgs = ms.data;
+        render();
+      }
+    } catch {}
+  }, 2500);
   if (Capacitor.isNativePlatform()) {
     void notifyUpdaterReady();
     void runUpdaterCheck({ sb, appKey: "care", appLabel: "CRWO Care", nativeVersion: APP_VERSION, fallbackManifestUrl: VERSION_MANIFEST_URL, accentClass: "pink" });

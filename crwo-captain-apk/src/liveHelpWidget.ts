@@ -458,7 +458,7 @@ async function startTicket(orderType: string, orderId: string, reqRole: string) 
     if (msgCh) { try { opt.sb.removeChannel(msgCh); } catch {} }
     msgCh = opt.sb.channel(`lhw-${ticket.id}`)
       .on("postgres_changes", { event: "UPDATE", schema: "public", table: "live_support_tickets", filter: `id=eq.${ticket.id}` }, (p: any) => { ticket = p.new; renderModal(); })
-      .on("postgres_changes", { event: "INSERT", schema: "public", table: "live_support_messages", filter: `ticket_id=eq.${ticket.id}` }, (p: any) => { msgs.push(p.new); renderModal(); })
+      .on("postgres_changes", { event: "INSERT", schema: "public", table: "live_support_messages", filter: `ticket_id=eq.${ticket.id}` }, (p: any) => { if (!msgs.some((x) => x.id === p.new.id)) { msgs.push(p.new); renderModal(); } })
       .subscribe();
     renderModal();
   } catch (e: any) {
@@ -509,7 +509,7 @@ function renderModal() {
     <div id="crwo-lhw-scroll" class="flex-1 overflow-y-auto p-3 space-y-2 min-h-[220px] max-h-[45vh]">
       ${msgs.length === 0 ? `<p class="text-center text-pink-200/40 py-6">Private chat connected. Explain your issue.</p>` : msgs.map((x) => {
         const me = x.sender_id === myUid;
-        return `<div class="${me ? "text-right" : "text-left"}"><span class="inline-block max-w-[85%] rounded-2xl px-3 py-1.5 text-left ${me ? "bg-pink-600 text-white font-semibold" : "bg-slate-800 text-white"}">${esc(x.body)}</span></div>`;
+        return `<div style="display:flex;justify-content:${me ? "flex-end" : "flex-start"};margin:3px 0;"><div style="max-width:85%;padding:7px 11px;border-radius:14px;font-size:12px;font-weight:700;color:#fff;background:${me ? "#2563eb" : "#db2777"};">${esc(x.body)}</div></div>`;
       }).join("")}
     </div>
     <form id="crwo-lhw-form" class="flex gap-2 border-t border-pink-500/25 p-2">
@@ -543,7 +543,8 @@ function renderModal() {
     e.preventDefault();
     const inp = document.getElementById("crwo-lhw-inp") as HTMLInputElement;
     const body = inp.value.trim(); if (!body) return; inp.value = "";
-    await opt!.sb.from("live_support_messages").insert({ ticket_id: ticket.id, sender_id: myUid, sender_role: ticket.requester_role, sender_name: myName, body });
+    const im = await opt!.sb.from("live_support_messages").insert({ ticket_id: ticket.id, sender_id: myUid, sender_role: ticket.requester_role, sender_name: myName, body }).select("*").single();
+    if (im.data && !msgs.some((x) => x.id === im.data.id)) { msgs.push(im.data); renderModal(); }
   });
 }
 
@@ -599,4 +600,11 @@ export function startLiveHelpWidget(options: LiveHelpOptions): void {
   options.sb.auth.onAuthStateChange(() => { void syncUser(); });
   window.setInterval(() => { syncHeaderBar(); maskTelLinksForPrivacy(); syncPrivacyToggleCard(); }, 1000);
   window.setInterval(() => { void detectLiveOrder(); }, 5000);
+  window.setInterval(async () => {
+    if (!opt || !ticket || !modalOpen) return;
+    try {
+      const ms = await opt.sb.from("live_support_messages").select("*").eq("ticket_id", ticket.id).order("created_at", { ascending: true });
+      if (!ms.error && Array.isArray(ms.data) && ms.data.length !== msgs.length) { msgs = ms.data; renderModal(); }
+    } catch {}
+  }, 2500);
 }

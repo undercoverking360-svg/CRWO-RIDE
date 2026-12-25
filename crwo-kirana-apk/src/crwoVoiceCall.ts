@@ -543,7 +543,12 @@ export async function startCrwoVoiceCall(params: VoiceCallParams): Promise<void>
 
   // On incoming call: bring app right to front over other apps + play distinct loud ring + 18s TTS announcement!
   if (params.mode === "incoming") {
-    try { (window as any).CrwoNative?.bringToFront?.(); } catch {}
+    try {
+      const nat = (window as any).CrwoNative;
+      const rLbl0 = roleLabel(params.peerRole) || "User";
+      if (nat?.bringToFrontWithMeta) nat.bringToFrontWithMeta("Incoming CRWO Call", `Call from ${params.peerName || "User"} (${rLbl0})`);
+      else nat?.bringToFront?.();
+    } catch {}
     const rLbl = roleLabel(params.peerRole) || "User";
     const announceMsg = `Call from ${params.peerName || "CRWO User"}, ${rLbl}, from live order`;
     playLoudCallRing(params.orderType);

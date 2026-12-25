@@ -35,6 +35,101 @@ import org.json.JSONObject;
 public class MainActivity extends BridgeActivity {
     private TextToSpeech crwoTts;
 
+    private static final String CRWO_WAKE_CH = "crwo_wake_fs_v1";
+    private static final int CRWO_WAKE_NOTIF_ID = 9944;
+
+    private void ensureCrwoWakeChannel() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return;
+        try {
+            android.app.NotificationManager nm = (android.app.NotificationManager) getSystemService(android.content.Context.NOTIFICATION_SERVICE);
+            if (nm == null) return;
+            android.app.NotificationChannel ch = new android.app.NotificationChannel(
+                CRWO_WAKE_CH,
+                "CRWO Instant Order & Call Popup",
+                android.app.NotificationManager.IMPORTANCE_HIGH
+            );
+            ch.setDescription("Wakes screen immediately for live CRWO orders and calls");
+            ch.enableVibration(false);
+            ch.setSound(null, null);
+            ch.setLockscreenVisibility(androidx.core.app.NotificationCompat.VISIBILITY_PUBLIC);
+            nm.createNotificationChannel(ch);
+        } catch (Throwable ignored) {}
+    }
+
+    private void wakeAndBringToFront(final String title, final String body) {
+        runOnUiThread(() -> {
+            // 1. Wake screen immediately (works even when screen is locked!)
+            try {
+                android.os.PowerManager pm = (android.os.PowerManager) getSystemService(android.content.Context.POWER_SERVICE);
+                if (pm != null) {
+                    @SuppressWarnings("deprecation")
+                    android.os.PowerManager.WakeLock wl = pm.newWakeLock(
+                        android.os.PowerManager.SCREEN_BRIGHT_WAKE_LOCK | android.os.PowerManager.ACQUIRE_CAUSES_WAKEUP | android.os.PowerManager.ON_AFTER_RELEASE,
+                        "crwo:instant_wake"
+                    );
+                    wl.acquire(12_000L);
+                }
+            } catch (Throwable ignored) {
+                try {
+                    android.os.PowerManager pm = (android.os.PowerManager) getSystemService(android.content.Context.POWER_SERVICE);
+                    if (pm != null) {
+                        android.os.PowerManager.WakeLock wl = pm.newWakeLock(android.os.PowerManager.PARTIAL_WAKE_LOCK, "crwo:instant_wake_fb");
+                        wl.acquire(12_000L);
+                    }
+                } catch (Throwable ignored2) {}
+            }
+
+            Intent launchIntent = new Intent(MainActivity.this, MainActivity.class);
+            launchIntent.addFlags(
+                Intent.FLAG_ACTIVITY_NEW_TASK |
+                Intent.FLAG_ACTIVITY_SINGLE_TOP |
+                Intent.FLAG_ACTIVITY_REORDER_TO_FRONT |
+                Intent.FLAG_ACTIVITY_CLEAR_TOP
+            );
+
+            // 2. Official Android 10-15 Full-Screen Intent popup (NEVER silently killed by BAL limiter!)
+            try {
+                ensureCrwoWakeChannel();
+                int pFlags = android.app.PendingIntent.FLAG_UPDATE_CURRENT;
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) pFlags |= android.app.PendingIntent.FLAG_IMMUTABLE;
+                android.app.PendingIntent fsPi = android.app.PendingIntent.getActivity(MainActivity.this, CRWO_WAKE_NOTIF_ID, launchIntent, pFlags);
+                android.app.NotificationManager nm = (android.app.NotificationManager) getSystemService(android.content.Context.NOTIFICATION_SERVICE);
+                if (nm != null) {
+                    String t = (title != null && !title.isEmpty()) ? title : "CRWO Live Alert";
+                    String b = (body != null && !body.isEmpty()) ? body : "Tap to open live order or call";
+                    androidx.core.app.NotificationCompat.Builder nb = new androidx.core.app.NotificationCompat.Builder(MainActivity.this, CRWO_WAKE_CH)
+                        .setSmallIcon(getApplicationInfo().icon)
+                        .setContentTitle(t)
+                        .setContentText(b)
+                        .setPriority(androidx.core.app.NotificationCompat.PRIORITY_MAX)
+                        .setCategory(androidx.core.app.NotificationCompat.CATEGORY_CALL)
+                        .setVisibility(androidx.core.app.NotificationCompat.VISIBILITY_PUBLIC)
+                        .setSound(null)
+                        .setVibrate(null)
+                        .setAutoCancel(true)
+                        .setContentIntent(fsPi)
+                        .setFullScreenIntent(fsPi, true);
+                    nm.notify(CRWO_WAKE_NOTIF_ID, nb.build());
+                }
+            } catch (Throwable ignored) {}
+
+            // 3. Direct startActivity when "Display over other apps" permission is granted
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M || Settings.canDrawOverlays(MainActivity.this)) {
+                try {
+                    startActivity(launchIntent);
+                } catch (Throwable ignored) {}
+            }
+        });
+    }
+
+    private void ensureCrwoTtsReady(final Runnable onReady) {
+        if (crwoTts != null) {
+            if (onReady != null) onReady.run();
+            return;
+        }
+        
+    }
+
     private class CrwoUnifiedNative {
         @JavascriptInterface
         public boolean canDrawOverlays() {
@@ -44,30 +139,30 @@ public class MainActivity extends BridgeActivity {
         public void openOverlaySettings() {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
                 runOnUiThread(() -> {
-                    try { startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:" + getPackageName()))); } catch (Exception ignored) {}
+                    try { startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:" + getPackageName()))); } catch (Throwable ignored) {}
                 });
             }
         }
         @JavascriptInterface
         public void bringToFront() {
-            runOnUiThread(() -> {
-                try {
-                    Intent i = new Intent(MainActivity.this, MainActivity.class);
-                    i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_REORDER_TO_FRONT | Intent.FLAG_ACTIVITY_CLEAR_TOP);
-                    startActivity(i);
-                } catch (Exception ignored) {}
-            });
+            wakeAndBringToFront("CRWO Live Alert", "Incoming live order or call");
+        }
+        @JavascriptInterface
+        public void bringToFrontWithMeta(final String title, final String body) {
+            wakeAndBringToFront(title, body);
         }
         @JavascriptInterface
         public void speakTts(final String text) {
             if (text == null || text.isEmpty()) return;
-            runOnUiThread(() -> {
-                try { if (crwoTts != null) crwoTts.speak(text, TextToSpeech.QUEUE_FLUSH, null, "crwo_" + System.currentTimeMillis()); } catch (Exception ignored) {}
-            });
+            runOnUiThread(() -> ensureCrwoTtsReady(() -> {
+                try {
+                    if (crwoTts != null) crwoTts.speak(text, TextToSpeech.QUEUE_FLUSH, null, "crwo_" + System.currentTimeMillis());
+                } catch (Throwable ignored) {}
+            }));
         }
         @JavascriptInterface
         public void stopTts() {
-            runOnUiThread(() -> { try { if (crwoTts != null) crwoTts.stop(); } catch (Exception ignored) {} });
+            runOnUiThread(() -> { try { if (crwoTts != null) crwoTts.stop(); } catch (Throwable ignored) {} });
         }
     }
     private PermissionRequest pendingAudioPermReq = null;
@@ -440,5 +535,23 @@ public class MainActivity extends BridgeActivity {
                 }
             });
         }
+    }
+
+    @Override
+    public void onResume() {
+        super.onResume();
+        try {
+            android.app.NotificationManager nm = (android.app.NotificationManager) getSystemService(android.content.Context.NOTIFICATION_SERVICE);
+            if (nm != null) nm.cancel(CRWO_WAKE_NOTIF_ID);
+        } catch (Throwable ignored) {}
+    }
+
+    @Override
+    public void onDestroy() {
+        if (crwoTts != null) {
+            try { crwoTts.stop(); crwoTts.shutdown(); } catch (Throwable ignored) {}
+            crwoTts = null;
+        }
+        super.onDestroy();
     }
 }
