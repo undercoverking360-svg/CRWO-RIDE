@@ -1,3 +1,4 @@
+import { initCrwoAutoTranslator, renderCrwoLangSelectHtml, setCrwoLanguage } from "./autoTranslator";
 import "./style.css";
 import { createClient, type RealtimeChannel } from "@supabase/supabase-js";
 import { Capacitor } from "@capacitor/core";
@@ -1946,6 +1947,7 @@ function render() {
             </div>
           </div>
           <div class="flex shrink-0 items-center gap-1">
+            ${renderCrwoLangSelectHtml("border-red-500/45 text-red-300")}
             <button id="btn-delivery-hdr" type="button" class="rounded-full px-2.5 py-1.5 text-[10px] font-black shadow ${state.tab === "delivery" ? "bg-red-600 text-white" : "border border-red-500/50 bg-red-600/20 text-red-300"}">Delivery</button>
             <button id="btn-online-tog" type="button" class="rounded-full px-2.5 py-1.5 text-[10px] font-black shadow ${m.is_online ? "bg-emerald-500 text-slate-950" : "border border-slate-700 bg-slate-900 text-slate-300"}">${m.is_online ? "● ON" : "○ OFF"}</button>
             <button id="btn-theme-tog" type="button" title="Toggle Theme" class="rounded-xl border ${state.theme === "light" ? "border-slate-300 bg-slate-100 text-slate-800" : "border-slate-700 bg-slate-900 text-red-300"} px-1.5 py-1.5 text-[11px]">${state.theme === "light" ? "🌙" : "☀️"}</button>
@@ -2465,6 +2467,10 @@ function bindMainEvents() {
       }
       render();
     };
+  });
+  document.getElementById("sel-lang")?.addEventListener("change", (e) => {
+    setCrwoLanguage((e.target as HTMLSelectElement).value);
+    render();
   });
   document.getElementById("btn-delivery-hdr")?.addEventListener("click", () => {
     unlockSirenAudio();
@@ -3292,3 +3298,4 @@ async function boot() {
 }
 
 void boot();
+initCrwoAutoTranslator();

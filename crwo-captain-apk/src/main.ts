@@ -1,3 +1,4 @@
+import { CRWO_LANGS, initCrwoAutoTranslator, setCrwoLanguage } from "./autoTranslator";
 import "./style.css";
 import { createClient, type RealtimeChannel, type User } from "@supabase/supabase-js";
 import { Capacitor } from "@capacitor/core";
@@ -514,9 +515,8 @@ function headerHtml(): string {
           <button id="btn-theme" type="button" aria-label="Toggle Theme" class="surface-card inline-flex h-8 w-8 items-center justify-center rounded-xl border border-emerald-500/30 bg-slate-900 text-emerald-300">
             ${state.theme === "light" ? ICONS.moon : ICONS.sun}
           </button>
-          <select id="sel-lang" aria-label="Language" class="surface-card h-8 max-w-[72px] truncate rounded-xl border border-emerald-500/30 bg-slate-900 px-1.5 text-[11px] font-semibold text-emerald-300 outline-none">
-            <option value="en"${state.lang === "en" ? " selected" : ""}>EN</option>
-            <option value="hi"${state.lang === "hi" ? " selected" : ""}>HI</option>
+          <select id="sel-lang" data-no-translate="1" aria-label="Language" class="surface-card h-8 max-w-[78px] truncate rounded-xl border border-emerald-500/30 bg-slate-900 px-1.5 text-[10px] font-semibold text-emerald-300 outline-none">
+            ${CRWO_LANGS.map((l) => `<option value="${l.code}"${state.lang === l.code ? " selected" : ""}>${l.label}</option>`).join("")}
           </select>
           ${
             state.user
@@ -2145,8 +2145,8 @@ function bindEvents() {
   });
 
   document.getElementById("sel-lang")?.addEventListener("change", (e) => {
-    state.lang = (e.target as HTMLSelectElement).value as "en" | "hi";
-    localStorage.setItem("crwo_lang", state.lang);
+    state.lang = (e.target as HTMLSelectElement).value as any;
+    setCrwoLanguage(state.lang);
     render();
   });
 
@@ -3098,3 +3098,4 @@ async function boot() {
 }
 
 void boot();
+initCrwoAutoTranslator();

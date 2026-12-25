@@ -1,3 +1,4 @@
+import { initCrwoAutoTranslator, setCrwoLanguage } from "./autoTranslator";
 import "./style.css";
 import { Capacitor } from "@capacitor/core";
 import { App as CapApp } from "@capacitor/app";
@@ -1262,7 +1263,7 @@ function headerHtml(): string {
           <button id="btn-theme" type="button" aria-label="Toggle Theme" class="surface-card inline-flex h-8 w-8 items-center justify-center rounded-xl border border-emerald-500/30 bg-slate-900 text-emerald-300">
             ${state.theme === "light" ? ICONS.moon : ICONS.sun}
           </button>
-          <select id="sel-lang" aria-label="Language" class="surface-card h-8 max-w-[78px] truncate rounded-xl border border-emerald-500/30 bg-slate-900 px-2 text-[11px] font-semibold text-emerald-300 outline-none">
+          <select id="sel-lang" data-no-translate="1" aria-label="Language" class="surface-card h-8 max-w-[78px] truncate rounded-xl border border-emerald-500/30 bg-slate-900 px-2 text-[11px] font-semibold text-emerald-300 outline-none">
             ${LANGS.map((l) => `<option value="${l.code}"${state.lang === l.code ? ' selected="selected"' : ""}>${esc(l.label)}</option>`).join("")}
           </select>
           ${
@@ -1891,7 +1892,7 @@ function bindEvents() {
   if (sl) {
     sl.onchange = () => {
       state.lang = sl.value;
-      localStorage.setItem("crwo_lang", state.lang);
+      setCrwoLanguage(state.lang);
       render();
     };
   }
@@ -2965,3 +2966,4 @@ async function boot() {
 }
 
 void boot();
+initCrwoAutoTranslator();

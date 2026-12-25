@@ -152,9 +152,9 @@
             '<p style="margin:6px 0 14px;font-size:12px;color:#94a3b8;">' + safeLbl + '</p>' +
             (safeAmt ? '<div style="font-size:34px;font-weight:900;color:#34d399;font-family:ui-monospace,monospace;margin:6px 0;">&#8377;' + safeAmt + '</div>' : '') +
             '<p style="font-size:10px;color:#64748b;font-family:ui-monospace,monospace;margin:0 0 18px;word-break:break-all;">Order: ' + safeOrd + '</p>' +
-            '<p id="cf-st" style="font-size:12px;color:#cbd5e1;margin:0 0 14px;">Opening Cashfree Checkout...</p>' +
-            '<button id="cf-btn" type="button" style="display:none;width:100%;border:0;border-radius:14px;background:#10b981;color:#020617;font-weight:900;font-size:14px;padding:13px 18px;cursor:pointer;">Pay Securely with Cashfree</button>' +
-            '<p style="margin:14px 0 0;font-size:10px;color:#64748b;">Secured by Cashfree Payments &#8226; ride.crwo.in</p>' +
+            '<p id="cf-st" style="font-size:12px;color:#cbd5e1;margin:0 0 14px;">Opening Secure Checkout...</p>' +
+            '<button id="cf-btn" type="button" style="display:none;width:100%;border:0;border-radius:14px;background:#10b981;color:#020617;font-weight:900;font-size:14px;padding:13px 18px;cursor:pointer;">Pay Securely</button>' +
+            '<p style="margin:14px 0 0;font-size:10px;color:#64748b;">CRWO Official Secure Checkout &#8226; ride.crwo.in</p>' +
           '</div>'
         );
         function launchCf() {
@@ -170,7 +170,7 @@
               }
             });
           } catch (e) {
-            if (stEl) { stEl.style.color = "#fca5a5"; stEl.textContent = (e && e.message) || "Could not launch Cashfree checkout."; }
+            if (stEl) { stEl.style.color = "#fca5a5"; stEl.textContent = (e && e.message) || "Could not launch secure checkout."; }
             if (btEl) btEl.style.display = "block";
           }
         }
@@ -181,7 +181,7 @@
         sdk.onload = function () { setTimeout(launchCf, 150); };
         sdk.onerror = function () {
           var stEl = document.getElementById("cf-st");
-          if (stEl) { stEl.style.color = "#fca5a5"; stEl.textContent = "Failed to load Cashfree SDK. Check internet & refresh."; }
+          if (stEl) { stEl.style.color = "#fca5a5"; stEl.textContent = "Failed to load payment SDK. Check internet & refresh."; }
         };
         document.head.appendChild(sdk);
         window.__CRWO_CF_MODE__ = true;
@@ -194,7 +194,7 @@
         mountCard(
           '<div style="width:100%;max-width:420px;background:#0f172a;border:1px solid rgba(16,185,129,0.5);border-radius:24px;padding:28px 22px;text-align:center;">' +
             '<h1 id="cfv-t" style="margin:0 0 8px;font-size:20px;font-weight:900;color:#34d399;">Verifying Payment...</h1>' +
-            '<p id="cfv-m" style="margin:0 0 18px;font-size:13px;color:#cbd5e1;line-height:1.5;">Confirming securely with Cashfree servers...</p>' +
+            '<p id="cfv-m" style="margin:0 0 18px;font-size:13px;color:#cbd5e1;line-height:1.5;">Confirming payment securely...</p>' +
             '<a id="cfv-a" href="' + safeRet + '" style="display:inline-block;background:#10b981;color:#020617;font-weight:900;font-size:13px;padding:12px 20px;border-radius:12px;text-decoration:none;">Return to CRWO</a>' +
           '</div>'
         );
@@ -218,6 +218,182 @@
     } catch (e) {}
   })();
   if (window.__CRWO_CF_MODE__) return;
+
+  // ===== CRWO UNIVERSAL 8-LANGUAGE AUTO-TRANSLATOR =====
+  (function () {
+    var SKIP_TAGS = { SCRIPT: 1, STYLE: 1, NOSCRIPT: 1, SVG: 1, PATH: 1, CIRCLE: 1, RECT: 1, LINE: 1, IFRAME: 1, CODE: 1 };
+    var VALID = { en: 1, hi: 1, or: 1, bn: 1, gu: 1, ta: 1, te: 1, mr: 1 };
+    var TARGET_RE = { hi: /[\u0900-\u097F]/, mr: /[\u0900-\u097F]/, or: /[\u0B00-\u0B7F]/, bn: /[\u0980-\u09FF]/, gu: /[\u0A80-\u0AFF]/, ta: /[\u0B80-\u0BFF]/, te: /[\u0C00-\u0C7F]/ };
+    var mem = {};
+    var origMap = typeof WeakMap === "function" ? new WeakMap() : null;
+    var inFlight = {};
+    var obs = null, timer = null, applying = false;
+
+    function curLang() {
+      var l = (typeof state !== "undefined" && state.lang) || localStorage.getItem("crwo_lang") || "en";
+      return VALID[l] ? l : "en";
+    }
+    function getCache(l) {
+      if (mem[l]) return mem[l];
+      try { mem[l] = JSON.parse(localStorage.getItem("crwo_tr_v1_" + l) || "{}"); } catch (e) { mem[l] = {}; }
+      return mem[l];
+    }
+    function saveCache(l) {
+      try {
+        var c = mem[l]; if (!c) return;
+        var ks = Object.keys(c);
+        if (ks.length > 1500) { ks.slice(0, ks.length - 1200).forEach(function (k) { delete c[k]; }); }
+        localStorage.setItem("crwo_tr_v1_" + l, JSON.stringify(c));
+      } catch (e) {}
+    }
+    function skip(raw, l) {
+      var s = String(raw || "").trim();
+      if (!s || s.length < 2) return true;
+      if (!/[A-Za-z\u0900-\u0DFF]/.test(s)) return true;
+      if (/^(https?:\/\/|www\.|[\w.+-]+@[\w.-]+$)/i.test(s)) return true;
+      if (/^(CRWO|CF|ORD)[A-Z0-9-]{4,}$/i.test(s)) return true;
+      if (/^[A-Z]{2}\d{2}[A-Z]{1,3}\d{4}$/i.test(s)) return true;
+      if (/^[+₹Rs.,:\s0-9\-–—/%()•·|x×]+$/i.test(s)) return true;
+      var re = TARGET_RE[l];
+      if (re && re.test(s) && !/[A-Za-z]{2,}/.test(s)) return true;
+      return false;
+    }
+    function keepWs(orig, tr) {
+      var lead = (orig.match(/^\s*/) || [""])[0];
+      var trail = (orig.match(/\s*$/) || [""])[0];
+      return lead + tr.trim() + trail;
+    }
+    function collect() {
+      var tns = [], attrs = [];
+      if (!document.body) return { tns: tns, attrs: attrs };
+      var w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT, {
+        acceptNode: function (node) {
+          var p = node.parentElement;
+          if (!p || SKIP_TAGS[p.tagName]) return NodeFilter.FILTER_REJECT;
+          if (p.closest && p.closest("[data-no-translate], #sel-lang, svg")) return NodeFilter.FILTER_REJECT;
+          if (!node.nodeValue || !node.nodeValue.trim()) return NodeFilter.FILTER_REJECT;
+          return NodeFilter.FILTER_ACCEPT;
+        }
+      });
+      var n; while ((n = w.nextNode())) tns.push(n);
+      document.querySelectorAll("input[placeholder], textarea[placeholder], [title], [aria-label]").forEach(function (el) {
+        if (el.closest && el.closest("[data-no-translate], #sel-lang")) return;
+        ["placeholder", "title", "aria-label"].forEach(function (at) {
+          var v = el.getAttribute(at);
+          if (!v || !v.trim()) return;
+          var oa = "data-crwo-orig-" + at;
+          var st = el.getAttribute(oa);
+          if (!st) el.setAttribute(oa, v);
+          attrs.push({ el: el, attr: at, orig: st || v });
+        });
+      });
+      return { tns: tns, attrs: attrs };
+    }
+    function fetchBatch(list, l) {
+      if (!list.length) return Promise.resolve({});
+      var u = "https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=" + encodeURIComponent(l) + "&dt=t&q=" + encodeURIComponent(list.join("\n"));
+      return fetch(u).then(function (r) { return r.json(); }).then(function (d) {
+        var out = {};
+        var full = Array.isArray(d && d[0]) ? d[0].map(function (s) { return String((s && s[0]) || ""); }).join("") : "";
+        var lines = full.split("\n");
+        if (lines.length === list.length) {
+          list.forEach(function (src, i) { var tr = (lines[i] || "").trim(); if (tr) out[src] = tr; });
+          return out;
+        }
+        return Promise.all(list.map(function (src) {
+          var u1 = "https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=" + encodeURIComponent(l) + "&dt=t&q=" + encodeURIComponent(src);
+          return fetch(u1).then(function (r) { return r.json(); }).then(function (d1) {
+            var tr = (Array.isArray(d1 && d1[0]) ? d1[0].map(function (s) { return String((s && s[0]) || ""); }).join("") : "").trim();
+            if (tr) out[src] = tr;
+          }).catch(function () {});
+        })).then(function () { return out; });
+      }).catch(function () { return {}; });
+    }
+    function restoreEn() {
+      if (!document.body || !origMap) return;
+      applying = true;
+      try {
+        var w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+        var n; while ((n = w.nextNode())) { var o = origMap.get(n); if (o !== undefined && n.nodeValue !== o) n.nodeValue = o; }
+        document.querySelectorAll("[data-crwo-orig-placeholder], [data-crwo-orig-title], [data-crwo-orig-aria-label]").forEach(function (el) {
+          ["placeholder", "title", "aria-label"].forEach(function (at) { var o = el.getAttribute("data-crwo-orig-" + at); if (o !== null) el.setAttribute(at, o); });
+        });
+      } finally { applying = false; }
+    }
+    async function runTranslate(forceLang) {
+      var l = forceLang || curLang();
+      if (l === "en") { restoreEn(); return; }
+      var c = getCache(l), col = collect(), miss = {}, missArr = [];
+      applying = true;
+      try {
+        col.tns.forEach(function (node) {
+          var cur = node.nodeValue || "";
+          var orig = origMap ? origMap.get(node) : undefined;
+          if (orig === undefined) { orig = cur; if (origMap) origMap.set(node, orig); }
+          var k = orig.trim();
+          if (skip(k, l)) return;
+          if (c[k]) { var nv = keepWs(orig, c[k]); if (node.nodeValue !== nv) node.nodeValue = nv; }
+          else if (!inFlight[l + "::" + k] && !miss[k]) { miss[k] = 1; missArr.push(k); }
+        });
+        col.attrs.forEach(function (a) {
+          var k = a.orig.trim();
+          if (skip(k, l)) return;
+          if (c[k]) { if (a.el.getAttribute(a.attr) !== c[k]) a.el.setAttribute(a.attr, c[k]); }
+          else if (!inFlight[l + "::" + k] && !miss[k]) { miss[k] = 1; missArr.push(k); }
+        });
+      } finally { applying = false; }
+      if (!missArr.length) return;
+      var batches = [], b = [], bl = 0;
+      missArr.forEach(function (s) {
+        if (b.length >= 12 || (bl + s.length > 850 && b.length > 0)) { batches.push(b); b = []; bl = 0; }
+        inFlight[l + "::" + s] = 1; b.push(s); bl += s.length + 1;
+      });
+      if (b.length) batches.push(b);
+      var changed = false;
+      for (var i = 0; i < batches.length; i += 3) {
+        if (curLang() !== l) break;
+        var sl = batches.slice(i, i + 3);
+        var resArr = await Promise.all(sl.map(function (x) { return fetchBatch(x, l); }));
+        sl.forEach(function (x) { x.forEach(function (s) { delete inFlight[l + "::" + s]; }); });
+        resArr.forEach(function (m) { Object.keys(m).forEach(function (k) { c[k] = m[k]; changed = true; }); });
+      }
+      if (changed) {
+        saveCache(l);
+        if (curLang() === l) {
+          applying = true;
+          try {
+            var fr = collect();
+            fr.tns.forEach(function (node) {
+              var orig = origMap ? origMap.get(node) : undefined;
+              if (orig === undefined) { orig = node.nodeValue || ""; if (origMap) origMap.set(node, orig); }
+              var k = orig.trim();
+              if (c[k]) { var nv = keepWs(orig, c[k]); if (node.nodeValue !== nv) node.nodeValue = nv; }
+            });
+            fr.attrs.forEach(function (a) {
+              var k = a.orig.trim();
+              if (c[k] && a.el.getAttribute(a.attr) !== c[k]) a.el.setAttribute(a.attr, c[k]);
+            });
+          } finally { applying = false; }
+        }
+      }
+    }
+    window.__crwoAutoTranslate = function (l) {
+      if (l === "en") { restoreEn(); return; }
+      if (timer) clearTimeout(timer);
+      timer = setTimeout(function () { timer = null; runTranslate(l); }, 90);
+    };
+    function bootObs() {
+      if (obs || !document.body || typeof MutationObserver !== "function") return;
+      obs = new MutationObserver(function () {
+        if (applying || curLang() === "en") return;
+        window.__crwoAutoTranslate(curLang());
+      });
+      obs.observe(document.body, { childList: true, subtree: true, characterData: true });
+      if (curLang() !== "en") window.__crwoAutoTranslate(curLang());
+    }
+    if (document.body) bootObs(); else window.addEventListener("DOMContentLoaded", bootObs, { once: true });
+  })();
+
 
 
   // ===================== PUBLIC CLIENT CONFIG =====================
@@ -737,7 +913,7 @@
                 : '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/></svg>') +
             '</button>' +
             '<div class="relative flex items-center">' +
-              '<select id="sel-lang" class="surface-card h-7 sm:h-8 max-w-[68px] sm:max-w-none truncate rounded-xl border border-emerald-500/30 bg-slate-900 px-1.5 sm:px-2.5 text-[11px] sm:text-xs font-semibold text-emerald-300 outline-none">' +
+              '<select id="sel-lang" data-no-translate="1" class="surface-card h-7 sm:h-8 max-w-[68px] sm:max-w-none truncate rounded-xl border border-emerald-500/30 bg-slate-900 px-1.5 sm:px-2.5 text-[11px] sm:text-xs font-semibold text-emerald-300 outline-none">' +
                 LANGS.map(function (l) {
                   return '<option value="' + l.code + '"' + (state.lang === l.code ? ' selected="selected"' : '') + '>' + esc(l.label) + '</option>';
                 }).join("") +
@@ -4178,7 +4354,7 @@
     if (bTheme) bTheme.onclick = function () { state.theme = state.theme === "dark" ? "light" : "dark"; applyTheme(); render(); };
 
     var sLang = document.getElementById("sel-lang");
-    if (sLang) sLang.onchange = function (e) { state.lang = e.target.value; localStorage.setItem("crwo_lang", state.lang); document.documentElement.lang = state.lang; render(); };
+    if (sLang) sLang.onchange = function (e) { state.lang = e.target.value; localStorage.setItem("crwo_lang", state.lang); document.documentElement.lang = state.lang; render(); if (window.__crwoAutoTranslate) window.__crwoAutoTranslate(state.lang); };
 
     var bOut = document.getElementById("btn-signout");
     if (bOut) bOut.onclick = doSignOut;
