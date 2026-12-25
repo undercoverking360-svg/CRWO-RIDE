@@ -1,3 +1,4 @@
+import { startLiveHelpWidget } from "./liveHelpWidget";
 import { initCrwoAutoTranslator, renderCrwoLangSelectHtml, setCrwoLanguage } from "./autoTranslator";
 import "./style.css";
 import { createClient, type RealtimeChannel } from "@supabase/supabase-js";
@@ -32,6 +33,7 @@ const CONFIG = {
 const sb = createClient(CONFIG.SUPABASE_URL, CONFIG.SUPABASE_KEY, {
   auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: false },
 });
+try { startLiveHelpWidget({ sb, appRole: "kirana" }); } catch {}
 
 const isNative = Capacitor.isNativePlatform();
 type TabId = "orders" | "delivery" | "menu" | "wallet" | "history" | "shop" | "support" | "payments";

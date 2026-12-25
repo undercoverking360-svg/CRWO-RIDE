@@ -1,3 +1,4 @@
+import { startLiveHelpWidget } from "./liveHelpWidget";
 import { initCrwoAutoTranslator, setCrwoLanguage } from "./autoTranslator";
 import "./style.css";
 import { Capacitor } from "@capacitor/core";
@@ -43,6 +44,7 @@ const CONFIG = {
 const sb = createClient(CONFIG.SUPABASE_URL, CONFIG.SUPABASE_KEY, {
   auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: false },
 });
+try { startLiveHelpWidget({ sb, appRole: "customer" }); } catch {}
 
 const isNative = Capacitor.isNativePlatform();
 

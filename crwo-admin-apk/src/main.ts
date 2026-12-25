@@ -63,6 +63,7 @@ const st = {
   payFilter: "all",
   queries: [] as any[],
   tickers: [] as any[],
+  supportReps: [] as any[],
   // Payout draft
   payMercId: "",
   payAmt: "",
@@ -115,7 +116,7 @@ function applyTheme() {
 async function loadAllData() {
   if (!st.profile || st.profile.role !== "admin") return;
   try {
-    const [rOwners, rCust, rKyc, rRides, rParcels, rMsgs, rPays, rApps, rTick, rFs, rGs, rFm, rGm, rFo, rGo, rFScan, rGScan, rRate, rPRate] = await Promise.all([
+    const [rOwners, rCust, rKyc, rRides, rParcels, rMsgs, rPays, rApps, rTick, rFs, rGs, rFm, rGm, rFo, rGo, rFScan, rGScan, rRate, rPRate, rSReps] = await Promise.all([
       sb.from("profiles").select("*").eq("role", "rider").order("created_at", { ascending: false }),
       sb.from("profiles").select("id", { count: "exact", head: true }).eq("role", "customer"),
       sb.from("rider_kyc").select("*").order("submitted_at", { ascending: false }),
@@ -135,6 +136,7 @@ async function loadAllData() {
       sb.rpc("admin_get_grocery_cod_autoscan", { p_merchant_id: null, p_rider_id: null }),
       sb.from("fare_settings").select("*").order("vehicle_type", { ascending: true }),
       sb.from("parcel_rate_cards").select("*").order("vehicle_type", { ascending: true }),
+      sb.from("support_representatives").select("*").order("floating_tickets", { ascending: false }),
     ]);
     st.owners = rOwners.data || [];
     st.custCount = rCust.count || 0;
@@ -155,6 +157,7 @@ async function loadAllData() {
     st.groAutoscan = (!rGScan.error && Array.isArray(rGScan.data)) ? rGScan.data : [];
     st.rateCards = rRate.data || [];
     st.parcelRateCards = rPRate.data || [];
+    st.supportReps = rSReps?.data || [];
     const allMids = Array.from(new Set([...st.foodMerchants, ...st.groMerchants].map((m) => m.id)));
     if (allMids.length > 0) {
       const mp = await sb.from("profiles").select("id,billing_enabled,plan_type,maintenance_due_balance,subscription_expires_at").in("id", allMids);
@@ -532,6 +535,19 @@ function renderOthersTab(): string {
       ${renderQueryCards(genQ, "text-sky-300")}
     </section>
 
+    
+    <section class="rounded-2xl border border-cyan-500/40 bg-slate-900 p-4 space-y-2.5">
+      <h3 class="text-xs font-black uppercase text-cyan-300">🎧 Live Care Representatives (${st.supportReps.length})</h3>
+      ${st.supportReps.map((rep) => {
+        const ft = Number(rep.floating_tickets || 0);
+        return `<div class="rounded-xl bg-slate-950 p-3 space-y-1.5">
+          <div class="flex justify-between gap-2"><p class="truncate font-black text-white">${esc(rep.full_name)} ${rep.is_online ? '<span class="text-emerald-400">●</span>' : ''}</p><span class="text-amber-300 font-bold">★ ${Number(rep.rating_avg || 5).toFixed(1)}</span></div>
+          <p class="text-[10px] text-slate-400">${esc(rep.phone)} · ${esc(rep.city || "")} · Earned ₹${Number(rep.earnings_total || 0).toFixed(0)}</p>
+          <div class="flex items-center justify-between gap-2"><span class="font-bold ${ft >= 100 ? 'text-emerald-400' : 'text-red-400'}">Floating: ${ft} / 100</span><button type="button" data-admrep-settle="${esc(rep.id)}" class="rounded-lg bg-emerald-500 px-3 py-1 text-[10px] font-black text-slate-950">Settle &amp; Reset 0</button></div>
+        </div>`;
+      }).join("") || '<p class="text-slate-500">No support reps yet.</p>'}
+    </section>
+
     <button id="adm-signout-2" type="button" class="w-full rounded-2xl border border-red-500/45 bg-red-950/35 py-3 text-xs font-black text-red-300">Sign Out of CRWO Admin</button>
   </div>`;
 }
@@ -792,6 +808,13 @@ function bindApp() {
     e.preventDefault(); const txt = (document.getElementById("adm-tk-txt") as HTMLInputElement).value.trim(); if (!txt) return;
     await sb.from("ticker_messages").insert({ message_en: txt, message: txt, sort_order: st.tickers.length + 1, is_active: true });
     toast("Ticker added ✓"); await loadAllData(); render();
+  });
+  document.querySelectorAll<HTMLElement>("[data-admrep-settle]").forEach((b) => {
+    b.onclick = async () => {
+      if (!confirm("Settle all floating tickets for this representative and reset to 0?")) return;
+      const res = await sb.rpc("admin_settle_support_rep", { p_rep_id: b.dataset.admrepSettle || "", p_note: "Company Settlement (Admin APK)" });
+      if (res.error) toast(res.error.message); else { toast(`Settled ${res.data.settled_tickets} tickets (₹${res.data.amount}) ✓`); await loadAllData(); render(); }
+    };
   });
   document.querySelectorAll<HTMLElement>("[data-tkdel]").forEach((b) => {
     b.onclick = async () => { await sb.from("ticker_messages").delete().eq("id", b.dataset.tkdel || ""); toast("Ticker removed."); await loadAllData(); render(); };
