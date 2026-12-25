@@ -7585,6 +7585,7 @@ html.light [class*="bg-black/"] {
           '</div>' +
           '<button type="submit" ' + (kp.addingItem ? 'disabled="disabled" ' : '') + 'class="flex w-full items-center justify-center gap-2 rounded-xl bg-red-600 py-3 text-sm font-black text-white shadow-lg hover:bg-red-500 disabled:opacity-70">' + (kp.addingItem ? 'Adding Product...' : '+ Add Product to Live Catalog') + '</button>' +
         '</form>' +
+        (kp.editItemId ? '<div class="fixed inset-0 z-[9998] flex items-center justify-center bg-slate-950/90 p-4 backdrop-blur-md"><form id="kp-edit-form" class="w-full max-w-md rounded-3xl border-2 border-red-500 bg-slate-900 p-5 text-xs space-y-3 shadow-2xl"><div class="flex items-center justify-between"><h3 class="text-sm font-black text-red-400">✏️ Edit Kirana Product</h3><button type="button" id="kpe-cancel" class="rounded-xl border border-slate-700 px-2.5 py-1 text-slate-300">Close</button></div><div class="flex items-center gap-3 rounded-2xl border border-slate-700 bg-slate-950 p-2.5">' + ((kp.editPreview || (kp.items.find(function (x) { return x.id === kp.editItemId; }) || {}).image_url) ? '<img src="' + esc(kp.editPreview || (kp.items.find(function (x) { return x.id === kp.editItemId; }) || {}).image_url) + '" class="h-14 w-14 shrink-0 rounded-xl object-cover"/>' : '<div class="flex h-14 w-14 shrink-0 items-center justify-center rounded-xl bg-red-600/20 text-xl">🛍️</div>') + '<label class="cursor-pointer rounded-xl bg-red-600 px-3 py-2 text-[11px] font-black text-white">📷 Change Photo<input id="kpe-img" type="file" accept="image/*" class="hidden"/></label></div><div class="grid gap-2 sm:grid-cols-2"><input id="kpe-name" value="' + esc(kp.editDraft.name) + '" required="required" placeholder="Product Name" class="sm:col-span-2 rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-white"/><input id="kpe-price" value="' + esc(kp.editDraft.price) + '" type="number" step="0.5" required="required" placeholder="Rate (₹)" class="rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-white"/><input id="kpe-cat" value="' + esc(kp.editDraft.cat) + '" placeholder="Category" class="rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-white"/><input id="kpe-unit" value="' + esc(kp.editDraft.unit) + '" placeholder="Unit" class="rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-white"/><input id="kpe-minqty" value="' + esc(kp.editDraft.minqty) + '" type="number" min="1" placeholder="Min Qty" class="rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-white"/></div><button type="submit"' + (kp.editBusy ? ' disabled="disabled"' : '') + ' class="w-full rounded-xl bg-emerald-500 py-2.5 text-sm font-black text-slate-950 disabled:opacity-60">' + (kp.editBusy ? 'Saving...' : 'Save Changes') + '</button></form></div>' : '') +
         '<div class="mt-4 grid gap-2.5 sm:grid-cols-2">' + (kp.items.length === 0 ? '<p class="sm:col-span-2 rounded-2xl border border-slate-800 bg-slate-900 p-6 text-center text-xs text-slate-400">No products added yet.</p>' : kp.items.map(function (it) {
           return '<div class="flex items-center gap-3 rounded-2xl border border-slate-700 bg-slate-900 p-3 text-xs">' +
             (it.image_url ? '<img src="' + esc(it.image_url) + '" class="h-14 w-14 shrink-0 rounded-xl object-cover"/>' : '<div class="flex h-14 w-14 shrink-0 items-center justify-center rounded-xl bg-red-600/15 text-xl">🛍️</div>') +
@@ -7592,6 +7593,7 @@ html.light [class*="bg-black/"] {
             '<div class="flex flex-col gap-1 shrink-0">' +
               '<button type="button" data-kpitog="' + esc(it.id) + '" data-kpipub="' + (it.is_published ? '1' : '0') + '" class="rounded-lg px-2.5 py-1 text-[10px] font-black ' + (it.is_published ? 'bg-emerald-500/20 text-emerald-300' : 'bg-slate-800 text-slate-400') + '">' + (it.is_published ? 'LIVE' : 'HIDDEN') + '</button>' +
               '<button type="button" data-kpoos="' + esc(it.id) + '" data-kpcur="' + (it.is_out_of_stock ? '1' : '0') + '" class="rounded-lg px-2.5 py-1 text-[10px] font-bold ' + (it.is_out_of_stock ? 'bg-amber-500/20 text-amber-300' : 'bg-sky-500/15 text-sky-300') + '">' + (it.is_out_of_stock ? 'OOS' : 'IN STOCK') + '</button>' +
+              '<button type="button" data-kpedit="' + esc(it.id) + '" class="rounded-lg bg-amber-400/20 px-2.5 py-1 text-[10px] font-black text-amber-300">Edit</button>' +
               '<button type="button" data-kpdel="' + esc(it.id) + '" class="rounded-lg bg-red-500/15 px-2.5 py-1 text-[10px] font-bold text-red-300">Del</button>' +
             '</div>' +
           '</div>';
@@ -7661,13 +7663,19 @@ html.light [class*="bg-black/"] {
     } else if (kp.tab === "profile") {
       content =
         '<form id="kp-prof-save" class="rounded-3xl border border-red-500/35 bg-slate-900 p-5 text-xs space-y-3">' +
-          '<h3 class="text-sm font-black text-white">Kirana Store Profile &amp; Bank Details</h3>' +
+          '<h3 class="text-sm font-black text-white">Kirana Store Profile, Photo, Timing &amp; Bank Details</h3>' +
+          '<div class="flex flex-wrap items-center gap-3 rounded-2xl border-2 border-dashed border-red-500/55 bg-slate-950 p-3">' +
+            ((kp.shopPreview || m.shop_image_url) ? '<img src="' + esc(kp.shopPreview || m.shop_image_url) + '" alt="Store" class="h-16 w-20 shrink-0 rounded-xl object-cover ring-2 ring-red-500"/>' : '<div class="flex h-16 w-20 shrink-0 items-center justify-center rounded-xl bg-red-600/20 text-2xl">🛒</div>') +
+            '<div class="min-w-0 flex-1"><p class="font-black text-white">Kirana Store Cover Photo</p><p class="truncate text-[11px] text-slate-400">' + esc(kp.shopFile ? ("✓ " + kp.shopFile.name) : "Shown on Customer Kirana listing") + '</p></div>' +
+          '</div>' +
           '<div class="grid gap-2 sm:grid-cols-2">' +
             '<input id="kpp-name" value="' + esc(m.owner_name || "") + '" placeholder="Owner Name" class="rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-white"/>' +
             '<input id="kpp-phone" value="' + esc(m.phone || "") + '" placeholder="Phone No" class="rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-white"/>' +
             '<input value="' + esc(m.email || state.userEmail) + '" readonly="readonly" class="rounded-xl border border-slate-800 bg-slate-950/60 px-3 py-2 text-slate-400"/>' +
             '<input id="kpp-upi" value="' + esc(m.upi_id || "") + '" placeholder="UPI ID (Auto QR)" class="rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-emerald-300 font-mono"/>' +
             '<input id="kpp-shop" value="' + esc(m.shop_name || "") + '" placeholder="Shop Name" class="sm:col-span-2 rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-white"/>' +
+            '<div><label class="mb-1 block text-[10px] font-bold uppercase text-emerald-300">🕒 Opening Time</label><input id="kpp-open" type="time" value="' + esc(m.open_time || "08:00") + '" class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-white font-mono"/></div>' +
+            '<div><label class="mb-1 block text-[10px] font-bold uppercase text-red-300">🕒 Closing Time</label><input id="kpp-close" type="time" value="' + esc(m.close_time || "22:00") + '" class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-white font-mono"/></div>' +
             '<input id="kpp-bank" value="' + esc(m.bank_account_no || "") + '" placeholder="Bank Account No" class="rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-white"/>' +
             '<input id="kpp-ifsc" value="' + esc(m.bank_ifsc || "") + '" placeholder="IFSC Code" class="rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-white uppercase"/>' +
             '<input id="kpp-gst" value="' + esc(m.gstin || "") + '" placeholder="GSTIN (Optional · 12m)" class="rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-white uppercase"/>' +
@@ -7860,8 +7868,43 @@ html.light [class*="bg-black/"] {
     };
     document.querySelectorAll("[data-kpitog]").forEach(function (b) { b.onclick = async function () { await sb.from("merchant_items").update({ is_published: b.getAttribute("data-kpipub") !== "1" }).eq("id", b.getAttribute("data-kpitog")); await loadKiranaData(); render(); }; });
     document.querySelectorAll("[data-kpoos]").forEach(function (b) { b.onclick = async function () { await sb.from("merchant_items").update({ is_out_of_stock: b.getAttribute("data-kpcur") !== "1" }).eq("id", b.getAttribute("data-kpoos")); await loadKiranaData(); render(); }; });
-    document.querySelectorAll("[data-kpdel]").forEach(function (b) { b.onclick = async function () { await sb.from("merchant_items").delete().eq("id", b.getAttribute("data-kpdel")); toast("Product deleted."); await loadKiranaData(); render(); }; });
-    var psh = document.getElementById("kpp-shop-file"); if (psh) psh.onchange = function () { kp.shopFile = psh.files && psh.files[0] || null; render(); };
+    document.querySelectorAll("[data-kpdel]").forEach(function (b) { b.onclick = async function () { if (!confirm("Delete this product?")) return; await sb.from("merchant_items").delete().eq("id", b.getAttribute("data-kpdel")); toast("Product deleted."); await loadKiranaData(); render(); }; });
+    document.querySelectorAll("[data-kpedit]").forEach(function (b) {
+      b.onclick = function () {
+        var it = kp.items.find(function (x) { return x.id === b.getAttribute("data-kpedit"); }); if (!it) return;
+        kp.editItemId = it.id; kp.editFile = null; kp.editPreview = "";
+        kp.editDraft = { name: it.name || "", price: String(it.price || ""), cat: it.category || "Grocery", unit: it.unit || "1 pc", minqty: String(it.min_qty || 1) };
+        render();
+      };
+    });
+    var syncKED = function () {
+      if (!kp.editDraft) return;
+      var gv = function (id, fb) { var el = document.getElementById(id); return el ? el.value : fb; };
+      kp.editDraft.name = gv("kpe-name", kp.editDraft.name);
+      kp.editDraft.price = gv("kpe-price", kp.editDraft.price);
+      kp.editDraft.cat = gv("kpe-cat", kp.editDraft.cat);
+      kp.editDraft.unit = gv("kpe-unit", kp.editDraft.unit);
+      kp.editDraft.minqty = gv("kpe-minqty", kp.editDraft.minqty);
+    };
+    ["kpe-name","kpe-price","kpe-cat","kpe-unit","kpe-minqty"].forEach(function (id) { var el = document.getElementById(id); if (el) el.oninput = syncKED; });
+    var keCan = document.getElementById("kpe-cancel"); if (keCan) keCan.onclick = function () { kp.editItemId = ""; kp.editFile = null; kp.editPreview = ""; render(); };
+    var keImg = document.getElementById("kpe-img"); if (keImg) keImg.onchange = function () { syncKED(); var f = keImg.files && keImg.files[0]; kp.editFile = f || null; kp.editPreview = f ? URL.createObjectURL(f) : ""; render(); };
+    var keForm = document.getElementById("kp-edit-form");
+    if (keForm && kp.editItemId && kp.merchant) keForm.onsubmit = async function (e) {
+      e.preventDefault(); if (kp.editBusy) return; syncKED(); kp.editBusy = true; render();
+      try {
+        var patch = { name: String(kp.editDraft.name || "").trim(), price: Number(kp.editDraft.price || 0), category: String(kp.editDraft.cat || "Grocery").trim(), unit: String(kp.editDraft.unit || "1 pc").trim(), min_qty: Math.max(1, Number(kp.editDraft.minqty || 1)) };
+        if (kp.editFile) {
+          var kep = "grocery/" + kp.merchant.id + "-ed-" + Date.now() + ".jpg";
+          var keu = await sb.storage.from("food-images").upload(kep, kp.editFile, { upsert: true });
+          if (!keu.error) patch.image_url = sb.storage.from("food-images").getPublicUrl(kep).data.publicUrl;
+        }
+        var kup = await sb.from("merchant_items").update(patch).eq("id", kp.editItemId);
+        if (kup.error) { toast(kup.error.message); return; }
+        kp.editItemId = ""; kp.editFile = null; kp.editPreview = ""; toast("Product updated ✓"); await loadKiranaData();
+      } finally { kp.editBusy = false; render(); }
+    };
+    var psh = document.getElementById("kpp-shop-file"); if (psh) psh.onchange = function () { var f = psh.files && psh.files[0]; kp.shopFile = f || null; kp.shopPreview = f ? URL.createObjectURL(f) : ""; render(); };
     var ppa = document.getElementById("kpp-pan-file"); if (ppa) ppa.onchange = function () { kp.panFile = ppa.files && ppa.files[0] || null; render(); };
     var paa = document.getElementById("kpp-aadhaar-file"); if (paa) paa.onchange = function () { kp.aadhaarFile = paa.files && paa.files[0] || null; render(); };
     var pgs = document.getElementById("kpp-gst-file"); if (pgs) pgs.onchange = function () { kp.gstFile = pgs.files && pgs.files[0] || null; render(); };
@@ -7874,6 +7917,8 @@ html.light [class*="bg-black/"] {
         phone: document.getElementById("kpp-phone").value.trim(),
         upi_id: document.getElementById("kpp-upi").value.trim(),
         shop_name: document.getElementById("kpp-shop").value.trim(),
+        open_time: (document.getElementById("kpp-open") || {}).value || "08:00",
+        close_time: (document.getElementById("kpp-close") || {}).value || "22:00",
         bank_account_no: document.getElementById("kpp-bank").value.trim() || null,
         bank_ifsc: document.getElementById("kpp-ifsc").value.trim().toUpperCase() || null,
         gstin: document.getElementById("kpp-gst").value.trim().toUpperCase() || null,
@@ -7902,7 +7947,7 @@ html.light [class*="bg-black/"] {
         if (!upG.error) patch.fssai_doc_path = sb.storage.from("food-images").getPublicUrl(gp2).data.publicUrl;
       }
       await sb.from("merchants").update(patch).eq("id", uidP);
-      kp.shopFile = null; kp.panFile = null; kp.aadhaarFile = null; kp.gstFile = null;
+      kp.shopFile = null; kp.shopPreview = ""; kp.panFile = null; kp.aadhaarFile = null; kp.gstFile = null;
       toast("Kirana profile & documents saved ✓"); await loadKiranaData(); render();
     };
     var khf = document.getElementById("kp-help-form");

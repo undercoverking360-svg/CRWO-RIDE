@@ -4587,6 +4587,9 @@ html.light [class*="bg-black/"] {
         }).join("")) +
       '</div>';
     } else if (foodState.tab === "catalog") {
+      foodState.draft = foodState.draft || { name: "", price: "", prep: "20", veg: "1", unit: "1 plate", minqty: "1", cat: "", desc: "" };
+      var fdD = foodState.draft;
+      var edF = foodState.editItemId ? foodState.menu.find(function (x) { return x.id === foodState.editItemId; }) : null;
       content = '<form id="f-add-item" class="rounded-3xl border-2 border-amber-400/50 bg-slate-900 p-5 text-xs space-y-3 shadow-xl">' +
         '<div class="flex items-center justify-between"><h3 class="text-sm font-black text-white">🍽️ Add New Food Item</h3><span class="rounded-full bg-amber-400/20 px-2.5 py-0.5 text-[10px] font-black text-amber-300">LIVE MENU</span></div>' +
         '<div class="flex flex-wrap items-center gap-3 rounded-2xl border-2 border-dashed border-amber-400/60 bg-slate-950 p-3">' +
@@ -4595,26 +4598,62 @@ html.light [class*="bg-black/"] {
           '<label class="cursor-pointer rounded-xl bg-amber-400 px-4 py-2.5 text-xs font-black text-slate-950 shadow-lg hover:bg-amber-300">📷 Browse Photo<input id="fi-img" type="file" accept="image/*" class="hidden"/></label>' +
         '</div>' +
         '<div class="grid gap-2.5 sm:grid-cols-3">' +
-          '<input id="fi-name" required="required" placeholder="Food Name (e.g. Litti Chokha)" class="rounded-xl border border-slate-600 bg-slate-950 px-3.5 py-2.5 font-semibold text-white placeholder-slate-400"/>' +
-          '<input id="fi-price" type="number" required="required" placeholder="Rate (₹)" class="rounded-xl border border-slate-600 bg-slate-950 px-3.5 py-2.5 font-semibold text-white placeholder-slate-400"/>' +
-          '<input id="fi-prep" type="number" value="20" placeholder="Prep Time (min)" class="rounded-xl border border-slate-600 bg-slate-950 px-3.5 py-2.5 font-semibold text-white placeholder-slate-400"/>' +
-          '<select id="fi-veg" class="rounded-xl border border-slate-600 bg-slate-950 px-3.5 py-2.5 font-bold text-white"><option value="1">🟢 Pure Veg</option><option value="0">🔴 Non-Veg</option></select>' +
-          '<input id="fi-unit" value="1 plate" placeholder="Unit (e.g. 1 plate)" class="rounded-xl border border-slate-600 bg-slate-950 px-3.5 py-2.5 font-semibold text-white placeholder-slate-400"/>' +
-          '<input id="fi-minqty" type="number" min="1" value="1" placeholder="Min Qty" class="rounded-xl border border-slate-600 bg-slate-950 px-3.5 py-2.5 font-semibold text-white placeholder-slate-400"/>' +
+          '<input id="fi-name" value="' + esc(fdD.name) + '" required="required" placeholder="Food Name (e.g. Litti Chokha)" class="rounded-xl border border-slate-600 bg-slate-950 px-3.5 py-2.5 font-semibold text-white placeholder-slate-400"/>' +
+          '<input id="fi-price" value="' + esc(fdD.price) + '" type="number" required="required" placeholder="Rate (₹)" class="rounded-xl border border-slate-600 bg-slate-950 px-3.5 py-2.5 font-semibold text-white placeholder-slate-400"/>' +
+          '<input id="fi-prep" value="' + esc(fdD.prep) + '" type="number" placeholder="Prep Time (min)" class="rounded-xl border border-slate-600 bg-slate-950 px-3.5 py-2.5 font-semibold text-white placeholder-slate-400"/>' +
+          '<select id="fi-veg" class="rounded-xl border border-slate-600 bg-slate-950 px-3.5 py-2.5 font-bold text-white"><option value="1"' + (fdD.veg !== "0" ? ' selected="selected"' : '') + '>🟢 Pure Veg</option><option value="0"' + (fdD.veg === "0" ? ' selected="selected"' : '') + '>🔴 Non-Veg</option></select>' +
+          '<input id="fi-unit" value="' + esc(fdD.unit) + '" placeholder="Unit (e.g. 1 plate)" class="rounded-xl border border-slate-600 bg-slate-950 px-3.5 py-2.5 font-semibold text-white placeholder-slate-400"/>' +
+          '<input id="fi-minqty" value="' + esc(fdD.minqty) + '" type="number" min="1" placeholder="Min Qty" class="rounded-xl border border-slate-600 bg-slate-950 px-3.5 py-2.5 font-semibold text-white placeholder-slate-400"/>' +
+          '<input id="fi-cat" value="' + esc(fdD.cat) + '" placeholder="Category (e.g. Snacks / Thali)" class="rounded-xl border border-slate-600 bg-slate-950 px-3.5 py-2.5 font-semibold text-white placeholder-slate-400"/>' +
+          '<input id="fi-desc" value="' + esc(fdD.desc) + '" placeholder="Short description (optional)" class="sm:col-span-2 rounded-xl border border-slate-600 bg-slate-950 px-3.5 py-2.5 font-semibold text-white placeholder-slate-400"/>' +
         '</div>' +
         '<button type="submit" ' + (foodState.addingDish ? 'disabled="disabled" ' : '') + 'class="flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-500 py-3 text-sm font-black text-slate-950 shadow-lg hover:bg-emerald-400 disabled:opacity-70">' + (foodState.addingDish ? '<span class="inline-block h-4 w-4 animate-spin rounded-full border-2 border-slate-950 border-t-transparent"></span> Adding Food Item...' : '+ Add Food to Live Menu') + '</button>' +
       '</form>' +
+      (edF ? '<div class="fixed inset-0 z-[9998] flex items-center justify-center bg-slate-950/90 p-4 backdrop-blur-md">' +
+        '<form id="f-edit-item-form" class="w-full max-w-md max-h-[90vh] overflow-y-auto rounded-3xl border-2 border-amber-400 bg-slate-900 p-5 text-xs space-y-3 shadow-2xl">' +
+          '<div class="flex items-center justify-between"><h3 class="text-sm font-black text-amber-300">✏️ Edit Food Item</h3><button type="button" id="fe-cancel" class="rounded-xl border border-slate-700 px-2.5 py-1 text-slate-300">Close</button></div>' +
+          '<div class="flex items-center gap-3 rounded-2xl border border-slate-700 bg-slate-950 p-2.5">' +
+            ((foodState.editPreview || edF.image_url) ? '<img src="' + esc(foodState.editPreview || edF.image_url) + '" class="h-14 w-14 shrink-0 rounded-xl object-cover"/>' : '<div class="flex h-14 w-14 shrink-0 items-center justify-center rounded-xl bg-slate-800 text-xl">🍽️</div>') +
+            '<label class="cursor-pointer rounded-xl bg-amber-400 px-3 py-2 text-[11px] font-black text-slate-950">📷 Change Photo<input id="fe-img" type="file" accept="image/*" class="hidden"/></label>' +
+          '</div>' +
+          '<div class="grid gap-2 sm:grid-cols-2">' +
+            '<input id="fe-name" value="' + esc(foodState.editDraft.name) + '" required="required" placeholder="Food Name" class="sm:col-span-2 rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-white"/>' +
+            '<input id="fe-price" value="' + esc(foodState.editDraft.price) + '" type="number" step="0.5" required="required" placeholder="Price (₹)" class="rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-white"/>' +
+            '<input id="fe-prep" value="' + esc(foodState.editDraft.prep) + '" type="number" placeholder="Prep Min" class="rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-white"/>' +
+            '<select id="fe-veg" class="rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-white"><option value="1"' + (foodState.editDraft.veg !== "0" ? ' selected="selected"' : '') + '>Pure Veg</option><option value="0"' + (foodState.editDraft.veg === "0" ? ' selected="selected"' : '') + '>Non-Veg</option></select>' +
+            '<input id="fe-unit" value="' + esc(foodState.editDraft.unit) + '" placeholder="Unit" class="rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-white"/>' +
+            '<input id="fe-minqty" value="' + esc(foodState.editDraft.minqty) + '" type="number" min="1" placeholder="Min Qty" class="rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-white"/>' +
+            '<input id="fe-cat" value="' + esc(foodState.editDraft.cat) + '" placeholder="Category" class="rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-white"/>' +
+            '<input id="fe-desc" value="' + esc(foodState.editDraft.desc) + '" placeholder="Description" class="sm:col-span-2 rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-white"/>' +
+          '</div>' +
+          '<button type="submit"' + (foodState.editBusy ? ' disabled="disabled"' : '') + ' class="w-full rounded-xl bg-emerald-500 py-2.5 text-sm font-black text-slate-950 disabled:opacity-60">' + (foodState.editBusy ? 'Saving...' : 'Save Changes') + '</button>' +
+        '</form></div>' : '') +
       '<div class="mt-4 grid gap-2.5 sm:grid-cols-2">' + (foodState.menu.length === 0 ? '<p class="sm:col-span-2 rounded-2xl border border-slate-800 bg-slate-900 p-6 text-center text-xs text-slate-400">No dishes added yet. Add your first food item above!</p>' : foodState.menu.map(function (it) {
         return '<div class="flex items-center gap-3 rounded-2xl border border-slate-700 bg-slate-900 p-3 text-xs">' +
-          (it.image_url ? '<img src="' + esc(it.image_url) + '" alt="' + esc(it.name) + '" class="h-14 w-14 shrink-0 rounded-xl object-cover"/>' : '<div class="flex h-14 w-14 shrink-0 items-center justify-center rounded-xl bg-slate-800 text-xl">🍽️</div>') +
-          '<div class="min-w-0 flex-1"><p class="truncate font-black text-white">' + esc(it.name) + '</p><p class="text-[11px] font-semibold text-emerald-400">₹' + esc(it.price) + ' · ' + esc(it.unit || "1 plate") + ' · ' + esc(it.prep_time_min) + 'm</p><span class="inline-block mt-0.5 rounded-full px-2 py-0.5 text-[9px] font-black ' + (it.is_veg ? 'bg-emerald-500/20 text-emerald-300' : 'bg-red-500/20 text-red-300') + '">' + (it.is_veg ? 'VEG' : 'NON-VEG') + '</span></div>' +
-          '<button type="button" data-fitog="' + esc(it.id) + '" data-fipub="' + (it.is_published ? '1' : '0') + '" class="shrink-0 rounded-xl px-3 py-1.5 text-[10px] font-black ' + (it.is_published ? 'bg-emerald-500/20 text-emerald-300' : 'bg-slate-800 text-slate-400') + '">' + (it.is_published ? 'LIVE' : 'HIDDEN') + '</button>' +
+          (it.image_url ? '<img src="' + esc(it.image_url) + '" alt="' + esc(it.name) + '" class="h-14 w-14 shrink-0 rounded-xl object-cover' + (it.is_out_of_stock ? ' grayscale' : '') + '"/>' : '<div class="flex h-14 w-14 shrink-0 items-center justify-center rounded-xl bg-slate-800 text-xl">🍽️</div>') +
+          '<div class="min-w-0 flex-1"><p class="truncate font-black text-white">' + esc(it.name) + '</p><p class="text-[11px] font-semibold text-emerald-400">₹' + esc(it.price) + ' · ' + esc(it.unit || "1 plate") + ' · ' + esc(it.prep_time_min) + 'm</p><div class="flex flex-wrap gap-1 mt-0.5"><span class="rounded-full px-2 py-0.5 text-[9px] font-black ' + (it.is_veg ? 'bg-emerald-500/20 text-emerald-300' : 'bg-red-500/20 text-red-300') + '">' + (it.is_veg ? 'VEG' : 'NON-VEG') + '</span>' + (it.category ? '<span class="rounded-full bg-slate-800 px-2 py-0.5 text-[9px] text-amber-300">' + esc(it.category) + '</span>' : '') + '</div></div>' +
+          '<div class="flex flex-col gap-1 shrink-0">' +
+            '<button type="button" data-fiedit="' + esc(it.id) + '" class="rounded-lg bg-amber-400/20 px-2.5 py-1 text-[10px] font-black text-amber-300">Edit</button>' +
+            '<button type="button" data-fitog="' + esc(it.id) + '" data-fipub="' + (it.is_published ? '1' : '0') + '" class="rounded-lg px-2.5 py-1 text-[10px] font-black ' + (it.is_published ? 'bg-emerald-500/20 text-emerald-300' : 'bg-slate-800 text-slate-400') + '">' + (it.is_published ? 'LIVE' : 'HIDDEN') + '</button>' +
+            '<button type="button" data-fioos="' + esc(it.id) + '" data-fiocur="' + (it.is_out_of_stock ? '1' : '0') + '" class="rounded-lg px-2.5 py-1 text-[10px] font-bold ' + (it.is_out_of_stock ? 'bg-amber-500/25 text-amber-300' : 'bg-sky-500/15 text-sky-300') + '">' + (it.is_out_of_stock ? 'OOS' : 'IN STOCK') + '</button>' +
+            '<button type="button" data-fidel="' + esc(it.id) + '" class="rounded-lg bg-red-500/15 px-2.5 py-1 text-[10px] font-bold text-red-300">Del</button>' +
+          '</div>' +
         '</div>';
       }).join("")) + '</div>';
     } else if (foodState.tab === "profile") {
+      var fShopPrev = foodState.profShopPreview || m.shop_image_url || "";
       content = '<form id="f-prof-save" class="rounded-3xl border border-slate-800 bg-slate-900 p-5 text-xs space-y-3">' +
-        '<h3 class="text-sm font-black text-white">Restaurant Profile &amp; Bank Details</h3>' +
+        '<h3 class="text-sm font-black text-white">Restaurant Profile, Photo, Timing &amp; Bank Details</h3>' +
+        '<div class="flex flex-wrap items-center gap-3 rounded-2xl border-2 border-dashed border-amber-400/55 bg-slate-950 p-3">' +
+          (fShopPrev ? '<img src="' + esc(fShopPrev) + '" alt="Restaurant" class="h-16 w-20 shrink-0 rounded-xl object-cover ring-2 ring-amber-400"/>' : '<div class="flex h-16 w-20 shrink-0 items-center justify-center rounded-xl bg-amber-400/15 text-2xl">🏪</div>') +
+          '<div class="min-w-0 flex-1"><p class="font-black text-white">Restaurant Cover Photo</p><p class="truncate text-[11px] text-slate-400">' + esc(foodState.profShopFile ? ("✓ " + foodState.profShopFile.name) : "Shown on Customer Food listing &amp; banner") + '</p></div>' +
+          '<label class="cursor-pointer rounded-xl bg-amber-400 px-3.5 py-2 text-[11px] font-black text-slate-950">📷 Change Photo<input id="fp-shop-file" type="file" accept="image/*" class="hidden"/></label>' +
+        '</div>' +
         '<div class="grid gap-2 sm:grid-cols-2">' +
+          '<input id="fp-shop" value="' + esc(m.shop_name || "") + '" placeholder="Restaurant Name" class="rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-white font-bold"/>' +
+          '<input id="fp-city" value="' + esc(m.city_village || "") + '" placeholder="City / Village" class="rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-white"/>' +
+          '<div><label class="mb-1 block text-[10px] font-bold uppercase text-emerald-300">🕒 Opening Time</label><input id="fp-open" type="time" value="' + esc(m.open_time || "09:00") + '" class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-white font-mono"/></div>' +
+          '<div><label class="mb-1 block text-[10px] font-bold uppercase text-red-300">🕒 Closing Time</label><input id="fp-close" type="time" value="' + esc(m.close_time || "22:00") + '" class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-white font-mono"/></div>' +
           '<input id="fp-name" value="' + esc(m.owner_name) + '" placeholder="Owner Name" class="rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-white"/>' +
           '<input id="fp-phone" value="' + esc(m.phone) + '" placeholder="Phone No" class="rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-white"/>' +
           '<input id="fp-upi" value="' + esc(m.upi_id) + '" placeholder="UPI ID (Auto QR)" class="rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-emerald-300 font-mono"/>' +
@@ -4623,7 +4662,7 @@ html.light [class*="bg-black/"] {
           '<input id="fp-ifsc" value="' + esc(m.bank_ifsc || "") + '" placeholder="IFSC Code" class="rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-white uppercase"/>' +
           '<input id="fp-gst" value="' + esc(m.gstin || "") + '" placeholder="GSTIN (Optional)" class="rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-white uppercase sm:col-span-2"/>' +
         '</div>' +
-        '<button type="submit" class="w-full rounded-xl bg-emerald-500 py-2.5 font-black text-slate-950">Save Restaurant Profile</button>' +
+        '<button type="submit" ' + (foodState.profSaving ? 'disabled="disabled" ' : '') + 'class="w-full rounded-xl bg-emerald-500 py-2.5 font-black text-slate-950 disabled:opacity-60">' + (foodState.profSaving ? 'Saving Profile...' : 'Save Restaurant Profile') + '</button>' +
       '</form>' +
       '<form id="f-help-form" class="rounded-3xl border border-slate-800 bg-slate-900 p-5 text-xs space-y-2.5">' +
         '<h3 class="text-sm font-black text-white">Help / Raise Query</h3>' +
@@ -4877,8 +4916,24 @@ html.light [class*="bg-black/"] {
         await loadFoodPortalData(); render();
       };
     });
+    foodState.draft = foodState.draft || { name: "", price: "", prep: "20", veg: "1", unit: "1 plate", minqty: "1", cat: "", desc: "" };
+    var syncFDraft = function () {
+      var gv = function (id, fb) { var el = document.getElementById(id); return el ? el.value : fb; };
+      foodState.draft.name = gv("fi-name", foodState.draft.name);
+      foodState.draft.price = gv("fi-price", foodState.draft.price);
+      foodState.draft.prep = gv("fi-prep", foodState.draft.prep);
+      foodState.draft.veg = gv("fi-veg", foodState.draft.veg);
+      foodState.draft.unit = gv("fi-unit", foodState.draft.unit);
+      foodState.draft.minqty = gv("fi-minqty", foodState.draft.minqty);
+      foodState.draft.cat = gv("fi-cat", foodState.draft.cat);
+      foodState.draft.desc = gv("fi-desc", foodState.draft.desc);
+    };
+    ["fi-name","fi-price","fi-prep","fi-veg","fi-unit","fi-minqty","fi-cat","fi-desc"].forEach(function (id) {
+      var el = document.getElementById(id); if (el) el.oninput = syncFDraft; if (el && el.tagName === "SELECT") el.onchange = syncFDraft;
+    });
     var fiImg = document.getElementById("fi-img");
     if (fiImg) fiImg.onchange = function () {
+      syncFDraft();
       var f = fiImg.files && fiImg.files[0];
       foodState.dishFile = f || null;
       foodState.dishPreview = f ? URL.createObjectURL(f) : "";
@@ -4891,16 +4946,85 @@ html.light [class*="bg-black/"] {
         await loadFoodPortalData(); render();
       };
     });
+    document.querySelectorAll("[data-fioos]").forEach(function (b) {
+      b.onclick = async function () {
+        var cur = b.getAttribute("data-fiocur") === "1";
+        await sb.from("merchant_items").update({ is_out_of_stock: !cur }).eq("id", b.getAttribute("data-fioos"));
+        await loadFoodPortalData(); render();
+      };
+    });
+    document.querySelectorAll("[data-fidel]").forEach(function (b) {
+      b.onclick = async function () {
+        if (!confirm("Delete this dish from menu?")) return;
+        await sb.from("merchant_items").delete().eq("id", b.getAttribute("data-fidel"));
+        toast("Dish deleted."); await loadFoodPortalData(); render();
+      };
+    });
+    document.querySelectorAll("[data-fiedit]").forEach(function (b) {
+      b.onclick = function () {
+        var it = foodState.menu.find(function (x) { return x.id === b.getAttribute("data-fiedit"); }); if (!it) return;
+        foodState.editItemId = it.id;
+        foodState.editFile = null; foodState.editPreview = "";
+        foodState.editDraft = { name: it.name || "", price: String(it.price || ""), prep: String(it.prep_time_min || 20), veg: it.is_veg ? "1" : "0", unit: it.unit || "1 plate", minqty: String(it.min_qty || 1), cat: it.category || "", desc: it.description || "" };
+        render();
+      };
+    });
+    var syncFEDraft = function () {
+      if (!foodState.editDraft) return;
+      var gv = function (id, fb) { var el = document.getElementById(id); return el ? el.value : fb; };
+      foodState.editDraft.name = gv("fe-name", foodState.editDraft.name);
+      foodState.editDraft.price = gv("fe-price", foodState.editDraft.price);
+      foodState.editDraft.prep = gv("fe-prep", foodState.editDraft.prep);
+      foodState.editDraft.veg = gv("fe-veg", foodState.editDraft.veg);
+      foodState.editDraft.unit = gv("fe-unit", foodState.editDraft.unit);
+      foodState.editDraft.minqty = gv("fe-minqty", foodState.editDraft.minqty);
+      foodState.editDraft.cat = gv("fe-cat", foodState.editDraft.cat);
+      foodState.editDraft.desc = gv("fe-desc", foodState.editDraft.desc);
+    };
+    ["fe-name","fe-price","fe-prep","fe-veg","fe-unit","fe-minqty","fe-cat","fe-desc"].forEach(function (id) {
+      var el = document.getElementById(id); if (el) el.oninput = syncFEDraft; if (el && el.tagName === "SELECT") el.onchange = syncFEDraft;
+    });
+    var feCan = document.getElementById("fe-cancel"); if (feCan) feCan.onclick = function () { foodState.editItemId = ""; foodState.editFile = null; foodState.editPreview = ""; render(); };
+    var feImg = document.getElementById("fe-img"); if (feImg) feImg.onchange = function () { syncFEDraft(); var f = feImg.files && feImg.files[0]; foodState.editFile = f || null; foodState.editPreview = f ? URL.createObjectURL(f) : ""; render(); };
+    var feForm = document.getElementById("f-edit-item-form");
+    if (feForm && foodState.editItemId && foodState.merchant) feForm.onsubmit = async function (e) {
+      e.preventDefault(); if (foodState.editBusy) return;
+      syncFEDraft(); foodState.editBusy = true; render();
+      try {
+        var patch = {
+          name: String(foodState.editDraft.name || "").trim(),
+          price: Number(foodState.editDraft.price || 0),
+          prep_time_min: Number(foodState.editDraft.prep || 20),
+          is_veg: foodState.editDraft.veg !== "0",
+          unit: String(foodState.editDraft.unit || "1 plate").trim(),
+          min_qty: Math.max(1, Number(foodState.editDraft.minqty || 1)),
+          category: String(foodState.editDraft.cat || "").trim() || null,
+          description: String(foodState.editDraft.desc || "").trim() || null
+        };
+        if (foodState.editFile) {
+          var ep = "dishes/" + foodState.merchant.id + "-ed-" + Date.now() + ".jpg";
+          var eup = await sb.storage.from("food-images").upload(ep, foodState.editFile, { upsert: true });
+          if (!eup.error) patch.image_url = sb.storage.from("food-images").getPublicUrl(ep).data.publicUrl;
+        }
+        var up = await sb.from("merchant_items").update(patch).eq("id", foodState.editItemId);
+        if (up.error) { toast(up.error.message); return; }
+        foodState.editItemId = ""; foodState.editFile = null; foodState.editPreview = "";
+        toast("Dish updated ✓"); await loadFoodPortalData();
+      } finally { foodState.editBusy = false; render(); }
+    };
     var fai = document.getElementById("f-add-item");
     if (fai && foodState.merchant) fai.onsubmit = async function (e) {
       e.preventDefault();
       if (foodState.addingDish) return;
-      var dName = document.getElementById("fi-name").value.trim();
-      var dPrice = Number(document.getElementById("fi-price").value);
-      var dPrep = Number(document.getElementById("fi-prep").value) || 20;
-      var dVeg = document.getElementById("fi-veg").value === "1";
-      var dUnit = document.getElementById("fi-unit").value.trim() || "1 plate";
-      var dMin = Number(document.getElementById("fi-minqty").value) || 1;
+      syncFDraft();
+      var dName = String(foodState.draft.name || "").trim();
+      var dPrice = Number(foodState.draft.price);
+      var dPrep = Number(foodState.draft.prep) || 20;
+      var dVeg = foodState.draft.veg !== "0";
+      var dUnit = String(foodState.draft.unit || "1 plate").trim();
+      var dMin = Number(foodState.draft.minqty) || 1;
+      var dCat = String(foodState.draft.cat || "").trim() || null;
+      var dDesc = String(foodState.draft.desc || "").trim() || null;
       var dFile = foodState.dishFile;
       foodState.addingDish = true; render();
       try {
@@ -4914,11 +5038,13 @@ html.light [class*="bg-black/"] {
           merchant_id: foodState.merchant.id, service_type: "food",
           name: dName, price: dPrice, prep_time_min: dPrep,
           is_veg: dVeg, unit: dUnit, min_qty: dMin,
+          category: dCat, description: dDesc,
           image_url: dImgUrl, is_published: true
         }).select("*").single();
         if (ins.error) { toast(ins.error.message); return; }
         if (ins.data) foodState.menu.unshift(ins.data);
         foodState.dishFile = null; foodState.dishPreview = "";
+        foodState.draft = { name: "", price: "", prep: "20", veg: "1", unit: "1 plate", minqty: "1", cat: "", desc: "" };
         toast("Food item added to live menu!");
       } finally {
         foodState.addingDish = false;
@@ -4981,20 +5107,45 @@ html.light [class*="bg-black/"] {
     });
     var hqEl = document.getElementById("f-hist-q");
     if (hqEl) hqEl.oninput = function () { foodState.histSearch = hqEl.value; render(); };
+    var fpShFile = document.getElementById("fp-shop-file");
+    if (fpShFile) fpShFile.onchange = function () {
+      var f = fpShFile.files && fpShFile.files[0];
+      foodState.profShopFile = f || null;
+      foodState.profShopPreview = f ? URL.createObjectURL(f) : "";
+      render();
+    };
     var psForm = document.getElementById("f-prof-save");
     if (psForm && foodState.merchant) psForm.onsubmit = async function (e) {
-      e.preventDefault();
-      await sb.from("merchants").update({
+      e.preventDefault(); if (foodState.profSaving) return;
+      foodState.profSaving = true;
+      var patch = {
+        shop_name: (document.getElementById("fp-shop") || {}).value.trim() || foodState.merchant.shop_name,
+        city_village: (document.getElementById("fp-city") || {}).value.trim() || null,
+        open_time: (document.getElementById("fp-open") || {}).value || "09:00",
+        close_time: (document.getElementById("fp-close") || {}).value || "22:00",
         owner_name: document.getElementById("fp-name").value.trim(),
         phone: document.getElementById("fp-phone").value.trim(),
         upi_id: document.getElementById("fp-upi").value.trim(),
         fssai_fci_cert: document.getElementById("fp-fssai").value.trim() || null,
         bank_account_no: document.getElementById("fp-bank").value.trim() || null,
-        bank_ifsc: document.getElementById("fp-ifsc").value.trim() || null,
-        gstin: document.getElementById("fp-gst").value.trim() || null,
+        bank_ifsc: document.getElementById("fp-ifsc").value.trim().toUpperCase() || null,
+        gstin: document.getElementById("fp-gst").value.trim().toUpperCase() || null,
         updated_at: new Date().toISOString()
-      }).eq("id", foodState.merchant.id);
-      toast("Restaurant profile updated ✓"); await loadFoodPortalData(); render();
+      };
+      render();
+      try {
+        if (foodState.profShopFile) {
+          var spF = "shops/" + foodState.merchant.id + "-food-" + Date.now() + ".jpg";
+          var upF = await sb.storage.from("food-images").upload(spF, foodState.profShopFile, { upsert: true });
+          if (!upF.error) patch.shop_image_url = sb.storage.from("food-images").getPublicUrl(spF).data.publicUrl;
+          else toast("Photo upload failed: " + upF.error.message);
+        }
+        var ur = await sb.from("merchants").update(patch).eq("id", foodState.merchant.id);
+        if (ur.error) { toast(ur.error.message); return; }
+        foodState.profShopFile = null; foodState.profShopPreview = "";
+        toast("Restaurant profile, photo & timing updated ✓");
+        await loadFoodPortalData();
+      } finally { foodState.profSaving = false; render(); }
     };
     var hqForm = document.getElementById("f-help-form");
     if (hqForm && foodState.merchant) hqForm.onsubmit = async function (e) {
@@ -8348,6 +8499,7 @@ html.light [class*="bg-black/"] {
           '</div>' +
           '<button type="submit" ' + (kp.addingItem ? 'disabled="disabled" ' : '') + 'class="flex w-full items-center justify-center gap-2 rounded-xl bg-red-600 py-3 text-sm font-black text-white shadow-lg hover:bg-red-500 disabled:opacity-70">' + (kp.addingItem ? 'Adding Product...' : '+ Add Product to Live Catalog') + '</button>' +
         '</form>' +
+        (kp.editItemId ? '<div class="fixed inset-0 z-[9998] flex items-center justify-center bg-slate-950/90 p-4 backdrop-blur-md"><form id="kp-edit-form" class="w-full max-w-md rounded-3xl border-2 border-red-500 bg-slate-900 p-5 text-xs space-y-3 shadow-2xl"><div class="flex items-center justify-between"><h3 class="text-sm font-black text-red-400">✏️ Edit Kirana Product</h3><button type="button" id="kpe-cancel" class="rounded-xl border border-slate-700 px-2.5 py-1 text-slate-300">Close</button></div><div class="flex items-center gap-3 rounded-2xl border border-slate-700 bg-slate-950 p-2.5">' + ((kp.editPreview || (kp.items.find(function (x) { return x.id === kp.editItemId; }) || {}).image_url) ? '<img src="' + esc(kp.editPreview || (kp.items.find(function (x) { return x.id === kp.editItemId; }) || {}).image_url) + '" class="h-14 w-14 shrink-0 rounded-xl object-cover"/>' : '<div class="flex h-14 w-14 shrink-0 items-center justify-center rounded-xl bg-red-600/20 text-xl">🛍️</div>') + '<label class="cursor-pointer rounded-xl bg-red-600 px-3 py-2 text-[11px] font-black text-white">📷 Change Photo<input id="kpe-img" type="file" accept="image/*" class="hidden"/></label></div><div class="grid gap-2 sm:grid-cols-2"><input id="kpe-name" value="' + esc(kp.editDraft.name) + '" required="required" placeholder="Product Name" class="sm:col-span-2 rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-white"/><input id="kpe-price" value="' + esc(kp.editDraft.price) + '" type="number" step="0.5" required="required" placeholder="Rate (₹)" class="rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-white"/><input id="kpe-cat" value="' + esc(kp.editDraft.cat) + '" placeholder="Category" class="rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-white"/><input id="kpe-unit" value="' + esc(kp.editDraft.unit) + '" placeholder="Unit" class="rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-white"/><input id="kpe-minqty" value="' + esc(kp.editDraft.minqty) + '" type="number" min="1" placeholder="Min Qty" class="rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-white"/></div><button type="submit"' + (kp.editBusy ? ' disabled="disabled"' : '') + ' class="w-full rounded-xl bg-emerald-500 py-2.5 text-sm font-black text-slate-950 disabled:opacity-60">' + (kp.editBusy ? 'Saving...' : 'Save Changes') + '</button></form></div>' : '') +
         '<div class="mt-4 grid gap-2.5 sm:grid-cols-2">' + (kp.items.length === 0 ? '<p class="sm:col-span-2 rounded-2xl border border-slate-800 bg-slate-900 p-6 text-center text-xs text-slate-400">No products added yet.</p>' : kp.items.map(function (it) {
           return '<div class="flex items-center gap-3 rounded-2xl border border-slate-700 bg-slate-900 p-3 text-xs">' +
             (it.image_url ? '<img src="' + esc(it.image_url) + '" class="h-14 w-14 shrink-0 rounded-xl object-cover"/>' : '<div class="flex h-14 w-14 shrink-0 items-center justify-center rounded-xl bg-red-600/15 text-xl">🛍️</div>') +
@@ -8355,6 +8507,7 @@ html.light [class*="bg-black/"] {
             '<div class="flex flex-col gap-1 shrink-0">' +
               '<button type="button" data-kpitog="' + esc(it.id) + '" data-kpipub="' + (it.is_published ? '1' : '0') + '" class="rounded-lg px-2.5 py-1 text-[10px] font-black ' + (it.is_published ? 'bg-emerald-500/20 text-emerald-300' : 'bg-slate-800 text-slate-400') + '">' + (it.is_published ? 'LIVE' : 'HIDDEN') + '</button>' +
               '<button type="button" data-kpoos="' + esc(it.id) + '" data-kpcur="' + (it.is_out_of_stock ? '1' : '0') + '" class="rounded-lg px-2.5 py-1 text-[10px] font-bold ' + (it.is_out_of_stock ? 'bg-amber-500/20 text-amber-300' : 'bg-sky-500/15 text-sky-300') + '">' + (it.is_out_of_stock ? 'OOS' : 'IN STOCK') + '</button>' +
+              '<button type="button" data-kpedit="' + esc(it.id) + '" class="rounded-lg bg-amber-400/20 px-2.5 py-1 text-[10px] font-black text-amber-300">Edit</button>' +
               '<button type="button" data-kpdel="' + esc(it.id) + '" class="rounded-lg bg-red-500/15 px-2.5 py-1 text-[10px] font-bold text-red-300">Del</button>' +
             '</div>' +
           '</div>';
@@ -8424,13 +8577,19 @@ html.light [class*="bg-black/"] {
     } else if (kp.tab === "profile") {
       content =
         '<form id="kp-prof-save" class="rounded-3xl border border-red-500/35 bg-slate-900 p-5 text-xs space-y-3">' +
-          '<h3 class="text-sm font-black text-white">Kirana Store Profile &amp; Bank Details</h3>' +
+          '<h3 class="text-sm font-black text-white">Kirana Store Profile, Photo, Timing &amp; Bank Details</h3>' +
+          '<div class="flex flex-wrap items-center gap-3 rounded-2xl border-2 border-dashed border-red-500/55 bg-slate-950 p-3">' +
+            ((kp.shopPreview || m.shop_image_url) ? '<img src="' + esc(kp.shopPreview || m.shop_image_url) + '" alt="Store" class="h-16 w-20 shrink-0 rounded-xl object-cover ring-2 ring-red-500"/>' : '<div class="flex h-16 w-20 shrink-0 items-center justify-center rounded-xl bg-red-600/20 text-2xl">🛒</div>') +
+            '<div class="min-w-0 flex-1"><p class="font-black text-white">Kirana Store Cover Photo</p><p class="truncate text-[11px] text-slate-400">' + esc(kp.shopFile ? ("✓ " + kp.shopFile.name) : "Shown on Customer Kirana listing") + '</p></div>' +
+          '</div>' +
           '<div class="grid gap-2 sm:grid-cols-2">' +
             '<input id="kpp-name" value="' + esc(m.owner_name || "") + '" placeholder="Owner Name" class="rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-white"/>' +
             '<input id="kpp-phone" value="' + esc(m.phone || "") + '" placeholder="Phone No" class="rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-white"/>' +
             '<input value="' + esc(m.email || state.userEmail) + '" readonly="readonly" class="rounded-xl border border-slate-800 bg-slate-950/60 px-3 py-2 text-slate-400"/>' +
             '<input id="kpp-upi" value="' + esc(m.upi_id || "") + '" placeholder="UPI ID (Auto QR)" class="rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-emerald-300 font-mono"/>' +
             '<input id="kpp-shop" value="' + esc(m.shop_name || "") + '" placeholder="Shop Name" class="sm:col-span-2 rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-white"/>' +
+            '<div><label class="mb-1 block text-[10px] font-bold uppercase text-emerald-300">🕒 Opening Time</label><input id="kpp-open" type="time" value="' + esc(m.open_time || "08:00") + '" class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-white font-mono"/></div>' +
+            '<div><label class="mb-1 block text-[10px] font-bold uppercase text-red-300">🕒 Closing Time</label><input id="kpp-close" type="time" value="' + esc(m.close_time || "22:00") + '" class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-white font-mono"/></div>' +
             '<input id="kpp-bank" value="' + esc(m.bank_account_no || "") + '" placeholder="Bank Account No" class="rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-white"/>' +
             '<input id="kpp-ifsc" value="' + esc(m.bank_ifsc || "") + '" placeholder="IFSC Code" class="rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-white uppercase"/>' +
             '<input id="kpp-gst" value="' + esc(m.gstin || "") + '" placeholder="GSTIN (Optional · 12m)" class="rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-white uppercase"/>' +
@@ -8608,8 +8767,43 @@ html.light [class*="bg-black/"] {
     };
     document.querySelectorAll("[data-kpitog]").forEach(function (b) { b.onclick = async function () { await sb.from("merchant_items").update({ is_published: b.getAttribute("data-kpipub") !== "1" }).eq("id", b.getAttribute("data-kpitog")); await loadKiranaData(); render(); }; });
     document.querySelectorAll("[data-kpoos]").forEach(function (b) { b.onclick = async function () { await sb.from("merchant_items").update({ is_out_of_stock: b.getAttribute("data-kpcur") !== "1" }).eq("id", b.getAttribute("data-kpoos")); await loadKiranaData(); render(); }; });
-    document.querySelectorAll("[data-kpdel]").forEach(function (b) { b.onclick = async function () { await sb.from("merchant_items").delete().eq("id", b.getAttribute("data-kpdel")); toast("Product deleted."); await loadKiranaData(); render(); }; });
-    var psh = document.getElementById("kpp-shop-file"); if (psh) psh.onchange = function () { kp.shopFile = psh.files && psh.files[0] || null; render(); };
+    document.querySelectorAll("[data-kpdel]").forEach(function (b) { b.onclick = async function () { if (!confirm("Delete this product?")) return; await sb.from("merchant_items").delete().eq("id", b.getAttribute("data-kpdel")); toast("Product deleted."); await loadKiranaData(); render(); }; });
+    document.querySelectorAll("[data-kpedit]").forEach(function (b) {
+      b.onclick = function () {
+        var it = kp.items.find(function (x) { return x.id === b.getAttribute("data-kpedit"); }); if (!it) return;
+        kp.editItemId = it.id; kp.editFile = null; kp.editPreview = "";
+        kp.editDraft = { name: it.name || "", price: String(it.price || ""), cat: it.category || "Grocery", unit: it.unit || "1 pc", minqty: String(it.min_qty || 1) };
+        render();
+      };
+    });
+    var syncKED = function () {
+      if (!kp.editDraft) return;
+      var gv = function (id, fb) { var el = document.getElementById(id); return el ? el.value : fb; };
+      kp.editDraft.name = gv("kpe-name", kp.editDraft.name);
+      kp.editDraft.price = gv("kpe-price", kp.editDraft.price);
+      kp.editDraft.cat = gv("kpe-cat", kp.editDraft.cat);
+      kp.editDraft.unit = gv("kpe-unit", kp.editDraft.unit);
+      kp.editDraft.minqty = gv("kpe-minqty", kp.editDraft.minqty);
+    };
+    ["kpe-name","kpe-price","kpe-cat","kpe-unit","kpe-minqty"].forEach(function (id) { var el = document.getElementById(id); if (el) el.oninput = syncKED; });
+    var keCan = document.getElementById("kpe-cancel"); if (keCan) keCan.onclick = function () { kp.editItemId = ""; kp.editFile = null; kp.editPreview = ""; render(); };
+    var keImg = document.getElementById("kpe-img"); if (keImg) keImg.onchange = function () { syncKED(); var f = keImg.files && keImg.files[0]; kp.editFile = f || null; kp.editPreview = f ? URL.createObjectURL(f) : ""; render(); };
+    var keForm = document.getElementById("kp-edit-form");
+    if (keForm && kp.editItemId && kp.merchant) keForm.onsubmit = async function (e) {
+      e.preventDefault(); if (kp.editBusy) return; syncKED(); kp.editBusy = true; render();
+      try {
+        var patch = { name: String(kp.editDraft.name || "").trim(), price: Number(kp.editDraft.price || 0), category: String(kp.editDraft.cat || "Grocery").trim(), unit: String(kp.editDraft.unit || "1 pc").trim(), min_qty: Math.max(1, Number(kp.editDraft.minqty || 1)) };
+        if (kp.editFile) {
+          var kep = "grocery/" + kp.merchant.id + "-ed-" + Date.now() + ".jpg";
+          var keu = await sb.storage.from("food-images").upload(kep, kp.editFile, { upsert: true });
+          if (!keu.error) patch.image_url = sb.storage.from("food-images").getPublicUrl(kep).data.publicUrl;
+        }
+        var kup = await sb.from("merchant_items").update(patch).eq("id", kp.editItemId);
+        if (kup.error) { toast(kup.error.message); return; }
+        kp.editItemId = ""; kp.editFile = null; kp.editPreview = ""; toast("Product updated ✓"); await loadKiranaData();
+      } finally { kp.editBusy = false; render(); }
+    };
+    var psh = document.getElementById("kpp-shop-file"); if (psh) psh.onchange = function () { var f = psh.files && psh.files[0]; kp.shopFile = f || null; kp.shopPreview = f ? URL.createObjectURL(f) : ""; render(); };
     var ppa = document.getElementById("kpp-pan-file"); if (ppa) ppa.onchange = function () { kp.panFile = ppa.files && ppa.files[0] || null; render(); };
     var paa = document.getElementById("kpp-aadhaar-file"); if (paa) paa.onchange = function () { kp.aadhaarFile = paa.files && paa.files[0] || null; render(); };
     var pgs = document.getElementById("kpp-gst-file"); if (pgs) pgs.onchange = function () { kp.gstFile = pgs.files && pgs.files[0] || null; render(); };
@@ -8622,6 +8816,8 @@ html.light [class*="bg-black/"] {
         phone: document.getElementById("kpp-phone").value.trim(),
         upi_id: document.getElementById("kpp-upi").value.trim(),
         shop_name: document.getElementById("kpp-shop").value.trim(),
+        open_time: (document.getElementById("kpp-open") || {}).value || "08:00",
+        close_time: (document.getElementById("kpp-close") || {}).value || "22:00",
         bank_account_no: document.getElementById("kpp-bank").value.trim() || null,
         bank_ifsc: document.getElementById("kpp-ifsc").value.trim().toUpperCase() || null,
         gstin: document.getElementById("kpp-gst").value.trim().toUpperCase() || null,
@@ -8650,7 +8846,7 @@ html.light [class*="bg-black/"] {
         if (!upG.error) patch.fssai_doc_path = sb.storage.from("food-images").getPublicUrl(gp2).data.publicUrl;
       }
       await sb.from("merchants").update(patch).eq("id", uidP);
-      kp.shopFile = null; kp.panFile = null; kp.aadhaarFile = null; kp.gstFile = null;
+      kp.shopFile = null; kp.shopPreview = ""; kp.panFile = null; kp.aadhaarFile = null; kp.gstFile = null;
       toast("Kirana profile & documents saved ✓"); await loadKiranaData(); render();
     };
     var khf = document.getElementById("kp-help-form");
