@@ -248,6 +248,7 @@ async function loadData() {
   st.rep = r.data || null;
   if (!st.rep) return;
   startDirectCallListener(sb, st.rep.id, st.rep.full_name || "CRWO Care");
+  try { (window as any).CrwoNative?.setBubbleOnline?.(Boolean(st.rep.is_approved && !st.rep.is_blocked && st.rep.is_online)); } catch {}
   void registerCareFcm(st.rep.id);
 
   const q1 = await sb.from("live_support_tickets").select("*").eq("status", "searching").order("created_at", { ascending: true });
@@ -710,7 +711,8 @@ function render() {
       </div>
     </div>`;
     document.getElementById("care-pend-ref")?.addEventListener("click", async () => { await loadData(); render(); });
-    document.getElementById("care-pend-out")?.addEventListener("click", async () => { await sb.auth.signOut(); st.rep = null; if (rtCh) { try { sb.removeChannel(rtCh); } catch {} rtCh = null; } render(); });
+    document.getElementById("care-pend-out")?.addEventListener("click", async () => { try { (window as any).CrwoNative?.setBubbleOnline?.(false); } catch {}
+    await sb.auth.signOut(); st.rep = null; if (rtCh) { try { sb.removeChannel(rtCh); } catch {} rtCh = null; } render(); });
     return;
   }
 

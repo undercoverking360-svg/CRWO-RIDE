@@ -160,6 +160,39 @@ public class MainActivity extends BridgeActivity {
             }));
         }
         @JavascriptInterface
+        public void setBubbleOnline(final boolean online) {
+            runOnUiThread(() -> {
+                try {
+                    getSharedPreferences("crwo_bubble_prefs", MODE_PRIVATE).edit().putBoolean("bubble_online", online).apply();
+                    Intent bi = new Intent(MainActivity.this, CrwoBubbleService.class);
+                    bi.setAction(online ? CrwoBubbleService.ACTION_START : CrwoBubbleService.ACTION_STOP);
+                    if (online) {
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) startForegroundService(bi);
+                        else startService(bi);
+                    } else {
+                        startService(bi);
+                    }
+                } catch (Throwable ignored) {}
+            });
+        }
+        @JavascriptInterface
+        public void alertBubble(final String title, final String body) {
+            wakeAndBringToFront(title, body);
+            runOnUiThread(() -> {
+                try {
+                    boolean on = getSharedPreferences("crwo_bubble_prefs", MODE_PRIVATE).getBoolean("bubble_online", false);
+                    if (on) {
+                        Intent bi = new Intent(MainActivity.this, CrwoBubbleService.class);
+                        bi.setAction(CrwoBubbleService.ACTION_ALERT);
+                        bi.putExtra("title", title != null ? title : "");
+                        bi.putExtra("body", body != null ? body : "");
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) startForegroundService(bi);
+                        else startService(bi);
+                    }
+                } catch (Throwable ignored) {}
+            });
+        }
+        @JavascriptInterface
         public void stopTts() {
             runOnUiThread(() -> { try { if (crwoTts != null) crwoTts.stop(); } catch (Throwable ignored) {} });
         }
@@ -257,6 +290,11 @@ public class MainActivity extends BridgeActivity {
         try {
             android.app.NotificationManager nm = (android.app.NotificationManager) getSystemService(android.content.Context.NOTIFICATION_SERVICE);
             if (nm != null) nm.cancel(CRWO_WAKE_NOTIF_ID);
+            if (getSharedPreferences("crwo_bubble_prefs", MODE_PRIVATE).getBoolean("bubble_online", false)) {
+                Intent ci = new Intent(MainActivity.this, CrwoBubbleService.class);
+                ci.setAction(CrwoBubbleService.ACTION_CLEAR_ALERT);
+                startService(ci);
+            }
         } catch (Throwable ignored) {}
     }
 }

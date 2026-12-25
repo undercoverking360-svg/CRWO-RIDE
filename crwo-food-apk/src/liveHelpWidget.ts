@@ -193,6 +193,33 @@ async function registerFcmTokenSafe(sb: SupabaseClient, uid: string, appRole: st
   } catch {}
 }
 
+
+let lastBubbleState: boolean | null = null;
+async function syncFloatingBubble() {
+  try {
+    const nat = (window as any).CrwoNative;
+    if (!nat || typeof nat.setBubbleOnline !== "function") return;
+    if (!opt || !myUid) {
+      if (lastBubbleState !== false) { lastBubbleState = false; nat.setBubbleOnline(false); }
+      return;
+    }
+    let shouldShow = false;
+    if (opt.appRole === "customer") {
+      shouldShow = Boolean(liveOrder);
+    } else if (opt.appRole === "rider") {
+      const r = await opt.sb.from("profiles").select("is_online").eq("id", myUid).maybeSingle();
+      shouldShow = Boolean(r.data?.is_online) || Boolean(liveOrder);
+    } else {
+      const r = await opt.sb.from("merchants").select("is_online").eq("id", myUid).maybeSingle();
+      shouldShow = Boolean(r.data?.is_online) || Boolean(liveOrder);
+    }
+    if (lastBubbleState !== shouldShow) {
+      lastBubbleState = shouldShow;
+      nat.setBubbleOnline(shouldShow);
+    }
+  } catch {}
+}
+
 function injectStyles() {
   if (document.getElementById("crwo-lhw-css")) return;
   const st = document.createElement("style");
@@ -606,6 +633,7 @@ async function syncUser() {
       void registerFcmTokenSafe(opt.sb, myUid, opt.appRole);
       ensureOrderRealtime();
       await detectLiveOrder();
+      void syncFloatingBubble();
       await checkPenaltiesBanner();
     } else {
       stopDirectCallListener(opt.sb);
@@ -613,6 +641,7 @@ async function syncUser() {
       cachedPeerKey = "";
       cachedPeers = [];
       removeBar();
+      void syncFloatingBubble();
     }
   } catch {}
 }
@@ -626,7 +655,7 @@ export function startLiveHelpWidget(options: LiveHelpOptions): void {
   void syncUser();
   options.sb.auth.onAuthStateChange(() => { void syncUser(); });
   window.setInterval(() => { syncHeaderBar(); maskTelLinksForPrivacy(); syncPrivacyToggleCard(); }, 1000);
-  window.setInterval(() => { void detectLiveOrder(); }, 5000);
+  window.setInterval(() => { void detectLiveOrder(); void syncFloatingBubble(); }, 5000);
   window.setInterval(async () => {
     if (!opt || !ticket || !modalOpen) return;
     try {

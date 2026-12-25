@@ -546,7 +546,7 @@ export async function startCrwoVoiceCall(params: VoiceCallParams): Promise<void>
     try {
       const nat = (window as any).CrwoNative;
       const rLbl0 = roleLabel(params.peerRole) || "User";
-      if (nat?.bringToFrontWithMeta) nat.bringToFrontWithMeta("Incoming CRWO Call", `Call from ${params.peerName || "User"} (${rLbl0})`);
+      if (nat?.alertBubble) nat.alertBubble("Incoming CRWO Call", `Call from ${params.peerName || "User"} (${rLbl0})`);
       else nat?.bringToFront?.();
     } catch {}
     const rLbl = roleLabel(params.peerRole) || "User";
