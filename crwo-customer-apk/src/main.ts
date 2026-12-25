@@ -370,7 +370,7 @@ function appendCustomerChatBubble(msg: any) {
   const me = state.profile && msg.sender_id === state.profile.id;
   const div = document.createElement("div");
   div.className = me ? "text-right" : "text-left";
-  div.innerHTML = `<span class="inline-block max-w-[85%] break-words rounded-xl px-3 py-1.5 text-left ${me ? "bg-emerald-500 text-slate-950 font-semibold" : "surface-base bg-slate-950 text-white"}">${renderChatMessageHtml(msg.message)}</span>`;
+  div.innerHTML = `<span class="inline-block max-w-[85%] break-words rounded-xl px-3 py-1.5 text-left ${me ? "bg-blue-600 text-white font-semibold" : "surface-base bg-slate-950 text-white"}">${renderChatMessageHtml(msg.message)}</span>`;
   box.appendChild(div);
   box.scrollTop = box.scrollHeight;
 }
@@ -677,12 +677,12 @@ function earlyEndBreakdownHtml(hr: any): string {
     <div class="mt-2 rounded-2xl border border-amber-400/40 bg-gradient-to-r from-amber-500/15 via-emerald-500/15 to-sky-500/15 p-3 space-y-2">
       <div class="flex flex-wrap items-center justify-between gap-2">
         <span class="inline-flex items-center gap-1 rounded-full bg-amber-400/20 px-2.5 py-0.5 text-[10px] font-black uppercase tracking-wide text-amber-300">⚡ Early End · Fare Recalculated</span>
-        ${saved > 0 ? `<span class="rounded-full bg-emerald-500/25 px-2.5 py-0.5 text-[10px] font-black text-emerald-200">Saved ₹${saved}</span>` : ""}
+        ${saved > 0 ? `<span class="rounded-full bg-blue-500/25 px-2.5 py-0.5 text-[10px] font-black text-blue-200">Saved ₹${saved}</span>` : ""}
       </div>
       <div class="flex items-end justify-between gap-3">
         <div>
           <p class="text-[10px] font-bold uppercase text-slate-300">Final Fare Paid</p>
-          <p class="font-mono text-xl font-black leading-tight text-emerald-300">₹${finalFare.toFixed(0)}${origFare > finalFare ? ` <span class="ml-1 text-xs font-semibold text-slate-400 line-through">₹${origFare.toFixed(0)}</span>` : ""}</p>
+          <p class="font-mono text-xl font-black leading-tight text-blue-300">₹${finalFare.toFixed(0)}${origFare > finalFare ? ` <span class="ml-1 text-xs font-semibold text-slate-400 line-through">₹${origFare.toFixed(0)}</span>` : ""}</p>
         </div>
         <div class="text-right">
           <p class="text-[10px] font-bold uppercase text-sky-300">Distance Driven</p>
@@ -1130,7 +1130,7 @@ function syncMapMarkersAndRoute() {
 
   const bounds = new maplibregl.LngLatBounds();
   if (p) {
-    state.pickupMarker = new maplibregl.Marker({ element: createPinEl("P", "#10b981", "#020617") })
+    state.pickupMarker = new maplibregl.Marker({ element: createPinEl("P", "#2563eb", "#020617") })
       .setLngLat([p.lng, p.lat])
       .addTo(map);
     bounds.extend([p.lng, p.lat]);
@@ -1166,7 +1166,7 @@ function syncMapMarkersAndRoute() {
           id: "crwo-route-line",
           type: "line",
           source: "crwo-route",
-          paint: { "line-color": "#10b981", "line-width": 4, "line-dasharray": [2, 2] },
+          paint: { "line-color": "#2563eb", "line-width": 4, "line-dasharray": [2, 2] },
         });
       }
     } catch {}
@@ -1249,21 +1249,21 @@ function mountMap() {
 // ===================== UI RENDERERS =====================
 function headerHtml(): string {
   return `
-    <header class="safe-top surface-base sticky top-0 z-50 border-b border-emerald-500/15 bg-slate-950/95 backdrop-blur-lg">
+    <header class="safe-top surface-base sticky top-0 z-50 border-b border-blue-500/15 bg-slate-950/95 backdrop-blur-lg">
       <div class="flex h-14 w-full items-center justify-between gap-2 px-3">
         <div class="flex items-center gap-2">
-          <span class="flex h-8 w-8 items-center justify-center rounded-xl bg-emerald-500 text-slate-950">${ICONS.zap}</span>
+          <span class="flex h-8 w-8 items-center justify-center rounded-xl bg-blue-600 text-white">${ICONS.zap}</span>
           <div>
             <span class="block text-sm font-black text-white leading-tight">CRWO</span>
-            <span class="block text-[10px] font-semibold text-emerald-400">0% Commission</span>
+            <span class="block text-[10px] font-semibold text-blue-400">0% Commission</span>
           </div>
         </div>
         <div class="flex items-center gap-1.5">
           <a href="tel:112" class="rounded-xl border border-red-500/35 bg-red-500/10 px-2.5 py-1.5 text-[11px] font-bold text-red-400">SOS 112</a>
-          <button id="btn-theme" type="button" aria-label="Toggle Theme" class="surface-card inline-flex h-8 w-8 items-center justify-center rounded-xl border border-emerald-500/30 bg-slate-900 text-emerald-300">
+          <button id="btn-theme" type="button" aria-label="Toggle Theme" class="surface-card inline-flex h-8 w-8 items-center justify-center rounded-xl border border-blue-500/30 bg-slate-900 text-blue-300">
             ${state.theme === "light" ? ICONS.moon : ICONS.sun}
           </button>
-          <select id="sel-lang" data-no-translate="1" aria-label="Language" class="surface-card h-8 max-w-[78px] truncate rounded-xl border border-emerald-500/30 bg-slate-900 px-2 text-[11px] font-semibold text-emerald-300 outline-none">
+          <select id="sel-lang" data-no-translate="1" aria-label="Language" class="surface-card h-8 max-w-[78px] truncate rounded-xl border border-blue-500/30 bg-slate-900 px-2 text-[11px] font-semibold text-blue-300 outline-none">
             ${LANGS.map((l) => `<option value="${l.code}"${state.lang === l.code ? ' selected="selected"' : ""}>${esc(l.label)}</option>`).join("")}
           </select>
           ${
@@ -1301,7 +1301,7 @@ function bottomNavHtml(): string {
           .map((tb) => {
             const act = state.tab === tb.id;
             return `<button type="button" data-tab="${tb.id}" class="relative flex flex-col items-center justify-center gap-0.5 text-[11px] font-bold ${
-              act ? (tb.id === "kirana" ? "text-red-400" : tb.id === "food" ? "text-amber-300" : "text-emerald-400") : "text-slate-400"
+              act ? (tb.id === "kirana" ? "text-red-400" : tb.id === "food" ? "text-amber-300" : "text-blue-400") : "text-slate-400"
             }">${tb.live ? `<span class="absolute right-4 top-1.5 h-2.5 w-2.5 rounded-full bg-amber-400 ring-2 ring-slate-950 animate-pulse"></span>` : ""}${tb.icon}<span>${esc(tb.label)}</span></button>`;
           })
           .join("")}
@@ -1315,18 +1315,18 @@ function authHtml(): string {
   const m = state.authMode;
   return `
     <div class="mx-auto w-full max-w-md px-4 py-8">
-      <div class="surface-card rounded-3xl border border-emerald-500/25 bg-slate-900/90 p-6 shadow-2xl space-y-5">
+      <div class="surface-card rounded-3xl border border-blue-500/25 bg-slate-900/90 p-6 shadow-2xl space-y-5">
         <div class="text-center">
-          <div class="relative mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-full border border-emerald-500/30 bg-emerald-500/15">
-            ${state.authBusy ? '<span class="absolute -inset-1 animate-spin rounded-full border-2 border-emerald-400 border-t-transparent"></span>' : ""}
+          <div class="relative mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-full border border-blue-500/30 bg-blue-500/15">
+            ${state.authBusy ? '<span class="absolute -inset-1 animate-spin rounded-full border-2 border-blue-400 border-t-transparent"></span>' : ""}
             ${ICONS.shield}
           </div>
           <h1 class="text-xl font-black text-white">CRWO Ride Login</h1>
           <p class="mt-1 text-xs text-slate-400">0% Commission • Direct Cash or UPI • Fair Fares</p>
         </div>
         <div class="grid grid-cols-2 rounded-xl border border-slate-800 bg-slate-950 p-1">
-          <button type="button" data-amode="signin" class="rounded-lg py-2 text-xs font-bold ${m === "signin" ? "bg-emerald-500 text-slate-950" : "text-slate-400"}">${esc(t.signIn)}</button>
-          <button type="button" data-amode="signup" class="rounded-lg py-2 text-xs font-bold ${m === "signup" ? "bg-emerald-500 text-slate-950" : "text-slate-400"}">${esc(t.signUp)}</button>
+          <button type="button" data-amode="signin" class="rounded-lg py-2 text-xs font-bold ${m === "signin" ? "bg-blue-600 text-white" : "text-slate-400"}">${esc(t.signIn)}</button>
+          <button type="button" data-amode="signup" class="rounded-lg py-2 text-xs font-bold ${m === "signup" ? "bg-blue-600 text-white" : "text-slate-400"}">${esc(t.signUp)}</button>
         </div>
         <form id="auth-form" class="space-y-3">
           ${
@@ -1338,7 +1338,7 @@ function authHtml(): string {
           <input name="email" type="email" required placeholder="Email Address" class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2.5 text-sm text-white"/>
           <input name="password" type="password" minlength="6" required placeholder="Password (min 6 chars)" class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2.5 text-sm text-white"/>
           <p id="auth-err" class="hidden rounded-xl border border-red-500/30 bg-red-500/10 px-3 py-2 text-xs text-red-400"></p>
-          <button type="submit" ${state.authBusy ? "disabled" : ""} class="flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-500 py-3 text-sm font-black text-slate-950">
+          <button type="submit" ${state.authBusy ? "disabled" : ""} class="flex w-full items-center justify-center gap-2 rounded-xl bg-blue-600 py-3 text-sm font-black text-white">
             ${
               state.authBusy
                 ? '<span class="h-4 w-4 animate-spin rounded-full border-2 border-slate-950 border-t-transparent"></span><span>Please wait...</span>'
@@ -1350,16 +1350,16 @@ function authHtml(): string {
         </form>
       </div>
 
-      <div class="surface-card mt-5 rounded-3xl border border-emerald-500/20 bg-slate-900/75 p-4 space-y-3">
+      <div class="surface-card mt-5 rounded-3xl border border-blue-500/20 bg-slate-900/75 p-4 space-y-3">
         <div class="flex items-center justify-between">
           <div class="flex items-center gap-2">
             <span class="inline-flex h-7 w-7 items-center justify-center rounded-xl bg-amber-500/15 text-amber-400 border border-amber-500/30">${ICONS.shield}</span>
             <div>
               <p class="text-xs font-extrabold text-white tracking-wide">Safe &amp; Slow Ride Alert</p>
-              <p class="text-[10px] text-emerald-400 font-semibold">सुरक्षित सफर • ट्रैफिक नियमों का पालन करें</p>
+              <p class="text-[10px] text-blue-400 font-semibold">सुरक्षित सफर • ट्रैफिक नियमों का पालन करें</p>
             </div>
           </div>
-          <span class="rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-0.5 text-[10px] font-bold text-emerald-300">CRWO Care</span>
+          <span class="rounded-full border border-blue-500/30 bg-blue-500/10 px-2.5 py-0.5 text-[10px] font-bold text-blue-300">CRWO Care</span>
         </div>
 
         <div class="grid grid-cols-2 gap-2.5 text-[11px]">
@@ -1368,7 +1368,7 @@ function authHtml(): string {
             <p class="text-[10px] leading-relaxed text-slate-400">धीमी और सुरक्षित रफ्तार रखें — जल्दी से ज़्यादा आपकी सुरक्षा ज़रूरी है।</p>
           </div>
           <div class="surface-base rounded-2xl border border-slate-800 bg-slate-950/80 p-3 space-y-1">
-            <p class="font-bold text-emerald-300">Helmet &amp; Seatbelt</p>
+            <p class="font-bold text-blue-300">Helmet &amp; Seatbelt</p>
             <p class="text-[10px] leading-relaxed text-slate-400">बाइक पर हेलमेट और कैब में सीटबेल्ट ज़रूर लगाएं, हर राइड में।</p>
           </div>
           <div class="surface-base rounded-2xl border border-slate-800 bg-slate-950/80 p-3 space-y-1">
@@ -1393,16 +1393,16 @@ function activeRideHtml(): string {
   const idx = steps.indexOf(r.status);
   return `
     <div class="mx-auto w-full max-w-xl px-3 py-4 space-y-4">
-      <div class="surface-card rounded-3xl border border-emerald-500/25 bg-slate-900 p-4 space-y-3">
+      <div class="surface-card rounded-3xl border border-blue-500/25 bg-slate-900 p-4 space-y-3">
         <div class="flex items-center justify-between">
-          <span class="rounded-full bg-emerald-500/15 px-3 py-1 text-[10px] font-bold uppercase text-emerald-400">${esc(r.status)}</span>
-          <span class="font-mono text-lg font-black text-emerald-400">₹${esc(r.fare_amount)}</span>
+          <span class="rounded-full bg-blue-500/15 px-3 py-1 text-[10px] font-bold uppercase text-blue-400">${esc(r.status)}</span>
+          <span class="font-mono text-lg font-black text-blue-400">₹${esc(r.fare_amount)}</span>
         </div>
         ${
           idx < 3
-            ? `<div class="flex items-center justify-between rounded-2xl border border-emerald-500/30 bg-emerald-950/30 px-4 py-3">
-                <div><p class="text-[11px] font-bold uppercase text-emerald-300">Start Ride OTP</p><p class="text-[10px] text-slate-400">Share only with assigned owner</p></div>
-                <p class="font-mono text-2xl font-black tracking-[0.25em] text-emerald-400">${esc(r.otp_code)}</p>
+            ? `<div class="flex items-center justify-between rounded-2xl border border-blue-500/30 bg-blue-950/30 px-4 py-3">
+                <div><p class="text-[11px] font-bold uppercase text-blue-300">Start Ride OTP</p><p class="text-[10px] text-slate-400">Share only with assigned owner</p></div>
+                <p class="font-mono text-2xl font-black tracking-[0.25em] text-blue-400">${esc(r.otp_code)}</p>
               </div>`
             : ""
         }
@@ -1410,12 +1410,12 @@ function activeRideHtml(): string {
           ${steps
             .map(
               (s, i) =>
-                `<div class="text-center"><div class="h-2 rounded-full ${i <= idx ? "bg-emerald-400" : "bg-slate-800"}"></div><p class="mt-1 text-[9px] uppercase ${i <= idx ? "text-emerald-400 font-bold" : "text-slate-500"}">${s}</p></div>`
+                `<div class="text-center"><div class="h-2 rounded-full ${i <= idx ? "bg-blue-500" : "bg-slate-800"}"></div><p class="mt-1 text-[9px] uppercase ${i <= idx ? "text-blue-400 font-bold" : "text-slate-500"}">${s}</p></div>`
             )
             .join("")}
         </div>
       </div>
-      <div id="free-map" class="border border-emerald-500/20 bg-slate-900"></div>
+      <div id="free-map" class="border border-blue-500/20 bg-slate-900"></div>
       ${
         own
           ? `<div class="surface-card rounded-3xl border border-slate-800 bg-slate-900 p-4 space-y-3">
@@ -1423,11 +1423,11 @@ function activeRideHtml(): string {
                 <div class="flex min-w-0 items-center gap-3">
                   ${
                     own.avatar_url
-                      ? `<img src="${esc(own.avatar_url)}" alt="${esc(own.full_name || "Captain")}" class="h-14 w-14 shrink-0 rounded-2xl border-2 border-emerald-500/40 object-cover shadow-md" />`
-                      : `<div class="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl border-2 border-emerald-500/30 bg-emerald-500/15 text-lg font-black text-emerald-300">${esc((own.full_name || "C").trim().charAt(0).toUpperCase())}</div>`
+                      ? `<img src="${esc(own.avatar_url)}" alt="${esc(own.full_name || "Captain")}" class="h-14 w-14 shrink-0 rounded-2xl border-2 border-blue-500/40 object-cover shadow-md" />`
+                      : `<div class="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl border-2 border-blue-500/30 bg-blue-500/15 text-lg font-black text-blue-300">${esc((own.full_name || "C").trim().charAt(0).toUpperCase())}</div>`
                   }
                   <div class="min-w-0">
-                    <p class="text-[10px] font-bold uppercase tracking-wider text-emerald-400">Vehicle Owner</p>
+                    <p class="text-[10px] font-bold uppercase tracking-wider text-blue-400">Vehicle Owner</p>
                     <h3 class="truncate text-lg font-bold leading-tight text-white">${esc(own.full_name)}</h3>
                     <p class="truncate text-xs text-slate-400">${esc(own.vehicle_type || "")} • ${esc(own.vehicle_number || "")}</p>
                   </div>
@@ -1444,7 +1444,7 @@ function activeRideHtml(): string {
                 </div>
               </div>
               <div class="grid grid-cols-2 gap-2">
-                ${own.phone ? `<a href="tel:${esc(own.phone)}" class="inline-flex items-center justify-center gap-1.5 rounded-xl border border-emerald-500/30 bg-emerald-500/10 py-2.5 text-xs font-bold text-emerald-400">${ICONS.phone} Call</a>` : ""}
+                ${own.phone ? `<a href="tel:${esc(own.phone)}" class="inline-flex items-center justify-center gap-1.5 rounded-xl border border-blue-500/30 bg-blue-500/10 py-2.5 text-xs font-bold text-blue-400">${ICONS.phone} Call</a>` : ""}
                 ${own.upi_id ? `<button id="btn-copy-upi" type="button" class="surface-base rounded-xl border border-slate-700 bg-slate-950 py-2.5 text-xs font-semibold text-white truncate px-2">${esc(own.upi_id)}</button>` : ""}
               </div>
               ${
@@ -1500,21 +1500,21 @@ function activeRideHtml(): string {
                         .filter((m) => !String(m.message || "").startsWith("__CRWO_RATING__:"))
                         .map((m) => {
                           const me = state.profile && m.sender_id === state.profile.id;
-                          return `<div class="${me ? "text-right" : "text-left"}"><span class="inline-block max-w-[85%] break-words rounded-xl px-3 py-1.5 text-left ${me ? "bg-emerald-500 text-slate-950 font-semibold" : "surface-base bg-slate-950 text-white"}">${renderChatMessageHtml(m.message)}</span></div>`;
+                          return `<div class="${me ? "text-right" : "text-left"}"><span class="inline-block max-w-[85%] break-words rounded-xl px-3 py-1.5 text-left ${me ? "bg-blue-600 text-white font-semibold" : "surface-base bg-slate-950 text-white"}">${renderChatMessageHtml(m.message)}</span></div>`;
                         })
                         .join("")
                 }
               </div>
               <form id="chat-form" class="flex gap-2">
                 <input id="chat-inp" placeholder="Type message..." class="flex-1 rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white"/>
-                <button type="submit" class="rounded-xl bg-emerald-500 px-3.5 text-xs font-black text-slate-950">Send</button>
+                <button type="submit" class="rounded-xl bg-blue-600 px-3.5 text-xs font-black text-white">Send</button>
               </form>
             </div>`
           : ""
       }
       <div class="surface-card rounded-3xl border border-slate-800 bg-slate-900 p-4 text-xs space-y-2">
         <div class="flex justify-between"><span class="text-slate-400">Distance</span><span class="font-bold text-white">${esc(r.distance_km)} km</span></div>
-        <div class="flex justify-between"><span class="text-slate-400">Company Commission</span><span class="font-bold text-emerald-400">₹0 (0%)</span></div>
+        <div class="flex justify-between"><span class="text-slate-400">Company Commission</span><span class="font-bold text-blue-400">₹0 (0%)</span></div>
         <div class="flex justify-between"><span class="text-slate-400">Payment Mode</span><span class="font-bold ${r.payment_mode === "online_paid" ? "text-sky-300" : "text-white"}">${r.payment_verified_by_rider ? "Online Paid (Verified ✓)" : r.payment_mode === "online_paid" ? "Online Proof Uploaded ✓" : "Cash / Direct UPI"}</span></div>
         ${
           r.status === "completed"
@@ -1529,7 +1529,7 @@ function activeRideHtml(): string {
                     .join("")}
                 </div>
               </div>
-              <button id="btn-new-ride" type="button" class="mt-2 w-full rounded-xl bg-emerald-500 py-3 text-sm font-black text-slate-950">${esc(t.another)}</button><button id="btn-q-done" type="button" class="w-full rounded-xl border border-amber-500/35 bg-amber-500/10 py-2.5 text-xs font-bold text-amber-300">Help / Raise Query</button>`
+              <button id="btn-new-ride" type="button" class="mt-2 w-full rounded-xl bg-blue-600 py-3 text-sm font-black text-white">${esc(t.another)}</button><button id="btn-q-done" type="button" class="w-full rounded-xl border border-amber-500/35 bg-amber-500/10 py-2.5 text-xs font-bold text-amber-300">Help / Raise Query</button>`
             : idx < 3
               ? `<button id="btn-cancel-ride" type="button" class="mt-2 w-full rounded-xl border border-red-500/35 bg-red-500/10 py-2.5 text-xs font-bold text-red-400">${esc(t.cancel)}</button>`
               : ""
@@ -1555,11 +1555,11 @@ function mainTabsHtml(): string {
     return `
       <div class="mx-auto w-full max-w-xl px-3 py-4 space-y-4">
         <div class="grid grid-cols-2 gap-3">
-          <div class="surface-card rounded-2xl border border-slate-800 bg-slate-900 p-4"><p class="text-[10px] font-bold uppercase text-slate-400">Completed Rides</p><p class="mt-1 font-mono text-2xl font-black text-emerald-400">${doneCnt}</p></div>
+          <div class="surface-card rounded-2xl border border-slate-800 bg-slate-900 p-4"><p class="text-[10px] font-bold uppercase text-slate-400">Completed Rides</p><p class="mt-1 font-mono text-2xl font-black text-blue-400">${doneCnt}</p></div>
           <div class="surface-card rounded-2xl border border-slate-800 bg-slate-900 p-4"><p class="text-[10px] font-bold uppercase text-slate-400">Total Spent</p><p class="mt-1 font-mono text-2xl font-black text-white">₹${spent}</p></div>
         </div>
         <div class="surface-card rounded-3xl border border-slate-800 bg-slate-900 p-4 space-y-3">
-          <div class="flex items-center justify-between"><h2 class="text-sm font-bold text-white">Ride History (${state.history.length})</h2><button id="btn-hist-ref" type="button" class="text-xs font-bold text-emerald-400">Refresh</button></div>
+          <div class="flex items-center justify-between"><h2 class="text-sm font-bold text-white">Ride History (${state.history.length})</h2><button id="btn-hist-ref" type="button" class="text-xs font-bold text-blue-400">Refresh</button></div>
           ${
             state.history.length === 0
               ? '<p class="py-8 text-center text-xs text-slate-500">No rides yet.</p>'
@@ -1568,16 +1568,16 @@ function mainTabsHtml(): string {
                     const isD = hr.status === "completed" || hr.status === "delivered";
                     const isC = hr.status === "cancelled";
                     const badgeCls = isD
-                      ? "bg-emerald-500/15 text-emerald-300 border border-emerald-500/30"
+                      ? "bg-blue-500/15 text-blue-300 border border-blue-500/30"
                       : isC
                         ? "bg-red-500/15 text-red-300 border border-red-500/30"
                         : "bg-amber-500/15 text-amber-300 border border-amber-500/30";
                     return `<div class="surface-base rounded-2xl border border-slate-800 bg-slate-950 p-3.5 space-y-1.5">
-                      <div class="flex items-center justify-between"><span class="rounded-full px-2 py-0.5 text-[10px] font-bold uppercase ${badgeCls}">${esc(hr.status)} · ${esc(hr.vehicle_type)}</span><span class="font-mono text-sm font-black text-emerald-400">₹${esc(hr.fare_amount)}</span></div>
+                      <div class="flex items-center justify-between"><span class="rounded-full px-2 py-0.5 text-[10px] font-bold uppercase ${badgeCls}">${esc(hr.status)} · ${esc(hr.vehicle_type)}</span><span class="font-mono text-sm font-black text-blue-400">₹${esc(hr.fare_amount)}</span></div>
                       <p class="text-xs text-slate-400 truncate">• ${esc(hr.pickup_address)}</p>
                       <p class="text-xs text-white truncate">• ${esc(hr.drop_address)}</p>
                       ${earlyEndBreakdownHtml(hr)}
-                      <div class="flex flex-wrap items-center justify-between gap-3 pt-2.5 border-t border-slate-800 text-[11px] text-slate-400"><span class="min-w-0 flex-1 leading-snug pr-1">${fmtDate(hr.created_at)} · Total: ${Number(hr.actual_distance_km > 0 ? hr.actual_distance_km : hr.distance_km || 0).toFixed(1)} km</span><div class="flex shrink-0 items-center gap-2"><button type="button" data-qride="${esc(hr.id)}" class="whitespace-nowrap rounded-lg border border-amber-500/30 bg-amber-500/10 px-2.5 py-1.5 font-bold text-amber-300">Help / Query</button><button type="button" data-rebook="${esc(hr.id)}" class="whitespace-nowrap rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1.5 font-bold text-emerald-300">Rebook</button></div></div>
+                      <div class="flex flex-wrap items-center justify-between gap-3 pt-2.5 border-t border-slate-800 text-[11px] text-slate-400"><span class="min-w-0 flex-1 leading-snug pr-1">${fmtDate(hr.created_at)} · Total: ${Number(hr.actual_distance_km > 0 ? hr.actual_distance_km : hr.distance_km || 0).toFixed(1)} km</span><div class="flex shrink-0 items-center gap-2"><button type="button" data-qride="${esc(hr.id)}" class="whitespace-nowrap rounded-lg border border-amber-500/30 bg-amber-500/10 px-2.5 py-1.5 font-bold text-amber-300">Help / Query</button><button type="button" data-rebook="${esc(hr.id)}" class="whitespace-nowrap rounded-lg border border-blue-500/30 bg-blue-500/10 px-2.5 py-1.5 font-bold text-blue-300">Rebook</button></div></div>
                     </div>`;
                   })
                   .join("")
@@ -1597,22 +1597,22 @@ function mainTabsHtml(): string {
     return `
       <div class="mx-auto w-full max-w-xl px-3 py-4 space-y-4">
         <form id="prof-form" class="surface-card rounded-3xl border border-slate-800 bg-slate-900 p-5 space-y-3">
-          <div class="flex items-center justify-between"><h2 class="text-base font-bold text-white">My Profile</h2><span class="rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-0.5 text-[10px] font-bold text-emerald-300">0% Comm. Member</span></div>
+          <div class="flex items-center justify-between"><h2 class="text-base font-bold text-white">My Profile</h2><span class="rounded-full border border-blue-500/30 bg-blue-500/10 px-2.5 py-0.5 text-[10px] font-bold text-blue-300">0% Comm. Member</span></div>
           <input name="full_name" required value="${esc(state.profile.full_name)}" placeholder="Full Name" class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 text-sm text-white"/>
           <input name="phone" value="${esc(savedPhone)}" placeholder="Phone" class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 text-sm text-white"/>
-          <label class="surface-base flex items-start gap-3 rounded-2xl border ${isPhoneHidden ? "border-emerald-500/50 bg-emerald-500/10" : "border-slate-800 bg-slate-950"} p-3 cursor-pointer">
-            <input id="chk-hide-phone" name="hide_phone" type="checkbox" ${isPhoneHidden ? "checked" : ""} class="mt-0.5 h-4 w-4 accent-emerald-500 rounded"/>
+          <label class="surface-base flex items-start gap-3 rounded-2xl border ${isPhoneHidden ? "border-blue-500/50 bg-blue-500/10" : "border-slate-800 bg-slate-950"} p-3 cursor-pointer">
+            <input id="chk-hide-phone" name="hide_phone" type="checkbox" ${isPhoneHidden ? "checked" : ""} class="mt-0.5 h-4 w-4 accent-blue-500 rounded"/>
             <div class="text-xs leading-snug">
               <p class="font-bold text-white">Hide Mobile Number from Riders (Privacy Mode)</p>
               <p class="mt-0.5 text-[11px] text-slate-400">ON करने पर राइडर को आपका नंबर और Call बटन नहीं दिखेगा — सिर्फ सुरक्षित इन-ऐप चैट काम करेगी।</p>
             </div>
           </label>
-          <button type="submit" class="rounded-xl bg-emerald-500 px-4 py-2 text-xs font-black text-slate-950">Save Profile</button>
+          <button type="submit" class="rounded-xl bg-blue-600 px-4 py-2 text-xs font-black text-white">Save Profile</button>
         </form>
-        <div class="surface-card rounded-3xl border border-emerald-500/25 bg-slate-900 p-5 space-y-3">
+        <div class="surface-card rounded-3xl border border-blue-500/25 bg-slate-900 p-5 space-y-3">
           <div class="flex items-center justify-between gap-2">
             <h3 class="text-sm font-bold text-white">📍 Saved Addresses (${state.savedAddresses.filter((a) => a.location_type !== "MapLink" && a.label !== "MapLink").length})</h3>
-            <button id="btn-prof-save-cur" type="button" class="rounded-lg border border-emerald-500/40 bg-emerald-500/15 px-2.5 py-1 text-[10px] font-black text-emerald-300">+ Save GPS</button>
+            <button id="btn-prof-save-cur" type="button" class="rounded-lg border border-blue-500/40 bg-blue-500/15 px-2.5 py-1 text-[10px] font-black text-blue-300">+ Save GPS</button>
           </div>
           ${
             state.savedAddresses.filter((a) => a.location_type !== "MapLink" && a.label !== "MapLink").length === 0
@@ -1624,7 +1624,7 @@ function mainTabsHtml(): string {
                     return `<div class="surface-base rounded-2xl border border-slate-800 bg-slate-950 p-3 text-xs space-y-2">
                       <div class="flex flex-wrap items-center justify-between gap-1">
                         <div class="flex flex-wrap items-center gap-1">
-                          <span class="rounded-full bg-emerald-500/20 px-2 py-0.5 text-[9px] font-black uppercase text-emerald-300">${esc(typ)}</span>
+                          <span class="rounded-full bg-blue-500/20 px-2 py-0.5 text-[9px] font-black uppercase text-blue-300">${esc(typ)}</span>
                           <span class="rounded-full bg-amber-500/20 px-2 py-0.5 text-[9px] font-black text-amber-300">${esc(tag)}</span>
                         </div>
                         <span class="font-mono text-[9px] text-slate-500">🔒 ${Number(a.lat).toFixed(4)}, ${Number(a.lng).toFixed(4)}</span>
@@ -1635,7 +1635,7 @@ function mainTabsHtml(): string {
                         <p class="text-[10px] text-slate-400 truncate">${[a.road_colony, a.city, a.state].filter(Boolean).map(esc).join(", ")}</p>
                       </div>
                       <div class="flex gap-1.5 pt-1">
-                        <button type="button" data-useaddr="${esc(a.id)}" class="flex-1 rounded-lg bg-emerald-500/15 py-1.5 text-[10px] font-black text-emerald-300">Use Pickup</button>
+                        <button type="button" data-useaddr="${esc(a.id)}" class="flex-1 rounded-lg bg-blue-500/15 py-1.5 text-[10px] font-black text-blue-300">Use Pickup</button>
                         <button type="button" data-editaddr="${esc(a.id)}" class="rounded-lg bg-sky-500/15 px-2.5 py-1.5 text-[10px] font-black text-sky-300">Edit</button>
                         <button type="button" data-deladdr="${esc(a.id)}" class="rounded-lg bg-red-500/15 px-2.5 py-1.5 text-[10px] font-black text-red-300">Delete</button>
                       </div>
@@ -1673,20 +1673,20 @@ function mainTabsHtml(): string {
     <div class="mx-auto w-full max-w-xl px-3 py-4 space-y-3">
       ${renderServiceSwitchHtml()}
       <div><h1 class="text-xl font-black text-white">${parcelState.mode === "parcel" ? "Send a Parcel" : esc(t.whereTo)}</h1><p class="text-xs text-slate-400">${esc(t.sub)}</p></div>
-      <div class="surface-card rounded-3xl border border-emerald-500/20 bg-slate-900 p-4 space-y-3">
+      <div class="surface-card rounded-3xl border border-blue-500/20 bg-slate-900 p-4 space-y-3">
         <div>
           <div class="mb-1 flex items-center justify-between gap-1 flex-nowrap">
-            <span class="inline-flex shrink-0 items-center gap-1 text-[10px] font-bold uppercase text-emerald-400 whitespace-nowrap">${ICONS.gps} Pickup</span>
+            <span class="inline-flex shrink-0 items-center gap-1 text-[10px] font-bold uppercase text-blue-400 whitespace-nowrap">${ICONS.gps} Pickup</span>
             <div class="flex items-center gap-1 flex-nowrap shrink-0">
               <button id="btn-edit-pick" type="button" class="whitespace-nowrap rounded-md border border-slate-700 bg-slate-800/80 px-1.5 py-0.5 text-[9px] font-bold text-slate-300">${state.editPickup ? "Done" : "Edit"}</button>
               <button id="btn-save-gps" type="button" class="whitespace-nowrap rounded-md border border-amber-400/40 bg-amber-500/15 px-1.5 py-0.5 text-[9px] font-bold text-amber-300">💾 Save</button>
-              <button id="btn-gps" type="button" ${state.gpsStatus === "detecting" ? "disabled" : ""} class="whitespace-nowrap rounded-md border border-emerald-500/35 bg-emerald-500/10 px-1.5 py-0.5 text-[9px] font-bold text-emerald-400 disabled:opacity-60">${state.gpsStatus === "detecting" ? "..." : "↻ GPS"}</button>
+              <button id="btn-gps" type="button" ${state.gpsStatus === "detecting" ? "disabled" : ""} class="whitespace-nowrap rounded-md border border-blue-500/35 bg-blue-500/10 px-1.5 py-0.5 text-[9px] font-bold text-blue-400 disabled:opacity-60">${state.gpsStatus === "detecting" ? "..." : "↻ GPS"}</button>
             </div>
           </div>
           ${
             !state.editPickup
               ? `<div id="pickup-display" class="surface-base rounded-xl border border-slate-800 bg-slate-950 px-3 py-2 text-xs text-white truncate">${esc(pickupText)}</div>`
-              : `<input id="inp-pick" value="${esc(state.pickup ? state.pickup.address : "")}" placeholder="Search pickup area, flat, or shop..." class="w-full rounded-xl border border-emerald-500/40 bg-slate-950 px-3 py-2 text-sm text-white"/><div id="pick-res" class="mt-1 space-y-1"></div>`
+              : `<input id="inp-pick" value="${esc(state.pickup ? state.pickup.address : "")}" placeholder="Search pickup area, flat, or shop..." class="w-full rounded-xl border border-blue-500/40 bg-slate-950 px-3 py-2 text-sm text-white"/><div id="pick-res" class="mt-1 space-y-1"></div>`
           }
           ${formatGpsBadge() ? `<div class="mt-1 px-0.5">${formatGpsBadge()}</div>` : ""}
         </div>
@@ -1697,12 +1697,12 @@ function mainTabsHtml(): string {
         </div>
       </div>
       <div class="space-y-1">
-        <span class="inline-flex items-center gap-1 rounded-full border border-emerald-500/25 bg-emerald-500/10 px-3 py-0.5 text-[10px] font-semibold text-emerald-300">${ICONS.pin} Tap anywhere on map to set Drop</span>
-        <div id="free-map" class="border border-emerald-500/20 bg-slate-900"></div>
+        <span class="inline-flex items-center gap-1 rounded-full border border-blue-500/25 bg-blue-500/10 px-3 py-0.5 text-[10px] font-semibold text-blue-300">${ICONS.pin} Tap anywhere on map to set Drop</span>
+        <div id="free-map" class="border border-blue-500/20 bg-slate-900"></div>
       </div>
       ${
         state.routeInfo
-          ? `<div class="flex justify-between rounded-2xl border border-emerald-500/25 bg-emerald-950/25 px-4 py-2 text-xs"><strong class="text-white">${state.routeInfo.km} km · ~${state.routeInfo.min} min</strong><span class="font-semibold text-emerald-400">${state.routeInfo.src}</span></div>`
+          ? `<div class="flex justify-between rounded-2xl border border-blue-500/25 bg-blue-950/25 px-4 py-2 text-xs"><strong class="text-white">${state.routeInfo.km} km · ~${state.routeInfo.min} min</strong><span class="font-semibold text-blue-400">${state.routeInfo.src}</span></div>`
           : ""
       }
       ${
@@ -1714,14 +1714,14 @@ function mainTabsHtml(): string {
             const c = state.rateCards[v];
             const act = state.vehicle === v;
             const price = state.routeInfo ? calcFare(km, v) : null;
-            return `<button type="button" data-veh="${v}" class="surface-card flex w-full items-center justify-between rounded-2xl border p-3.5 text-left ${act ? "border-emerald-500 bg-emerald-500/15" : "border-slate-800 bg-slate-900"}">
-              <div class="flex items-center gap-3">${ICONS[v]}<div><p class="text-sm font-bold text-white">${esc(t[v])} <span class="ml-1 rounded-full bg-emerald-500/20 px-2 py-0.5 text-[10px] font-bold text-emerald-400">${esc(t.zeroComm)}</span></p><p class="text-[10px] text-slate-400">₹${c.base_fare} + ₹${c.per_km_rate}/km (Min ₹${c.min_fare})</p></div></div>
-              <p class="text-base font-black text-emerald-400">${price != null ? `₹${price}` : `Min ₹${c.min_fare}`}</p>
+            return `<button type="button" data-veh="${v}" class="surface-card flex w-full items-center justify-between rounded-2xl border p-3.5 text-left ${act ? "border-blue-500 bg-blue-500/15" : "border-slate-800 bg-slate-900"}">
+              <div class="flex items-center gap-3">${ICONS[v]}<div><p class="text-sm font-bold text-white">${esc(t[v])} <span class="ml-1 rounded-full bg-blue-500/20 px-2 py-0.5 text-[10px] font-bold text-blue-400">${esc(t.zeroComm)}</span></p><p class="text-[10px] text-slate-400">₹${c.base_fare} + ₹${c.per_km_rate}/km (Min ₹${c.min_fare})</p></div></div>
+              <p class="text-base font-black text-blue-400">${price != null ? `₹${price}` : `Min ₹${c.min_fare}`}</p>
             </button>`;
           })
           .join("")}
       </div>
-      <button id="btn-book" type="button" ${!state.pickup || !state.drop || !state.routeInfo || state.bookingBusy ? "disabled" : ""} class="w-full rounded-2xl bg-emerald-500 py-4 text-base font-black text-slate-950 shadow-xl disabled:opacity-50">
+      <button id="btn-book" type="button" ${!state.pickup || !state.drop || !state.routeInfo || state.bookingBusy ? "disabled" : ""} class="w-full rounded-2xl bg-blue-600 py-4 text-base font-black text-white shadow-xl disabled:opacity-50">
         ${state.bookingBusy ? "Booking..." : state.routeInfo ? `${esc(t.bookBtn)} ${esc(t[state.vehicle])} · ₹${calcFare(km, state.vehicle)}` : esc(t.pickLoc)}
       </button>`
       }
@@ -1760,22 +1760,22 @@ function render() {
     const ov = document.createElement("div");
     ov.id = "crwo-addr-modal-ov";
     ov.className = "fixed inset-0 z-[9998] flex items-center justify-center bg-slate-950/90 p-4 backdrop-blur-sm overflow-y-auto";
-    ov.innerHTML = `<form id="save-addr-form" class="w-full max-w-sm rounded-3xl border border-emerald-500/40 bg-slate-900 p-5 space-y-2.5 text-xs shadow-2xl my-auto">
+    ov.innerHTML = `<form id="save-addr-form" class="w-full max-w-sm rounded-3xl border border-blue-500/40 bg-slate-900 p-5 space-y-2.5 text-xs shadow-2xl my-auto">
       <div class="flex items-center justify-between">
         <div>
-          <p class="text-[10px] font-black uppercase text-emerald-400">📍 ${state.addrEditingId ? "Update Saved Address" : "Save GPS Address"}</p>
+          <p class="text-[10px] font-black uppercase text-blue-400">📍 ${state.addrEditingId ? "Update Saved Address" : "Save GPS Address"}</p>
           <h3 class="text-sm font-black text-white">Address Details</h3>
         </div>
         <button id="addr-mod-x" type="button" class="text-xs font-bold text-slate-400">Close</button>
       </div>
       <div class="rounded-xl border border-slate-800 bg-slate-950 px-3 py-2 flex items-center justify-between">
         <span class="text-[10px] font-bold text-slate-400">🔒 Locked GPS (Non-editable)</span>
-        <span class="font-mono text-[10px] font-black text-emerald-300">${Number(d.lat).toFixed(5)}, ${Number(d.lng).toFixed(5)}</span>
+        <span class="font-mono text-[10px] font-black text-blue-300">${Number(d.lat).toFixed(5)}, ${Number(d.lng).toFixed(5)}</span>
       </div>
       <div>
         <label class="mb-1 block text-[10px] font-bold uppercase text-slate-400">Type of Location</label>
         <div class="grid grid-cols-3 gap-1.5">
-          ${["Home", "Office", "Others"].map((tp) => `<button type="button" data-addr-type="${tp}" class="rounded-xl py-2 font-black ${d.location_type === tp ? "bg-emerald-500 text-slate-950" : "border border-slate-700 bg-slate-950 text-slate-300"}">${tp}</button>`).join("")}
+          ${["Home", "Office", "Others"].map((tp) => `<button type="button" data-addr-type="${tp}" class="rounded-xl py-2 font-black ${d.location_type === tp ? "bg-blue-600 text-white" : "border border-slate-700 bg-slate-950 text-slate-300"}">${tp}</button>`).join("")}
         </div>
       </div>
       <div>
@@ -1794,7 +1794,7 @@ function render() {
       </div>
       <input id="addr-colony" value="${esc(d.road_colony)}" placeholder="Colony / Road / Area" class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-white"/>
       <textarea id="addr-full" rows="2" required placeholder="Full Address *" class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-white">${esc(d.full_address)}</textarea>
-      <button type="submit" ${state.addrBusy ? "disabled" : ""} class="w-full rounded-xl bg-emerald-500 py-3 text-sm font-black text-slate-950 disabled:opacity-50">${state.addrBusy ? "Saving..." : state.addrEditingId ? "Update Address" : "Save Address"}</button>
+      <button type="submit" ${state.addrBusy ? "disabled" : ""} class="w-full rounded-xl bg-blue-600 py-3 text-sm font-black text-white disabled:opacity-50">${state.addrBusy ? "Saving..." : state.addrEditingId ? "Update Address" : "Save Address"}</button>
     </form>`;
     document.body.appendChild(ov);
     document.getElementById("addr-mod-x")?.addEventListener("click", () => { state.addrModalOpen = false; render(); });
@@ -2057,7 +2057,7 @@ function bindEvents() {
         box.innerHTML = list
           .map(
             (it) =>
-              `<button type="button" data-dlat="${it.lat}" data-dlng="${it.lng}" data-dlbl="${esc(it.label)}" class="surface-base flex w-full items-start justify-between gap-2 rounded-xl border border-slate-800 bg-slate-950 px-3 py-2 text-left text-xs text-white"><span class="min-w-0"><strong class="block truncate">${esc(it.mainText)}</strong><span class="block truncate text-[10px] text-slate-400">${esc(it.subText || it.label)}</span></span>${it.distanceKm != null ? `<span class="shrink-0 rounded-full bg-emerald-500/15 px-2 py-0.5 font-mono text-[10px] text-emerald-300">${it.distanceKm.toFixed(1)} km</span>` : ""}</button>`
+              `<button type="button" data-dlat="${it.lat}" data-dlng="${it.lng}" data-dlbl="${esc(it.label)}" class="surface-base flex w-full items-start justify-between gap-2 rounded-xl border border-slate-800 bg-slate-950 px-3 py-2 text-left text-xs text-white"><span class="min-w-0"><strong class="block truncate">${esc(it.mainText)}</strong><span class="block truncate text-[10px] text-slate-400">${esc(it.subText || it.label)}</span></span>${it.distanceKm != null ? `<span class="shrink-0 rounded-full bg-blue-500/15 px-2 py-0.5 font-mono text-[10px] text-blue-300">${it.distanceKm.toFixed(1)} km</span>` : ""}</button>`
           )
           .join("");
         box.querySelectorAll<HTMLElement>("[data-dlat]").forEach((b) => {
@@ -2420,12 +2420,12 @@ function openQueryModal(rideId: string) {
   const m = document.getElementById("modal");
   if (!m) return;
   m.innerHTML = `
-    <div class="surface-card w-full max-w-md rounded-3xl border border-emerald-500/30 bg-slate-900 p-5 space-y-3">
+    <div class="surface-card w-full max-w-md rounded-3xl border border-blue-500/30 bg-slate-900 p-5 space-y-3">
       <div class="flex items-center justify-between"><h3 class="text-sm font-bold text-white">Help &amp; Support</h3><button id="mq-x" type="button" class="text-xs text-slate-400">Close</button></div>
       <form id="mq-form" class="space-y-2.5">
         <input name="email" type="email" required placeholder="Your Gmail (for Admin reply)" class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white"/>
         <textarea name="message" rows="3" required placeholder="Describe your ride issue..." class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white"></textarea>
-        <button type="submit" class="w-full rounded-xl bg-emerald-500 py-2.5 text-xs font-black text-slate-950">Send to CRWO Support</button>
+        <button type="submit" class="w-full rounded-xl bg-blue-600 py-2.5 text-xs font-black text-white">Send to CRWO Support</button>
       </form>
     </div>
   `;
@@ -2908,7 +2908,7 @@ const UPDATER_OPTS = {
   appLabel: "CRWO User",
   nativeVersion: APP_VERSION,
   fallbackManifestUrl: VERSION_MANIFEST_URL,
-  accentClass: "emerald" as const,
+  accentClass: "blue" as const,
 };
 
 async function checkAppUpdate() {
@@ -2920,7 +2920,7 @@ async function boot() {
   applyTheme();
   startNetworkGuard({
     probeUrl: `${CONFIG.SUPABASE_URL}/auth/v1/health`,
-    accentClass: "emerald",
+    accentClass: "blue",
     appLabel: "CRWO User",
     onOnline: () => {
       void checkAppUpdate();

@@ -57,7 +57,7 @@ interface UpdaterOptions {
   appLabel: string;
   nativeVersion: string;
   fallbackManifestUrl: string;
-  accentClass: "emerald" | "amber" | "red";
+  accentClass: "emerald" | "amber" | "red" | "blue" | "black";
 }
 
 let updateChannel: RealtimeChannel | null = null;
@@ -95,12 +95,7 @@ function showUpdateOverlay(opts: UpdaterOptions, info: AppConfigRow, effectiveVe
     ? formatMb(info.apk_size_mb, info.apk_size_bytes)
     : formatMb(info.bundle_size_mb, info.bundle_size_bytes);
 
-  const btnBg =
-    opts.accentClass === "red"
-      ? "bg-red-600 text-white"
-      : opts.accentClass === "amber"
-      ? "bg-amber-400 text-slate-950"
-      : "bg-emerald-500 text-slate-950";
+  const btnBg = opts.accentClass === "red" ? "bg-red-600 text-white" : opts.accentClass === "blue" ? "bg-blue-600 text-white" : opts.accentClass === "black" ? "bg-black border border-zinc-400 text-white" : opts.accentClass === "amber" ? "bg-amber-400 text-slate-950" : "bg-emerald-500 text-slate-950";
   const borderCol =
     opts.accentClass === "red"
       ? "border-red-500/45"

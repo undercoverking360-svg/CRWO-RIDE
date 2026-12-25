@@ -11,7 +11,18 @@
   <b:skin><![CDATA[
     /* Required Blogger theme skin block */
     body { margin: 0; padding: 0; background: #020617; color: #f1f5f9; font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; }
-  ]]></b:skin>
+  
+/* CRWO 5-App Identity Switch Tabs (Dark + Light Safe) */
+.crwo-tab-blue-active { background-color: #2563eb !important; color: #ffffff !important; box-shadow: 0 2px 10px rgba(37,99,235,0.4) !important; }
+.crwo-tab-emerald-active { background-color: #10b981 !important; color: #020617 !important; box-shadow: 0 2px 10px rgba(16,185,129,0.4) !important; }
+.crwo-tab-admin-active { background-color: #000000 !important; color: #ffffff !important; border: 1px solid #71717a !important; box-shadow: 0 2px 10px rgba(0,0,0,0.55) !important; }
+.crwo-tab-amber-active { background-color: #fbbf24 !important; color: #020617 !important; box-shadow: 0 2px 10px rgba(251,191,36,0.4) !important; }
+.crwo-tab-red-active { background-color: #dc2626 !important; color: #ffffff !important; box-shadow: 0 2px 10px rgba(220,38,38,0.4) !important; }
+html.light .crwo-tab-blue-active, html.crwo-light .crwo-tab-blue-active { background-color: #2563eb !important; color: #ffffff !important; }
+html.light .crwo-tab-admin-active, html.crwo-light .crwo-tab-admin-active { background-color: #000000 !important; color: #ffffff !important; border-color: #000000 !important; }
+html.light .crwo-tab-red-active, html.crwo-light .crwo-tab-red-active { background-color: #dc2626 !important; color: #ffffff !important; }
+html.light .crwo-logo-admin, html.crwo-light .crwo-logo-admin { background-color: #000000 !important; color: #ffffff !important; border: 1px solid #3f3f46 !important; }
+]]></b:skin>
 
   <!-- Tailwind CSS CDN + Leaflet CSS -->
   <script src='https://cdn.tailwindcss.com'></script>
@@ -1038,17 +1049,20 @@ html.light [class*="bg-black/"] {
       { p: "/food", l: "Food" },
       { p: "/kirana", l: "🛒 Kirana" }
     ];
+var brandCls = r === '/ride' ? 'bg-blue-600 text-white shadow-blue-600/35' : r === '/admin' ? 'crwo-logo-admin bg-black text-white border border-zinc-500 shadow-black/50' : r === '/food' ? 'bg-amber-400 text-slate-950 shadow-amber-400/35' : r === '/kirana' ? 'bg-red-600 text-white shadow-red-600/35' : 'bg-emerald-500 text-slate-950 shadow-emerald-500/25';
+    var brandSub = r === '/ride' ? 'text-blue-400' : r === '/admin' ? 'text-zinc-300' : r === '/food' ? 'text-amber-300' : r === '/kirana' ? 'text-red-400' : 'text-emerald-400';
     return (
       '<header class="surface-base sticky top-0 z-50 overflow-x-hidden border-b border-emerald-500/15 bg-slate-950/90 backdrop-blur-lg">' +
         '<div class="flex w-full flex-wrap items-center justify-between gap-1.5 px-2 py-1.5 sm:h-14 sm:flex-nowrap sm:gap-2 sm:px-6 sm:py-0">' +
           '<a href="#/" class="flex items-center gap-1.5 sm:gap-2 shrink-0">' +
-            '<span class="flex h-7 w-7 sm:h-8 sm:w-8 items-center justify-center rounded-xl bg-emerald-500 text-slate-950 font-black shadow-lg shadow-emerald-500/25"><svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor"><path d="M13 2L3 14h7l-1 8 10-12h-7l1-8z"/></svg></span>' +
-            '<span class="leading-tight"><span class="txt-main block text-xs sm:text-sm font-black tracking-tight text-white">CRWO</span><span class="hidden sm:block text-[10px] font-medium text-emerald-400">0% Commission</span></span>' +
+            '<span class="flex h-7 w-7 sm:h-8 sm:w-8 items-center justify-center rounded-xl font-black shadow-lg ' + brandCls + '"><svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor"><path d="M13 2L3 14h7l-1 8 10-12h-7l1-8z"/></svg></span>' +
+            '<span class="leading-tight"><span class="txt-main block text-xs sm:text-sm font-black tracking-tight text-white">CRWO</span><span class="hidden sm:block text-[10px] font-medium ' + brandSub + '">0% Commission</span></span>' +
           '</a>' +
           '<nav class="surface-card order-3 flex w-full items-center justify-around gap-0.5 rounded-xl border border-slate-800 bg-slate-900 p-0.5 sm:order-none sm:w-auto sm:justify-center sm:p-1">' +
             nav.map(function (i) {
               var act = r === i.p;
-              return '<a href="#' + i.p + '" class="flex-1 text-center whitespace-nowrap rounded-lg px-2 py-1 text-[11px] font-semibold transition sm:flex-none sm:px-3 sm:text-xs ' + (act ? (i.p === "/kirana" ? 'bg-red-600 text-white shadow' : i.p === "/food" ? 'bg-amber-400 text-slate-950' : 'bg-emerald-500 text-slate-950') : (i.p === "/kirana" ? 'text-red-300 hover:text-red-200' : 'txt-sub text-slate-300 hover:text-white')) + '">' + esc(i.l) + '</a>';
+              var nCls = act ? (i.p === "/ride" ? 'crwo-tab-blue-active bg-blue-600 text-white shadow' : i.p === "/captain" ? 'crwo-tab-emerald-active bg-emerald-500 text-slate-950 shadow' : i.p === "/admin" ? 'crwo-tab-admin-active bg-black text-white border border-zinc-500 shadow' : i.p === "/food" ? 'crwo-tab-amber-active bg-amber-400 text-slate-950 shadow' : 'crwo-tab-red-active bg-red-600 text-white shadow') : (i.p === "/ride" ? 'text-blue-400 hover:text-blue-300' : i.p === "/captain" ? 'text-emerald-400 hover:text-emerald-300' : i.p === "/admin" ? 'txt-sub text-slate-300 hover:text-white' : i.p === "/food" ? 'text-amber-300 hover:text-amber-200' : 'text-red-300 hover:text-red-200');
+              return '<a href="#' + i.p + '" class="flex-1 text-center whitespace-nowrap rounded-lg px-2 py-1 text-[11px] font-bold transition sm:flex-none sm:px-3 sm:text-xs ' + nCls + '">' + esc(i.l) + '</a>';
             }).join("") +
           '</nav>' +
           '<div class="flex items-center gap-1 sm:gap-1.5 shrink-0">' +
@@ -1312,11 +1326,11 @@ html.light [class*="bg-black/"] {
         '<div class="mx-auto max-w-6xl px-4">' +
           '<h2 class="txt-main text-3xl font-black text-white">' + esc(t.portals) + '</h2>' +
           '<div class="mt-7 grid gap-4 md:grid-cols-2 lg:grid-cols-5">' +
-            '<a href="#/ride" class="surface-card rounded-2xl border border-slate-800 bg-slate-900 p-6 hover:border-emerald-500/50 transition"><p class="txt-em text-[11px] font-bold uppercase text-emerald-400">Customer App</p><h3 class="txt-main mt-3 text-xl font-bold text-white">' + esc(t.book) + '</h3><p class="txt-sub mt-2 text-xs text-slate-400">Live map, transparent fares, OTP safety, direct Cash/UPI, and private chat.</p><span class="txt-em mt-5 inline-block text-xs font-bold text-emerald-400">Open Ride App →</span></a>' +
-            '<a href="#/captain" class="surface-card rounded-2xl border border-slate-800 bg-slate-900 p-6 hover:border-emerald-500/50 transition"><p class="txt-em text-[11px] font-bold uppercase text-emerald-400">Owner / Rider Portal</p><h3 class="txt-main mt-3 text-xl font-bold text-white">Drive &amp; Keep 100%</h3><p class="txt-sub mt-2 text-xs text-slate-400">KYC upload, live GPS dispatch, free navigation, and direct UPI payouts.</p><span class="txt-em mt-5 inline-block text-xs font-bold text-emerald-400">Open Owner Portal →</span></a>' +
+            '<a href="#/ride" class="surface-card rounded-2xl border border-blue-500/40 bg-slate-900 p-6 hover:border-blue-400 transition"><p class="text-[11px] font-bold uppercase text-blue-400">Customer App</p><h3 class="txt-main mt-3 text-xl font-bold text-white">' + esc(t.book) + '</h3><p class="txt-sub mt-2 text-xs text-slate-400">Live map, transparent fares, OTP safety, direct Cash/UPI, and private chat.</p><span class="mt-5 inline-block text-xs font-bold text-blue-400">Open Ride App →</span></a>' +
+            '<a href="#/captain" class="surface-card rounded-2xl border border-emerald-500/35 bg-slate-900 p-6 hover:border-emerald-400 transition"><p class="txt-em text-[11px] font-bold uppercase text-emerald-400">Owner / Rider Portal</p><h3 class="txt-main mt-3 text-xl font-bold text-white">Drive &amp; Keep 100%</h3><p class="txt-sub mt-2 text-xs text-slate-400">KYC upload, live GPS dispatch, free navigation, and direct UPI payouts.</p><span class="txt-em mt-5 inline-block text-xs font-bold text-emerald-400">Open Owner Portal →</span></a>' +
             '<a href="#/food" class="surface-card rounded-2xl border border-amber-500/35 bg-slate-900 p-6 hover:border-amber-400 transition"><p class="text-[11px] font-bold uppercase text-amber-300">0% Commission Food</p><h3 class="txt-main mt-3 text-xl font-bold text-white">Order &amp; Restaurant Portal</h3><p class="txt-sub mt-2 text-xs text-slate-400">Veg/Non-Veg food ordering, Restaurant owner dashboard, and auto COD floating cash.</p><span class="mt-5 inline-block text-xs font-bold text-amber-300">Open Food Portal →</span></a>' +
             '<a href="#/kirana" class="surface-card rounded-2xl border border-red-500/40 bg-slate-900 p-6 hover:border-red-400 transition"><p class="text-[11px] font-bold uppercase text-red-300">0% Commission Grocery</p><h3 class="txt-main mt-3 text-xl font-bold text-white">Kirana Store Portal</h3><p class="txt-sub mt-2 text-xs text-slate-400">10 km grocery radar, store catalog, siren alerts, bill print &amp; COD floating cash.</p><span class="mt-5 inline-block text-xs font-bold text-red-300">Open Kirana Portal →</span></a>' +
-            '<a href="#/admin" class="surface-card rounded-2xl border border-slate-800 bg-slate-900 p-6 hover:border-emerald-500/50 transition"><p class="txt-em text-[11px] font-bold uppercase text-emerald-400">Operations</p><h3 class="txt-main mt-3 text-xl font-bold text-white">Admin Console</h3><p class="txt-sub mt-2 text-xs text-slate-400">Review KYC documents, edit live rate cards, verify owners, and monitor all services.</p><span class="txt-em mt-5 inline-block text-xs font-bold text-emerald-400">Open Admin Console →</span></a>' +
+            '<a href="#/admin" class="rounded-2xl border border-zinc-600/80 bg-black p-6 hover:border-white transition shadow-xl"><p class="text-[11px] font-bold uppercase text-zinc-300">Operations</p><h3 class="mt-3 text-xl font-bold text-white">Admin Console</h3><p class="mt-2 text-xs text-zinc-400">Review KYC documents, edit live rate cards, verify owners, and monitor all services.</p><span class="mt-5 inline-block text-xs font-bold text-white">Open Admin Console →</span></a>' +
           '</div>' +
         '</div>' +
       '</section>'
@@ -6126,40 +6140,40 @@ html.light [class*="bg-black/"] {
       m.innerHTML =
                 '<div class="surface-card w-full max-w-md max-h-[90vh] overflow-y-auto rounded-3xl border border-emerald-500/30 bg-slate-900 p-5 shadow-2xl space-y-3.5">' +
           '<div class="flex items-center justify-between"><div><h3 class="txt-main text-sm font-black text-white">Download CRWO Android Apps</h3><p class="text-[11px] text-emerald-400">Direct GitHub APK · 0% Commission</p></div><button id="dl-x" type="button" class="text-xs font-bold text-slate-400">Close</button></div>' +
-          '<div class="surface-base rounded-2xl border border-emerald-500/30 bg-slate-950 p-3.5 space-y-2.5">' +
+          '<div class="surface-base rounded-2xl border border-blue-500/45 bg-gradient-to-br from-blue-950/35 via-slate-950 to-slate-900 p-3.5 space-y-2.5 shadow-lg">' +
             '<div class="flex items-center gap-3">' +
-              '<div class="flex h-12 w-12 shrink-0 flex-col items-center justify-center rounded-xl border bg-slate-950 p-1 shadow-md" style="border-color:rgba(16,185,129,0.55)"><svg viewBox="0 0 36 36" class="h-7 w-7"><circle cx="18" cy="18" r="16" fill="#10b981"/><path d="M20.2 6.5L10.5 19.2h6.8l-1.5 10.3 9.7-12.7h-6.8l1.5-10.3z" fill="#020617"/></svg><span class="mt-0.5 text-[6px] font-black leading-none tracking-tight whitespace-nowrap" style="color:#6ee7b7">CRWO USER</span></div>' +
-              '<div class="min-w-0"><p class="txt-main text-sm font-black text-white">CRWO User (Customer App)</p><p class="txt-sub text-[11px] text-emerald-300 font-semibold">Ride · Parcel · Food · Kirana · 0% Fee</p></div>' +
+              '<div class="flex h-12 w-12 shrink-0 flex-col items-center justify-center rounded-xl border bg-slate-950 p-1 shadow-md" style="border-color:rgba(59,130,246,0.7)"><svg viewBox="0 0 36 36" class="h-7 w-7"><circle cx="18" cy="18" r="16" fill="#2563eb"/><path d="M20.2 6.5L10.5 19.2h6.8l-1.5 10.3 9.7-12.7h-6.8l1.5-10.3z" fill="#020617"/></svg><span class="mt-0.5 text-[6px] font-black leading-none tracking-tight whitespace-nowrap" style="color:#93c5fd">CRWO USER</span></div>' +
+              '<div class="min-w-0"><p class="txt-main text-sm font-black text-white">CRWO User (Customer App)</p><p class="txt-sub text-[11px] text-blue-300 font-semibold">Ride · Parcel · Food · Kirana · 0% Fee</p></div>' +
             '</div>' +
-            '<a href="https://github.com/undercoverking360-svg/CRWO-RIDE/releases/download/v1.0-customer/CRWO-Customer.apk" target="_blank" rel="noopener" class="block w-full rounded-xl bg-emerald-500 py-2.5 text-center text-xs font-black text-slate-950">⬇ Download CRWO-Customer.apk</a>' +
+            '<a href="https://github.com/undercoverking360-svg/CRWO-RIDE/releases/download/v1.0-customer/CRWO-Customer.apk" target="_blank" rel="noopener" class="block w-full rounded-xl bg-blue-600 py-2.5 text-center text-xs font-black text-white">⬇ Download CRWO-Customer.apk</a>' +
           '</div>' +
-          '<div class="surface-base rounded-2xl border border-amber-500/35 bg-slate-950 p-3.5 space-y-2.5">' +
+          '<div class="surface-base rounded-2xl border border-emerald-500/45 bg-gradient-to-br from-emerald-950/35 via-slate-950 to-slate-900 p-3.5 space-y-2.5 shadow-lg">' +
             '<div class="flex items-center gap-3">' +
-              '<div class="flex h-12 w-12 shrink-0 flex-col items-center justify-center rounded-xl border bg-slate-950 p-1 shadow-md" style="border-color:rgba(251,191,36,0.6)"><svg viewBox="0 0 36 36" class="h-7 w-7"><circle cx="18" cy="18" r="16" fill="#10b981"/><path d="M20.2 6.5L10.5 19.2h6.8l-1.5 10.3 9.7-12.7h-6.8l1.5-10.3z" fill="#020617"/></svg><span class="mt-0.5 text-[6px] font-black leading-none tracking-tight whitespace-nowrap" style="color:#fcd34d">CRWO RIDER</span></div>' +
-              '<div class="min-w-0"><p class="txt-main text-sm font-black text-white">CRWO Rider (Captain App)</p><p class="txt-sub text-[11px] text-amber-300 font-semibold">Ride · Parcel · Food · Kirana · ₹0 Comm.</p></div>' +
+              '<div class="flex h-12 w-12 shrink-0 flex-col items-center justify-center rounded-xl border bg-slate-950 p-1 shadow-md" style="border-color:rgba(16,185,129,0.7)"><svg viewBox="0 0 36 36" class="h-7 w-7"><circle cx="18" cy="18" r="16" fill="#10b981"/><path d="M20.2 6.5L10.5 19.2h6.8l-1.5 10.3 9.7-12.7h-6.8l1.5-10.3z" fill="#020617"/></svg><span class="mt-0.5 text-[6px] font-black leading-none tracking-tight whitespace-nowrap" style="color:#6ee7b7">CRWO RIDER</span></div>' +
+              '<div class="min-w-0"><p class="txt-main text-sm font-black text-white">CRWO Rider (Captain App)</p><p class="txt-sub text-[11px] text-emerald-300 font-semibold">Ride · Parcel · Food · Kirana · ₹0 Comm.</p></div>' +
             '</div>' +
-            '<a href="https://github.com/undercoverking360-svg/CRWO-RIDE/releases/download/v1.0-rider/CRWO-Rider.apk" target="_blank" rel="noopener" class="block w-full rounded-xl bg-amber-400 py-2.5 text-center text-xs font-black text-slate-950">⬇ Download CRWO-Rider.apk</a>' +
+            '<a href="https://github.com/undercoverking360-svg/CRWO-RIDE/releases/download/v1.0-rider/CRWO-Rider.apk" target="_blank" rel="noopener" class="block w-full rounded-xl bg-emerald-500 py-2.5 text-center text-xs font-black text-slate-950">⬇ Download CRWO-Rider.apk</a>' +
           '</div>' +
           '<div class="surface-base rounded-2xl border border-amber-500/40 bg-gradient-to-br from-amber-950/30 via-slate-950 to-emerald-950/20 p-3.5 space-y-2.5 shadow-lg">' +
             '<div class="flex items-center gap-3">' +
-              '<div class="flex h-12 w-12 shrink-0 flex-col items-center justify-center rounded-xl border bg-slate-950 p-1 shadow-md" style="border-color:rgba(251,191,36,0.65)"><svg viewBox="0 0 36 36" class="h-7 w-7"><circle cx="18" cy="18" r="16" fill="#10b981"/><path d="M20.2 6.5L10.5 19.2h6.8l-1.5 10.3 9.7-12.7h-6.8l1.5-10.3z" fill="#020617"/></svg><span class="mt-0.5 text-[6px] font-black leading-none tracking-tight whitespace-nowrap" style="color:#fcd34d">CRWO FOOD</span></div>' +
+              '<div class="flex h-12 w-12 shrink-0 flex-col items-center justify-center rounded-xl border bg-slate-950 p-1 shadow-md" style="border-color:rgba(251,191,36,0.75)"><svg viewBox="0 0 36 36" class="h-7 w-7"><circle cx="18" cy="18" r="16" fill="#f59e0b"/><path d="M20.2 6.5L10.5 19.2h6.8l-1.5 10.3 9.7-12.7h-6.8l1.5-10.3z" fill="#120b02"/></svg><span class="mt-0.5 text-[6px] font-black leading-none tracking-tight whitespace-nowrap" style="color:#fde68a">CRWO FOOD</span></div>' +
               '<div class="min-w-0"><p class="txt-main text-sm font-black text-white">CRWO Food (Restaurant Partner)</p><p class="txt-sub text-[11px] text-amber-300 font-semibold">Loud Siren Alerts · Auto-Open Overlay · 0% Fee</p></div>' +
             '</div>' +
-            '<a href="https://github.com/undercoverking360-svg/CRWO-RIDE/releases/download/v1.0-food/CRWO-Food.apk" target="_blank" rel="noopener" class="block w-full rounded-xl bg-gradient-to-r from-amber-400 to-emerald-400 py-2.5 text-center text-xs font-black text-slate-950">⬇ Download CRWO-Food.apk</a>' +
+            '<a href="https://github.com/undercoverking360-svg/CRWO-RIDE/releases/download/v1.0-food/CRWO-Food.apk" target="_blank" rel="noopener" class="block w-full rounded-xl bg-gradient-to-r from-amber-400 to-orange-500 py-2.5 text-center text-xs font-black text-slate-950">⬇ Download CRWO-Food.apk</a>' +
           '</div>' +
           '<div class="surface-base rounded-2xl border border-red-500/45 bg-gradient-to-br from-red-950/40 via-slate-950 to-slate-900 p-3.5 space-y-2.5 shadow-lg">' +
             '<div class="flex items-center gap-3">' +
-              '<div class="flex h-12 w-12 shrink-0 flex-col items-center justify-center rounded-xl border bg-slate-950 p-1 shadow-md" style="border-color:rgba(239,68,68,0.7)"><svg viewBox="0 0 36 36" class="h-7 w-7"><circle cx="18" cy="18" r="16" fill="#10b981"/><path d="M20.2 6.5L10.5 19.2h6.8l-1.5 10.3 9.7-12.7h-6.8l1.5-10.3z" fill="#020617"/></svg><span class="mt-0.5 text-[6px] font-black leading-none tracking-tight whitespace-nowrap" style="color:#fca5a5">CRWO KIRANA</span></div>' +
+              '<div class="flex h-12 w-12 shrink-0 flex-col items-center justify-center rounded-xl border bg-slate-950 p-1 shadow-md" style="border-color:rgba(239,68,68,0.8)"><svg viewBox="0 0 36 36" class="h-7 w-7"><circle cx="18" cy="18" r="16" fill="#ef4444"/><path d="M20.2 6.5L10.5 19.2h6.8l-1.5 10.3 9.7-12.7h-6.8l1.5-10.3z" fill="#ffffff"/></svg><span class="mt-0.5 text-[6px] font-black leading-none tracking-tight whitespace-nowrap" style="color:#fecaca">CRWO KIRANA</span></div>' +
               '<div class="min-w-0"><p class="txt-main text-sm font-black text-white">CRWO Kirana (Grocery Store Partner)</p><p class="txt-sub text-[11px] text-red-300 font-semibold">10 km Radar · Siren Alerts · Bill Print · 0% Fee</p></div>' +
             '</div>' +
             '<a href="https://github.com/undercoverking360-svg/CRWO-RIDE/releases/download/v1.0-kirana/CRWO-Kirana.apk" target="_blank" rel="noopener" class="block w-full rounded-xl bg-gradient-to-r from-red-600 to-rose-500 py-2.5 text-center text-xs font-black text-white">⬇ Download CRWO-Kirana.apk</a>' +
           '</div>' +
-          '<div class="surface-base rounded-2xl border border-emerald-500/50 bg-gradient-to-br from-emerald-950/45 via-slate-950 to-amber-950/25 p-3.5 space-y-2.5 shadow-lg">' +
+          '<div class="rounded-2xl border border-zinc-600/90 bg-gradient-to-br from-black via-zinc-950 to-zinc-900 p-3.5 space-y-2.5 shadow-xl">' +
             '<div class="flex items-center gap-3">' +
-              '<div class="flex h-12 w-12 shrink-0 flex-col items-center justify-center rounded-xl border bg-slate-950 p-1 shadow-md" style="border-color:rgba(16,185,129,0.75)"><svg viewBox="0 0 36 36" class="h-7 w-7"><path d="M18 2.5L5.5 7.5v9.8c0 7.7 5.3 14.5 12.5 16.2 7.2-1.7 12.5-8.5 12.5-16.2V7.5L18 2.5z" fill="#10b981"/><path d="M19.8 8.5L12.5 18.8h5.3l-1.2 8.2 7.3-10.3h-5.3l1.2-8.2z" fill="#020617"/></svg><span class="mt-0.5 text-[5.5px] font-black leading-none tracking-tight whitespace-nowrap" style="color:#fcd34d">CRWO ADMIN</span></div>' +
-              '<div class="min-w-0"><p class="txt-main text-sm font-black text-white">CRWO Admin (Operations Console)</p><p class="txt-sub text-[11px] text-emerald-300 font-semibold">Bike/Parcel · Food · Kirana · KYC · Billing · OTA</p></div>' +
+              '<div class="flex h-12 w-12 shrink-0 flex-col items-center justify-center rounded-xl border bg-black p-1 shadow-md" style="border-color:rgba(228,228,231,0.8)"><svg viewBox="0 0 36 36" class="h-7 w-7"><path d="M18 2.5L5.5 7.5v9.8c0 7.7 5.3 14.5 12.5 16.2 7.2-1.7 12.5-8.5 12.5-16.2V7.5L18 2.5z" fill="#18181b" stroke="#e4e4e7" stroke-width="2"/><path d="M19.8 8.5L12.5 18.8h5.3l-1.2 8.2 7.3-10.3h-5.3l1.2-8.2z" fill="#ffffff"/></svg><span class="mt-0.5 text-[5.5px] font-black leading-none tracking-tight whitespace-nowrap" style="color:#f4f4f5">CRWO ADMIN</span></div>' +
+              '<div class="min-w-0"><p class="text-sm font-black text-white">CRWO Admin (Operations Console)</p><p class="text-[11px] text-zinc-300 font-semibold">Bike/Parcel · Food · Kirana · KYC · Billing · OTA</p></div>' +
             '</div>' +
-            '<a href="https://github.com/undercoverking360-svg/CRWO-RIDE/releases/download/v1.0-admin/CRWO-Admin.apk" target="_blank" rel="noopener" class="block w-full rounded-xl bg-gradient-to-r from-emerald-400 to-amber-400 py-2.5 text-center text-xs font-black text-slate-950">⬇ Download CRWO-Admin.apk</a>' +
+            '<a href="https://github.com/undercoverking360-svg/CRWO-RIDE/releases/download/v1.0-admin/CRWO-Admin.apk" target="_blank" rel="noopener" class="block w-full rounded-xl bg-black border border-zinc-400 py-2.5 text-center text-xs font-black text-white hover:bg-zinc-900">⬇ Download CRWO-Admin.apk</a>' +
           '</div>' +
         '</div>';
       var dx = document.getElementById("dl-x"); if (dx) dx.onclick = function () { m.classList.add("hidden"); };

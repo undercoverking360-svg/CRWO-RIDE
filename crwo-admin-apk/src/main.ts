@@ -108,7 +108,7 @@ function applyTheme() {
   localStorage.setItem("crwo_admin_theme", st.theme);
   if (Capacitor.isNativePlatform()) {
     StatusBar.setStyle({ style: st.theme === "light" ? Style.Light : Style.Dark }).catch(() => {});
-    StatusBar.setBackgroundColor({ color: st.theme === "light" ? "#f8fafc" : "#020617" }).catch(() => {});
+    StatusBar.setBackgroundColor({ color: st.theme === "light" ? "#f8fafc" : "#000000" }).catch(() => {});
   }
 }
 
@@ -180,12 +180,12 @@ function ensureRealtime() {
 
 function renderLogin(): string {
   return `
-    <div class="min-h-screen flex items-center justify-center p-5 bg-slate-950">
-      <form id="adm-login-form" class="w-full max-w-sm rounded-3xl border border-amber-400/40 bg-slate-900 p-6 space-y-4 shadow-2xl">
+    <div class="min-h-screen flex items-center justify-center p-5 bg-black">
+      <form id="adm-login-form" class="w-full max-w-sm rounded-3xl border border-zinc-700 bg-zinc-950 p-6 space-y-4 shadow-2xl">
         <div class="flex flex-col items-center text-center space-y-2">
-          <img src="./crwo-admin-logo.png" alt="CRWO Admin" class="h-20 w-20 rounded-2xl object-contain ring-2 ring-amber-400/60 shadow-lg"/>
+          <img src="./crwo-admin-logo.png" alt="CRWO Admin" class="h-20 w-20 rounded-2xl object-contain ring-2 ring-zinc-300/70 shadow-lg"/>
           <div>
-            <p class="text-[10px] font-black uppercase tracking-[0.2em] text-amber-300">Operations Console</p>
+            <p class="text-[10px] font-black uppercase tracking-[0.2em] text-zinc-300">Operations Console</p>
             <h1 class="text-2xl font-black text-white">CRWO Admin</h1>
             <p class="text-xs text-slate-400">Sign in with your administrator account</p>
           </div>
@@ -195,7 +195,7 @@ function renderLogin(): string {
           <input id="adm-em" type="email" required placeholder="Admin Email *" class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-3 text-white outline-none focus:border-amber-400"/>
           <input id="adm-pw" type="password" required placeholder="Password *" class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-3 text-white outline-none focus:border-amber-400"/>
         </div>
-        <button type="submit" ${st.busy ? "disabled" : ""} class="w-full rounded-2xl bg-gradient-to-r from-emerald-500 to-amber-400 py-3.5 text-sm font-black text-slate-950 shadow-lg disabled:opacity-60">
+        <button type="submit" ${st.busy ? "disabled" : ""} class="w-full rounded-2xl bg-black border border-zinc-400 py-3.5 text-sm font-black text-white shadow-lg disabled:opacity-60 hover:bg-zinc-900">
           ${st.busy ? "Signing In..." : "Sign In to CRWO Admin"}
         </button>
         <p class="text-center text-[10px] text-slate-500">v${esc(APP_VERSION)} · Authorized Personnel Only</p>
@@ -540,7 +540,7 @@ function render() {
   const root = document.getElementById("app");
   if (!root) return;
   if (!st.ready) {
-    root.innerHTML = `<div class="min-h-screen flex items-center justify-center bg-slate-950 text-center p-6"><div class="space-y-3"><img src="./crwo-admin-logo.png" class="mx-auto h-20 w-20 rounded-2xl object-contain animate-pulse"/><p class="text-xs font-bold text-amber-300">Loading CRWO Admin...</p></div></div>`;
+    root.innerHTML = `<div class="min-h-screen flex items-center justify-center bg-black text-center p-6"><div class="space-y-3"><img src="./crwo-admin-logo.png" class="mx-auto h-20 w-20 rounded-2xl object-contain animate-pulse"/><p class="text-xs font-bold text-zinc-200">Loading CRWO Admin...</p></div></div>`;
     return;
   }
   if (!st.user || !st.profile || st.profile.role !== "admin") {
@@ -559,11 +559,11 @@ function render() {
   const pendKyc = st.kycs.filter((k) => k.kyc_status === "pending").length;
 
   root.innerHTML = `
-    <div class="min-h-screen bg-slate-950 text-white pb-24">
-      <header class="sticky top-0 z-40 border-b border-slate-800/80 bg-slate-950/95 backdrop-blur-md px-3 py-2.5" style="padding-top:max(10px,env(safe-area-inset-top,10px))">
+    <div class="min-h-screen bg-black text-white pb-24">
+      <header class="sticky top-0 z-40 border-b border-zinc-800 bg-black/95 backdrop-blur-md px-3 py-2.5" style="padding-top:max(10px,env(safe-area-inset-top,10px))">
         <div class="mx-auto flex max-w-4xl items-center justify-between gap-2">
           <div class="flex min-w-0 items-center gap-2">
-            <img src="./crwo-admin-logo.png" alt="CRWO Admin" class="h-9 w-9 shrink-0 rounded-xl object-contain ring-1 ring-amber-400/60"/>
+            <img src="./crwo-admin-logo.png" alt="CRWO Admin" class="h-9 w-9 shrink-0 rounded-xl object-contain ring-1 ring-zinc-400/80"/>
             <div class="min-w-0">
               <p class="truncate text-sm font-black leading-tight text-white">CRWO Admin</p>
               <p class="truncate text-[9px] font-bold text-emerald-400">● Live · Sync ${esc(lastT)}</p>
@@ -579,7 +579,7 @@ function render() {
 
       <main class="mx-auto max-w-4xl px-3 py-3 space-y-3">${body}</main>
 
-      <nav class="fixed bottom-0 inset-x-0 z-40 border-t border-slate-800 bg-slate-950/95 backdrop-blur-md px-2 pt-1.5" style="padding-bottom:max(8px,env(safe-area-inset-bottom,8px))">
+      <nav class="fixed bottom-0 inset-x-0 z-40 border-t border-zinc-800 bg-black/95 backdrop-blur-md px-2 pt-1.5" style="padding-bottom:max(8px,env(safe-area-inset-bottom,8px))">
         <div class="mx-auto grid max-w-4xl grid-cols-4 gap-1">
           ${([
             ["ride_parcel", "🏍️", "Bike/Parcel", pendKyc],
@@ -587,7 +587,7 @@ function render() {
             ["kirana", "🛒", "Kirana", 0],
             ["others", "⚙️", "Others", 0],
           ] as Array<[MainTab, string, string, number]>).map(([id, ic, lbl, badge]) =>
-            `<button type="button" data-mtab="${id}" class="relative flex flex-col items-center justify-center rounded-2xl py-2 text-[10px] font-black transition ${st.tab === id ? (id === "kirana" ? "bg-red-600/25 text-red-300" : id === "food" ? "bg-amber-400/20 text-amber-300" : "bg-emerald-500/20 text-emerald-300") : "text-slate-400"}">
+            `<button type="button" data-mtab="${id}" class="relative flex flex-col items-center justify-center rounded-2xl py-2 text-[10px] font-black transition ${st.tab === id ? (id === "kirana" ? "bg-red-600/25 border border-red-500/60 text-red-300" : id === "food" ? "bg-amber-400/20 border border-amber-400/60 text-amber-300" : "crwo-adm-tab-active bg-zinc-900 border border-zinc-300 text-white shadow") : "text-zinc-400"}">
               <span class="text-base leading-none">${ic}</span><span class="mt-1 truncate">${lbl}</span>
               ${badge > 0 ? `<span class="absolute right-2 top-1 rounded-full bg-amber-400 px-1.5 text-[8px] font-black text-slate-950">${badge}</span>` : ""}
             </button>`
@@ -803,7 +803,7 @@ async function boot() {
   initCrwoAutoTranslator();
   startNetworkGuard({
     probeUrl: `${CONFIG.SUPABASE_URL}/rest/v1/`,
-    accentClass: "emerald",
+    accentClass: "black",
     appLabel: "CRWO Admin",
     onOnline: () => {
       if (st.profile?.role === "admin") void loadAllData().then(render);
@@ -825,10 +825,10 @@ async function boot() {
   render();
   if (Capacitor.isNativePlatform()) {
     void notifyUpdaterReady();
-    void runUpdaterCheck({ sb, appKey: "admin", appLabel: "CRWO Admin", nativeVersion: APP_VERSION, fallbackManifestUrl: VERSION_MANIFEST_URL, accentClass: "emerald" });
+    void runUpdaterCheck({ sb, appKey: "admin", appLabel: "CRWO Admin", nativeVersion: APP_VERSION, fallbackManifestUrl: VERSION_MANIFEST_URL, accentClass: "black" });
     CapApp.addListener("appStateChange", (s) => {
       if (s.isActive) {
-        void runUpdaterCheck({ sb, appKey: "admin", appLabel: "CRWO Admin", nativeVersion: APP_VERSION, fallbackManifestUrl: VERSION_MANIFEST_URL, accentClass: "emerald" });
+        void runUpdaterCheck({ sb, appKey: "admin", appLabel: "CRWO Admin", nativeVersion: APP_VERSION, fallbackManifestUrl: VERSION_MANIFEST_URL, accentClass: "black" });
         if (st.profile?.role === "admin") void loadAllData().then(render);
       }
     }).catch(() => {});

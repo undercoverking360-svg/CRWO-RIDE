@@ -1,6 +1,6 @@
 interface NetworkGuardOptions {
   probeUrl: string;
-  accentClass: "emerald" | "amber";
+  accentClass: "emerald" | "amber" | "red" | "blue" | "black";
   appLabel: string;
   onOnline?: () => void;
 }
@@ -24,10 +24,7 @@ function ensureOverlay(opts: NetworkGuardOptions): HTMLElement {
     "fixed inset-0 z-[100000] flex items-center justify-center bg-slate-950 p-6";
   el.style.touchAction = "none";
 
-  const btnCls =
-    opts.accentClass === "amber"
-      ? "bg-amber-400 text-slate-950"
-      : "bg-emerald-500 text-slate-950";
+  const btnCls = opts.accentClass === "red" ? "bg-red-600 text-white" : opts.accentClass === "blue" ? "bg-blue-600 text-white" : opts.accentClass === "black" ? "bg-black border border-zinc-400 text-white" : opts.accentClass === "amber" ? "bg-amber-400 text-slate-950" : "bg-emerald-500 text-slate-950";
 
   el.innerHTML = `
     <div class="w-full max-w-sm rounded-3xl border border-red-500/45 bg-slate-900 p-7 text-center shadow-2xl space-y-4">
