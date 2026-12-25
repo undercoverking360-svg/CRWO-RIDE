@@ -6267,6 +6267,7 @@ var brandCls = r === '/ride' ? 'bg-blue-600 text-white shadow-blue-600/35' : r =
                   '<input id="cs-su-dt" required placeholder="District *" class="rounded-xl border border-slate-700 bg-slate-950 px-2.5 py-2 text-white"/>' +
                   '<input id="cs-su-ct" required placeholder="City *" class="rounded-xl border border-slate-700 bg-slate-950 px-2.5 py-2 text-white"/>' +
                 '</div>' +
+                '<input id="cs-su-upi" required placeholder="UPI ID for Payouts (e.g. name@ybl) *" class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 font-mono text-white"/>' +
                 '<input id="cs-su-pw" type="password" minlength="6" required placeholder="Password (min 6 chars) *" class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-white"/>' +
                 '<button type="submit" class="w-full rounded-xl bg-pink-600 py-3 font-black text-white">Submit &amp; Create Representative Account</button>' +
               '</form>') +
@@ -6467,7 +6468,12 @@ var brandCls = r === '/ride' ? 'bg-blue-600 text-white shadow-blue-600/35' : r =
       body =
         '<div class="space-y-4 text-xs">' +
           '<div class="rounded-3xl border border-pink-600/35 bg-slate-900 p-5 space-y-3">' +
-            '<h3 class="text-sm font-black text-pink-300">Representative Profile</h3>' +
+            '<h3 class="text-sm font-black text-pink-300">Representative Profile &amp; Payout UPI</h3>' +
+            '<div class="flex flex-wrap items-center gap-3">' +
+              (_rep.avatar_url ? '<img src="' + esc(_rep.avatar_url) + '" class="h-16 w-16 shrink-0 rounded-2xl object-cover ring-2 ring-pink-400/70"/>' : '<div class="flex h-16 w-16 shrink-0 items-center justify-center rounded-2xl bg-pink-600/30 text-xl font-black text-pink-200">' + esc(String(_rep.full_name || "C").slice(0,2).toUpperCase()) + '</div>') +
+              '<div class="space-y-1"><label class="inline-flex cursor-pointer items-center gap-1 rounded-xl border border-pink-400/60 bg-pink-600/20 px-3 py-1.5 text-[11px] font-black text-pink-200">📷 Upload Profile Photo<input id="cs-avatar-inp" type="file" accept="image/*" class="hidden"/></label><p class="text-[10px] text-slate-400">Shown to Admin &amp; live users on chat</p></div>' +
+            '</div>' +
+            '<form id="cs-upi-form" class="flex gap-2"><input id="cs-upi-inp" value="' + esc(_rep.upi_id || "") + '" placeholder="UPI ID (e.g. name@ybl)" class="min-w-0 flex-1 rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 font-mono text-white"/><button type="submit" class="rounded-xl bg-pink-600 px-4 py-2 font-black text-white">Save UPI</button></form>' +
             '<div class="grid gap-2 sm:grid-cols-3">' +
               '<div class="rounded-xl bg-slate-950 p-3"><p class="text-[9px] text-slate-400">NAME</p><p class="font-black text-white">' + esc(_rep.full_name) + '</p></div>' +
               '<div class="rounded-xl bg-slate-950 p-3"><p class="text-[9px] text-slate-400">PHONE</p><p class="font-mono font-black text-white">' + esc(_rep.phone) + '</p></div>' +
@@ -6556,11 +6562,12 @@ var brandCls = r === '/ride' ? 'bg-blue-600 text-white shadow-blue-600/35' : r =
       var st = document.getElementById("cs-su-st").value.trim();
       var dt = document.getElementById("cs-su-dt").value.trim();
       var ct = document.getElementById("cs-su-ct").value.trim();
+      var upi = (document.getElementById("cs-su-upi") || {}).value ? document.getElementById("cs-su-upi").value.trim() : "";
       var pw = document.getElementById("cs-su-pw").value;
       var res = await _sb.auth.signUp({ email: em, password: pw });
       if (res.error) { toast(res.error.message); return; }
       if (!res.data.session) { toast("Account created! Please verify email & sign in."); _authMode = "signin"; refreshSupportPortalDom(); return; }
-      var reg = await _sb.rpc("register_support_representative", { p_full_name: nm, p_phone: ph, p_email: em, p_state: st, p_district: dt, p_city: ct });
+      var reg = await _sb.rpc("register_support_representative", { p_full_name: nm, p_phone: ph, p_email: em, p_state: st, p_district: dt, p_city: ct, p_upi_id: upi });
       if (reg.error) { toast(reg.error.message); return; }
       toast("Representative account ready! Welcome to CRWO Care.");
       setTimeout(async function () { await loadRepData(); ensureRepRealtime(); refreshSupportPortalDom(); }, 500);
@@ -6589,6 +6596,27 @@ var brandCls = r === '/ride' ? 'bg-blue-600 text-white shadow-blue-600/35' : r =
         refreshSupportPortalDom();
       };
     });
+    var avInp = document.getElementById("cs-avatar-inp");
+    if (avInp) avInp.onchange = async function () {
+      var f = avInp.files && avInp.files[0]; if (!f || !_rep) return;
+      toast("Uploading profile photo...");
+      var pth = "care-" + _rep.id + "-" + Date.now() + ".jpg";
+      var up = await _sb.storage.from("avatars").upload(pth, f, { upsert: true });
+      if (up.error) { toast(up.error.message); return; }
+      var url = _sb.storage.from("avatars").getPublicUrl(pth).data.publicUrl;
+      await _sb.from("support_representatives").update({ avatar_url: url, updated_at: new Date().toISOString() }).eq("id", _rep.id);
+      await _sb.from("profiles").update({ avatar_url: url }).eq("id", _rep.id);
+      _rep.avatar_url = url; toast("Profile photo updated ✓"); refreshSupportPortalDom();
+    };
+    var uFrm = document.getElementById("cs-upi-form");
+    if (uFrm) uFrm.onsubmit = async function (e) {
+      e.preventDefault();
+      var upi = (document.getElementById("cs-upi-inp").value || "").trim();
+      if (!upi || upi.indexOf("@") === -1) { toast("Enter a valid UPI ID."); return; }
+      await _sb.from("support_representatives").update({ upi_id: upi, updated_at: new Date().toISOString() }).eq("id", _rep.id);
+      await _sb.from("profiles").update({ upi_id: upi }).eq("id", _rep.id);
+      _rep.upi_id = upi; toast("UPI ID saved ✓");
+    };
     box.querySelectorAll("[data-cs-acc]").forEach(function (chk) {
       chk.onchange = async function () {
         var key = "accept_" + chk.getAttribute("data-cs-acc");
@@ -6680,7 +6708,7 @@ var brandCls = r === '/ride' ? 'bg-blue-600 text-white shadow-blue-600/35' : r =
             var stLbl = rep.is_blocked ? 'REJECTED / BLOCKED' : (rep.is_approved ? 'APPROVED ✓' : 'PENDING APPROVAL');
             var stCls = rep.is_blocked ? 'bg-red-600 text-white' : (rep.is_approved ? 'bg-emerald-500/20 text-emerald-300' : 'bg-amber-400 text-slate-950');
             return '<div class="rounded-2xl border ' + (!rep.is_approved && !rep.is_blocked ? 'border-amber-400/70' : 'border-slate-800') + ' bg-slate-950 p-3.5 space-y-2">' +
-              '<div class="flex justify-between gap-2"><div class="min-w-0"><p class="truncate font-black text-white">' + esc(rep.full_name) + ' ' + (rep.is_online ? '<span class="text-emerald-400">●</span>' : '') + '</p><p class="text-[10px] text-slate-400">' + esc(rep.phone) + ' · ' + esc(rep.email) + '</p><p class="text-[10px] text-pink-300">' + esc([rep.city, rep.district, rep.state].filter(Boolean).join(", ")) + '</p></div><span class="shrink-0 h-fit rounded-full px-2 py-0.5 text-[8px] font-black ' + stCls + '">' + stLbl + '</span></div>' +
+              '<div class="flex justify-between gap-2"><div class="flex items-center gap-2 min-w-0">' + (rep.avatar_url ? '<img src="' + esc(rep.avatar_url) + '" class="h-10 w-10 shrink-0 rounded-xl object-cover"/>' : '') + '<div class="min-w-0"><p class="truncate font-black text-white">' + esc(rep.full_name) + ' ' + (rep.is_online ? '<span class="text-emerald-400">●</span>' : '') + '</p><p class="text-[10px] text-slate-400">' + esc(rep.phone) + ' · ' + esc(rep.email) + '</p><p class="text-[10px] text-pink-300">' + esc([rep.city, rep.district, rep.state].filter(Boolean).join(", ")) + '</p><p class="text-[10px] font-mono text-emerald-300">UPI: ' + esc(rep.upi_id || "Not added") + '</p></div></div><span class="shrink-0 h-fit rounded-full px-2 py-0.5 text-[8px] font-black ' + stCls + '">' + stLbl + '</span></div>' +
               '<div class="flex justify-between text-[11px]"><span>★ ' + Number(rep.rating_avg || 5).toFixed(1) + ' · Float: <b class="' + (ft >= 100 ? "text-emerald-400" : "text-red-400") + '">' + ft + '</b></span><span>Earned: <b class="text-emerald-400">₹' + Number(rep.earnings_total || 0).toFixed(0) + '</b></span></div>' +
               '<div class="grid grid-cols-2 gap-1.5">' +
                 (!rep.is_approved || rep.is_blocked ? '<button type="button" data-adm-rev-rep="' + esc(rep.id) + '|approve" class="rounded-xl bg-emerald-500 py-2 font-black text-slate-950">✓ Approve</button>' : '<button type="button" data-adm-settle-rep="' + esc(rep.id) + '" class="rounded-xl bg-emerald-500 py-2 font-black text-slate-950">Settle 0</button>') +

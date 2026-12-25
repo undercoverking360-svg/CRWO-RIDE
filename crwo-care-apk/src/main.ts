@@ -225,6 +225,7 @@ function renderAuth(): string {
               <input id="csu-dt" required placeholder="District *" class="rounded-xl border border-pink-500/40 bg-[#14040d] px-2 py-2.5 text-white"/>
               <input id="csu-ct" required placeholder="City *" class="rounded-xl border border-pink-500/40 bg-[#14040d] px-2 py-2.5 text-white"/>
             </div>
+            <input id="csu-upi" required placeholder="UPI ID for Payouts (e.g. name@ybl) *" class="w-full rounded-xl border border-pink-500/40 bg-[#14040d] px-3 py-2.5 font-mono text-white"/>
             <input id="csu-pw" type="password" minlength="6" required placeholder="Password (min 6) *" class="w-full rounded-xl border border-pink-500/40 bg-[#14040d] px-3 py-2.5 text-white"/>
             <button type="submit" ${st.busy ? "disabled" : ""} class="w-full rounded-2xl bg-pink-600 py-3.5 text-sm font-black text-white shadow-lg disabled:opacity-60">${st.busy ? "Submitting..." : "Submit & Join CRWO Care"}</button>
           </form>`}
@@ -374,7 +375,19 @@ function render() {
     body = st.history.map((h) => `<div class="bg-card rounded-2xl border border-pink-500/30 bg-[#210715] p-3.5 text-xs space-y-1"><div class="flex justify-between"><span class="font-mono font-black text-pink-300">${esc(h.ticket_code)} · ${esc(String(h.order_type).toUpperCase())}</span><b class="text-emerald-400">+₹${Number(h.earned_inr || 0).toFixed(0)}</b></div><p class="font-bold text-white">${esc(h.requester_name)} (${esc(h.requester_role)})</p><p class="text-[10px] text-pink-200/70">${esc(fmtDT(h.closed_at))} · ${fmtDur(h.duration_seconds)}${h.rating ? ` · ★${h.rating}` : ""}</p></div>`).join("") || `<p class="py-8 text-center text-xs text-pink-200/50">No resolved tickets yet.</p>`;
   } else if (st.tab === "profile") {
     body = `<div class="space-y-3 text-xs">
-      <div class="bg-card rounded-3xl border border-pink-500/35 bg-[#210715] p-4 space-y-2"><h3 class="font-black text-pink-300 uppercase">Profile</h3><p class="font-black text-white text-sm">${esc(st.rep.full_name)}</p><p class="font-mono text-pink-200">${esc(st.rep.phone)} · ${esc(st.rep.email)}</p>
+      <div class="bg-card rounded-3xl border border-pink-500/35 bg-[#210715] p-4 space-y-3"><h3 class="font-black text-pink-300 uppercase">Profile &amp; Payout Details</h3>
+        <div class="flex items-center gap-3">
+          ${st.rep.avatar_url ? `<img src="${esc(st.rep.avatar_url)}" class="h-16 w-16 shrink-0 rounded-2xl object-cover ring-2 ring-pink-400/70"/>` : `<div class="flex h-16 w-16 shrink-0 items-center justify-center rounded-2xl bg-pink-600/30 ring-2 ring-pink-400/50 text-xl font-black text-pink-200">${esc(String(st.rep.full_name || "C").slice(0,2).toUpperCase())}</div>`}
+          <div class="min-w-0 flex-1 space-y-1">
+            <p class="truncate font-black text-white text-sm">${esc(st.rep.full_name)}</p>
+            <p class="truncate font-mono text-[10px] text-pink-200">${esc(st.rep.phone)} · ${esc(st.rep.email)}</p>
+            <label class="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-pink-400/60 bg-pink-600/20 px-2.5 py-1 text-[10px] font-black text-pink-200">📷 Upload Photo<input id="care-avatar-inp" type="file" accept="image/*" class="hidden"/></label>
+          </div>
+        </div>
+        <form id="care-upi-form" class="flex gap-1.5 pt-1">
+          <input id="care-upi-inp" value="${esc(st.rep.upi_id || "")}" placeholder="UPI ID (e.g. name@ybl)" class="min-w-0 flex-1 rounded-xl border border-pink-500/40 bg-[#14040d] px-3 py-2 font-mono text-white"/>
+          <button type="submit" class="rounded-xl bg-pink-600 px-3 py-2 font-black text-white">Save UPI</button>
+        </form>
         <p class="pt-2 text-[10px] font-black uppercase text-pink-300">Accept Request Menu</p>
         <div class="grid grid-cols-2 gap-2">${[["ride", "Ride"], ["parcel", "Parcel"], ["food", "Food"], ["grocery", "Kirana"]].map(([k, l]) => `<label class="bg-sub flex items-center justify-between rounded-xl bg-[#14040d] px-3 py-2 font-bold text-white"><span>${l}</span><input type="checkbox" data-pref="${k}"${st.rep["accept_" + k] ? " checked" : ""} class="accent-pink-500"/></label>`).join("")}</div>
       </div>
@@ -407,7 +420,7 @@ function render() {
   root.innerHTML = `<div class="min-h-screen bg-pink-deep pb-24">
     <header class="sticky top-0 z-40 border-b border-pink-500/25 bg-[#14040d]/95 backdrop-blur-md px-3 py-2.5" style="padding-top:max(10px,env(safe-area-inset-top,10px))">
       <div class="flex items-center justify-between gap-2">
-        <div class="flex items-center gap-2 min-w-0"><img src="./crwo-care-logo.png" class="h-9 w-9 shrink-0 rounded-xl ring-1 ring-pink-400/70"/><div class="min-w-0"><p class="truncate text-sm font-black text-white">CRWO Care</p><p class="truncate text-[9px] font-bold text-pink-300">${st.rep.is_online ? "● Live Radar" : "○ Offline"}</p></div></div>
+        <div class="flex items-center gap-2 min-w-0"><img src="${esc(st.rep.avatar_url || "./crwo-care-logo.png")}" class="h-9 w-9 shrink-0 rounded-xl object-cover ring-1 ring-pink-400/70"/><div class="min-w-0"><p class="truncate text-sm font-black text-white">CRWO Care</p><p class="truncate text-[9px] font-bold text-pink-300">${st.rep.is_online ? "● Live Radar" : "○ Offline"}</p></div></div>
         <div class="flex items-center gap-1.5 shrink-0">${renderCrwoLangSelectHtml("border-pink-400/50 text-pink-200")}<button id="care-theme" class="rounded-xl border border-pink-500/40 bg-[#210715] px-2.5 py-1.5 text-xs">${st.theme === "dark" ? "☀️" : "🌙"}</button><button id="care-ref" class="rounded-xl bg-pink-600/25 border border-pink-400/40 px-2.5 py-1.5 text-xs font-black text-pink-200">↻</button></div>
       </div>
     </header>
@@ -448,15 +461,16 @@ function bindAuth() {
     const stName = (document.getElementById("csu-st") as HTMLInputElement | null)?.value.trim() || "";
     const dt = (document.getElementById("csu-dt") as HTMLInputElement | null)?.value.trim() || "";
     const ct = (document.getElementById("csu-ct") as HTMLInputElement | null)?.value.trim() || "";
+    const upi = (document.getElementById("csu-upi") as HTMLInputElement | null)?.value.trim() || "";
     const pw = (document.getElementById("csu-pw") as HTMLInputElement | null)?.value || "";
-    if (!em || !pw || !nm || !ph) { st.err = "Please fill Name, Phone, Email & Password."; render(); return; }
+    if (!em || !pw || !nm || !ph || !upi) { st.err = "Please fill Name, Phone, Email, UPI ID & Password."; render(); return; }
     st.busy = true; st.err = ""; render();
     try {
       const r = await sb.auth.signUp({ email: em, password: pw, options: { data: { full_name: nm, phone: ph, role: "support" } } });
       if (r.error) throw r.error;
       if (!r.data.session) throw new Error("Account created! Please verify email & Sign In.");
       const reg = await sb.rpc("register_support_representative", {
-        p_full_name: nm, p_phone: ph, p_email: em, p_state: stName, p_district: dt, p_city: ct,
+        p_full_name: nm, p_phone: ph, p_email: em, p_state: stName, p_district: dt, p_city: ct, p_upi_id: upi,
       });
       if (reg.error) throw reg.error;
       await loadData(); ensureRealtime();
@@ -469,6 +483,30 @@ function bindApp() {
   document.getElementById("sel-lang")?.addEventListener("change", (e) => setCrwoLanguage((e.target as HTMLSelectElement).value));
   document.getElementById("care-theme")?.addEventListener("click", () => { st.theme = st.theme === "dark" ? "light" : "dark"; applyTheme(); render(); });
   document.getElementById("care-ref")?.addEventListener("click", async () => { await loadData(); toast("Synced ✓"); render(); });
+  document.getElementById("care-avatar-inp")?.addEventListener("change", async (e) => {
+    const file = (e.target as HTMLInputElement).files?.[0];
+    if (!file || !st.rep) return;
+    toast("Uploading photo...");
+    const path = `care-${st.rep.id}-${Date.now()}.jpg`;
+    const up = await sb.storage.from("avatars").upload(path, file, { upsert: true });
+    if (up.error) { toast(up.error.message); return; }
+    const url = sb.storage.from("avatars").getPublicUrl(path).data.publicUrl;
+    await sb.from("support_representatives").update({ avatar_url: url, updated_at: new Date().toISOString() }).eq("id", st.rep.id);
+    await sb.from("profiles").update({ avatar_url: url }).eq("id", st.rep.id);
+    st.rep.avatar_url = url;
+    toast("Profile photo updated ✓");
+    render();
+  });
+  document.getElementById("care-upi-form")?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const upi = (document.getElementById("care-upi-inp") as HTMLInputElement)?.value.trim() || "";
+    if (!upi || !upi.includes("@")) { toast("Enter a valid UPI ID (e.g. name@ybl)."); return; }
+    await sb.from("support_representatives").update({ upi_id: upi, updated_at: new Date().toISOString() }).eq("id", st.rep.id);
+    await sb.from("profiles").update({ upi_id: upi }).eq("id", st.rep.id);
+    st.rep.upi_id = upi;
+    toast("UPI ID saved ✓");
+    render();
+  });
   document.getElementById("care-out")?.addEventListener("click", async () => { await sb.auth.signOut(); st.rep = null; if (rtCh) { try { sb.removeChannel(rtCh); } catch {} rtCh = null; } render(); });
   document.getElementById("care-jend")?.addEventListener("click", () => { st.jitsiRoom = ""; render(); });
   document.querySelectorAll<HTMLElement>("[data-tab]").forEach((b) => { b.onclick = () => { st.tab = b.dataset.tab as TabId; localStorage.setItem("crwo_care_tab", st.tab); render(); }; });
