@@ -19,7 +19,8 @@
     "@capacitor/status-bar": "^7.0.0",
     "@capgo/capacitor-updater": "^7.54.14",
     "@supabase/supabase-js": "^2.49.1",
-    "maplibre-gl": "^5.1.0"
+    "maplibre-gl": "^5.1.0",
+    "@capacitor/push-notifications": "^7.0.7"
   },
   "devDependencies": {
     "@capacitor/cli": "^7.0.0",

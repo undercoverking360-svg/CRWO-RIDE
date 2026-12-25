@@ -221,6 +221,25 @@ function applyTheme() {
   }
 }
 
+
+let careFcmUid = "";
+async function registerCareFcm(uid: string) {
+  if (!uid || careFcmUid === uid || !Capacitor.isNativePlatform()) return;
+  try {
+    const PN = (window as any).Capacitor?.Plugins?.PushNotifications;
+    if (!PN) return;
+    careFcmUid = uid;
+    const perm = await PN.requestPermissions();
+    if (perm?.receive !== "granted") return;
+    await PN.addListener("registration", async (tok: any) => {
+      const val = String(tok?.value || "");
+      if (!val) return;
+      try { await sb.from("profiles").update({ fcm_token: val, fcm_token_updated_at: new Date().toISOString() }).eq("id", uid); } catch {}
+    });
+    await PN.register();
+  } catch {}
+}
+
 async function loadData() {
   const sess = await sb.auth.getSession();
   const uid = sess.data.session?.user?.id;
@@ -229,6 +248,7 @@ async function loadData() {
   st.rep = r.data || null;
   if (!st.rep) return;
   startDirectCallListener(sb, st.rep.id, st.rep.full_name || "CRWO Care");
+  void registerCareFcm(st.rep.id);
 
   const q1 = await sb.from("live_support_tickets").select("*").eq("status", "searching").order("created_at", { ascending: true });
   const nextIds: Record<string, boolean> = {};

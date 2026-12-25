@@ -167,6 +167,32 @@ function syncPrivacyToggleCard() {
   });
 }
 
+
+let fcmRegisteredFor = "";
+async function registerFcmTokenSafe(sb: SupabaseClient, uid: string, appRole: string) {
+  if (!uid || fcmRegisteredFor === uid) return;
+  try {
+    const cap = (window as any).Capacitor;
+    if (!cap || typeof cap.isNativePlatform !== "function" || !cap.isNativePlatform()) return;
+    const PN = cap.Plugins?.PushNotifications;
+    if (!PN) return;
+    fcmRegisteredFor = uid;
+    const perm = await PN.requestPermissions();
+    if (perm?.receive !== "granted") return;
+    await PN.addListener("registration", async (tok: any) => {
+      const val = String(tok?.value || "");
+      if (!val) return;
+      try {
+        await sb.from("profiles").update({ fcm_token: val, fcm_token_updated_at: new Date().toISOString() }).eq("id", uid);
+        if (appRole === "restaurant" || appRole === "kirana") {
+          await sb.from("merchants").update({ fcm_token: val }).eq("id", uid);
+        }
+      } catch {}
+    });
+    await PN.register();
+  } catch {}
+}
+
 function injectStyles() {
   if (document.getElementById("crwo-lhw-css")) return;
   const st = document.createElement("style");
@@ -577,6 +603,7 @@ async function syncUser() {
       } catch {}
       // Start root direct_calls incoming listener (NO Help ticket needed!)
       startDirectCallListener(opt.sb, myUid, myName);
+      void registerFcmTokenSafe(opt.sb, myUid, opt.appRole);
       ensureOrderRealtime();
       await detectLiveOrder();
       await checkPenaltiesBanner();
