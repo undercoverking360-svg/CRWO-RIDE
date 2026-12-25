@@ -1748,10 +1748,7 @@ html.light [class*="bg-black/"] {
               return '<div class="flex h-full flex-col items-center justify-end gap-1"><span class="font-mono text-[10px] text-emerald-300">' + (d.a > 0 ? '₹' + d.a : '0') + '</span><div class="w-full rounded-t-lg ' + (d.a > 0 ? 'bg-emerald-500' : 'bg-slate-800') + '" style="height:' + pct + '%"></div><span class="text-[10px] text-slate-400">' + d.l + '</span></div>';
             }).join("") +
           '</div></div>' +
-          '<div class="grid gap-3 sm:grid-cols-2">' +
-            '<div class="surface-card rounded-2xl border border-amber-500/40 bg-slate-900 p-4 flex items-center justify-between"><div><p class="text-[10px] font-black uppercase text-amber-300">🍔 Food Floating Cash</p><p class="font-mono text-2xl font-black text-white">₹' + Number((state.capFloat && state.capFloat.food) || 0).toFixed(0) + '</p><p class="text-[10px] text-slate-400">Pending COD to settle</p></div><span class="rounded-full px-2.5 py-1 text-[10px] font-black ' + (((state.capFloat && state.capFloat.food) || 0) > 0 ? 'bg-amber-400 text-slate-950' : 'bg-emerald-500/20 text-emerald-300') + '">' + (((state.capFloat && state.capFloat.food) || 0) > 0 ? 'PENDING' : '₹0 CLEAR') + '</span></div>' +
-            '<div class="surface-card rounded-2xl border border-red-500/40 bg-slate-900 p-4 flex items-center justify-between"><div><p class="text-[10px] font-black uppercase text-red-300">🛒 Kirana Floating Cash</p><p class="font-mono text-2xl font-black text-white">₹' + Number((state.capFloat && state.capFloat.grocery) || 0).toFixed(0) + '</p><p class="text-[10px] text-slate-400">Pending COD to settle</p></div><span class="rounded-full px-2.5 py-1 text-[10px] font-black ' + (((state.capFloat && state.capFloat.grocery) || 0) > 0 ? 'bg-red-500 text-white' : 'bg-emerald-500/20 text-emerald-300') + '">' + (((state.capFloat && state.capFloat.grocery) || 0) > 0 ? 'PENDING' : '₹0 CLEAR') + '</span></div>' +
-          '</div>' +
+          '<div class="space-y-3">' + _capRenderFloatCard("food") + _capRenderFloatCard("grocery") + '</div>' + _capRenderProofModal() +
           '<div class="surface-card flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-emerald-500/25 bg-slate-900 p-4"><div><p class="txt-sub text-[10px] font-bold uppercase text-slate-400">Direct UPI ID</p><p class="txt-em font-mono text-sm font-bold text-emerald-300">' + esc(p.upi_id || "Not set") + '</p></div>' + (p.upi_id ? '<button id="btn-copy-upi" type="button" class="rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3 py-1.5 text-xs font-bold text-emerald-300">Copy UPI</button>' : '') + '</div>' +
         '</div>'
       );
@@ -1793,7 +1790,7 @@ html.light [class*="bg-black/"] {
                 var vTag = isP ? "PARCEL" : isG ? "KIRANA" : isF ? "FOOD" : String(hr.vehicle_type || "RIDE").toUpperCase();
                 var bCls = isG ? (isD ? 'bg-red-500/20 text-red-300' : 'bg-slate-800 text-slate-300') : isF ? (isD ? 'bg-rose-500/20 text-rose-300' : 'bg-slate-800 text-slate-300') : isP ? (isD ? 'bg-amber-500/20 text-amber-300' : 'bg-red-500/15 text-red-300') : (isD ? 'bg-emerald-500/15 text-emerald-300' : 'bg-red-500/15 text-red-300');
                 return '<div class="surface-base rounded-2xl border border-slate-800 bg-slate-950 p-3.5 space-y-1.5">' +
-                  '<div class="flex items-center justify-between"><span class="rounded-full px-2 py-0.5 text-[10px] font-bold uppercase ' + bCls + '">' + esc(hr.status) + ' · ' + esc(vTag) + '</span><span class="txt-em font-mono text-sm font-black text-emerald-400">+₹' + Number(hr.fare_amount || 0).toFixed(0) + ' <span class="text-[10px] text-slate-500">(₹0 Comm.)</span></span></div>' +
+                  '<div class="flex items-center justify-between"><span class="rounded-full px-2 py-0.5 text-[10px] font-bold uppercase ' + bCls + '">' + esc(hr.status) + ' · ' + esc(vTag) + '</span>' + (isD ? '<span class="txt-em font-mono text-sm font-black text-emerald-400">+₹' + Number(hr.fare_amount || 0).toFixed(0) + ' <span class="text-[10px] text-slate-500">(₹0 Comm.)</span></span>' : '<span class="font-mono text-xs font-bold text-slate-400">₹0 <span class="text-[10px] text-red-400">(Cancelled)</span></span>') + '</div>' +
                   '<p class="txt-sub text-xs text-slate-400 truncate">● ' + esc(hr.pickup_address || "Store / Pickup") + '</p>' +
                   '<p class="txt-main text-xs text-white truncate">● ' + esc(hr.drop_address || "Customer Drop") + '</p>' +
                   '<div class="flex flex-wrap items-center justify-between gap-3 pt-2.5 border-t border-slate-800/80 text-[11px] txt-sub text-slate-400"><span class="min-w-0 flex-1 leading-snug pr-1">' + fmtDate(hr.created_at) + ' · ' + Number(hr.distance_km || 0).toFixed(1) + ' km</span><button type="button" data-qride="' + esc(hr.id) + '" class="shrink-0 whitespace-nowrap rounded-lg border border-amber-500/30 bg-amber-500/10 px-2.5 py-1.5 font-bold text-amber-300">Help / Query</button></div>' +
@@ -1809,6 +1806,15 @@ html.light [class*="bg-black/"] {
         '<div class="mx-auto w-full max-w-2xl px-4 py-6 space-y-4">' + capTabs +
           '<form id="cap-prof-form" class="surface-card rounded-3xl border border-slate-800 bg-slate-900 p-5 space-y-3">' +
             '<div class="flex items-center justify-between"><h2 class="txt-main text-base font-bold text-white">Owner Profile &amp; Vehicle</h2><span class="rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-0.5 text-[10px] font-bold text-emerald-300">' + (p.is_verified ? 'Verified ✓' : 'Pending') + '</span></div>' +
+            '<div class="flex items-center gap-3.5 rounded-2xl border border-emerald-500/25 bg-slate-950 p-3.5">' +
+              (p.avatar_url ? '<img src="' + esc(p.avatar_url) + '" alt="Captain Photo" class="h-16 w-16 shrink-0 rounded-2xl object-cover ring-2 ring-emerald-400/60"/>' : '<div class="flex h-16 w-16 shrink-0 items-center justify-center rounded-2xl bg-emerald-500/20 text-lg font-black text-emerald-300">' + esc(String(p.full_name || "CR").slice(0, 2).toUpperCase()) + '</div>') +
+              '<div class="min-w-0 flex-1 space-y-1">' +
+                '<p class="text-xs font-black text-white">Captain Profile Photo</p>' +
+                (p.avatar_url ? '<p class="text-[11px] font-bold text-emerald-400">✓ Photo locked &amp; shown on Customer Tracking &amp; ID Card</p>'
+                  : '<p class="text-[11px] text-slate-400">Upload your photo to show to customers &amp; on your official CRWO ID Card.</p>' +
+                    '<label class="inline-flex cursor-pointer items-center gap-2 rounded-xl bg-emerald-500 px-3 py-1.5 text-xs font-black text-slate-950"><span>' + (capFloatUi.avatarBusy ? "Uploading..." : "📷 Upload Photo") + '</span><input id="inp-cap-avatar" type="file" accept="image/*"' + (capFloatUi.avatarBusy ? ' disabled="disabled"' : '') + ' class="hidden"/></label>') +
+              '</div>' +
+            '</div>' +
             '<div class="grid gap-3 sm:grid-cols-2">' +
               '<input name="full_name" required="required" value="' + esc(p.full_name) + '" placeholder="Full Name" class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white"/>' +
               '<input name="phone" required="required" value="' + esc(p.phone) + '" placeholder="Phone" class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white"/>' +
@@ -1836,7 +1842,7 @@ html.light [class*="bg-black/"] {
                 '</label>';
               }).join("") +
             '</div>' +
-            '<p class="txt-sub text-[10px] text-slate-500">Toggle ON/OFF karte hi setting turant save ho jaati hai (App &amp; Website dono par sync).</p>' +
+            '<p class="txt-sub text-[10px] text-slate-500">Changes save instantly when toggled ON/OFF (synced across App &amp; Website).</p>' +
           '</div>' +
           (kyc && missing.length > 0
             ? '<div class="surface-card rounded-2xl border border-amber-500/30 bg-amber-500/10 p-4 flex flex-wrap items-center justify-between gap-2 text-xs text-amber-200"><span>Pending Optional Docs: <strong>' + missing.join(", ") + '</strong></span><button id="btn-opt-docs" type="button" class="rounded-xl bg-amber-400 px-3 py-1.5 text-xs font-bold text-slate-950">Upload Pending Docs</button></div>'
@@ -3173,9 +3179,394 @@ html.light [class*="bg-black/"] {
 
     root.innerHTML = headerHtml() + '<main class="flex-1">' + body + '</main>' + footerHtml();
     bindEvents();
+    if (state.route === "/captain") { _capEnsureFloatRealtime(); _capBindFloatAndIdEvents(); }
     if (state.route === "/ride" && state.serviceMode === "food") bindCustomerFoodWebEvents();
     if (state.route === "/ride" && state.custTab === "profile") { setTimeout(bindCustAddressEvents, 80); if (!custFood.loaded) loadCustomerFoodData().then(function () { if (state.custTab === "profile") render(); }); }
     if (((state.route === "/ride" && state.serviceMode !== "food" && state.serviceMode !== "kirana") || (state.route === "/captain" && state.activeParcel)) && state.profile) setTimeout(mountMap, 50);
+  }
+
+
+  // ===================== CAPTAIN FULL PARITY HELPERS (FLOATING CASH, AVATAR, 1-PAGE ID PRINT) =====================
+  var _capRtCh = null;
+  var _capRtUserId = "";
+  var capFloatUi = {
+    open: { food: true, grocery: true },
+    syncing: { food: false, grocery: false },
+    depBusy: { food: false, grocery: false },
+    depMerc: { food: "", grocery: "" },
+    depAmt: { food: "", grocery: "" },
+    lastAt: 0,
+    proofOrderId: "",
+    avatarBusy: false,
+    ledgerRows: [],
+    commOrders: [],
+    mercMap: {},
+    summary: { limit: 500, has_overdue: false, max_overdue_days: 0, food_id_blocked: false, food_cod_blocked: false, food_blocked_reason: "" },
+    foodLimit: 500,
+    groceryLimit: 500,
+    rtLive: false
+  };
+
+  function _capComputeFloatBucket(kind) {
+    var isG = kind === "grocery";
+    var rows = (capFloatUi.ledgerRows || []).filter(function (r) {
+      return isG ? r.order_type === "grocery" : r.order_type !== "grocery";
+    });
+    var hist = (capFloatUi.commOrders || []).filter(function (o) {
+      var done = o.status === "delivered" || o.status === "completed";
+      return done && (isG ? o.order_type === "grocery" : o.order_type !== "grocery");
+    });
+    var bal = 0, totalCollected = 0, totalSettled = 0;
+    var byMed = { online: 0, direct: 0, company: 0, auto: 0 };
+    var byMap = {};
+    rows.forEach(function (r) {
+      if (r.entry_type === "company_merchant_payout") return;
+      var amt = Number(r.amount || 0);
+      var isAdd = r.entry_type === "cod_collected";
+      var d = isAdd ? amt : -amt;
+      bal += d;
+      if (isAdd) {
+        totalCollected += amt;
+      } else {
+        totalSettled += amt;
+        var us = String(r.utr_no || "").toLowerCase();
+        var ns = String(r.note || "").toLowerCase();
+        if (us.indexOf("pay_") === 0 || us.indexOf("cf_") === 0 || ns.indexOf("online") !== -1 || ns.indexOf("razorpay") !== -1 || ns.indexOf("cashfree") !== -1 || r.entry_type === "razorpay_deposit" || r.entry_type === "online_deposit") {
+          byMed.online += amt;
+        } else if (r.entry_type === "merchant_direct_settle") {
+          byMed.direct += amt;
+        } else if (r.entry_type === "delivery_auto_settle" || r.entry_type === "overdue_delivery_deduct") {
+          byMed.auto += amt;
+        } else {
+          byMed.company += amt;
+        }
+      }
+      var mid = r.merchant_id || "";
+      if (!mid) return;
+      if (!byMap[mid]) {
+        var mm = capFloatUi.mercMap[mid] || {};
+        byMap[mid] = { merchant_id: mid, shop_name: mm.shop_name || (isG ? "Kirana Store" : "Restaurant"), due_amount: 0 };
+      }
+      byMap[mid].due_amount += d;
+    });
+    var byMerc = Object.keys(byMap).map(function (k) {
+      return { merchant_id: byMap[k].merchant_id, shop_name: byMap[k].shop_name, due_amount: Math.max(0, byMap[k].due_amount) };
+    }).filter(function (m) { return m.due_amount > 0; });
+    var safeBal = Math.max(0, bal);
+    var clearedPct = totalCollected > 0 ? Math.min(100, Math.round(((totalCollected - safeBal) / totalCollected) * 100)) : 100;
+    var limit = Number(isG ? (capFloatUi.groceryLimit || 500) : (capFloatUi.summary.limit || capFloatUi.foodLimit || 500));
+    return { rows: rows, hist: hist, byMerc: byMerc, balance: safeBal, totalCollected: totalCollected, totalSettled: totalSettled, clearedPct: clearedPct, byMed: byMed, limit: limit };
+  }
+
+  function _capEnsureFloatRealtime() {
+    if (!state.profile || !state.profile.id || state.profile.role !== "rider") return;
+    if (_capRtCh && _capRtUserId === state.profile.id) return;
+    try {
+      if (_capRtCh) sb.removeChannel(_capRtCh);
+    } catch (e) {}
+    _capRtUserId = state.profile.id;
+    try {
+      _capRtCh = sb.channel("cap-float-rt-" + state.profile.id)
+        .on("postgres_changes", { event: "*", schema: "public", table: "food_floating_cash_ledger", filter: "rider_id=eq." + state.profile.id }, function () {
+          loadCaptainData().then(function () { if (state.route === "/captain") render(); });
+        })
+        .on("postgres_changes", { event: "UPDATE", schema: "public", table: "commerce_orders", filter: "rider_id=eq." + state.profile.id }, function () {
+          loadCaptainData().then(function () { if (state.route === "/captain") render(); });
+        })
+        .subscribe(function (st) {
+          capFloatUi.rtLive = (st === "SUBSCRIBED");
+        });
+    } catch (e) {}
+  }
+
+  function _capRenderFloatCard(kind) {
+    var isG = kind === "grocery";
+    var pfx = isG ? "ckf" : "crf";
+    var b = _capComputeFloatBucket(kind);
+    var fs = capFloatUi.summary || {};
+    var pct = Math.min(100, Math.round((b.balance / Math.max(1, b.limit)) * 100));
+    var isPending = b.balance > 0;
+    var isOpen = Boolean(capFloatUi.open[kind]);
+    var isSync = Boolean(capFloatUi.syncing[kind]);
+    var busy = Boolean(capFloatUi.depBusy[kind]);
+    if (!capFloatUi.depMerc[kind] && b.byMerc.length > 0) {
+      capFloatUi.depMerc[kind] = b.byMerc[0].merchant_id;
+      if (!capFloatUi.depAmt[kind]) capFloatUi.depAmt[kind] = String(Math.ceil(b.byMerc[0].due_amount));
+    }
+    var accentText = isG ? "text-red-400" : "text-amber-300";
+    var accentBorder = isG ? "border-red-500/40" : "border-amber-500/35";
+    var barCol = isG ? "bg-red-500" : "bg-amber-400";
+    var icon = isG ? "🛒" : "🍔";
+    var label = isG ? "Kirana" : "Food";
+    var shopFb = isG ? "Kirana Store" : "Restaurant";
+    var overdue = Boolean(fs.has_overdue && isPending);
+    var idBlk = !isG && fs.food_id_blocked;
+    var codBlk = !isG && fs.food_cod_blocked;
+    var btnCls = isPending
+      ? (isG ? "border-red-400/70 bg-gradient-to-r from-red-600/25 via-rose-500/20 to-slate-950" : "border-amber-400/70 bg-gradient-to-r from-amber-500/25 via-orange-500/20 to-slate-950")
+      : "border-emerald-500/55 bg-gradient-to-r from-emerald-600/20 via-emerald-500/10 to-slate-950";
+    var pillCls = isPending ? (isG ? "bg-red-500 text-white" : "bg-amber-400 text-slate-950") : "bg-emerald-500 text-slate-950";
+    var lastTime = capFloatUi.lastAt ? new Date(capFloatUi.lastAt).toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit", second: "2-digit" }) : "—";
+
+    var rowsHtml = b.rows.length === 0 ? '<p class="py-3 text-center text-slate-500">No COD ' + label.toLowerCase() + ' transactions yet.</p>' :
+      b.rows.map(function (row) {
+        var isAdd = row.entry_type === "cod_collected";
+        var mm = capFloatUi.mercMap[row.merchant_id] || {};
+        var mName = mm.shop_name || shopFb;
+        var mPhone = mm.phone || "";
+        var lbl = row.entry_type === "cod_collected" ? "COD PAYMENT RECEIVED"
+          : row.entry_type === "merchant_direct_settle" ? ("Direct to " + shopFb + " (Zeroed)")
+          : row.entry_type === "delivery_auto_settle" ? "Online Auto-Settle"
+          : row.entry_type === "overdue_delivery_deduct" ? "3d Overdue Deduct"
+          : "Online Deposit";
+        return '<div class="flex items-center justify-between gap-2 rounded-xl border border-slate-800/80 bg-slate-900 px-3 py-2">' +
+          '<div class="min-w-0"><p class="truncate font-bold text-white">' + esc(mName) + (mPhone ? ' · <a href="tel:' + esc(mPhone) + '" class="text-sky-400">' + esc(mPhone) + '</a>' : '') + '</p>' +
+          '<p class="truncate text-[10px] text-slate-400">' + esc(lbl) + (row.utr_no && row.utr_no !== lbl ? (' · ' + esc(row.utr_no)) : '') + ' · ' + esc(new Date(row.created_at).toLocaleDateString("en-IN", { day: "2-digit", month: "short" })) + '</p></div>' +
+          '<span class="shrink-0 font-mono font-black ' + (isAdd ? accentText : "text-emerald-400") + '">' + (isAdd ? "+" : "-") + '₹' + Number(row.amount || 0).toFixed(0) + '</span></div>';
+      }).join("");
+
+    var histHtml = b.hist.length === 0 ? '<p class="py-3 text-center text-slate-500">No delivered ' + label.toLowerCase() + ' orders yet.</p>' :
+      b.hist.map(function (o) {
+        var mm = capFloatUi.mercMap[o.merchant_id] || {};
+        var mName = mm.shop_name || shopFb;
+        var mPhone = mm.phone || "";
+        var code = o.order_code || ((isG ? "CRWO" : "CF") + String(o.id || "").slice(0, 6).toUpperCase());
+        var totalKm = (Number(o.distance_km || 0) + Number(o.pickup_distance_km || 0)).toFixed(1);
+        var dFee = Number(o.delivery_fee || 0) + Number(o.pickup_fee || 0);
+        var isCod = o.payment_mode === "cod";
+        var isPaid = isCod || o.rider_pay_status === "paid";
+        var isConf = Boolean(o.rider_pay_confirmed);
+        var utrDisp = isCod ? "COD PAYMENT RECEIVED" : String(o.rider_pay_utr || "-");
+        return '<div class="rounded-2xl border ' + (isPaid ? "border-emerald-500/40" : accentBorder) + ' bg-slate-900 p-2.5 space-y-1.5">' +
+          '<div class="flex items-center justify-between gap-2"><span class="font-mono font-black ' + accentText + '">' + esc(code) + '</span><span class="rounded-full px-2 py-0.5 text-[9px] font-black ' + (isConf ? "bg-emerald-500 text-slate-950" : isPaid ? "bg-emerald-500/20 text-emerald-300" : "bg-amber-500/20 text-amber-300") + '">' + (isConf ? "CONFIRMED ✓" : isPaid ? (isG ? "PAID BY STORE" : "PAID BY REST") : (isG ? "PENDING BY STORE" : "PENDING BY REST")) + '</span></div>' +
+          '<div class="flex items-center justify-between gap-2"><span class="truncate font-bold text-white">' + esc(mName) + '</span>' + (mPhone ? '<a href="tel:' + esc(mPhone) + '" class="shrink-0 rounded-lg bg-sky-500/20 px-2 py-0.5 text-[10px] font-bold text-sky-300">📞 ' + esc(mPhone) + '</a>' : '') + '</div>' +
+          '<div class="flex items-center justify-between text-slate-300"><span>Distance: <b class="text-white">' + totalKm + ' km</b></span><span class="font-mono font-black text-emerald-400">Fee: ₹' + dFee.toFixed(0) + '</span></div>' +
+          (isPaid ? '<div class="flex items-center justify-between gap-2 rounded-xl bg-slate-950 px-2.5 py-2"><p class="truncate text-[10px] text-emerald-300">UTR: <b class="font-mono text-white">' + esc(utrDisp) + '</b></p><button type="button" data-cap-proof="' + esc(o.id) + '" class="shrink-0 rounded-lg bg-sky-500 px-2.5 py-1 text-[10px] font-black text-slate-950">' + (isConf ? "View Proof" : "View &amp; Confirm") + '</button></div>'
+            : '<p class="text-[10px] ' + accentText + '">Waiting for ' + shopFb.toLowerCase() + ' UPI payment...</p>') +
+        '</div>';
+      }).join("");
+
+    return '<div class="surface-card rounded-3xl border ' + (overdue ? "border-red-500/65" : accentBorder) + ' bg-slate-900 p-4 space-y-3">' +
+      '<div class="flex items-center justify-between gap-2">' +
+        '<div><p class="text-[10px] font-black uppercase tracking-wider ' + accentText + '">' + icon + ' ' + label + ' Floating Cash Wallet</p><p class="text-xl font-black text-white">₹' + b.balance.toFixed(0) + ' <span class="text-xs font-semibold text-slate-400">/ ₹' + b.limit.toFixed(0) + ' limit</span></p></div>' +
+        (idBlk ? '<span class="rounded-full bg-red-600 px-2.5 py-1 text-[10px] font-black text-white">FOOD ID BLOCKED</span>'
+          : codBlk ? '<span class="rounded-full bg-amber-500/25 px-2.5 py-1 text-[10px] font-black text-amber-300">COD BLOCKED</span>'
+          : overdue ? '<span class="rounded-full bg-red-500/20 px-2.5 py-1 text-[10px] font-black text-red-300">OVERDUE (' + (fs.max_overdue_days || 3) + 'd+)</span>'
+          : '<span class="rounded-full bg-emerald-500/15 px-2.5 py-1 text-[10px] font-bold text-emerald-300">' + (isPending ? "PENDING" : "₹0 CLEAR") + '</span>') +
+      '</div>' +
+      (idBlk ? '<div class="rounded-xl border border-red-500/60 bg-red-950/60 px-3 py-2 text-[11px] font-bold text-red-200">Food ID Blocked: ' + esc(fs.food_blocked_reason || "Clear unpaid COD floating cash (6+ days overdue) to reactivate.") + '</div>'
+        : codBlk ? '<div class="rounded-xl border border-amber-500/60 bg-amber-950/50 px-3 py-2 text-[11px] font-bold text-amber-200">COD Orders Blocked: ' + esc(fs.food_blocked_reason || "Clear overdue floating cash (3+ days) to receive COD orders.") + '</div>' : '') +
+      '<div class="h-2 w-full overflow-hidden rounded-full bg-slate-950"><div class="h-full rounded-full ' + (overdue || pct >= 100 ? "bg-red-500" : barCol) + '" style="width:' + pct + '%"></div></div>' +
+      '<button type="button" data-cap-rttog="' + kind + '" class="w-full flex items-center justify-between gap-2 rounded-2xl border px-3.5 py-2.5 text-left transition-all ' + btnCls + '">' +
+        '<div class="min-w-0"><p class="truncate text-[11px] font-black text-white">' + (isPending ? "⚡ " : "✅ ") + label + ' Realtime Settlement</p><p class="text-[9px] font-semibold text-slate-300">' + (capFloatUi.rtLive ? "LIVE · Auto-drains to ₹0" : "Auto-sync active") + ' · ' + (isOpen ? "Hide details ▲" : "Tap to view ▼") + '</p></div>' +
+        '<span class="shrink-0 whitespace-nowrap rounded-xl px-2.5 py-1 font-mono text-[11px] font-black ' + pillCls + '">' + (isPending ? ("₹" + b.balance.toFixed(0) + " Pending") : "₹0 Pending") + '</span>' +
+      '</button>' +
+      (isOpen ? '<div class="rounded-2xl border ' + (isG ? "border-red-500/35" : "border-amber-500/35") + ' bg-slate-950/95 p-3 space-y-2.5 text-[11px]">' +
+        '<div class="flex items-center justify-between gap-2"><div><p class="text-[9px] font-bold uppercase tracking-wider text-slate-400">Live Pending COD (' + label + ')</p><p class="font-mono text-2xl font-black ' + (isPending ? accentText : "text-emerald-400") + '">₹' + b.balance.toFixed(0) + '</p></div><div class="text-right"><span class="inline-flex rounded-full bg-emerald-500/15 px-2 py-0.5 text-[9px] font-black text-emerald-300">' + b.clearedPct + '% Cleared</span><p class="mt-0.5 text-[9px] text-slate-400">Updated ' + esc(lastTime) + '</p></div></div>' +
+        '<div class="h-2 w-full overflow-hidden rounded-full bg-slate-800"><div class="h-full rounded-full transition-all ' + (b.clearedPct >= 100 ? "bg-emerald-500" : barCol) + '" style="width:' + b.clearedPct + '%"></div></div>' +
+        '<div class="grid grid-cols-2 gap-1.5 text-[10px]">' +
+          '<div class="rounded-xl bg-slate-900 px-2.5 py-1.5"><p class="text-slate-400">Total COD Collected</p><p class="font-mono font-black text-white">₹' + b.totalCollected.toFixed(0) + '</p></div>' +
+          '<div class="rounded-xl bg-slate-900 px-2.5 py-1.5"><p class="text-slate-400">Total Settled</p><p class="font-mono font-black text-emerald-400">-₹' + b.totalSettled.toFixed(0) + '</p></div>' +
+          '<div class="rounded-xl bg-slate-900 px-2.5 py-1.5"><p class="text-slate-400">Online Deposit</p><p class="font-mono font-bold text-sky-300">₹' + b.byMed.online.toFixed(0) + '</p></div>' +
+          '<div class="rounded-xl bg-slate-900 px-2.5 py-1.5"><p class="text-slate-400">Direct / Hand Cash</p><p class="font-mono font-bold text-amber-300">₹' + b.byMed.direct.toFixed(0) + '</p></div>' +
+          '<div class="rounded-xl bg-slate-900 px-2.5 py-1.5"><p class="text-slate-400">Company / Admin</p><p class="font-mono font-bold text-purple-300">₹' + b.byMed.company.toFixed(0) + '</p></div>' +
+          '<div class="rounded-xl bg-slate-900 px-2.5 py-1.5"><p class="text-slate-400">Auto-Settle / Deduct</p><p class="font-mono font-bold text-emerald-300">₹' + b.byMed.auto.toFixed(0) + '</p></div>' +
+        '</div>' +
+        '<p class="text-[9px] text-slate-400">Auto-updates in realtime whenever pending COD is settled via Company, Admin, Store, or Online Payment.</p>' +
+        '<div class="flex items-center gap-2"><button type="button" data-cap-rtsync="' + kind + '"' + (isSync ? ' disabled="disabled"' : '') + ' class="rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-[10px] font-black text-slate-200 disabled:opacity-50">' + (isSync ? "Syncing..." : "↻ Sync Now") + '</button>' +
+          (isPending ? '<button type="button" data-cap-payfull="' + kind + '"' + (busy ? ' disabled="disabled"' : '') + ' class="flex-1 rounded-xl bg-emerald-500 px-3 py-2 text-[10px] font-black text-slate-950 disabled:opacity-50">' + (busy ? "Opening..." : ("⚡ Settle Full Pending (₹" + Math.ceil(b.balance) + ")")) + '</button>'
+            : '<div class="flex-1 rounded-xl bg-emerald-500/15 px-3 py-2 text-center text-[10px] font-black text-emerald-300">✓ All ' + label + ' COD Cleared (₹0)</div>') +
+        '</div>' +
+      '</div>' : '') +
+      (b.byMerc.length > 0 ? '<div class="space-y-1.5 text-[11px]">' + b.byMerc.map(function (m) {
+        return '<div class="flex justify-between rounded-xl bg-slate-950 px-3 py-1.5"><span class="truncate font-semibold text-slate-200">' + esc(m.shop_name) + '</span><span class="font-mono font-bold ' + accentText + '">Due ₹' + Number(m.due_amount).toFixed(0) + '</span></div>';
+      }).join("") + '</div>' : '<p class="text-[11px] text-slate-400">No pending COD ' + label.toLowerCase() + ' cash held.</p>') +
+      '<div class="rounded-2xl border border-emerald-500/30 bg-slate-950 p-3 space-y-2 text-xs">' +
+        '<p class="text-[11px] font-black text-emerald-300">💳 Deposit ' + label + ' Floating Cash (Online Payment)</p>' +
+        (b.byMerc.length > 0 ? '<select id="' + pfx + '-dep-merc" class="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-white">' + b.byMerc.map(function (m) {
+          return '<option value="' + esc(m.merchant_id) + '"' + (capFloatUi.depMerc[kind] === m.merchant_id ? ' selected="selected"' : '') + '>' + esc(m.shop_name) + ' (Due ₹' + Number(m.due_amount).toFixed(0) + ')</option>';
+        }).join("") + '</select>' : '') +
+        '<div class="flex items-center gap-2"><input id="' + pfx + '-dep-amt" type="number" min="1" value="' + esc(capFloatUi.depAmt[kind]) + '" placeholder="Enter Amount (₹)" class="min-w-0 flex-1 rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs font-bold text-white"/><button type="button" data-cap-deppay="' + kind + '"' + (busy ? ' disabled="disabled"' : '') + ' class="shrink-0 whitespace-nowrap rounded-xl bg-emerald-500 px-3.5 py-2 text-xs font-black text-slate-950 disabled:opacity-50">' + (busy ? "Opening..." : "Pay Online") + '</button></div>' +
+      '</div>' +
+      '<div class="rounded-2xl border border-slate-800 bg-slate-950 p-3 space-y-2"><div class="flex items-center justify-between"><p class="text-[10px] font-black uppercase tracking-wider text-slate-300">📜 ' + label + ' COD &amp; Deposit History (' + b.rows.length + ')</p><button type="button" data-cap-rtsync="' + kind + '" class="text-[10px] font-bold text-emerald-400">Refresh</button></div><div class="max-h-48 overflow-y-auto space-y-1.5 text-[11px]">' + rowsHtml + '</div></div>' +
+      '<div class="rounded-2xl border ' + accentBorder + ' bg-slate-950 p-3 space-y-2"><p class="text-[10px] font-black uppercase tracking-wider ' + accentText + '">' + icon + ' ' + label + ' Delivery Payouts (' + b.hist.length + ')</p><div class="max-h-56 overflow-y-auto space-y-2 text-[11px]">' + histHtml + '</div></div>' +
+    '</div>';
+  }
+
+  function _capRenderProofModal() {
+    if (!capFloatUi.proofOrderId) return "";
+    var o = (capFloatUi.commOrders || []).find(function (x) { return x.id === capFloatUi.proofOrderId; });
+    if (!o) return "";
+    var isG = o.order_type === "grocery";
+    var mm = capFloatUi.mercMap[o.merchant_id] || {};
+    var code = o.order_code || ((isG ? "CRWO" : "CF") + String(o.id || "").slice(0, 6).toUpperCase());
+    var totalKm = (Number(o.distance_km || 0) + Number(o.pickup_distance_km || 0)).toFixed(1);
+    var dFee = Number(o.delivery_fee || 0) + Number(o.pickup_fee || 0);
+    var isCod = o.payment_mode === "cod";
+    var isConf = Boolean(o.rider_pay_confirmed);
+    var utrDisp = isCod ? "COD PAYMENT RECEIVED" : String(o.rider_pay_utr || "-");
+    return '<div class="fixed inset-0 z-[9998] flex items-center justify-center bg-slate-950/90 p-4 backdrop-blur-md">' +
+      '<div class="w-full max-w-sm rounded-3xl border border-emerald-500/45 bg-slate-900 p-5 space-y-3 shadow-2xl text-xs">' +
+        '<div class="flex items-center justify-between"><div><p class="font-mono text-sm font-black ' + (isG ? "text-red-300" : "text-amber-300") + '">' + esc(code) + '</p><p class="text-[11px] font-bold text-emerald-400">' + (isG ? "Kirana Store" : "Restaurant") + ' Delivery Fee Proof</p></div><button id="cap-proof-x" type="button" class="rounded-xl border border-slate-700 px-3 py-1.5 text-xs font-bold text-slate-300">Close</button></div>' +
+        '<div class="rounded-2xl bg-slate-950 p-3 space-y-1.5"><div class="flex items-center justify-between gap-2"><span class="font-black text-white">' + esc(mm.shop_name || (isG ? "Kirana Store" : "Restaurant")) + '</span>' + (mm.phone ? '<a href="tel:' + esc(mm.phone) + '" class="shrink-0 rounded-lg bg-sky-500 px-2.5 py-1 text-[10px] font-black text-slate-950">📞 ' + esc(mm.phone) + '</a>' : '') + '</div><div class="flex justify-between text-slate-300"><span>Total Distance</span><b class="text-white">' + totalKm + ' km</b></div><div class="flex justify-between text-slate-300"><span>Delivery Fee</span><b class="font-mono text-emerald-400">₹' + dFee.toFixed(0) + '</b></div><div class="flex justify-between text-slate-300"><span>UTR / Mode</span><b class="font-mono text-amber-300">' + esc(utrDisp) + '</b></div></div>' +
+        (o.rider_pay_proof_url ? '<a href="' + esc(o.rider_pay_proof_url) + '" target="_blank" rel="noopener" class="block overflow-hidden rounded-2xl border border-sky-500/40 bg-slate-950"><img src="' + esc(o.rider_pay_proof_url) + '" alt="Proof" class="max-h-64 w-full object-contain"/></a>' : '<p class="rounded-2xl bg-slate-950 p-4 text-center text-slate-400">No screenshot uploaded (' + (isCod ? "Direct Cash / COD" : "UPI UTR") + ').</p>') +
+        (!isConf ? '<button type="button" data-cap-confpay="' + esc(o.id) + '" class="w-full rounded-2xl bg-emerald-500 py-3 font-black text-slate-950">✓ Confirm Payment Received</button>' : '<p class="text-center font-black text-emerald-400">✓ Confirmed Received</p>') +
+      '</div></div>';
+  }
+
+  function _capPrintIdCardOnly(p, kyc) {
+    var kycDone = kyc && kyc.kyc_status === "approved";
+    var isAct = Boolean(p.is_verified);
+    var fullAddr = [p.address, p.city, p.state].filter(Boolean).join(", ");
+    var dlNo = (kyc && kyc.dl_number) || "Pending";
+    var photoHtml = p.avatar_url
+      ? '<img src="' + esc(p.avatar_url) + '" crossorigin="anonymous" alt="Captain Photo" style="width:92px;height:92px;border-radius:16px;object-fit:cover;border:3px solid #10b981;flex-shrink:0;"/>'
+      : '<div style="width:92px;height:92px;border-radius:16px;background:#10b981;color:#020617;display:flex;align-items:center;justify-content:center;font-weight:900;font-size:28px;flex-shrink:0;">' + esc(String(p.full_name || "CR").slice(0, 2).toUpperCase()) + '</div>';
+    var html = '<!doctype html><html><head><meta charset="utf-8"/><title>CRWO Captain ID Card - ' + esc(p.crwo_id || p.full_name || "ID") + '</title>' +
+      '<style>@page{margin:12mm;}body{margin:0;padding:24px;font-family:Arial,Helvetica,sans-serif;background:#ffffff;color:#0f172a;-webkit-print-color-adjust:exact;print-color-adjust:exact;}' +
+      '.card{max-width:520px;margin:0 auto;border:2px solid #10b981;border-radius:20px;overflow:hidden;box-shadow:0 8px 30px rgba(15,23,42,.12);background:#ffffff;}' +
+      '.hdr{background:linear-gradient(135deg,#020617,#064e3b);color:#ffffff;padding:18px 22px;display:flex;align-items:center;justify-content:space-between;}' +
+      '.body{padding:20px 22px;}.grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:14px;}.box{border:1px solid #cbd5e1;border-radius:10px;padding:10px 12px;background:#f8fafc;}.full{grid-column:1 / -1;}' +
+      '.lbl{font-size:9px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:#64748b;margin:0 0 3px;}.val{font-size:13px;font-weight:700;color:#0f172a;margin:0;word-break:break-word;}</style></head><body>' +
+      '<div class="card">' +
+        '<div class="hdr"><div style="display:flex;align-items:center;gap:12px;">' +
+          '<div style="width:40px;height:40px;border-radius:10px;background:#10b981;color:#020617;display:flex;align-items:center;justify-content:center;font-weight:900;font-size:15px;">CR</div>' +
+          '<div><p style="margin:0;font-size:10px;font-weight:800;letter-spacing:.12em;color:#6ee7b7;text-transform:uppercase;">CRWO Official Captain</p><h2 style="margin:2px 0 0;font-size:20px;font-weight:900;letter-spacing:.04em;">IDENTITY CARD</h2></div>' +
+        '</div><span style="padding:5px 12px;border-radius:999px;font-size:10px;font-weight:900;background:' + (isAct ? "#10b981;color:#020617" : "#ef4444;color:#ffffff") + ';">' + (isAct ? "ACTIVE" : "INACTIVE") + '</span></div>' +
+        '<div class="body">' +
+          '<div style="display:flex;align-items:center;gap:16px;padding-bottom:14px;border-bottom:1px solid #e2e8f0;">' + photoHtml +
+            '<div style="min-width:0;flex:1;"><p style="margin:0;font-size:18px;font-weight:900;color:#0f172a;">' + esc(p.full_name || "Captain") + '</p>' +
+            '<p style="margin:4px 0 6px;font-size:12px;color:#334155;font-weight:700;">' + esc(String(p.vehicle_type || "BIKE").toUpperCase()) + ' · ' + esc(p.vehicle_number || "—") + '</p>' +
+            '<div style="display:inline-block;background:#ecfdf5;border:1px solid #10b981;border-radius:8px;padding:4px 10px;font-family:monospace;font-size:13px;font-weight:900;color:#047857;">' + esc(p.crwo_id || "PENDING PIN") + '</div></div>' +
+          '</div>' +
+          '<div class="grid">' +
+            '<div class="box"><p class="lbl">Phone No</p><p class="val" style="font-family:monospace;">' + esc(p.phone || "—") + '</p></div>' +
+            '<div class="box"><p class="lbl">PIN Code</p><p class="val" style="font-family:monospace;">' + esc(p.pincode || "—") + '</p></div>' +
+            '<div class="box full"><p class="lbl">Registered Address</p><p class="val">' + esc(fullAddr || "Not set") + '</p></div>' +
+            '<div class="box"><p class="lbl">DL Number</p><p class="val" style="font-family:monospace;">' + esc(dlNo) + '</p></div>' +
+            '<div class="box"><p class="lbl">KYC Status</p><p class="val" style="color:' + (kycDone ? "#059669" : "#d97706") + ';">' + (kycDone ? "VERIFIED ✓" : "PENDING") + '</p></div>' +
+          '</div>' +
+          '<div style="display:flex;align-items:flex-end;justify-content:space-between;border-top:1px solid #e2e8f0;margin-top:16px;padding-top:12px;">' +
+            '<p style="margin:0;font-size:10px;color:#64748b;">0% Commission Partner · ride.crwo.in</p>' +
+            '<div style="text-align:right;"><p style="margin:0;font-size:9px;font-style:italic;color:#64748b;">Authorized &amp; Verified</p><p style="margin:2px 0 0;font-size:11px;font-weight:900;color:#047857;">Digitally Signed by CRWO</p></div>' +
+          '</div>' +
+        '</div>' +
+      '</div>' +
+      '<script>window.onload=function(){setTimeout(function(){window.print();},250);};<\/script></body></html>';
+    var w = window.open("", "_blank", "width=640,height=780");
+    if (!w) { toast("Allow popups to print / save clean ID Card PDF."); return; }
+    w.document.open(); w.document.write(html); w.document.close();
+  }
+
+  async function _capCompressAvatar(file) {
+    return new Promise(function (resolve, reject) {
+      var img = new Image();
+      var url = URL.createObjectURL(file);
+      img.onload = function () {
+        URL.revokeObjectURL(url);
+        var max = 420, w = img.width || 420, h = img.height || 420;
+        var sc = Math.min(1, max / Math.max(w, h));
+        var cw = Math.max(1, Math.round(w * sc)), ch = Math.max(1, Math.round(h * sc));
+        var cv = document.createElement("canvas"); cv.width = cw; cv.height = ch;
+        var ctx = cv.getContext("2d"); ctx.drawImage(img, 0, 0, cw, ch);
+        cv.toBlob(function (blob) { if (blob) resolve(blob); else reject(new Error("Image compression failed")); }, "image/jpeg", 0.72);
+      };
+      img.onerror = function () { URL.revokeObjectURL(url); reject(new Error("Invalid image file")); };
+      img.src = url;
+    });
+  }
+
+  async function _capDepositOnline(kind, amtInr) {
+    var amt = Math.ceil(Number(amtInr || 0));
+    if (!amt || amt < 1) { toast("Enter a valid deposit amount (₹1+)."); return; }
+    if (capFloatUi.depBusy[kind]) return;
+    capFloatUi.depBusy[kind] = true; render();
+    try {
+      var sess = await sb.auth.getSession();
+      var token = (sess.data && sess.data.session && sess.data.session.access_token) || "";
+      if (!token) { toast("Please sign in again."); return; }
+      toast("Opening Secure Checkout...");
+      var res = await fetch(CONFIG.RAZORPAY_API_BASE + "/api/razorpay/create-payment-link", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: "Bearer " + token },
+        body: JSON.stringify({ purpose: "food_floating_cash", amountInr: amt, merchantId: capFloatUi.depMerc[kind] || undefined, returnTo: window.location.href })
+      });
+      var j = await res.json();
+      if (!res.ok || !j.shortUrl) { toast((j && j.error) || "Could not start online deposit."); return; }
+      window.location.href = j.shortUrl;
+    } catch (e) { toast((e && e.message) || "Payment error"); }
+    finally { capFloatUi.depBusy[kind] = false; render(); }
+  }
+
+  function _capBindFloatAndIdEvents() {
+    document.querySelectorAll("[data-chfilt]").forEach(function (b) {
+      b.onclick = function () { state.capHistFilter = b.getAttribute("data-chfilt") || "all"; render(); };
+    });
+    document.querySelectorAll("[data-cap-rttog]").forEach(function (b) {
+      b.onclick = function () { var k = b.getAttribute("data-cap-rttog"); capFloatUi.open[k] = !capFloatUi.open[k]; render(); };
+    });
+    document.querySelectorAll("[data-cap-rtsync]").forEach(function (b) {
+      b.onclick = async function () {
+        var k = b.getAttribute("data-cap-rtsync");
+        capFloatUi.syncing[k] = true; render();
+        try { await loadCaptainData(); toast((k === "grocery" ? "Kirana" : "Food") + " floating cash synced ✓"); }
+        finally { capFloatUi.syncing[k] = false; render(); }
+      };
+    });
+    ["food", "grocery"].forEach(function (kind) {
+      var pfx = kind === "grocery" ? "ckf" : "crf";
+      var sel = document.getElementById(pfx + "-dep-merc");
+      if (sel) sel.onchange = function () {
+        capFloatUi.depMerc[kind] = sel.value;
+        var b = _capComputeFloatBucket(kind);
+        var f = b.byMerc.find(function (m) { return m.merchant_id === sel.value; });
+        if (f) capFloatUi.depAmt[kind] = String(Math.ceil(f.due_amount));
+        render();
+      };
+      var ai = document.getElementById(pfx + "-dep-amt");
+      if (ai) ai.oninput = function () { capFloatUi.depAmt[kind] = ai.value; };
+    });
+    document.querySelectorAll("[data-cap-deppay]").forEach(function (b) {
+      b.onclick = function () { var k = b.getAttribute("data-cap-deppay"); _capDepositOnline(k, capFloatUi.depAmt[k]); };
+    });
+    document.querySelectorAll("[data-cap-payfull]").forEach(function (b) {
+      b.onclick = function () { var k = b.getAttribute("data-cap-payfull"); var bk = _capComputeFloatBucket(k); _capDepositOnline(k, Math.ceil(bk.balance)); };
+    });
+    document.querySelectorAll("[data-cap-proof]").forEach(function (b) {
+      b.onclick = function () { capFloatUi.proofOrderId = b.getAttribute("data-cap-proof") || ""; render(); };
+    });
+    var px = document.getElementById("cap-proof-x");
+    if (px) px.onclick = function () { capFloatUi.proofOrderId = ""; render(); };
+    document.querySelectorAll("[data-cap-confpay]").forEach(function (b) {
+      b.onclick = async function () {
+        var oid = b.getAttribute("data-cap-confpay"); if (!oid) return;
+        var up = await sb.from("commerce_orders").update({ rider_pay_confirmed: true }).eq("id", oid);
+        if (up.error) { toast(up.error.message); return; }
+        toast("Payment confirmed received ✓");
+        await loadCaptainData(); render();
+      };
+    });
+    var avInp = document.getElementById("inp-cap-avatar");
+    if (avInp) avInp.onchange = async function () {
+      var file = avInp.files && avInp.files[0];
+      if (!file || !state.profile || capFloatUi.avatarBusy) return;
+      if (state.profile.avatar_url) { toast("Profile photo is locked (one-time upload). Contact CRWO Support to update."); avInp.value = ""; return; }
+      capFloatUi.avatarBusy = true; render();
+      try {
+        var comp = await _capCompressAvatar(file);
+        var path = state.profile.id + "/avatar.jpg";
+        var upFile = await sb.storage.from("avatars").upload(path, comp, { contentType: "image/jpeg", upsert: false });
+        if (upFile.error) throw upFile.error;
+        var pub = sb.storage.from("avatars").getPublicUrl(path);
+        var avUrl = pub.data.publicUrl + "?t=" + Date.now();
+        var upProf = await sb.from("profiles").update({ avatar_url: avUrl }).eq("id", state.profile.id).is("avatar_url", null).select("*").maybeSingle();
+        if (upProf.error) throw upProf.error;
+        if (!upProf.data) { toast("Profile photo is already locked."); return; }
+        state.profile = upProf.data;
+        toast("Profile photo saved! Visible to customers & on your ID Card.");
+      } catch (e) { toast((e && e.message) || "Photo upload failed"); }
+      finally { capFloatUi.avatarBusy = false; render(); }
+    };
   }
 
   function bindEvents() {
@@ -4293,14 +4684,29 @@ html.light [class*="bg-black/"] {
         _isGrocery: isG
       });
     });
-    var flRes = await sb.from("food_floating_cash_ledger").select("entry_type,amount,order_type").eq("rider_id", state.profile.id).limit(500);
-    var flFood = 0, flGro = 0;
-    (flRes.data || []).forEach(function (r) {
-      if (r.entry_type === "company_merchant_payout") return;
-      var d = r.entry_type === "cod_collected" ? Number(r.amount || 0) : -Number(r.amount || 0);
-      if (r.order_type === "grocery") flGro += d; else flFood += d;
-    });
-    state.capFloat = { food: Math.max(0, flFood), grocery: Math.max(0, flGro) };
+    var extraF = await Promise.all([
+      sb.from("food_floating_cash_ledger").select("*").eq("rider_id", state.profile.id).order("created_at", { ascending: false }).limit(500),
+      sb.from("food_settings").select("floating_cash_limit").eq("id", "default").maybeSingle(),
+      sb.from("grocery_settings").select("floating_cash_limit").eq("id", "default").maybeSingle(),
+      sb.rpc("get_rider_food_floating_summary", { p_rider_id: state.profile.id })
+    ]);
+    capFloatUi.ledgerRows = (extraF[0] && extraF[0].data) || [];
+    capFloatUi.commOrders = (cSt && cSt.data) || [];
+    if (extraF[1] && extraF[1].data && extraF[1].data.floating_cash_limit) capFloatUi.foodLimit = Number(extraF[1].data.floating_cash_limit);
+    if (extraF[2] && extraF[2].data && extraF[2].data.floating_cash_limit) capFloatUi.groceryLimit = Number(extraF[2].data.floating_cash_limit);
+    if (extraF[3] && !extraF[3].error && extraF[3].data) capFloatUi.summary = extraF[3].data;
+    capFloatUi.lastAt = Date.now();
+    var mIdSet = {};
+    capFloatUi.ledgerRows.forEach(function (r) { if (r.merchant_id) mIdSet[r.merchant_id] = true; });
+    capFloatUi.commOrders.forEach(function (o) { if (o.merchant_id) mIdSet[o.merchant_id] = true; });
+    var mIdsCap = Object.keys(mIdSet);
+    if (mIdsCap.length > 0) {
+      var mmRes = await sb.from("merchants").select("id, shop_name, phone, upi_id").in("id", mIdsCap);
+      capFloatUi.mercMap = {};
+      (mmRes.data || []).forEach(function (m) { capFloatUi.mercMap[m.id] = m; });
+    }
+    var fb = _capComputeFloatBucket("food"), gb = _capComputeFloatBucket("grocery");
+    state.capFloat = { food: fb.balance, grocery: gb.balance };
     state.capHistory = (st.data || []).concat(pMappedR).concat(cMappedR).sort(function (a, b) { return new Date(b.created_at) - new Date(a.created_at); });
     var doneList = state.capHistory.filter(function (x) { return x.status === "completed"; });
     state.captainStats = { rides: doneList.length, earned: doneList.reduce(function (a, b) { return a + Number(b.fare_amount || 0); }, 0) };
@@ -4562,7 +4968,7 @@ html.light [class*="bg-black/"] {
       '<div class="mx-auto w-full max-w-2xl px-4 py-6 space-y-4">' + capTabs +
         '<div class="relative overflow-hidden rounded-3xl border border-emerald-500/40 bg-gradient-to-br from-slate-900 via-slate-950 to-emerald-950/60 p-6 shadow-2xl space-y-5">' +
           '<div class="flex items-center justify-between border-b border-emerald-500/20 pb-3">' +
-            '<div class="flex items-center gap-2.5"><div class="flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-500 text-slate-950 font-black text-base">CR</div><div><p class="text-[10px] font-black tracking-widest uppercase text-emerald-400">CRWO OFFICIAL CAPTAIN</p><h2 class="text-lg font-black tracking-wide text-white">ID CARD</h2></div></div>' +
+            '<div class="flex items-center gap-3">' + (p.avatar_url ? '<img src="' + esc(p.avatar_url) + '" alt="Captain Photo" class="h-14 w-14 shrink-0 rounded-2xl object-cover ring-2 ring-emerald-400/70"/>' : '<div class="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl bg-emerald-500 text-slate-950 font-black text-lg">' + esc(String(p.full_name || "CR").slice(0, 2).toUpperCase()) + '</div>') + '<div><p class="text-[10px] font-black tracking-widest uppercase text-emerald-400">CRWO OFFICIAL CAPTAIN</p><h2 class="text-lg font-black tracking-wide text-white">ID CARD</h2>' + (!p.avatar_url ? '<p class="text-[10px] text-amber-300">Upload photo in Profile tab</p>' : '') + '</div></div>' +
             '<span class="rounded-full border px-3 py-1 text-[11px] font-black uppercase ' + (isAct ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-300' : 'border-red-500/40 bg-red-500/15 text-red-300') + '">' + (isAct ? 'ACTIVE' : 'BLOCKED / INACTIVE') + '</span>' +
           '</div>' +
           '<div class="rounded-2xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-2.5 flex items-center justify-between"><span class="text-[11px] font-bold uppercase text-emerald-200">CRWO ID NO</span><span class="font-mono text-base font-black tracking-wider text-emerald-300">' + esc(p.crwo_id || "PENDING PIN") + '</span></div>' +
@@ -4940,7 +5346,7 @@ html.light [class*="bg-black/"] {
       };
     });
     var bIdPr = document.getElementById("btn-id-print");
-    if (bIdPr) bIdPr.onclick = function () { window.print(); };
+    if (bIdPr) bIdPr.onclick = function () { _capPrintIdCardOnly(state.profile, state.riderKyc); };
     var idF = document.getElementById("idcard-addr-form");
     if (idF) idF.onsubmit = async function (e) {
       e.preventDefault();
@@ -7192,8 +7598,9 @@ html.light [class*="bg-black/"] {
         }).join("")) + '</div>';
     } else if (kp.tab === "delivery") {
       var dOrders = orders.filter(function (o) { return o.rider_id; });
-      var dPaid = dOrders.filter(function (o) { return o.payment_mode === "cod" || o.rider_pay_status === "paid" || o.delivery_fee_paid; });
-      var dPend = dOrders.filter(function (o) { return o.payment_mode !== "cod" && o.rider_pay_status !== "paid" && !o.delivery_fee_paid; });
+      var isKPaid = function (o) { return (o.payment_mode === "cod" && o.status === "delivered") || Number(o.auto_settled_delivery_fee || 0) > 0 || (/^\d{12}$/.test(String(o.rider_pay_utr || "").trim()) && (o.rider_pay_status === "paid" || o.delivery_fee_paid)); };
+      var dPaid = dOrders.filter(isKPaid);
+      var dPend = dOrders.filter(function (o) { return !isKPaid(o); });
       var dShown = kp.delivFilter === "paid" ? dPaid : kp.delivFilter === "pending" ? dPend : dOrders;
       var sumF = function (arr) { return arr.reduce(function (s, o) { return s + Number(o.delivery_fee || 0) + Number(o.pickup_fee || 0); }, 0); };
       content =
@@ -7208,13 +7615,13 @@ html.light [class*="bg-black/"] {
         (dShown.length === 0 ? '<p class="rounded-2xl border border-slate-800 bg-slate-900 p-6 text-center text-xs text-slate-400">No deliveries in this filter.</p>' : dShown.map(function (o, i) {
           var rdr = kp.partyMap[o.rider_id] || {};
           var totPay = Number(o.delivery_fee || 0) + Number(o.pickup_fee || 0);
-          var isPaid = o.payment_mode === "cod" || o.rider_pay_status === "paid" || o.delivery_fee_paid;
+          var isPaid = isKPaid(o);
           return '<div class="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-slate-800 bg-slate-900 p-3.5 text-xs">' +
             '<div><p class="font-bold text-white">#' + (i + 1) + ' · Rider: ' + esc(rdr.full_name || "Captain") + ' · <span class="font-mono text-red-300">' + esc(kOrderCode(o)) + '</span></p><p class="text-slate-400">Fee: <b class="text-emerald-300">₹' + totPay + '</b> · ' + esc(o.distance_km || 0) + ' km · Order: ₹' + esc(o.total_amount || o.items_total) + ' · ' + esc(String(o.payment_mode || "cod").toUpperCase()) + (o.rider_pay_utr ? ' · UTR: ' + esc(o.rider_pay_utr) : '') + '</p></div>' +
             (isPaid ? '<span class="rounded-full bg-emerald-500/20 px-2.5 py-1 text-[10px] font-black text-emerald-300">' + (o.payment_mode === "cod" ? 'AUTO-SETTLED COD ✓' : 'PAID ✓') + '</span>' : '<button type="button" data-kppay="' + esc(o.id) + '" class="rounded-xl bg-red-600 px-3 py-1.5 text-[11px] font-black text-white">PAY ₹' + totPay + '</button>') +
           '</div>';
         }).join("")) +
-        (kp.payOrderId ? '<div class="rounded-2xl border-2 border-red-500 bg-slate-950 p-4 space-y-2 text-xs"><div class="flex justify-between"><b class="text-red-400">Record Rider Delivery Payout</b><button type="button" id="btn-kppay-x" class="text-slate-400">Close</button></div><input id="inp-kppay-utr" placeholder="Enter 12-digit UTR No *" class="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 font-mono text-white"/><button type="button" id="btn-kppay-ok" class="w-full rounded-xl bg-emerald-500 py-2.5 font-black text-slate-950">Mark Paid</button></div>' : '');
+        (kp.payOrderId ? '<div class="rounded-2xl border-2 border-red-500 bg-slate-950 p-4 space-y-2.5 text-xs"><div class="flex justify-between"><b class="text-red-400">Record Rider Delivery Payout (UTR + Proof)</b><button type="button" id="btn-kppay-x" class="text-slate-400">Close</button></div><div class="rounded-xl border border-red-500/40 bg-red-950/25 px-3 py-2 text-[10px] font-bold text-red-200">⚠ Anti-Fraud: Exact 12-digit UTR AND screenshot proof are mandatory.</div><input id="inp-kppay-utr" value="' + esc(kp.payUtr || "") + '" maxlength="12" inputmode="numeric" placeholder="Enter exact 12-digit UTR No *" class="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 font-mono text-white"/><label class="flex cursor-pointer items-center justify-between rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-[11px]"><span class="truncate ' + (kp.payFile ? 'text-emerald-300 font-bold' : 'text-slate-400') + '">' + esc(kp.payFile ? ('✓ ' + kp.payFile.name) : 'Upload Payment Screenshot (Mandatory) *') + '</span><span class="rounded-lg bg-emerald-500 px-2.5 py-1 text-[10px] font-black text-slate-950">Browse</span><input id="inp-kppay-proof" type="file" accept="image/*" class="hidden"/></label><button type="button" id="btn-kppay-ok"' + (kp.payBusy ? ' disabled="disabled"' : '') + ' class="w-full rounded-xl bg-emerald-500 py-2.5 font-black text-slate-950 disabled:opacity-50">' + (kp.payBusy ? 'Saving...' : 'Verify UTR + Proof &amp; Mark Paid') + '</button></div>' : '');
     } else if (kp.tab === "history") {
       var hq = (kp.histSearch || "").trim().toLowerCase(), hNow = Date.now(), hStart = 0;
       if (kp.histRange === "day") { var hd = new Date(); hd.setHours(0, 0, 0, 0); hStart = hd.getTime(); }
@@ -7406,14 +7813,29 @@ html.light [class*="bg-black/"] {
     document.querySelectorAll("[data-kpready]").forEach(function (b) { b.onclick = async function () { var n = new Date().toISOString(); await sb.from("commerce_orders").update({ status: "ready", marked_ready_at: n, handed_over_at: n }).eq("id", b.getAttribute("data-kpready")); toast("Marked Ready! Kirana alert sent to nearby riders!"); await loadKiranaData(); render(); }; });
     document.querySelectorAll("[data-kpprint]").forEach(function (b) { b.onclick = function () { var o = kp.orders.find(function (x) { return x.id === b.getAttribute("data-kpprint"); }); if (o) kPrintBill(o, kp.merchant); }; });
     document.querySelectorAll("[data-kpproof]").forEach(function (b) { b.onclick = async function () { var sg = await sb.storage.from("payment-proofs").createSignedUrl(b.getAttribute("data-kpproof"), 300); if (sg.data && sg.data.signedUrl) window.open(sg.data.signedUrl, "_blank"); else toast("Screenshot unavailable."); }; });
-    document.querySelectorAll("[data-kppay]").forEach(function (b) { b.onclick = function () { kp.payOrderId = b.getAttribute("data-kppay"); render(); }; });
-    var bpX = document.getElementById("btn-kppay-x"); if (bpX) bpX.onclick = function () { kp.payOrderId = ""; render(); };
+    document.querySelectorAll("[data-kppay]").forEach(function (b) { b.onclick = function () { kp.payOrderId = b.getAttribute("data-kppay"); kp.payUtr = ""; kp.payFile = null; render(); }; });
+    var bpX = document.getElementById("btn-kppay-x"); if (bpX) bpX.onclick = function () { kp.payOrderId = ""; kp.payUtr = ""; kp.payFile = null; render(); };
+    var ikU = document.getElementById("inp-kppay-utr"); if (ikU) ikU.oninput = function () { kp.payUtr = ikU.value.replace(/\D/g, "").slice(0, 12); ikU.value = kp.payUtr; };
+    var ikP = document.getElementById("inp-kppay-proof"); if (ikP) ikP.onchange = function () { kp.payFile = (ikP.files && ikP.files[0]) || null; render(); };
     var bpOk = document.getElementById("btn-kppay-ok");
     if (bpOk) bpOk.onclick = async function () {
-      var utr = String((document.getElementById("inp-kppay-utr") || {}).value || "").trim();
-      if (!utr) { toast("Enter UTR number."); return; }
-      await sb.from("commerce_orders").update({ rider_pay_status: "paid", rider_pay_utr: utr, rider_paid_at: new Date().toISOString(), delivery_fee_paid: true }).eq("id", kp.payOrderId);
-      kp.payOrderId = ""; toast("Rider payout marked PAID ✓"); await loadKiranaData(); render();
+      if (!kp.payOrderId || kp.payBusy) return;
+      var utr = String(kp.payUtr || "").trim();
+      if (!/^\d{12}$/.test(utr)) { toast("Enter valid 12-digit numeric UTR number (mandatory)."); return; }
+      if (!kp.payFile) { toast("Upload payment screenshot proof (mandatory)."); return; }
+      kp.payBusy = true; render();
+      try {
+        var fp = "payouts/" + kp.payOrderId + "-" + Date.now() + ".jpg";
+        var up = await sb.storage.from("payment-proofs").upload(fp, kp.payFile, { upsert: true });
+        if (up.error) { toast("Proof upload failed: " + up.error.message); return; }
+        var pub = sb.storage.from("payment-proofs").getPublicUrl(fp);
+        var proofUrl = (pub.data && pub.data.publicUrl) || "";
+        var upd = await sb.from("commerce_orders").update({ rider_pay_status: "paid", rider_pay_utr: utr, rider_pay_proof_url: proofUrl, rider_paid_at: new Date().toISOString(), delivery_fee_paid: true, rider_pay_confirmed: false }).eq("id", kp.payOrderId);
+        if (upd.error) { toast(upd.error.message); return; }
+        kp.payOrderId = ""; kp.payUtr = ""; kp.payFile = null;
+        toast("Rider payout recorded with UTR + proof ✓ Awaiting rider confirmation.");
+        await loadKiranaData();
+      } finally { kp.payBusy = false; render(); }
     };
     var kiImg = document.getElementById("kpi-img");
     if (kiImg) kiImg.onchange = function () { var f = kiImg.files && kiImg.files[0]; kp.itemFile = f || null; kp.itemPreview = f ? URL.createObjectURL(f) : ""; render(); };
