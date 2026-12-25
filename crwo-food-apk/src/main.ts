@@ -557,7 +557,7 @@ function renderAuthScreen(): string {
       <div class="mx-auto w-full max-w-sm space-y-6">
         <div class="text-center space-y-3">
           <div class="mx-auto h-24 w-24 overflow-hidden rounded-3xl border border-amber-400/40 bg-slate-900 shadow-2xl shadow-amber-500/15">
-            <img src="/crwo-food-logo.png" alt="CRWO Food" class="h-full w-full object-cover"/>
+            <img src="/crwo-food-logo.png" alt="CRWO Food" class="h-full w-full object-contain p-1"/>
           </div>
           <div>
             <span class="inline-block rounded-full border border-amber-400/40 bg-amber-500/15 px-3 py-0.5 text-[10px] font-black uppercase tracking-widest text-amber-300">Restaurant Partner App</span>
@@ -1899,7 +1899,7 @@ function render() {
       <header class="safe-top sticky top-0 z-30 border-b ${state.theme === "light" ? "border-slate-200 bg-white/95" : "border-slate-800/80 bg-slate-950/95"} px-2.5 py-2 backdrop-blur-md">
         <div class="mx-auto flex max-w-xl items-center justify-between gap-1.5">
           <div class="flex min-w-0 items-center gap-1.5">
-            <img src="/crwo-food-logo.png" class="h-8 w-8 shrink-0 rounded-xl border border-amber-400/40 object-cover"/>
+            <img src="/crwo-food-logo.png" class="h-8 w-8 shrink-0 rounded-xl border border-amber-400/40 object-contain bg-slate-950 p-0.5"/>
             <div class="min-w-0">
               <p class="truncate text-[11px] font-black ${state.theme === "light" ? "text-slate-900" : "text-white"}">CRWO <span class="text-amber-400">Food</span></p>
               <p class="truncate text-[9px] font-bold text-emerald-400">${esc(m.shop_name)}</p>
