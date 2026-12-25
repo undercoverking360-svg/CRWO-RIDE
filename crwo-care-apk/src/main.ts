@@ -187,6 +187,7 @@ function ensureRealtime() {
   if (rtCh || !st.rep) return;
   rtCh = sb.channel("crwo-care-apk-rt")
     .on("postgres_changes", { event: "*", schema: "public", table: "live_support_tickets" }, async () => { await loadData(); render(); })
+    .on("postgres_changes", { event: "UPDATE", schema: "public", table: "support_representatives", filter: `id=eq.${st.rep.id}` }, async () => { await loadData(); render(); })
     .on("postgres_changes", { event: "INSERT", schema: "public", table: "live_support_messages" }, (p: any) => {
       if (st.activeTicket && p.new.ticket_id === st.activeTicket.id) { st.activeMsgs.push(p.new); render(); }
     })
@@ -329,6 +330,26 @@ function render() {
     return;
   }
 
+  if (!st.rep.is_approved || st.rep.is_blocked) {
+    const blocked = Boolean(st.rep.is_blocked);
+    root.innerHTML = `<div class="min-h-screen bg-pink-deep flex items-center justify-center p-5">
+      <div class="bg-card w-full max-w-sm rounded-3xl border ${blocked ? "border-red-500/60" : "border-pink-400/60"} bg-[#210715] p-6 text-center space-y-4 shadow-2xl">
+        <img src="./crwo-care-logo.png" class="mx-auto h-16 w-16 rounded-2xl ring-2 ${blocked ? "ring-red-400" : "ring-pink-400"}"/>
+        <span class="inline-block rounded-full px-3 py-1 text-[10px] font-black uppercase ${blocked ? "bg-red-600 text-white" : "bg-amber-400 text-slate-950"}">${blocked ? "Account Rejected / Blocked" : "Pending Admin Approval"}</span>
+        <h2 class="text-lg font-black text-white">${esc(st.rep.full_name)}</h2>
+        <p class="text-xs text-pink-200/80">${blocked ? "Your representative application was rejected or blocked by CRWO Admin." : "Your application has been submitted! Once CRWO Admin approves your account from the Care tab, your live Radar will unlock automatically."}</p>
+        <p class="text-[11px] font-mono text-pink-300">${esc(st.rep.phone)} · ${esc(st.rep.email)}<br/>${esc([st.rep.city, st.rep.district, st.rep.state].filter(Boolean).join(", "))}</p>
+        <div class="grid grid-cols-2 gap-2">
+          <button id="care-pend-ref" type="button" class="rounded-xl bg-pink-600 py-2.5 text-xs font-black text-white">↻ Check Status</button>
+          <button id="care-pend-out" type="button" class="rounded-xl border border-pink-500/40 py-2.5 text-xs font-bold text-pink-200">Sign Out</button>
+        </div>
+      </div>
+    </div>`;
+    document.getElementById("care-pend-ref")?.addEventListener("click", async () => { await loadData(); render(); });
+    document.getElementById("care-pend-out")?.addEventListener("click", async () => { await sb.auth.signOut(); st.rep = null; if (rtCh) { try { sb.removeChannel(rtCh); } catch {} rtCh = null; } render(); });
+    return;
+  }
+
   let body = "";
   const flt = Number(st.rep.floating_tickets || 0);
   if (st.tab === "radar") {
@@ -403,31 +424,39 @@ function render() {
 function bindAuth() {
   document.querySelectorAll<HTMLElement>("[data-amode]").forEach((b) => { b.onclick = () => { st.authMode = b.dataset.amode as any; st.err = ""; render(); }; });
   document.getElementById("care-si")?.addEventListener("submit", async (e) => {
-    e.preventDefault(); st.busy = true; st.err = ""; render();
+    e.preventDefault();
+    // READ INPUT VALUES *BEFORE* calling render() (prevents empty-email Anonymous sign-in error!)
+    const em = (document.getElementById("csi-em") as HTMLInputElement | null)?.value.trim() || "";
+    const pw = (document.getElementById("csi-pw") as HTMLInputElement | null)?.value || "";
+    if (!em || !pw) { st.err = "Please enter both email and password."; render(); return; }
+    st.busy = true; st.err = ""; render();
     try {
-      const r = await sb.auth.signInWithPassword({ email: (document.getElementById("csi-em") as HTMLInputElement).value.trim(), password: (document.getElementById("csi-pw") as HTMLInputElement).value });
+      const r = await sb.auth.signInWithPassword({ email: em, password: pw });
       if (r.error) throw r.error;
       await loadData();
-      if (!st.rep) throw new Error("No representative profile found. Please Sign Up.");
+      if (!st.rep) throw new Error("No representative profile found. Please Sign Up first.");
       ensureRealtime();
     } catch (er: any) { st.err = er?.message || "Sign in failed"; }
     finally { st.busy = false; render(); }
   });
   document.getElementById("care-su")?.addEventListener("submit", async (e) => {
-    e.preventDefault(); st.busy = true; st.err = ""; render();
+    e.preventDefault();
+    // READ ALL INPUT VALUES *BEFORE* calling render()!
+    const nm = (document.getElementById("csu-nm") as HTMLInputElement | null)?.value.trim() || "";
+    const ph = (document.getElementById("csu-ph") as HTMLInputElement | null)?.value.trim() || "";
+    const em = (document.getElementById("csu-em") as HTMLInputElement | null)?.value.trim() || "";
+    const stName = (document.getElementById("csu-st") as HTMLInputElement | null)?.value.trim() || "";
+    const dt = (document.getElementById("csu-dt") as HTMLInputElement | null)?.value.trim() || "";
+    const ct = (document.getElementById("csu-ct") as HTMLInputElement | null)?.value.trim() || "";
+    const pw = (document.getElementById("csu-pw") as HTMLInputElement | null)?.value || "";
+    if (!em || !pw || !nm || !ph) { st.err = "Please fill Name, Phone, Email & Password."; render(); return; }
+    st.busy = true; st.err = ""; render();
     try {
-      const em = (document.getElementById("csu-em") as HTMLInputElement).value.trim();
-      const pw = (document.getElementById("csu-pw") as HTMLInputElement).value;
-      const r = await sb.auth.signUp({ email: em, password: pw });
+      const r = await sb.auth.signUp({ email: em, password: pw, options: { data: { full_name: nm, phone: ph, role: "support" } } });
       if (r.error) throw r.error;
-      if (!r.data.session) throw new Error("Account created! Verify email & Sign In.");
+      if (!r.data.session) throw new Error("Account created! Please verify email & Sign In.");
       const reg = await sb.rpc("register_support_representative", {
-        p_full_name: (document.getElementById("csu-nm") as HTMLInputElement).value.trim(),
-        p_phone: (document.getElementById("csu-ph") as HTMLInputElement).value.trim(),
-        p_email: em,
-        p_state: (document.getElementById("csu-st") as HTMLInputElement).value.trim(),
-        p_district: (document.getElementById("csu-dt") as HTMLInputElement).value.trim(),
-        p_city: (document.getElementById("csu-ct") as HTMLInputElement).value.trim(),
+        p_full_name: nm, p_phone: ph, p_email: em, p_state: stName, p_district: dt, p_city: ct,
       });
       if (reg.error) throw reg.error;
       await loadData(); ensureRealtime();

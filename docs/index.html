@@ -3992,6 +3992,10 @@ var brandCls = r === '/ride' ? 'bg-blue-600 text-white shadow-blue-600/35' : r =
     var s = _getState ? _getState() : null;
     if (!s || !s.profile || !_rep) return renderAuthForm();
 
+    if (!_rep.is_approved || _rep.is_blocked) {
+      var blk = Boolean(_rep.is_blocked);
+      return '<div class="mx-auto max-w-md px-4 py-12"><div class="rounded-3xl border ' + (blk ? 'border-red-500/60' : 'border-pink-400/60') + ' bg-slate-900 p-6 text-center space-y-3 shadow-2xl"><span class="inline-block rounded-full px-3 py-1 text-[10px] font-black uppercase ' + (blk ? 'bg-red-600 text-white' : 'bg-amber-400 text-slate-950') + '">' + (blk ? 'Account Rejected / Blocked' : 'Pending Admin Approval') + '</span><h2 class="text-lg font-black text-white">' + esc(_rep.full_name) + '</h2><p class="text-xs text-slate-300">' + (blk ? 'Your representative application was rejected or blocked by CRWO Admin.' : 'Your application is submitted! Once CRWO Admin approves you in the Admin Care tab, your Radar will activate automatically.') + '</p><p class="text-[11px] font-mono text-pink-300">' + esc(_rep.phone) + ' · ' + esc(_rep.email) + '</p></div></div>';
+    }
     var flt = Number(_rep.floating_tickets || 0);
     var pct = Math.min(100, flt);
     var navBtns = [
@@ -4258,19 +4262,34 @@ var brandCls = r === '/ride' ? 'bg-blue-600 text-white shadow-blue-600/35' : r =
     host.id = "crwo-admin-care-panel";
     host.className = "mx-auto max-w-6xl px-3 pb-8";
     host.innerHTML =
-      '<div class="surface-card rounded-3xl border border-pink-600/40 bg-slate-900 p-5 space-y-3 text-xs">' +
-        '<div class="flex flex-wrap items-center justify-between gap-2"><div><h2 class="text-base font-black text-pink-300">🎧 Live Care Representatives &amp; Saturday / 100-Ticket Settlement</h2><p class="text-[11px] text-slate-400">Approve/settle floating tickets (+1 per resolved chat). Resets counter to 0 with green company payment confirmation.</p></div></div>' +
-        (_admReps.length === 0 ? '<p class="text-slate-500 py-4 text-center">No support representatives signed up yet.</p>' :
+      '<div class="surface-card rounded-3xl border border-pink-500/50 bg-slate-900 p-5 space-y-3 text-xs">' +
+        '<div class="flex flex-wrap items-center justify-between gap-2"><div><h2 class="text-base font-black text-pink-300">🎧 Care Tab — Representatives Approval &amp; Settlement</h2><p class="text-[11px] text-slate-400">Approve / Reject new Care Representative signups &amp; settle floating tickets (+1 per resolved chat, resets to 0).</p></div><span class="rounded-full bg-pink-600 px-3 py-1 text-[10px] font-black text-white">Total: ' + _admReps.length + ' · Pending: ' + _admReps.filter(function(x){return !x.is_approved && !x.is_blocked;}).length + '</span></div>' +
+        (_admReps.length === 0 ? '<p class="text-slate-500 py-4 text-center">No Care Representatives signed up yet.</p>' :
           '<div class="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">' + _admReps.map(function (rep) {
             var ft = Number(rep.floating_tickets || 0);
-            return '<div class="rounded-2xl border border-slate-800 bg-slate-950 p-3.5 space-y-2">' +
-              '<div class="flex justify-between gap-2"><div class="min-w-0"><p class="truncate font-black text-white">' + esc(rep.full_name) + ' ' + (rep.is_online ? '<span class="text-emerald-400">●</span>' : '') + '</p><p class="text-[10px] text-slate-400">' + esc(rep.phone) + ' · ' + esc(rep.city || "") + '</p></div><span class="shrink-0 font-bold text-amber-300">★ ' + Number(rep.rating_avg || 5).toFixed(1) + '</span></div>' +
-              '<div class="flex justify-between text-[11px]"><span>Floating: <b class="' + (ft >= 100 ? "text-emerald-400" : "text-red-400") + '">' + ft + ' tickets</b></span><span>Total Earned: <b class="text-emerald-400">₹' + Number(rep.earnings_total || 0).toFixed(0) + '</b></span></div>' +
-              '<button type="button" data-adm-settle-rep="' + esc(rep.id) + '" class="w-full rounded-xl bg-emerald-500 py-2 font-black text-slate-950">Settle Payout &amp; Reset to 0</button>' +
+            var stLbl = rep.is_blocked ? 'REJECTED / BLOCKED' : (rep.is_approved ? 'APPROVED ✓' : 'PENDING APPROVAL');
+            var stCls = rep.is_blocked ? 'bg-red-600 text-white' : (rep.is_approved ? 'bg-emerald-500/20 text-emerald-300' : 'bg-amber-400 text-slate-950');
+            return '<div class="rounded-2xl border ' + (!rep.is_approved && !rep.is_blocked ? 'border-amber-400/70' : 'border-slate-800') + ' bg-slate-950 p-3.5 space-y-2">' +
+              '<div class="flex justify-between gap-2"><div class="min-w-0"><p class="truncate font-black text-white">' + esc(rep.full_name) + ' ' + (rep.is_online ? '<span class="text-emerald-400">●</span>' : '') + '</p><p class="text-[10px] text-slate-400">' + esc(rep.phone) + ' · ' + esc(rep.email) + '</p><p class="text-[10px] text-pink-300">' + esc([rep.city, rep.district, rep.state].filter(Boolean).join(", ")) + '</p></div><span class="shrink-0 h-fit rounded-full px-2 py-0.5 text-[8px] font-black ' + stCls + '">' + stLbl + '</span></div>' +
+              '<div class="flex justify-between text-[11px]"><span>★ ' + Number(rep.rating_avg || 5).toFixed(1) + ' · Float: <b class="' + (ft >= 100 ? "text-emerald-400" : "text-red-400") + '">' + ft + '</b></span><span>Earned: <b class="text-emerald-400">₹' + Number(rep.earnings_total || 0).toFixed(0) + '</b></span></div>' +
+              '<div class="grid grid-cols-2 gap-1.5">' +
+                (!rep.is_approved || rep.is_blocked ? '<button type="button" data-adm-rev-rep="' + esc(rep.id) + '|approve" class="rounded-xl bg-emerald-500 py-2 font-black text-slate-950">✓ Approve</button>' : '<button type="button" data-adm-settle-rep="' + esc(rep.id) + '" class="rounded-xl bg-emerald-500 py-2 font-black text-slate-950">Settle 0</button>') +
+                (!rep.is_blocked ? '<button type="button" data-adm-rev-rep="' + esc(rep.id) + '|reject" class="rounded-xl bg-red-600 py-2 font-black text-white">✕ Reject</button>' : '<button type="button" data-adm-rev-rep="' + esc(rep.id) + '|unblock" class="rounded-xl bg-sky-500 py-2 font-black text-slate-950">Unblock</button>') +
+              '</div>' +
             '</div>';
           }).join("") + '</div>') +
       '</div>';
     mainEl.appendChild(host);
+    host.querySelectorAll("[data-adm-rev-rep]").forEach(function (b) {
+      b.onclick = async function () {
+        var pts = b.getAttribute("data-adm-rev-rep").split("|");
+        var res = await _sb.rpc("admin_review_support_rep", { p_rep_id: pts[0], p_action: pts[1] });
+        if (res.error) { toast(res.error.message); return; }
+        toast("Representative " + pts[1].toUpperCase() + "D ✓");
+        host.remove();
+        injectAdminSupportPanel();
+      };
+    });
     host.querySelectorAll("[data-adm-settle-rep]").forEach(function (b) {
       b.onclick = async function () {
         if (!confirm("Settle all floating tickets for this representative and reset to 0?")) return;

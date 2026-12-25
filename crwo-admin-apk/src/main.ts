@@ -18,7 +18,7 @@ const sb = createClient(CONFIG.SUPABASE_URL, CONFIG.SUPABASE_ANON_KEY, {
   auth: { persistSession: true, autoRefreshToken: true, storageKey: "crwo_admin_auth_v1" },
 });
 
-type MainTab = "ride_parcel" | "food" | "kirana" | "others";
+type MainTab = "ride_parcel" | "food" | "kirana" | "care" | "others";
 
 const st = {
   ready: false,
@@ -178,6 +178,7 @@ function ensureRealtime() {
     .on("postgres_changes", { event: "*", schema: "public", table: "support_messages" }, () => { void loadAllData().then(render); })
     .on("postgres_changes", { event: "*", schema: "public", table: "merchants" }, () => { void loadAllData().then(render); })
     .on("postgres_changes", { event: "*", schema: "public", table: "profiles" }, () => { void loadAllData().then(render); })
+    .on("postgres_changes", { event: "*", schema: "public", table: "support_representatives" }, () => { void loadAllData().then(render); })
     .subscribe();
 }
 
@@ -505,6 +506,33 @@ function renderCommerceTab(kind: "food" | "grocery"): string {
   return `<div class="space-y-3">${kpis}${pills}${body}</div>`;
 }
 
+
+function renderCareTab(): string {
+  const pend = st.supportReps.filter((r) => !r.is_approved && !r.is_blocked);
+  const appr = st.supportReps.filter((r) => r.is_approved && !r.is_blocked);
+  const blk = st.supportReps.filter((r) => r.is_blocked);
+  return `<div class="space-y-3 text-xs">
+    <div class="grid grid-cols-3 gap-2 text-center">
+      <div class="rounded-2xl border border-amber-400/50 bg-slate-900 p-3"><p class="text-[9px] font-bold text-amber-300">PENDING</p><p class="font-mono text-2xl font-black text-amber-400">${pend.length}</p></div>
+      <div class="rounded-2xl border border-emerald-500/45 bg-slate-900 p-3"><p class="text-[9px] font-bold text-emerald-300">APPROVED</p><p class="font-mono text-2xl font-black text-emerald-400">${appr.length}</p></div>
+      <div class="rounded-2xl border border-red-500/45 bg-slate-900 p-3"><p class="text-[9px] font-bold text-red-300">REJECTED</p><p class="font-mono text-2xl font-black text-red-400">${blk.length}</p></div>
+    </div>
+    ${st.supportReps.length === 0 ? '<div class="rounded-2xl border border-dashed border-slate-800 p-8 text-center text-slate-500">No Care Representatives signed up yet.</div>' :
+      st.supportReps.map((rep) => {
+        const ft = Number(rep.floating_tickets || 0);
+        const badge = rep.is_blocked ? '<span class="rounded-full bg-red-600 px-2 py-0.5 text-[9px] font-black text-white">REJECTED</span>' : rep.is_approved ? '<span class="rounded-full bg-emerald-500/20 px-2 py-0.5 text-[9px] font-black text-emerald-300">APPROVED ✓</span>' : '<span class="rounded-full bg-amber-400 px-2 py-0.5 text-[9px] font-black text-slate-950">PENDING</span>';
+        return `<div class="rounded-2xl border ${!rep.is_approved && !rep.is_blocked ? 'border-amber-400/70' : 'border-pink-500/35'} bg-slate-900 p-3.5 space-y-2">
+          <div class="flex justify-between gap-2"><div class="min-w-0"><p class="truncate text-sm font-black text-white">${esc(rep.full_name)} ${rep.is_online ? '<span class="text-emerald-400">●</span>' : ''}</p><p class="text-[10px] text-slate-400">${esc(rep.phone)} · ${esc(rep.email)}</p><p class="text-[10px] text-pink-300">${esc([rep.city, rep.district, rep.state].filter(Boolean).join(", "))}</p></div>${badge}</div>
+          <div class="flex justify-between text-[11px]"><span>★ ${Number(rep.rating_avg || 5).toFixed(1)} · Float: <b class="${ft >= 100 ? 'text-emerald-400' : 'text-red-400'}">${ft}/100</b></span><span>Earned: <b class="text-emerald-400">₹${Number(rep.earnings_total || 0).toFixed(0)}</b></span></div>
+          <div class="grid grid-cols-2 gap-2">
+            ${(!rep.is_approved || rep.is_blocked) ? `<button type="button" data-carerev="${esc(rep.id)}|approve" class="rounded-xl bg-emerald-500 py-2 font-black text-slate-950">✓ Approve</button>` : `<button type="button" data-admrep-settle="${esc(rep.id)}" class="rounded-xl bg-emerald-500 py-2 font-black text-slate-950">Settle &amp; Reset 0</button>`}
+            ${!rep.is_blocked ? `<button type="button" data-carerev="${esc(rep.id)}|reject" class="rounded-xl bg-red-600 py-2 font-black text-white">✕ Reject</button>` : `<button type="button" data-carerev="${esc(rep.id)}|unblock" class="rounded-xl bg-sky-500 py-2 font-black text-slate-950">Unblock</button>`}
+          </div>
+        </div>`;
+      }).join("")}
+  </div>`;
+}
+
 function renderOthersTab(): string {
   const genQ = st.queries.filter((q) => !["ride", "parcel", "food", "grocery"].includes(q.category || ""));
   const pays = st.payments.filter((p) => st.payFilter === "all" || p.purpose === st.payFilter);
@@ -569,10 +597,12 @@ function render() {
   if (st.tab === "ride_parcel") body = renderRideParcelTab();
   else if (st.tab === "food") body = renderCommerceTab("food");
   else if (st.tab === "kirana") body = renderCommerceTab("grocery");
+  else if (st.tab === "care") body = renderCareTab();
   else body = renderOthersTab();
 
   const lastT = st.lastSync ? new Date(st.lastSync).toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit" }) : "—";
   const pendKyc = st.kycs.filter((k) => k.kyc_status === "pending").length;
+  const pendCare = st.supportReps.filter((r) => !r.is_approved && !r.is_blocked).length;
 
   root.innerHTML = `
     <div class="min-h-screen bg-black text-white pb-24">
@@ -596,14 +626,15 @@ function render() {
       <main class="mx-auto max-w-4xl px-3 py-3 space-y-3">${body}</main>
 
       <nav class="fixed bottom-0 inset-x-0 z-40 border-t border-zinc-800 bg-black/95 backdrop-blur-md px-2 pt-1.5" style="padding-bottom:max(8px,env(safe-area-inset-bottom,8px))">
-        <div class="mx-auto grid max-w-4xl grid-cols-4 gap-1">
+        <div class="mx-auto grid max-w-4xl grid-cols-5 gap-1">
           ${([
-            ["ride_parcel", "🏍️", "Bike/Parcel", pendKyc],
+            ["ride_parcel", "🏍️", "Bike", pendKyc],
             ["food", "🍔", "Food", 0],
             ["kirana", "🛒", "Kirana", 0],
+            ["care", "🎧", "Care", pendCare],
             ["others", "⚙️", "Others", 0],
           ] as Array<[MainTab, string, string, number]>).map(([id, ic, lbl, badge]) =>
-            `<button type="button" data-mtab="${id}" class="relative flex flex-col items-center justify-center rounded-2xl py-2 text-[10px] font-black transition ${st.tab === id ? (id === "kirana" ? "bg-red-600/25 border border-red-500/60 text-red-300" : id === "food" ? "bg-amber-400/20 border border-amber-400/60 text-amber-300" : "crwo-adm-tab-active bg-zinc-900 border border-zinc-300 text-white shadow") : "text-zinc-400"}">
+            `<button type="button" data-mtab="${id}" class="relative flex flex-col items-center justify-center rounded-2xl py-2 text-[9px] font-black transition ${st.tab === id ? (id === "kirana" ? "bg-red-600/25 border border-red-500/60 text-red-300" : id === "food" ? "bg-amber-400/20 border border-amber-400/60 text-amber-300" : id === "care" ? "bg-pink-600/30 border border-pink-400 text-pink-200" : "crwo-adm-tab-active bg-zinc-900 border border-zinc-300 text-white shadow") : "text-zinc-400"}">
               <span class="text-base leading-none">${ic}</span><span class="mt-1 truncate">${lbl}</span>
               ${badge > 0 ? `<span class="absolute right-2 top-1 rounded-full bg-amber-400 px-1.5 text-[8px] font-black text-slate-950">${badge}</span>` : ""}
             </button>`
@@ -808,6 +839,13 @@ function bindApp() {
     e.preventDefault(); const txt = (document.getElementById("adm-tk-txt") as HTMLInputElement).value.trim(); if (!txt) return;
     await sb.from("ticker_messages").insert({ message_en: txt, message: txt, sort_order: st.tickers.length + 1, is_active: true });
     toast("Ticker added ✓"); await loadAllData(); render();
+  });
+  document.querySelectorAll<HTMLElement>("[data-carerev]").forEach((b) => {
+    b.onclick = async () => {
+      const [id, act] = (b.dataset.carerev || "").split("|");
+      const res = await sb.rpc("admin_review_support_rep", { p_rep_id: id, p_action: act });
+      if (res.error) toast(res.error.message); else { toast(`Care Rep ${act.toUpperCase()}D ✓`); await loadAllData(); render(); }
+    };
   });
   document.querySelectorAll<HTMLElement>("[data-admrep-settle]").forEach((b) => {
     b.onclick = async () => {
