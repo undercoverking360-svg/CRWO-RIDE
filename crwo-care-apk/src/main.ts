@@ -226,6 +226,14 @@ function renderAuth(): string {
               <input id="csu-ct" required placeholder="City *" class="rounded-xl border border-pink-500/40 bg-[#14040d] px-2 py-2.5 text-white"/>
             </div>
             <input id="csu-upi" required placeholder="UPI ID for Payouts (e.g. name@ybl) *" class="w-full rounded-xl border border-pink-500/40 bg-[#14040d] px-3 py-2.5 font-mono text-white"/>
+            <div class="grid grid-cols-2 gap-1.5">
+              <input id="csu-ac" required placeholder="Bank A/C No *" class="rounded-xl border border-pink-500/40 bg-[#14040d] px-2.5 py-2.5 font-mono text-white"/>
+              <input id="csu-ifsc" required placeholder="IFSC Code *" class="rounded-xl border border-pink-500/40 bg-[#14040d] px-2.5 py-2.5 font-mono uppercase text-white"/>
+            </div>
+            <div class="grid grid-cols-2 gap-1.5">
+              <input id="csu-pan" required maxlength="10" placeholder="PAN Number *" class="rounded-xl border border-pink-500/40 bg-[#14040d] px-2.5 py-2.5 font-mono uppercase text-white"/>
+              <input id="csu-aad" required maxlength="12" placeholder="Aadhaar (12 digits) *" class="rounded-xl border border-pink-500/40 bg-[#14040d] px-2.5 py-2.5 font-mono text-white"/>
+            </div>
             <input id="csu-pw" type="password" minlength="6" required placeholder="Password (min 6) *" class="w-full rounded-xl border border-pink-500/40 bg-[#14040d] px-3 py-2.5 text-white"/>
             <button type="submit" ${st.busy ? "disabled" : ""} class="w-full rounded-2xl bg-pink-600 py-3.5 text-sm font-black text-white shadow-lg disabled:opacity-60">${st.busy ? "Submitting..." : "Submit & Join CRWO Care"}</button>
           </form>`}
@@ -384,9 +392,17 @@ function render() {
             <label class="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-pink-400/60 bg-pink-600/20 px-2.5 py-1 text-[10px] font-black text-pink-200">📷 Upload Photo<input id="care-avatar-inp" type="file" accept="image/*" class="hidden"/></label>
           </div>
         </div>
-        <form id="care-upi-form" class="flex gap-1.5 pt-1">
-          <input id="care-upi-inp" value="${esc(st.rep.upi_id || "")}" placeholder="UPI ID (e.g. name@ybl)" class="min-w-0 flex-1 rounded-xl border border-pink-500/40 bg-[#14040d] px-3 py-2 font-mono text-white"/>
-          <button type="submit" class="rounded-xl bg-pink-600 px-3 py-2 font-black text-white">Save UPI</button>
+        <form id="care-upi-form" class="space-y-1.5 pt-1">
+          <input id="care-upi-inp" value="${esc(st.rep.upi_id || "")}" placeholder="UPI ID (e.g. name@ybl)" class="w-full rounded-xl border border-pink-500/40 bg-[#14040d] px-3 py-2 font-mono text-white"/>
+          <div class="grid grid-cols-2 gap-1.5">
+            <input id="care-ac-inp" value="${esc(st.rep.bank_account_no || "")}" placeholder="Bank A/C No" class="rounded-xl border border-pink-500/40 bg-[#14040d] px-2.5 py-2 font-mono text-white"/>
+            <input id="care-ifsc-inp" value="${esc(st.rep.bank_ifsc || "")}" placeholder="IFSC Code" class="rounded-xl border border-pink-500/40 bg-[#14040d] px-2.5 py-2 font-mono uppercase text-white"/>
+          </div>
+          <div class="grid grid-cols-2 gap-1.5">
+            <input id="care-pan-inp" maxlength="10" value="${esc(st.rep.pan_number || "")}" placeholder="PAN Number" class="rounded-xl border border-pink-500/40 bg-[#14040d] px-2.5 py-2 font-mono uppercase text-white"/>
+            <input id="care-aad-inp" maxlength="12" value="${esc(st.rep.aadhaar_number || "")}" placeholder="Aadhaar No" class="rounded-xl border border-pink-500/40 bg-[#14040d] px-2.5 py-2 font-mono text-white"/>
+          </div>
+          <button type="submit" class="w-full rounded-xl bg-pink-600 py-2 font-black text-white">Save Payout &amp; KYC Details</button>
         </form>
         <p class="pt-2 text-[10px] font-black uppercase text-pink-300">Accept Request Menu</p>
         <div class="grid grid-cols-2 gap-2">${[["ride", "Ride"], ["parcel", "Parcel"], ["food", "Food"], ["grocery", "Kirana"]].map(([k, l]) => `<label class="bg-sub flex items-center justify-between rounded-xl bg-[#14040d] px-3 py-2 font-bold text-white"><span>${l}</span><input type="checkbox" data-pref="${k}"${st.rep["accept_" + k] ? " checked" : ""} class="accent-pink-500"/></label>`).join("")}</div>
@@ -462,6 +478,10 @@ function bindAuth() {
     const dt = (document.getElementById("csu-dt") as HTMLInputElement | null)?.value.trim() || "";
     const ct = (document.getElementById("csu-ct") as HTMLInputElement | null)?.value.trim() || "";
     const upi = (document.getElementById("csu-upi") as HTMLInputElement | null)?.value.trim() || "";
+    const ac = (document.getElementById("csu-ac") as HTMLInputElement | null)?.value.trim() || "";
+    const ifsc = (document.getElementById("csu-ifsc") as HTMLInputElement | null)?.value.trim().toUpperCase() || "";
+    const pan = (document.getElementById("csu-pan") as HTMLInputElement | null)?.value.trim().toUpperCase() || "";
+    const aad = (document.getElementById("csu-aad") as HTMLInputElement | null)?.value.replace(/\D/g, "").slice(0, 12) || "";
     const pw = (document.getElementById("csu-pw") as HTMLInputElement | null)?.value || "";
     if (!em || !pw || !nm || !ph || !upi) { st.err = "Please fill Name, Phone, Email, UPI ID & Password."; render(); return; }
     st.busy = true; st.err = ""; render();
@@ -470,7 +490,7 @@ function bindAuth() {
       if (r.error) throw r.error;
       if (!r.data.session) throw new Error("Account created! Please verify email & Sign In.");
       const reg = await sb.rpc("register_support_representative", {
-        p_full_name: nm, p_phone: ph, p_email: em, p_state: stName, p_district: dt, p_city: ct, p_upi_id: upi,
+        p_full_name: nm, p_phone: ph, p_email: em, p_state: stName, p_district: dt, p_city: ct, p_upi_id: upi, p_bank_account_no: ac, p_bank_ifsc: ifsc, p_pan_number: pan, p_aadhaar_number: aad,
       });
       if (reg.error) throw reg.error;
       await loadData(); ensureRealtime();
@@ -500,11 +520,15 @@ function bindApp() {
   document.getElementById("care-upi-form")?.addEventListener("submit", async (e) => {
     e.preventDefault();
     const upi = (document.getElementById("care-upi-inp") as HTMLInputElement)?.value.trim() || "";
+    const bank_account_no = (document.getElementById("care-ac-inp") as HTMLInputElement)?.value.trim() || "";
+    const bank_ifsc = (document.getElementById("care-ifsc-inp") as HTMLInputElement)?.value.trim().toUpperCase() || "";
+    const pan_number = (document.getElementById("care-pan-inp") as HTMLInputElement)?.value.trim().toUpperCase() || "";
+    const aadhaar_number = (document.getElementById("care-aad-inp") as HTMLInputElement)?.value.replace(/\D/g, "").slice(0, 12) || "";
     if (!upi || !upi.includes("@")) { toast("Enter a valid UPI ID (e.g. name@ybl)."); return; }
-    await sb.from("support_representatives").update({ upi_id: upi, updated_at: new Date().toISOString() }).eq("id", st.rep.id);
+    await sb.from("support_representatives").update({ upi_id: upi, bank_account_no, bank_ifsc, pan_number, aadhaar_number, updated_at: new Date().toISOString() }).eq("id", st.rep.id);
     await sb.from("profiles").update({ upi_id: upi }).eq("id", st.rep.id);
-    st.rep.upi_id = upi;
-    toast("UPI ID saved ✓");
+    Object.assign(st.rep, { upi_id: upi, bank_account_no, bank_ifsc, pan_number, aadhaar_number });
+    toast("Payout & KYC details saved ✓");
     render();
   });
   document.getElementById("care-out")?.addEventListener("click", async () => { await sb.auth.signOut(); st.rep = null; if (rtCh) { try { sb.removeChannel(rtCh); } catch {} rtCh = null; } render(); });

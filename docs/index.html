@@ -3858,6 +3858,14 @@ var brandCls = r === '/ride' ? 'bg-blue-600 text-white shadow-blue-600/35' : r =
                   '<input id="cs-su-ct" required placeholder="City *" class="rounded-xl border border-slate-700 bg-slate-950 px-2.5 py-2 text-white"/>' +
                 '</div>' +
                 '<input id="cs-su-upi" required placeholder="UPI ID for Payouts (e.g. name@ybl) *" class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 font-mono text-white"/>' +
+                '<div class="grid grid-cols-2 gap-2">' +
+                  '<input id="cs-su-ac" required placeholder="Bank A/C No *" class="rounded-xl border border-slate-700 bg-slate-950 px-2.5 py-2 font-mono text-white"/>' +
+                  '<input id="cs-su-ifsc" required placeholder="IFSC Code *" class="rounded-xl border border-slate-700 bg-slate-950 px-2.5 py-2 font-mono uppercase text-white"/>' +
+                '</div>' +
+                '<div class="grid grid-cols-2 gap-2">' +
+                  '<input id="cs-su-pan" required maxlength="10" placeholder="PAN Number *" class="rounded-xl border border-slate-700 bg-slate-950 px-2.5 py-2 font-mono uppercase text-white"/>' +
+                  '<input id="cs-su-aad" required maxlength="12" placeholder="Aadhaar (12 digits) *" class="rounded-xl border border-slate-700 bg-slate-950 px-2.5 py-2 font-mono text-white"/>' +
+                '</div>' +
                 '<input id="cs-su-pw" type="password" minlength="6" required placeholder="Password (min 6 chars) *" class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-white"/>' +
                 '<button type="submit" class="w-full rounded-xl bg-pink-600 py-3 font-black text-white">Submit &amp; Create Representative Account</button>' +
               '</form>') +
@@ -4063,7 +4071,18 @@ var brandCls = r === '/ride' ? 'bg-blue-600 text-white shadow-blue-600/35' : r =
               (_rep.avatar_url ? '<img src="' + esc(_rep.avatar_url) + '" class="h-16 w-16 shrink-0 rounded-2xl object-cover ring-2 ring-pink-400/70"/>' : '<div class="flex h-16 w-16 shrink-0 items-center justify-center rounded-2xl bg-pink-600/30 text-xl font-black text-pink-200">' + esc(String(_rep.full_name || "C").slice(0,2).toUpperCase()) + '</div>') +
               '<div class="space-y-1"><label class="inline-flex cursor-pointer items-center gap-1 rounded-xl border border-pink-400/60 bg-pink-600/20 px-3 py-1.5 text-[11px] font-black text-pink-200">📷 Upload Profile Photo<input id="cs-avatar-inp" type="file" accept="image/*" class="hidden"/></label><p class="text-[10px] text-slate-400">Shown to Admin &amp; live users on chat</p></div>' +
             '</div>' +
-            '<form id="cs-upi-form" class="flex gap-2"><input id="cs-upi-inp" value="' + esc(_rep.upi_id || "") + '" placeholder="UPI ID (e.g. name@ybl)" class="min-w-0 flex-1 rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 font-mono text-white"/><button type="submit" class="rounded-xl bg-pink-600 px-4 py-2 font-black text-white">Save UPI</button></form>' +
+            '<form id="cs-upi-form" class="space-y-2">' +
+              '<input id="cs-upi-inp" value="' + esc(_rep.upi_id || "") + '" placeholder="UPI ID (e.g. name@ybl)" class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 font-mono text-white"/>' +
+              '<div class="grid grid-cols-2 gap-2">' +
+                '<input id="cs-ac-inp" value="' + esc(_rep.bank_account_no || "") + '" placeholder="Bank A/C No" class="rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 font-mono text-white"/>' +
+                '<input id="cs-ifsc-inp" value="' + esc(_rep.bank_ifsc || "") + '" placeholder="IFSC Code" class="rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 font-mono uppercase text-white"/>' +
+              '</div>' +
+              '<div class="grid grid-cols-2 gap-2">' +
+                '<input id="cs-pan-inp" maxlength="10" value="' + esc(_rep.pan_number || "") + '" placeholder="PAN Number" class="rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 font-mono uppercase text-white"/>' +
+                '<input id="cs-aad-inp" maxlength="12" value="' + esc(_rep.aadhaar_number || "") + '" placeholder="Aadhaar No" class="rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 font-mono text-white"/>' +
+              '</div>' +
+              '<button type="submit" class="w-full rounded-xl bg-pink-600 py-2 font-black text-white">Save Payout &amp; KYC Details</button>' +
+            '</form>' +
             '<div class="grid gap-2 sm:grid-cols-3">' +
               '<div class="rounded-xl bg-slate-950 p-3"><p class="text-[9px] text-slate-400">NAME</p><p class="font-black text-white">' + esc(_rep.full_name) + '</p></div>' +
               '<div class="rounded-xl bg-slate-950 p-3"><p class="text-[9px] text-slate-400">PHONE</p><p class="font-mono font-black text-white">' + esc(_rep.phone) + '</p></div>' +
@@ -4153,11 +4172,15 @@ var brandCls = r === '/ride' ? 'bg-blue-600 text-white shadow-blue-600/35' : r =
       var dt = document.getElementById("cs-su-dt").value.trim();
       var ct = document.getElementById("cs-su-ct").value.trim();
       var upi = (document.getElementById("cs-su-upi") || {}).value ? document.getElementById("cs-su-upi").value.trim() : "";
+      var ac = (document.getElementById("cs-su-ac") || {}).value ? document.getElementById("cs-su-ac").value.trim() : "";
+      var ifsc = (document.getElementById("cs-su-ifsc") || {}).value ? document.getElementById("cs-su-ifsc").value.trim().toUpperCase() : "";
+      var pan = (document.getElementById("cs-su-pan") || {}).value ? document.getElementById("cs-su-pan").value.trim().toUpperCase() : "";
+      var aad = (document.getElementById("cs-su-aad") || {}).value ? document.getElementById("cs-su-aad").value.replace(/\D/g, "").slice(0, 12) : "";
       var pw = document.getElementById("cs-su-pw").value;
       var res = await _sb.auth.signUp({ email: em, password: pw });
       if (res.error) { toast(res.error.message); return; }
       if (!res.data.session) { toast("Account created! Please verify email & sign in."); _authMode = "signin"; refreshSupportPortalDom(); return; }
-      var reg = await _sb.rpc("register_support_representative", { p_full_name: nm, p_phone: ph, p_email: em, p_state: st, p_district: dt, p_city: ct, p_upi_id: upi });
+      var reg = await _sb.rpc("register_support_representative", { p_full_name: nm, p_phone: ph, p_email: em, p_state: st, p_district: dt, p_city: ct, p_upi_id: upi, p_bank_account_no: ac, p_bank_ifsc: ifsc, p_pan_number: pan, p_aadhaar_number: aad });
       if (reg.error) { toast(reg.error.message); return; }
       toast("Representative account ready! Welcome to CRWO Care.");
       setTimeout(async function () { await loadRepData(); ensureRepRealtime(); refreshSupportPortalDom(); }, 500);
@@ -4202,10 +4225,15 @@ var brandCls = r === '/ride' ? 'bg-blue-600 text-white shadow-blue-600/35' : r =
     if (uFrm) uFrm.onsubmit = async function (e) {
       e.preventDefault();
       var upi = (document.getElementById("cs-upi-inp").value || "").trim();
+      var bank_account_no = (document.getElementById("cs-ac-inp").value || "").trim();
+      var bank_ifsc = (document.getElementById("cs-ifsc-inp").value || "").trim().toUpperCase();
+      var pan_number = (document.getElementById("cs-pan-inp").value || "").trim().toUpperCase();
+      var aadhaar_number = (document.getElementById("cs-aad-inp").value || "").replace(/\D/g, "").slice(0, 12);
       if (!upi || upi.indexOf("@") === -1) { toast("Enter a valid UPI ID."); return; }
-      await _sb.from("support_representatives").update({ upi_id: upi, updated_at: new Date().toISOString() }).eq("id", _rep.id);
+      await _sb.from("support_representatives").update({ upi_id: upi, bank_account_no: bank_account_no, bank_ifsc: bank_ifsc, pan_number: pan_number, aadhaar_number: aadhaar_number, updated_at: new Date().toISOString() }).eq("id", _rep.id);
       await _sb.from("profiles").update({ upi_id: upi }).eq("id", _rep.id);
-      _rep.upi_id = upi; toast("UPI ID saved ✓");
+      _rep.upi_id = upi; _rep.bank_account_no = bank_account_no; _rep.bank_ifsc = bank_ifsc; _rep.pan_number = pan_number; _rep.aadhaar_number = aadhaar_number;
+      toast("Payout & KYC details saved ✓");
     };
     box.querySelectorAll("[data-cs-acc]").forEach(function (chk) {
       chk.onchange = async function () {
@@ -4291,17 +4319,17 @@ var brandCls = r === '/ride' ? 'bg-blue-600 text-white shadow-blue-600/35' : r =
     host.className = "mx-auto max-w-6xl px-3 pb-8";
     host.innerHTML =
       '<div class="surface-card rounded-3xl border border-pink-500/50 bg-slate-900 p-5 space-y-3 text-xs">' +
-        '<div class="flex flex-wrap items-center justify-between gap-2"><div><h2 class="text-base font-black text-pink-300">🎧 Care Tab — Representatives Approval &amp; Settlement</h2><p class="text-[11px] text-slate-400">Approve / Reject new Care Representative signups &amp; settle floating tickets (+1 per resolved chat, resets to 0).</p></div><span class="rounded-full bg-pink-600 px-3 py-1 text-[10px] font-black text-white">Total: ' + _admReps.length + ' · Pending: ' + _admReps.filter(function(x){return !x.is_approved && !x.is_blocked;}).length + '</span></div>' +
+        '<div class="flex flex-wrap items-center justify-between gap-2"><div><h2 class="text-base font-black text-pink-300">🎧 Care Tab — Representatives Approval &amp; Settlement</h2><p class="text-[11px] text-slate-400">Review Care Representative KYC (UPI, Bank A/C, IFSC, PAN, Aadhaar) and Approve / Reject / Unblock.</p></div><span class="rounded-full bg-pink-600 px-3 py-1 text-[10px] font-black text-white">Total: ' + _admReps.length + ' · Pending: ' + _admReps.filter(function(x){return !x.is_approved && !x.is_blocked;}).length + '</span></div>' +
         (_admReps.length === 0 ? '<p class="text-slate-500 py-4 text-center">No Care Representatives signed up yet.</p>' :
           '<div class="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">' + _admReps.map(function (rep) {
             var ft = Number(rep.floating_tickets || 0);
             var stLbl = rep.is_blocked ? 'REJECTED / BLOCKED' : (rep.is_approved ? 'APPROVED ✓' : 'PENDING APPROVAL');
             var stCls = rep.is_blocked ? 'bg-red-600 text-white' : (rep.is_approved ? 'bg-emerald-500/20 text-emerald-300' : 'bg-amber-400 text-slate-950');
             return '<div class="rounded-2xl border ' + (!rep.is_approved && !rep.is_blocked ? 'border-amber-400/70' : 'border-slate-800') + ' bg-slate-950 p-3.5 space-y-2">' +
-              '<div class="flex justify-between gap-2"><div class="flex items-center gap-2 min-w-0">' + (rep.avatar_url ? '<img src="' + esc(rep.avatar_url) + '" class="h-10 w-10 shrink-0 rounded-xl object-cover"/>' : '') + '<div class="min-w-0"><p class="truncate font-black text-white">' + esc(rep.full_name) + ' ' + (rep.is_online ? '<span class="text-emerald-400">●</span>' : '') + '</p><p class="text-[10px] text-slate-400">' + esc(rep.phone) + ' · ' + esc(rep.email) + '</p><p class="text-[10px] text-pink-300">' + esc([rep.city, rep.district, rep.state].filter(Boolean).join(", ")) + '</p><p class="text-[10px] font-mono text-emerald-300">UPI: ' + esc(rep.upi_id || "Not added") + '</p></div></div><span class="shrink-0 h-fit rounded-full px-2 py-0.5 text-[8px] font-black ' + stCls + '">' + stLbl + '</span></div>' +
+              '<div class="flex justify-between gap-2"><div class="flex items-center gap-2 min-w-0">' + (rep.avatar_url ? '<img src="' + esc(rep.avatar_url) + '" class="h-10 w-10 shrink-0 rounded-xl object-cover"/>' : '') + '<div class="min-w-0"><p class="truncate font-black text-white">' + esc(rep.full_name) + ' ' + (rep.is_online ? '<span class="text-emerald-400">●</span>' : '') + '</p><p class="text-[10px] text-slate-400">' + esc(rep.phone) + ' · ' + esc(rep.email) + '</p><p class="text-[10px] text-pink-300">' + esc([rep.city, rep.district, rep.state].filter(Boolean).join(", ")) + '</p><p class="text-[10px] font-mono text-emerald-300">UPI: ' + esc(rep.upi_id || "—") + '</p><p class="text-[9px] font-mono text-slate-300">A/C: ' + esc(rep.bank_account_no || "—") + ' · IFSC: ' + esc(rep.bank_ifsc || "—") + '</p><p class="text-[9px] font-mono text-amber-300">PAN: ' + esc(rep.pan_number || "—") + ' · AAD: ' + esc(rep.aadhaar_number || "—") + '</p></div></div><span class="shrink-0 h-fit rounded-full px-2 py-0.5 text-[8px] font-black ' + stCls + '">' + stLbl + '</span></div>' +
               '<div class="flex justify-between text-[11px]"><span>★ ' + Number(rep.rating_avg || 5).toFixed(1) + ' · Float: <b class="' + (ft >= 100 ? "text-emerald-400" : "text-red-400") + '">' + ft + '</b></span><span>Earned: <b class="text-emerald-400">₹' + Number(rep.earnings_total || 0).toFixed(0) + '</b></span></div>' +
               '<div class="grid grid-cols-2 gap-1.5">' +
-                (!rep.is_approved || rep.is_blocked ? '<button type="button" data-adm-rev-rep="' + esc(rep.id) + '|approve" class="rounded-xl bg-emerald-500 py-2 font-black text-slate-950">✓ Approve</button>' : '<button type="button" data-adm-settle-rep="' + esc(rep.id) + '" class="rounded-xl bg-emerald-500 py-2 font-black text-slate-950">Settle 0</button>') +
+                (!rep.is_approved || rep.is_blocked ? '<button type="button" data-adm-rev-rep="' + esc(rep.id) + '|approve" class="rounded-xl bg-emerald-500 py-2 font-black text-slate-950">✓ Approve</button>' : '<span class="flex items-center justify-center rounded-xl border border-emerald-500/40 bg-emerald-500/10 py-2 font-black text-emerald-300">Approved ✓</span>') +
                 (!rep.is_blocked ? '<button type="button" data-adm-rev-rep="' + esc(rep.id) + '|reject" class="rounded-xl bg-red-600 py-2 font-black text-white">✕ Reject</button>' : '<button type="button" data-adm-rev-rep="' + esc(rep.id) + '|unblock" class="rounded-xl bg-sky-500 py-2 font-black text-slate-950">Unblock</button>') +
               '</div>' +
             '</div>';
