@@ -489,6 +489,21 @@ async function checkPenaltiesBanner() {
   } catch {}
 }
 
+
+let cancelSearchingPending = false;
+async function cancelSearchingTicketNow(tid?: string) {
+  const id = tid || (ticket && ticket.status === "searching" ? ticket.id : "");
+  if (!id || !opt) return;
+  try {
+    await opt.sb.from("live_support_tickets")
+      .update({ status: "cancelled", closed_at: new Date().toISOString(), updated_at: new Date().toISOString() })
+      .eq("id", id)
+      .eq("status", "searching");
+  } catch {}
+  try { if (msgCh) { opt.sb.removeChannel(msgCh); msgCh = null; } } catch {}
+  if (ticket && ticket.id === id) { ticket = null; msgs = []; }
+}
+
 async function startTicket(orderType: string, orderId: string, reqRole: string) {
   if (!opt) return;
   modalOpen = true;
@@ -500,12 +515,14 @@ async function startTicket(orderType: string, orderId: string, reqRole: string) 
     <p class="text-xs text-pink-100/70">Linked to live ${esc(orderType.toUpperCase())} order.</p>
     <button id="crwo-lhw-waitx" type="button" class="rounded-xl border border-pink-500/40 px-4 py-2 text-xs font-bold text-pink-200">Cancel</button>
   </div>`;
-  document.getElementById("crwo-lhw-waitx")?.addEventListener("click", () => { modalOpen = false; m.classList.add("hidden"); });
+  cancelSearchingPending = false;
+  document.getElementById("crwo-lhw-waitx")?.addEventListener("click", () => { cancelSearchingPending = true; modalOpen = false; m.classList.add("hidden"); void cancelSearchingTicketNow(); });
 
   try {
     const r = await opt.sb.rpc("create_live_support_ticket", { p_order_type: orderType, p_order_id: orderId, p_requester_role: reqRole, p_note: "" });
     if (r.error) throw r.error;
     ticket = r.data;
+    if (cancelSearchingPending && ticket?.id && ticket?.status === "searching") { cancelSearchingPending = false; await cancelSearchingTicketNow(ticket.id); return; }
     const ms = await opt.sb.from("live_support_messages").select("*").eq("ticket_id", ticket.id).order("created_at", { ascending: true });
     msgs = ms.data || [];
     if (msgCh) { try { opt.sb.removeChannel(msgCh); } catch {} }
@@ -546,9 +563,10 @@ function renderModal() {
       <div class="relative mx-auto h-28 w-28 flex items-center justify-center"><span class="crwo-lhw-ring"></span><span class="crwo-lhw-ring crwo-lhw-r2"></span><span class="crwo-lhw-ring crwo-lhw-r3"></span><div class="relative h-14 w-14 rounded-full bg-pink-600 flex items-center justify-center text-white font-black text-xl">▲</div></div>
       <p class="text-[10px] font-black text-pink-300 uppercase">${esc(ticket.ticket_code)} · ${esc(String(ticket.order_type).toUpperCase())}</p>
       <p class="text-sm font-black">Searching Live Representative...</p>
-      <button id="crwo-lhw-bg" type="button" class="rounded-xl border border-pink-500/40 px-4 py-2 text-xs font-bold text-pink-200">Keep Searching</button>
+      <p class="text-[11px] text-pink-200/70">Stay on this screen to connect. Closing cancels this request.</p>
+      <button id="crwo-lhw-bg" type="button" class="rounded-xl border border-red-500/60 bg-red-600/20 px-4 py-2.5 text-xs font-black text-red-200">✕ Cancel Request</button>
     </div>`;
-    document.getElementById("crwo-lhw-bg")?.addEventListener("click", () => { modalOpen = false; m.classList.add("hidden"); });
+    document.getElementById("crwo-lhw-bg")?.addEventListener("click", async () => { modalOpen = false; m.classList.add("hidden"); await cancelSearchingTicketNow(); showMiniToast("Help request cancelled."); });
     return;
   }
   m.innerHTML = `<div class="w-full max-w-sm max-h-[85vh] flex flex-col rounded-3xl border border-pink-500/60 bg-[#14040d] text-xs text-white overflow-hidden">
@@ -654,6 +672,7 @@ export function startLiveHelpWidget(options: LiveHelpOptions): void {
   attachPrivateCallInterceptor();
   void syncUser();
   options.sb.auth.onAuthStateChange(() => { void syncUser(); });
+  if (!(window as any).crwoLhwPageHide) { (window as any).crwoLhwPageHide = true; window.addEventListener("pagehide", () => { if (ticket && ticket.status === "searching") void cancelSearchingTicketNow(ticket.id); }); }
   window.setInterval(() => { syncHeaderBar(); maskTelLinksForPrivacy(); syncPrivacyToggleCard(); }, 1000);
   window.setInterval(() => { void detectLiveOrder(); void syncFloatingBubble(); }, 5000);
   window.setInterval(async () => {

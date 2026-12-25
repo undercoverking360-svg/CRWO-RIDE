@@ -4378,9 +4378,18 @@ var brandCls = r === '/ride' ? 'bg-blue-600 text-white shadow-blue-600/35' : r =
           '<div><p class="text-[10px] font-black uppercase tracking-wider text-pink-400">' + esc(t.ticket_code) + ' · ' + esc(String(t.order_type).toUpperCase()) + '</p>' +
           '<h3 class="text-base font-black text-white mt-1">Searching Live Representative...</h3>' +
           '<p class="text-xs text-slate-400 mt-1">Your alert is ringing on CRWO Care Radar. Stay on this screen.</p></div>' +
-          '<button id="cc-hide" type="button" class="rounded-xl border border-slate-700 px-4 py-2 text-xs font-bold text-slate-300">Keep Searching in Background</button>' +
+          '<button id="cc-hide" type="button" class="rounded-xl border border-red-500/60 bg-red-600/20 px-4 py-2.5 text-xs font-black text-red-200">✕ Cancel Request</button>' +
         '</div>';
-      document.getElementById("cc-hide").onclick = function () { _modalOpen = false; m.classList.add("hidden"); };
+      document.getElementById("cc-hide").onclick = async function () {
+        _modalOpen = false; m.classList.add("hidden");
+        var cid = t && t.id ? t.id : "";
+        if (cid && _sb) {
+          try { await _sb.from("live_support_tickets").update({ status: "cancelled", closed_at: new Date().toISOString(), updated_at: new Date().toISOString() }).eq("id", cid).eq("status", "searching"); } catch (e) {}
+        }
+        try { if (_msgCh) { _sb.removeChannel(_msgCh); _msgCh = null; } } catch (e) {}
+        _modalTicket = null; _modalMsgs = [];
+        _dcShowToast("Help request cancelled.");
+      };
       return;
     }
 
@@ -4457,6 +4466,8 @@ var brandCls = r === '/ride' ? 'bg-blue-600 text-white shadow-blue-600/35' : r =
     var nextIds = {};
     _searching = raw.filter(function (tk) {
       if ((tk.denied_by || []).indexOf(_rep.id) > -1) return false;
+      var _tkAge = Date.now() - new Date(tk.created_at || 0).getTime();
+      if (_tkAge > 5 * 60 * 1000) return false;
       if (tk.order_type === "ride" && !_rep.accept_ride) return false;
       if (tk.order_type === "parcel" && !_rep.accept_parcel) return false;
       if (tk.order_type === "food" && !_rep.accept_food) return false;
@@ -5249,6 +5260,7 @@ var brandCls = r === '/ride' ? 'bg-blue-600 text-white shadow-blue-600/35' : r =
     _getState = getStateFn;
     injectCareStyles();
     attachWebPrivCallHook();
+    if (!window._crwoCarePageHide) { window._crwoCarePageHide = true; window.addEventListener("pagehide", function () { if (_modalTicket && _modalTicket.status === "searching" && _sb) { try { _sb.from("live_support_tickets").update({ status: "cancelled", closed_at: new Date().toISOString() }).eq("id", _modalTicket.id).eq("status", "searching"); } catch (e) {} } }); }
     setInterval(function () {
       renderCornerAlertBtn();
       maskTelLinksWeb();

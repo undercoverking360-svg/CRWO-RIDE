@@ -255,6 +255,8 @@ async function loadData() {
   const nextIds: Record<string, boolean> = {};
   st.searching = (q1.data || []).filter((tk: any) => {
     if ((tk.denied_by || []).includes(st.rep.id)) return false;
+    const _ageMs = Date.now() - new Date(tk.created_at || 0).getTime();
+    if (_ageMs > 5 * 60 * 1000) return false;
     if (tk.order_type === "ride" && !st.rep.accept_ride) return false;
     if (tk.order_type === "parcel" && !st.rep.accept_parcel) return false;
     if (tk.order_type === "food" && !st.rep.accept_food) return false;
