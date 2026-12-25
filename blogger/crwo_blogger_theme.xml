@@ -94,7 +94,7 @@
     .blog-hidden { display: none !important; width: 0; height: 0; overflow: hidden; }
   /*]]>*/
   </style>
-<style>
+<style><![CDATA[
 /* ===== CRWO EXECUTIVE HIGH-CONTRAST LIGHT MODE ===== */
 html.light,
 html.light body {
@@ -240,7 +240,7 @@ html.light [class*="bg-slate-950/9"],
 html.light [class*="bg-black/"] {
   background-color: rgba(15, 23, 42, 0.72) !important;
 }
-</style>
+]]></style>
 </head>
 <body class='bg-slate-950 text-slate-100'>
 

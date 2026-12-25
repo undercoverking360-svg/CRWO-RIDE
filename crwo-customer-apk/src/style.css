@@ -84,7 +84,6 @@ input:-webkit-autofill {
   touch-action: none;
 }
 
-
 /* ===== CRWO EXECUTIVE HIGH-CONTRAST LIGHT MODE ===== */
 html.light,
 html.light body {
@@ -231,4 +230,257 @@ html.light [class*="bg-black/"] {
   background-color: rgba(15, 23, 42, 0.72) !important;
 }
 
-.hidden { display: none !important; }
+@keyframes crwo-ping {
+  75%,
+  100% {
+    transform: scale(2);
+    opacity: 0;
+  }
+}
+
+.hidden {
+  display: none !important;
+}
+
+/* Premium Dark Glassmorphic Food Cancel Modal (immune to html.light white overrides) */
+.ccm-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 14px;
+  background: rgba(2, 6, 23, 0.88);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+}
+.ccm-sheet {
+  width: 100%;
+  max-width: 400px;
+  max-height: 90vh;
+  overflow-y: auto;
+  border-radius: 24px;
+  border: 1px solid rgba(251, 191, 36, 0.28);
+  background: linear-gradient(165deg, #0b1222 0%, #0f172a 55%, #111827 100%);
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.7), 0 0 0 1px rgba(244, 63, 94, 0.14);
+  padding: 18px;
+  color: #f8fafc;
+}
+.ccm-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+.ccm-title {
+  font-size: 15px;
+  font-weight: 900;
+  color: #f8fafc;
+  letter-spacing: -0.01em;
+}
+.ccm-sub {
+  font-size: 10px;
+  font-weight: 600;
+  color: #94a3b8;
+  margin-top: 2px;
+}
+.ccm-close {
+  width: 32px;
+  height: 32px;
+  border-radius: 10px;
+  border: 1px solid rgba(148, 163, 184, 0.22);
+  background: rgba(30, 41, 59, 0.8);
+  color: #cbd5e1;
+  font-size: 14px;
+  font-weight: 800;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.ccm-stats {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 7px;
+  margin-bottom: 10px;
+}
+.ccm-stat {
+  border-radius: 14px;
+  border: 1px solid rgba(148, 163, 184, 0.16);
+  background: rgba(2, 6, 23, 0.72);
+  padding: 8px 6px;
+  text-align: center;
+}
+.ccm-stat-lbl {
+  font-size: 9px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: #94a3b8;
+}
+.ccm-stat-val {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 13px;
+  font-weight: 900;
+  color: #f8fafc;
+  margin-top: 2px;
+}
+.ccm-banner {
+  border-radius: 16px;
+  padding: 10px 12px;
+  margin-bottom: 12px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.ccm-banner-free {
+  border: 1px solid rgba(16, 185, 129, 0.45);
+  background: linear-gradient(135deg, rgba(6, 78, 59, 0.55), rgba(15, 23, 42, 0.88));
+}
+.ccm-banner-lock {
+  border: 1px solid rgba(251, 191, 36, 0.45);
+  background: linear-gradient(135deg, rgba(120, 53, 15, 0.45), rgba(15, 23, 42, 0.9));
+}
+.ccm-timer-pill {
+  flex-shrink: 0;
+  border-radius: 12px;
+  padding: 5px 10px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 15px;
+  font-weight: 900;
+  letter-spacing: 0.04em;
+}
+.ccm-timer-free {
+  background: rgba(16, 185, 129, 0.22);
+  border: 1px solid rgba(52, 211, 153, 0.55);
+  color: #6ee7b7;
+}
+.ccm-timer-lock {
+  background: rgba(245, 158, 11, 0.2);
+  border: 1px solid rgba(251, 191, 36, 0.5);
+  color: #fcd34d;
+}
+.ccm-bar-track {
+  height: 5px;
+  border-radius: 999px;
+  background: rgba(51, 65, 85, 0.7);
+  overflow: hidden;
+  margin-bottom: 12px;
+}
+.ccm-bar-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #10b981, #f59e0b, #f43f5e);
+  transition: width 0.4s linear;
+}
+.ccm-group-lbl {
+  font-size: 10px;
+  font-weight: 900;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: #cbd5e1;
+  margin: 10px 0 6px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.ccm-opt {
+  width: 100%;
+  text-align: left;
+  border-radius: 14px;
+  border: 1px solid rgba(148, 163, 184, 0.2);
+  background: rgba(15, 23, 42, 0.92);
+  padding: 10px 12px;
+  margin-bottom: 6px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  color: #e2e8f0;
+  transition: transform 60ms ease-out, border-color 120ms ease, background 120ms ease;
+}
+.ccm-opt:active:not(:disabled) {
+  transform: scale(0.985);
+}
+.ccm-opt-selected {
+  border-color: rgba(52, 211, 153, 0.75) !important;
+  background: linear-gradient(135deg, rgba(6, 95, 70, 0.45), rgba(15, 23, 42, 0.96)) !important;
+  box-shadow: 0 0 0 1px rgba(52, 211, 153, 0.3);
+}
+.ccm-opt-locked {
+  opacity: 0.5;
+  background: rgba(15, 23, 42, 0.6) !important;
+  border-color: rgba(71, 85, 105, 0.4) !important;
+  cursor: not-allowed;
+}
+.ccm-dot {
+  width: 14px;
+  height: 14px;
+  border-radius: 999px;
+  border: 2px solid #475569;
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.ccm-dot-on {
+  border-color: #34d399;
+  background: #34d399;
+  box-shadow: 0 0 8px rgba(52, 211, 153, 0.6);
+}
+.ccm-badge {
+  flex-shrink: 0;
+  border-radius: 999px;
+  padding: 2px 7px;
+  font-size: 9px;
+  font-weight: 800;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+.ccm-badge-ok {
+  background: rgba(16, 185, 129, 0.18);
+  color: #6ee7b7;
+  border: 1px solid rgba(52, 211, 153, 0.35);
+}
+.ccm-badge-lock {
+  background: rgba(30, 41, 59, 0.9);
+  color: #94a3b8;
+  border: 1px solid rgba(100, 116, 139, 0.3);
+}
+.ccm-footer {
+  display: flex;
+  gap: 8px;
+  margin-top: 12px;
+  position: sticky;
+  bottom: -4px;
+  padding-top: 8px;
+  background: linear-gradient(180deg, rgba(15, 23, 42, 0) 0%, #0f172a 32%);
+}
+.ccm-btn-keep {
+  flex: 1;
+  border-radius: 14px;
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  background: rgba(30, 41, 59, 0.85);
+  color: #e2e8f0;
+  padding: 11px 10px;
+  font-size: 12px;
+  font-weight: 800;
+}
+.ccm-btn-confirm {
+  flex: 1.25;
+  border-radius: 14px;
+  border: none;
+  background: linear-gradient(135deg, #ef4444, #f97316);
+  color: #ffffff;
+  padding: 11px 10px;
+  font-size: 12px;
+  font-weight: 900;
+  box-shadow: 0 8px 24px rgba(239, 68, 68, 0.35);
+}
+.ccm-btn-confirm:disabled {
+  background: rgba(51, 65, 85, 0.75);
+  color: #94a3b8;
+  box-shadow: none;
+  cursor: not-allowed;
+}
