@@ -102,3 +102,64 @@ html.crwo-light .bg-pink-600, html.crwo-light .bg-pink-600 * { background-color:
 html.crwo-light .bg-red-600, html.crwo-light .bg-red-600 * { background-color: #dc2626 !important; color: #ffffff !important; }
 html.crwo-light .bg-emerald-500, html.crwo-light .bg-emerald-500 * { background-color: #10b981 !important; color: #020617 !important; }
 html.crwo-light .keep-white, html.crwo-light .keep-white * { color: #ffffff !important; }
+
+
+/* Stylish Colorful Action Rule Picker & Action Modal (Zero White OS Popups!) */
+.care-rule-trigger {
+  background: linear-gradient(135deg, #3b0764 0%, #831843 52%, #1e1b4b 100%);
+  border: 1.5px solid #f472b6;
+  color: #fdf2f8;
+  box-shadow: 0 6px 20px rgba(236, 72, 153, 0.25);
+}
+.care-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 99990;
+  background: rgba(12, 3, 12, 0.86);
+  backdrop-filter: blur(8px);
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  padding: 12px;
+}
+@media (min-width: 640px) {
+  .care-modal-backdrop { align-items: center; }
+}
+.care-modal-card {
+  width: 100%;
+  max-width: 440px;
+  max-height: 86vh;
+  overflow-y: auto;
+  border-radius: 24px;
+  background: linear-gradient(180deg, #2d0a24 0%, #19061a 52%, #11041a 100%);
+  border: 2px solid #f472b6;
+  color: #fdf2f8;
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.65), 0 0 36px rgba(236, 72, 153, 0.3);
+}
+.care-modal-inp {
+  width: 100%;
+  background: linear-gradient(135deg, #1e0b2a 0%, #2a0a24 100%) !important;
+  border: 1.5px solid rgba(244, 114, 182, 0.65) !important;
+  color: #fdf2f8 !important;
+  border-radius: 14px;
+  padding: 10px 12px;
+  font-size: 13px;
+  font-weight: 600;
+  outline: none;
+  color-scheme: dark;
+}
+.care-modal-inp:focus {
+  border-color: #34d399 !important;
+  box-shadow: 0 0 0 2px rgba(52, 211, 153, 0.28);
+}
+.care-modal-inp::placeholder { color: rgba(249, 168, 212, 0.58) !important; }
+html.crwo-light .care-modal-card {
+  background: linear-gradient(180deg, #3b0764 0%, #500724 55%, #1e1b4b 100%) !important;
+  color: #fdf2f8 !important;
+}
+html.crwo-light .care-modal-card * { color: inherit; }
+html.crwo-light .care-modal-inp {
+  background: linear-gradient(135deg, #1e0b2a 0%, #2a0a24 100%) !important;
+  color: #fdf2f8 !important;
+  border-color: #f472b6 !important;
+}

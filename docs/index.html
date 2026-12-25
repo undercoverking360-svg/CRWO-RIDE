@@ -172,6 +172,13 @@ html.light .crwo-tab-blue-active, html.crwo-light .crwo-tab-blue-active { backgr
 html.light .crwo-tab-admin-active, html.crwo-light .crwo-tab-admin-active { background-color: #000000 !important; color: #ffffff !important; border-color: #000000 !important; }
 html.light .crwo-tab-red-active, html.crwo-light .crwo-tab-red-active { background-color: #dc2626 !important; color: #ffffff !important; }
 html.light .crwo-logo-admin, html.crwo-light .crwo-logo-admin { background-color: #000000 !important; color: #ffffff !important; border: 1px solid #3f3f46 !important; }
+
+.care-select { background:linear-gradient(135deg,#2d0a1f 0%,#1a0b2e 100%) !important; color:#fdf2f8 !important; border:1.5px solid #f472b6 !important; font-weight:700 !important; color-scheme:dark; }
+.care-select option { background:#1e0a1a !important; color:#fdf2f8 !important; padding:8px; }
+.cs-rule-trigger { background:linear-gradient(135deg,#3b0764 0%,#831843 52%,#1e1b4b 100%); border:1.5px solid #f472b6; color:#fdf2f8; }
+.cs-modal-ov { position:fixed; inset:0; z-index:99990; background:rgba(12,3,12,0.86); backdrop-filter:blur(8px); display:flex; align-items:center; justify-content:center; padding:14px; }
+.cs-modal-box { width:100%; max-width:440px; max-height:86vh; overflow-y:auto; border-radius:24px; background:linear-gradient(180deg,#2d0a24 0%,#19061a 52%,#11041a 100%); border:2px solid #f472b6; color:#fdf2f8; box-shadow:0 24px 60px rgba(0,0,0,0.65); }
+.cs-modal-inp { width:100%; background:linear-gradient(135deg,#1e0b2a 0%,#2a0a24 100%) !important; border:1.5px solid rgba(244,114,182,0.65) !important; color:#fdf2f8 !important; border-radius:14px; padding:10px 12px; font-size:13px; color-scheme:dark; }
 </style>
 </head>
 <body class="bg-slate-950 text-slate-100 antialiased">
@@ -4792,7 +4799,10 @@ var brandCls = r === '/ride' ? 'bg-blue-600 text-white shadow-blue-600/35' : r =
                   (h.merchant_name ? '<div class="rounded-xl border border-amber-500/35 bg-amber-950/35 p-2"><p class="text-[8px] font-black uppercase text-amber-300">' + mLbl + '</p><p class="font-bold text-white truncate">' + esc(h.merchant_name) + '</p><p class="font-mono text-amber-200 truncate">' + esc(h.merchant_phone || "—") + '</p></div>' : '') +
                 '</div>'
               : '<p class="text-white font-bold">' + esc(h.requester_name) + ' (' + esc(h.requester_role) + ')</p>') +
-            ((h.action_rule || h.action_reason) ? '<div class="rounded-xl border border-amber-400/35 bg-amber-950/25 px-3 py-2 text-[10px] space-y-0.5">' + (h.action_rule ? '<p class="font-black text-amber-300">Rule: ' + esc(h.action_rule) + '</p>' : '') + (h.action_reason ? '<p class="text-pink-100">Reason: ' + esc(h.action_reason) + '</p>' : '') + '</div>' : '') +
+            '<div class="rounded-2xl border border-fuchsia-400/55 bg-gradient-to-r from-purple-950/90 via-rose-950/85 to-indigo-950/90 px-3 py-2 text-[10px] space-y-1 shadow">' +
+              '<div class="flex flex-wrap items-center gap-1.5"><span class="rounded-md bg-amber-400 px-1.5 py-0.5 text-[8px] font-black uppercase text-slate-950">ACTION RULE</span><span class="font-black text-amber-200">' + esc(h.action_rule || "General Resolve / No Rule Selected") + '</span></div>' +
+              (h.action_reason ? '<p class="text-pink-100"><b class="text-pink-300">Reason:</b> ' + esc(h.action_reason) + '</p>' : '') +
+            '</div>' +
             (h.final_order_status ? '<p class="text-[10px] font-bold text-emerald-300">Final Order Status: <span class="uppercase">' + esc(h.final_order_status) + '</span></p>' : '') +
           '</div>';
         }).join("")) + '</div>';
@@ -5015,27 +5025,35 @@ var brandCls = r === '/ride' ? 'bg-blue-600 text-white shadow-blue-600/35' : r =
         var parts = b.getAttribute("data-cs-act").split("|");
         var act = parts[0], target = parts[1];
         var rule = (document.getElementById("cs-rule-sel") || {}).value || "";
-        var reason = prompt("Enter message / reason for " + act.toUpperCase() + " (" + target + "):", rule);
-        if (reason === null) return;
-        var amount = 0, restoreAt = null;
-        if (act === "penalty_charge" || act === "reschedule") {
-          amount = Number(prompt("Enter extra charge / penalty amount (₹):", "50") || 0);
-        }
-        if (act === "temp_block" || act === "reschedule") {
-          var dtStr = prompt("Enter restore / next-attempt date (YYYY-MM-DD):", new Date(Date.now() + 86400000).toISOString().slice(0, 10));
-          if (dtStr) restoreAt = new Date(dtStr + "T10:00:00+05:30").toISOString();
-        }
-        var res = await _sb.rpc("rep_apply_support_action", {
-          p_ticket_id: _activeTicket.id, p_action_rule: rule, p_action_type: act,
-          p_target_role: target, p_reason: reason, p_amount: amount, p_restore_at: restoreAt, p_final_status: null
-        });
-        if (res.error) { toast(res.error.message); return; }
-        if (act === "transfer_start" && res.data && res.data.transfer_otp) {
-          toast("10-Min Transfer started! Handover OTP: " + res.data.transfer_otp);
-        } else {
-          toast("Action saved & pushed to live app ✓");
-        }
-        await loadRepData(); await loadActiveRepDetails(); refreshSupportPortalDom();
+        var isPen = act === "penalty_charge", isRes = act === "reschedule", isTmp = act === "temp_block";
+        var defDate = new Date(Date.now() + 86400000).toISOString().slice(0, 10);
+        var ov = document.createElement("div"); ov.className = "cs-modal-ov";
+        ov.innerHTML = '<form class="cs-modal-box p-4 space-y-3 text-xs">' +
+          '<div class="rounded-2xl bg-gradient-to-r from-pink-600 via-fuchsia-600 to-rose-600 p-3 flex items-center justify-between"><div><p class="text-[9px] font-black uppercase text-white/90">TARGET: ' + esc(target.toUpperCase()) + '</p><h3 class="text-sm font-black text-white">' + esc(act.replace(/_/g, " ").toUpperCase()) + '</h3></div><button type="button" data-cx="1" class="rounded-xl bg-black/30 px-2.5 py-1 text-white font-black">✕</button></div>' +
+          '<div class="rounded-2xl border border-amber-400/55 bg-amber-950/40 px-3 py-2"><p class="text-[9px] font-black uppercase text-amber-300">🎯 Selected Action Rule</p><p class="font-black text-white">' + esc(rule || "General Resolution") + '</p></div>' +
+          '<div><label class="block text-[10px] font-black uppercase text-pink-200 mb-1">💬 Message / Reason</label><textarea data-creason="1" rows="3" required class="cs-modal-inp">' + esc(rule) + '</textarea></div>' +
+          ((isPen || isRes) ? '<div><label class="block text-[10px] font-black uppercase text-amber-300 mb-1">₹ Extra Charge / Penalty</label><input data-camt="1" type="number" min="0" value="50" class="cs-modal-inp font-mono"/></div>' : '') +
+          ((isTmp || isRes) ? '<div><label class="block text-[10px] font-black uppercase text-emerald-300 mb-1">📅 ' + (isTmp ? 'Restore Date' : 'Next Attempt Date') + '</label><input data-cdate="1" type="date" value="' + defDate + '" class="cs-modal-inp font-mono"/></div>' : '') +
+          '<div class="grid grid-cols-2 gap-2 pt-1"><button type="button" data-cx="1" class="rounded-2xl border border-pink-400/40 bg-slate-900 py-2.5 font-black text-pink-100">Cancel</button><button type="submit" class="rounded-2xl bg-gradient-to-r from-pink-600 via-fuchsia-600 to-emerald-500 py-2.5 font-black text-white shadow-lg">✓ Apply Action</button></div>' +
+        '</form>';
+        document.body.appendChild(ov);
+        ov.querySelectorAll("[data-cx]").forEach(function (x) { x.onclick = function () { ov.remove(); }; });
+        ov.querySelector("form").onsubmit = async function (ev) {
+          ev.preventDefault();
+          var reason = (ov.querySelector("[data-creason]").value || "").trim(); if (!reason) return;
+          var amount = (isPen || isRes) ? Number(ov.querySelector("[data-camt]").value || 0) : 0;
+          var dEl = ov.querySelector("[data-cdate]");
+          var restoreAt = (dEl && dEl.value) ? new Date(dEl.value + "T10:00:00+05:30").toISOString() : null;
+          ov.remove();
+          var res = await _sb.rpc("rep_apply_support_action", {
+            p_ticket_id: _activeTicket.id, p_action_rule: rule, p_action_type: act,
+            p_target_role: target, p_reason: reason, p_amount: amount, p_restore_at: restoreAt, p_final_status: null
+          });
+          if (res.error) { toast(res.error.message); return; }
+          if (act === "transfer_start" && res.data && res.data.transfer_otp) toast("10-Min Transfer started! Handover OTP: " + res.data.transfer_otp);
+          else toast("Action saved & pushed to live app ✓");
+          await loadRepData(); await loadActiveRepDetails(); refreshSupportPortalDom();
+        };
       };
     });
     var svSt = document.getElementById("cs-save-st");

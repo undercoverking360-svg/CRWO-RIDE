@@ -94,6 +94,11 @@ const st = {
   activeMsgs: [] as any[],
   jitsiRoom: "",
   jitsiTitle: "",
+  selectedRule: "",
+  finalStatus: "",
+  rulePickerOpen: false,
+  actionModal: null as null | { act: string; target: string; rule: string; reason: string; amount: string; date: string; busy?: boolean },
+  closeModalOpen: false,
   toastMsg: "",
   toastTimer: 0 as any,
 };
@@ -275,8 +280,23 @@ async function loadData() {
   ]);
   const mine = q2.data || [];
   st.history = mine.filter((x: any) => x.status === "closed");
-  if (!richRes.error && Array.isArray(richRes.data)) st.historyRich = richRes.data;
-  else st.historyRich = st.history;
+  if (!richRes.error && Array.isArray(richRes.data)) {
+    const rawMap: Record<string, any> = {};
+    st.history.forEach((x: any) => { rawMap[x.id] = x; });
+    st.historyRich = richRes.data.map((r: any) => {
+      const fb = rawMap[r.id] || {};
+      return {
+        ...fb,
+        ...r,
+        action_rule: r.action_rule || fb.action_rule || "",
+        action_reason: r.action_reason || fb.action_reason || "",
+        action_type: r.action_type || fb.action_type || "",
+        final_order_status: r.final_order_status || fb.final_order_status || "",
+      };
+    });
+  } else {
+    st.historyRich = st.history;
+  }
   if (!ledRes.error && ledRes.data) {
     st.ledger = {
       tickets: Array.isArray(ledRes.data.tickets) ? ledRes.data.tickets : [],
@@ -286,6 +306,10 @@ async function loadData() {
   const open = mine.find((x: any) => x.status === "assigned");
   if (open && (!st.activeTicket || st.activeTicket.id !== open.id)) {
     st.activeTicket = open;
+    st.selectedRule = open.action_rule || (RULES[open.order_type] || RULES.ride)[0] || "";
+    st.finalStatus = open.final_order_status || "";
+    st.rulePickerOpen = false;
+    st.actionModal = null;
     await loadActiveDetails();
   } else if (!open && st.activeTicket && st.activeTicket.status === "assigned") {
     st.activeTicket = null; st.activeDetails = null; st.activeMsgs = [];
@@ -446,12 +470,31 @@ function renderWorkspace(): string {
       </div>
     </div>
     ${sheet}
-    <div class="space-y-1">
-      <label class="text-[9px] font-black uppercase tracking-wider text-pink-300">Select Action Rule / Issue Type</label>
-      <select id="care-rule" class="care-select w-full rounded-xl px-3 py-2.5 outline-none shadow-inner">${rules.map((r) => `<option value="${esc(r)}"${t.action_rule === r ? " selected" : ""}>${esc(r)}</option>`).join("")}</select>
+    <div class="space-y-1.5">
+      <div class="flex items-center justify-between">
+        <label class="text-[10px] font-black uppercase tracking-wider text-pink-300">🎯 Select Action Rule / Issue Type</label>
+        <span class="rounded-full bg-fuchsia-500/25 border border-fuchsia-400/50 px-2 py-0.5 text-[8px] font-black text-fuchsia-200 uppercase">Required</span>
+      </div>
+      <button id="care-rule-btn" type="button" class="care-rule-trigger w-full rounded-2xl px-3.5 py-3 text-left flex items-center justify-between gap-2 transition active:scale-[0.99]">
+        <div class="min-w-0">
+          <p class="text-[9px] font-black uppercase tracking-widest text-pink-200/80">Selected Rule</p>
+          <p class="truncate text-xs font-black text-white">${esc(st.selectedRule || t.action_rule || rules[0])}</p>
+        </div>
+        <span class="shrink-0 rounded-xl bg-pink-500/35 border border-pink-300/60 px-2.5 py-1 text-[10px] font-black text-white">Change ▾</span>
+      </button>
     </div>
     <div class="grid ${isComm ? "grid-cols-3" : "grid-cols-2"} gap-1.5 text-[10px]">${btns}</div>
-    ${isComm ? `<div class="flex gap-1.5 pt-1"><select id="care-fst" class="care-select flex-1 rounded-xl px-2.5 py-2 outline-none"><option value="">Final Status...</option><option value="prepared">Prepared / Packed</option><option value="picked_up">Collected by Rider</option><option value="delivered">Delivered to Customer</option><option value="cancelled">Cancelled</option></select><button id="care-svst" type="button" class="rounded-xl bg-gradient-to-r from-pink-600 to-fuchsia-600 px-3.5 py-2 font-black text-white shadow">Save</button></div>` : ""}
+    ${isComm ? `<div class="space-y-1.5 pt-1 rounded-2xl border border-fuchsia-500/40 bg-gradient-to-r from-[#260725] to-[#130b2d] p-2.5">
+      <div class="flex items-center justify-between">
+        <span class="text-[9px] font-black uppercase text-fuchsia-200">📦 Final Order Status</span>
+        <button id="care-svst" type="button" class="rounded-xl bg-gradient-to-r from-emerald-500 to-teal-400 px-3 py-1 text-[10px] font-black text-slate-950 shadow">Save Status</button>
+      </div>
+      <div class="grid grid-cols-2 gap-1.5 text-[10px]">
+        ${([["prepared","📦 Packed"],["picked_up","🛵 Collected"],["delivered","✅ Delivered"],["cancelled","✕ Cancelled"]] as const).map(([v, lbl]) =>
+          `<button type="button" data-care-fst="${v}" class="rounded-xl py-2 font-black border transition ${st.finalStatus === v ? "border-emerald-300 bg-gradient-to-r from-pink-600 to-fuchsia-600 text-white shadow-lg" : "border-pink-500/30 bg-[#1a061b] text-pink-200/80"}">${lbl}</button>`
+        ).join("")}
+      </div>
+    </div>` : ""}
     <div class="rounded-2xl border border-fuchsia-500/45 bg-gradient-to-b from-[#1a0720] to-[#0f0618] overflow-hidden shadow-lg">
       <div class="flex items-center justify-between bg-gradient-to-r from-pink-700/45 to-violet-700/45 px-3 py-1.5 border-b border-pink-500/25">
         <span class="text-[10px] font-black uppercase text-pink-200">💬 Private Live Chat</span>
@@ -469,7 +512,86 @@ function renderWorkspace(): string {
       </form>
     </div>
     <button id="care-close-tk" type="button" class="w-full rounded-2xl bg-gradient-to-r from-emerald-500 to-teal-400 py-3 font-black text-slate-950 shadow-xl">✓ Close Ticket &amp; Mark Resolved (+₹1 Credit)</button>
-  </div>`;
+  </div>
+  ${st.rulePickerOpen ? `
+    <div id="care-rule-ov" class="care-modal-backdrop">
+      <div class="care-modal-card p-4 space-y-3">
+        <div class="flex items-center justify-between border-b border-pink-500/35 pb-2.5">
+          <div>
+            <p class="text-[9px] font-black uppercase tracking-widest text-pink-300">🎯 ${esc(String(t.order_type).toUpperCase())} RULES</p>
+            <h3 class="text-sm font-black text-white">Select Action Rule / Issue</h3>
+          </div>
+          <button id="care-rule-x" type="button" class="rounded-xl border border-pink-400/50 bg-pink-600/25 px-3 py-1.5 text-[11px] font-black text-white">✕ Close</button>
+        </div>
+        <div class="space-y-2 max-h-[60vh] overflow-y-auto pr-0.5">
+          ${rules.map((r, i) => {
+            const cur = (st.selectedRule || t.action_rule || rules[0]) === r;
+            const palette = ["from-rose-900/80 to-pink-950/90 border-rose-400/55","from-fuchsia-900/80 to-purple-950/90 border-fuchsia-400/55","from-indigo-900/80 to-slate-950/90 border-sky-400/55","from-amber-900/75 to-stone-950/90 border-amber-400/55"][i % 4];
+            return `<button type="button" data-pick-rule="${esc(r)}" class="w-full rounded-2xl border p-3 text-left text-xs font-bold flex items-center justify-between gap-2 transition active:scale-[0.98] ${cur ? "border-emerald-300 bg-gradient-to-r from-pink-600 via-fuchsia-600 to-emerald-600 text-white shadow-xl" : `bg-gradient-to-r ${palette} text-pink-50`}">
+              <span class="leading-snug">${i + 1}. ${esc(r)}</span>
+              ${cur ? `<span class="shrink-0 rounded-full bg-white/25 px-2 py-0.5 text-[10px] font-black text-white">✓</span>` : `<span class="shrink-0 text-pink-300/70">›</span>`}
+            </button>`;
+          }).join("")}
+        </div>
+      </div>
+    </div>` : ""}
+  ${st.actionModal ? (() => {
+    const am = st.actionModal;
+    const isPerm = am.act.includes("perm");
+    const isTemp = am.act.includes("temp");
+    const isPen = am.act === "penalty_charge";
+    const isResch = am.act === "reschedule";
+    const isCanc = am.act.includes("cancel");
+    const hdrGrad = isPerm ? "from-red-600 to-rose-700" : isTemp ? "from-orange-500 to-amber-600" : isPen ? "from-amber-400 to-orange-500" : isCanc ? "from-rose-700 to-pink-700" : isResch ? "from-fuchsia-600 to-pink-600" : "from-blue-600 to-emerald-500";
+    const btnGrad = isPerm ? "from-red-600 to-rose-600 text-white" : isTemp ? "from-orange-500 to-amber-500 text-slate-950" : isPen ? "from-amber-400 to-yellow-300 text-slate-950" : "from-pink-600 via-fuchsia-600 to-emerald-500 text-white";
+    return `<div id="care-act-ov" class="care-modal-backdrop">
+      <form id="care-act-form" class="care-modal-card p-4 space-y-3 text-xs">
+        <div class="rounded-2xl bg-gradient-to-r ${hdrGrad} p-3 flex items-center justify-between gap-2 shadow-lg">
+          <div class="min-w-0">
+            <p class="text-[9px] font-black uppercase tracking-widest text-white/90">TARGET: ${esc(am.target.toUpperCase())}</p>
+            <h3 class="text-sm font-black text-white">${esc(am.act.replace(/_/g, " ").toUpperCase())}</h3>
+          </div>
+          <button id="care-act-x" type="button" class="shrink-0 rounded-xl bg-black/30 px-2.5 py-1 text-[11px] font-black text-white">✕</button>
+        </div>
+        <div class="rounded-2xl border border-amber-400/55 bg-gradient-to-r from-amber-950/60 to-fuchsia-950/60 px-3 py-2">
+          <p class="text-[9px] font-black uppercase text-amber-300">🎯 Selected Action Rule</p>
+          <p class="text-xs font-black text-white">${esc(am.rule || "General Resolution")}</p>
+        </div>
+        <div class="space-y-1">
+          <label class="text-[10px] font-black uppercase text-pink-200">💬 Message / Reason (Displayed in App)</label>
+          <textarea id="care-act-reason" rows="3" required placeholder="Type clear message to display..." class="care-modal-inp">${esc(am.reason)}</textarea>
+        </div>
+        ${(isPen || isResch) ? `<div class="space-y-1">
+          <label class="text-[10px] font-black uppercase text-amber-300">₹ Extra Charge / Penalty Amount</label>
+          <input id="care-act-amt" type="number" min="0" step="1" value="${esc(am.amount)}" class="care-modal-inp font-mono"/>
+        </div>` : ""}
+        ${(isTemp || isResch) ? `<div class="space-y-1">
+          <label class="text-[10px] font-black uppercase text-emerald-300">📅 ${isTemp ? "Restore Date" : "Next Attempt Date"}</label>
+          <input id="care-act-date" type="date" value="${esc(am.date)}" class="care-modal-inp font-mono"/>
+        </div>` : ""}
+        <div class="grid grid-cols-2 gap-2 pt-1">
+          <button id="care-act-can" type="button" class="rounded-2xl border border-pink-400/40 bg-slate-900/80 py-3 font-black text-pink-100">Cancel</button>
+          <button type="submit" ${am.busy ? "disabled" : ""} class="rounded-2xl bg-gradient-to-r ${btnGrad} py-3 font-black shadow-xl disabled:opacity-50">${am.busy ? "Applying..." : "✓ Apply Action"}</button>
+        </div>
+      </form>
+    </div>`;
+  })() : ""}
+  ${st.closeModalOpen ? `
+    <div id="care-cls-ov" class="care-modal-backdrop">
+      <div class="care-modal-card p-5 space-y-3 text-center">
+        <div class="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-gradient-to-br from-emerald-500 to-teal-400 text-2xl shadow-lg">✓</div>
+        <h3 class="text-base font-black text-white">Close Ticket &amp; Mark Resolved?</h3>
+        <div class="rounded-2xl border border-amber-400/50 bg-amber-950/40 px-3 py-2 text-left">
+          <p class="text-[9px] font-black uppercase text-amber-300">🎯 Action Rule Recorded</p>
+          <p class="text-xs font-bold text-white">${esc(st.selectedRule || t.action_rule || "General Resolution")}</p>
+        </div>
+        <p class="text-[11px] text-pink-200/85">+₹1 will be credited to your wallet &amp; live chat will clear from the order screen.</p>
+        <div class="grid grid-cols-2 gap-2 pt-1">
+          <button id="care-cls-no" type="button" class="rounded-2xl border border-pink-400/40 bg-slate-900 py-3 text-xs font-black text-pink-100">Keep Open</button>
+          <button id="care-cls-yes" type="button" class="rounded-2xl bg-gradient-to-r from-emerald-500 to-teal-400 py-3 text-xs font-black text-slate-950 shadow-xl">✓ Yes, Resolve (+₹1)</button>
+        </div>
+      </div>
+    </div>` : ""}`;
 }
 
 function renderRadarTab(): string {
@@ -578,10 +700,13 @@ function renderHistoryTab(): string {
         ${h.merchant_name ? `<div class="bg-sub rounded-xl border border-amber-500/35 bg-amber-950/35 p-2 min-w-0"><p class="text-[8px] font-black uppercase text-amber-300">${mLbl}</p><p class="font-bold text-white truncate">${esc(h.merchant_name)}</p><p class="font-mono text-amber-200 truncate">${esc(h.merchant_phone || "—")}</p></div>` : ""}
       </div>` : `<p class="font-bold text-white">${esc(h.requester_name)} (${esc(h.requester_role)}) · ${esc(h.requester_phone || "")}</p>`}
 
-      ${(h.action_rule || h.action_reason) ? `<div class="rounded-xl border border-amber-400/35 bg-amber-950/25 px-2.5 py-2 text-[10px] space-y-0.5">
-        ${h.action_rule ? `<p class="font-black text-amber-300">Rule: ${esc(h.action_rule)}</p>` : ""}
-        ${h.action_reason ? `<p class="text-pink-100">Reason: ${esc(h.action_reason)}</p>` : ""}
-      </div>` : ""}
+      <div class="rounded-2xl border border-fuchsia-400/55 bg-gradient-to-r from-[#3b0764]/85 via-[#4c0519]/80 to-[#1e1b4b]/85 px-3 py-2 text-[10px] space-y-1 shadow">
+        <div class="flex flex-wrap items-center gap-1.5">
+          <span class="rounded-md bg-amber-400 px-1.5 py-0.5 text-[8px] font-black uppercase text-slate-950">ACTION RULE</span>
+          <span class="font-black text-amber-200">${esc(h.action_rule || "General Resolve / No Rule Selected")}</span>
+        </div>
+        ${h.action_reason ? `<p class="text-pink-100 leading-snug"><b class="text-pink-300">Reason:</b> ${esc(h.action_reason)}</p>` : ""}
+      </div>
       ${h.final_order_status ? `<p class="text-[10px] font-bold text-emerald-300">Final Order Status: <span class="uppercase">${esc(h.final_order_status)}</span></p>` : ""}
     </div>`;
   }).join("");
@@ -876,28 +1001,84 @@ function bindApp() {
       void startCrwoVoiceCall({ sb, room, orderType: st.activeTicket.order_type || "care", orderId: st.activeTicket.order_id || null, myId: st.rep.id, myName: st.rep.full_name || "CRWO Care", myRole: "care", myPhone: st.rep.phone || "", calleeId: calleeId || undefined, calleeRole, peerName, peerRole: isMerc ? calleeRole : calleeRole, peerPhone, mode: "outgoing" });
     };
   });
-  document.querySelectorAll<HTMLElement>("[data-act]").forEach((b) => {
+  document.getElementById("care-rule-btn")?.addEventListener("click", () => { st.rulePickerOpen = true; render(); });
+  document.getElementById("care-rule-x")?.addEventListener("click", () => { st.rulePickerOpen = false; render(); });
+  document.getElementById("care-rule-ov")?.addEventListener("click", (e) => { if ((e.target as HTMLElement)?.id === "care-rule-ov") { st.rulePickerOpen = false; render(); } });
+  document.querySelectorAll<HTMLElement>("[data-pick-rule]").forEach((b) => {
     b.onclick = async () => {
-      const [act, target] = (b.dataset.act || "").split("|");
-      const rule = (document.getElementById("care-rule") as HTMLSelectElement)?.value || "";
-      const reason = prompt(`Message / reason for ${act.toUpperCase()} (${target}):`, rule);
-      if (reason === null) return;
-      const amount = (act === "penalty_charge" || act === "reschedule") ? Number(prompt("Extra charge / penalty (₹):", "50") || 0) : 0;
-      let restoreAt: string | null = null;
-      if (act === "temp_block" || act === "reschedule") {
-        const ds = prompt("Restore / next-attempt date (YYYY-MM-DD):", new Date(Date.now() + 86400000).toISOString().slice(0, 10));
-        if (ds) restoreAt = new Date(`${ds}T10:00:00+05:30`).toISOString();
+      const rl = b.dataset.pickRule || "";
+      st.selectedRule = rl;
+      st.rulePickerOpen = false;
+      if (st.activeTicket) {
+        st.activeTicket.action_rule = rl;
+        void sb.from("live_support_tickets").update({ action_rule: rl }).eq("id", st.activeTicket.id);
       }
-      const r = await sb.rpc("rep_apply_support_action", { p_ticket_id: st.activeTicket.id, p_action_rule: rule, p_action_type: act, p_target_role: target, p_reason: reason, p_amount: amount, p_restore_at: restoreAt, p_final_status: null });
-      if (r.error) toast(r.error.message);
-      else toast(r.data?.transfer_otp ? `Transfer OTP: ${r.data.transfer_otp}` : "Action applied ✓");
-      await loadData(); await loadActiveDetails(); render();
+      toast("Rule selected ✓");
+      render();
     };
   });
+  document.querySelectorAll<HTMLElement>("[data-care-fst]").forEach((b) => {
+    b.onclick = () => { st.finalStatus = b.dataset.careFst || ""; render(); };
+  });
+  document.querySelectorAll<HTMLElement>("[data-act]").forEach((b) => {
+    b.onclick = () => {
+      const [act, target] = (b.dataset.act || "").split("|");
+      const curRules = RULES[st.activeTicket?.order_type] || RULES.ride;
+      const rule = st.selectedRule || st.activeTicket?.action_rule || curRules[0] || "";
+      st.actionModal = {
+        act,
+        target,
+        rule,
+        reason: rule,
+        amount: "50",
+        date: new Date(Date.now() + 86400000).toISOString().slice(0, 10),
+        busy: false,
+      };
+      render();
+    };
+  });
+  document.getElementById("care-act-x")?.addEventListener("click", () => { st.actionModal = null; render(); });
+  document.getElementById("care-act-can")?.addEventListener("click", () => { st.actionModal = null; render(); });
+  document.getElementById("care-act-reason")?.addEventListener("input", (e) => { if (st.actionModal) st.actionModal.reason = (e.target as HTMLTextAreaElement).value; });
+  document.getElementById("care-act-amt")?.addEventListener("input", (e) => { if (st.actionModal) st.actionModal.amount = (e.target as HTMLInputElement).value; });
+  document.getElementById("care-act-date")?.addEventListener("input", (e) => { if (st.actionModal) st.actionModal.date = (e.target as HTMLInputElement).value; });
+  document.getElementById("care-act-form")?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const am = st.actionModal;
+    if (!am || !st.activeTicket || am.busy) return;
+    const reason = (am.reason || "").trim();
+    if (!reason) { toast("Please enter a message / reason."); return; }
+    am.busy = true; render();
+    try {
+      const amount = (am.act === "penalty_charge" || am.act === "reschedule") ? Number(am.amount || 0) : 0;
+      const restoreAt = ((am.act === "temp_block" || am.act === "reschedule") && am.date)
+        ? new Date(`${am.date}T10:00:00+05:30`).toISOString()
+        : null;
+      const r = await sb.rpc("rep_apply_support_action", {
+        p_ticket_id: st.activeTicket.id,
+        p_action_rule: am.rule,
+        p_action_type: am.act,
+        p_target_role: am.target,
+        p_reason: reason,
+        p_amount: amount,
+        p_restore_at: restoreAt,
+        p_final_status: null,
+      });
+      if (r.error) { toast(r.error.message); am.busy = false; render(); return; }
+      st.activeTicket.action_rule = am.rule;
+      st.actionModal = null;
+      toast(r.data?.transfer_otp ? `Transfer OTP: ${r.data.transfer_otp}` : "Action applied & pushed ✓");
+      await loadData(); await loadActiveDetails(); render();
+    } catch (er: any) {
+      toast(er?.message || "Action failed");
+      if (st.actionModal) st.actionModal.busy = false;
+      render();
+    }
+  });
   document.getElementById("care-svst")?.addEventListener("click", async () => {
-    const fv = (document.getElementById("care-fst") as HTMLSelectElement)?.value;
-    if (!fv) return;
-    await sb.rpc("rep_apply_support_action", { p_ticket_id: st.activeTicket.id, p_action_rule: "Final Status", p_action_type: "final_status", p_target_role: "order", p_reason: `Status set to ${fv}`, p_amount: 0, p_restore_at: null, p_final_status: fv });
+    const fv = st.finalStatus;
+    if (!fv) { toast("Select a Final Order Status first."); return; }
+    await sb.rpc("rep_apply_support_action", { p_ticket_id: st.activeTicket.id, p_action_rule: st.selectedRule || "Final Status", p_action_type: "final_status", p_target_role: "order", p_reason: `Status set to ${fv}`, p_amount: 0, p_restore_at: null, p_final_status: fv });
     toast(`Status → ${fv} ✓`); await loadActiveDetails(); render();
   });
   document.getElementById("care-chat-form")?.addEventListener("submit", async (e) => {
@@ -908,13 +1089,15 @@ function bindApp() {
     if (insM.error) { toast(insM.error.message); return; }
     if (insM.data && !st.activeMsgs.some((x) => x.id === insM.data.id)) { st.activeMsgs.push(insM.data); render(); }
   });
-  document.getElementById("care-close-tk")?.addEventListener("click", async () => {
-    if (!confirm("Close ticket & mark RESOLVED? (+₹1 Credit & chat cleared from live order)")) return;
-    const fv = (document.getElementById("care-fst") as HTMLSelectElement)?.value || null;
+  document.getElementById("care-close-tk")?.addEventListener("click", () => { st.closeModalOpen = true; render(); });
+  document.getElementById("care-cls-no")?.addEventListener("click", () => { st.closeModalOpen = false; render(); });
+  document.getElementById("care-cls-yes")?.addEventListener("click", async () => {
+    st.closeModalOpen = false;
+    const fv = st.finalStatus || null;
     const r = await sb.rpc("rep_close_support_ticket", { p_ticket_id: st.activeTicket.id, p_final_status: fv });
-    if (r.error) { toast(r.error.message); return; }
+    if (r.error) { toast(r.error.message); render(); return; }
     toast(`Resolved! +₹${Number(r.data.earned_inr || 1).toFixed(0)} ✓`);
-    st.activeTicket = null; st.activeDetails = null; st.activeMsgs = [];
+    st.activeTicket = null; st.activeDetails = null; st.activeMsgs = []; st.selectedRule = ""; st.finalStatus = "";
     await loadData(); render();
   });
   const cb = document.getElementById("care-chat-box"); if (cb) cb.scrollTop = cb.scrollHeight;
