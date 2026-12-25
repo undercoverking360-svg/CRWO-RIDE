@@ -1,0 +1,18 @@
+html, body { margin: 0; padding: 0; font-family: system-ui, -apple-system, sans-serif; background: #020617; color: #f8fafc; -webkit-tap-highlight-color: transparent; }
+.no-scrollbar::-webkit-scrollbar { display: none; }
+.no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+
+/* CRWO Admin Executive Light Mode */
+html.crwo-light body, html.crwo-light .bg-slate-950, html.crwo-light .bg-slate-950\/95 { background-color: #f1f5f9 !important; color: #0f172a !important; }
+html.crwo-light .bg-slate-900 { background-color: #ffffff !important; border-color: #cbd5e1 !important; color: #0f172a !important; }
+html.crwo-light .border-slate-800, html.crwo-light .border-slate-700 { border-color: #cbd5e1 !important; }
+html.crwo-light .text-white { color: #0f172a !important; }
+html.crwo-light .text-slate-200, html.crwo-light .text-slate-300 { color: #1e293b !important; }
+html.crwo-light .text-slate-400, html.crwo-light .text-slate-500 { color: #475569 !important; }
+html.crwo-light input, html.crwo-light select, html.crwo-light textarea { background-color: #ffffff !important; color: #0f172a !important; border-color: #94a3b8 !important; }
+html.crwo-light .bg-emerald-500, html.crwo-light .bg-amber-400, html.crwo-light .bg-sky-400, html.crwo-light .bg-sky-500 { color: #020617 !important; }
+html.crwo-light .bg-red-600, html.crwo-light .bg-red-600.text-white { color: #ffffff !important; }
+html.crwo-light .text-emerald-300, html.crwo-light .text-emerald-400 { color: #047857 !important; }
+html.crwo-light .text-amber-300, html.crwo-light .text-amber-400 { color: #b45309 !important; }
+html.crwo-light .text-red-300, html.crwo-light .text-red-400 { color: #b91c1c !important; }
+html.crwo-light .text-sky-300, html.crwo-light .text-sky-400 { color: #0369a1 !important; }
