@@ -459,7 +459,7 @@ function computeFloatingBucket(kind: "food" | "grocery") {
       totalSettled += amt;
       const utrStr = String(r.utr_no || "").toLowerCase();
       const noteStr = String(r.note || "").toLowerCase();
-      if (utrStr.startsWith("pay_") || noteStr.includes("razorpay") || r.entry_type === "razorpay_deposit") {
+      if (utrStr.startsWith("pay_") || utrStr.startsWith("cf_") || noteStr.includes("razorpay") || noteStr.includes("cashfree") || r.entry_type === "razorpay_deposit") {
         byMedium.razorpay += amt;
       } else if (r.entry_type === "merchant_direct_settle") {
         byMedium.direct += amt;
@@ -627,7 +627,7 @@ function renderSingleFloatingWalletCard(kind: "food" | "grocery"): string {
                         <p class="font-mono font-black text-emerald-400">-₹${bucket.totalSettled.toFixed(0)}</p>
                       </div>
                       <div class="rounded-xl bg-slate-900 px-2.5 py-1.5">
-                        <p class="text-slate-400">Razorpay Online</p>
+                        <p class="text-slate-400">Online Payment</p>
                         <p class="font-mono font-bold text-sky-300">₹${bucket.byMedium.razorpay.toFixed(0)}</p>
                       </div>
                       <div class="rounded-xl bg-slate-900 px-2.5 py-1.5">
@@ -644,7 +644,7 @@ function renderSingleFloatingWalletCard(kind: "food" | "grocery"): string {
                       </div>
                     </div>
 
-                    <p class="text-[9px] leading-relaxed text-slate-400">Auto-updates in realtime whenever pending COD is settled via Company, Admin, Store, or Razorpay — automatically counting down to ₹0.</p>
+                    <p class="text-[9px] leading-relaxed text-slate-400">Auto-updates in realtime whenever pending COD is settled via Company, Admin, Store, or Online — automatically counting down to ₹0.</p>
 
                     <div class="flex items-center gap-2">
                       <button id="${pfx}-rt-sync" type="button" ${isSyncing ? "disabled" : ""} class="rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-[10px] font-black text-slate-200 disabled:opacity-50">${isSyncing ? "Syncing..." : "↻ Sync Now"}</button>
@@ -671,9 +671,9 @@ function renderSingleFloatingWalletCard(kind: "food" | "grocery"): string {
           : `<p class="text-[11px] text-slate-400">No pending COD ${label.toLowerCase()} cash held.</p>`
       }
 
-      <!-- Deposit ${label} Floating Cash via Razorpay -->
+      <!-- Deposit ${label} Floating Cash Online -->
       <div class="rounded-2xl border border-emerald-500/30 bg-slate-950 p-3 space-y-2 text-xs">
-        <p class="text-[11px] font-black text-emerald-300">💳 Deposit ${label} Floating Cash (Razorpay)</p>
+        <p class="text-[11px] font-black text-emerald-300">💳 Deposit ${label} Floating Cash (Online)</p>
         ${
           dueMerchants.length > 0
             ? `<select id="${pfx}-dep-merc" class="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-white">
@@ -691,7 +691,7 @@ function renderSingleFloatingWalletCard(kind: "food" | "grocery"): string {
         <div class="flex items-center gap-2">
           <input id="${pfx}-dep-amt" type="number" min="1" value="${esc(isG ? riderFoodState.kiranaDepositAmount : riderFoodState.depositAmount)}" placeholder="Enter Amount (₹)" class="min-w-0 flex-1 rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs font-bold text-white"/>
           <button id="${pfx}-dep-pay" type="button" ${busy ? "disabled" : ""} class="shrink-0 whitespace-nowrap rounded-xl bg-emerald-500 px-3.5 py-2 text-xs font-black text-slate-950 disabled:opacity-50">
-            ${busy ? "Opening..." : "Pay via Razorpay"}
+            ${busy ? "Opening..." : "Pay Online"}
           </button>
         </div>
       </div>
@@ -720,7 +720,7 @@ function renderSingleFloatingWalletCard(kind: "food" | "grocery"): string {
                         ? "Online Auto-Settle"
                         : row.entry_type === "overdue_delivery_deduct"
                         ? "3d Overdue Deduct"
-                        : "Razorpay Deposit";
+                        : "Online Deposit";
                     return `
                       <div class="flex items-center justify-between gap-2 rounded-xl border border-slate-800/80 bg-slate-900 px-3 py-2">
                         <div class="min-w-0">
@@ -1282,8 +1282,8 @@ export function bindRiderFoodEvents(
         }),
       });
       const j = await res.json();
-      if (!res.ok || !j.shortUrl) throw new Error(j.error || "Could not create Razorpay link.");
-      toast("Opening Razorpay Payment Page...");
+      if (!res.ok || !j.shortUrl) throw new Error(j.error || "Could not create payment link.");
+      toast("Opening Secure Checkout...");
       const linkEl = document.createElement("a");
       linkEl.href = j.shortUrl;
       linkEl.target = "_blank";
@@ -1292,7 +1292,7 @@ export function bindRiderFoodEvents(
       linkEl.click();
       linkEl.remove();
     } catch (err: any) {
-      toast(err?.message || "Razorpay error");
+      toast(err?.message || "Payment error");
     } finally {
       riderFoodState.kiranaDepositBusy = false;
       render();
@@ -1345,8 +1345,8 @@ export function bindRiderFoodEvents(
         }),
       });
       const j = await res.json();
-      if (!res.ok || !j.shortUrl) throw new Error(j.error || "Could not create Razorpay link.");
-      toast("Opening Razorpay Payment Page...");
+      if (!res.ok || !j.shortUrl) throw new Error(j.error || "Could not create payment link.");
+      toast("Opening Secure Checkout...");
       // Direct anchor click opens immediately in Android system browser (avoids WebView window.open block)
       const linkEl = document.createElement("a");
       linkEl.href = j.shortUrl;
@@ -1356,7 +1356,7 @@ export function bindRiderFoodEvents(
       linkEl.click();
       linkEl.remove();
     } catch (err: any) {
-      toast(err?.message || "Razorpay error");
+      toast(err?.message || "Payment error");
     } finally {
       riderFoodState.depositBusy = false;
       render();

@@ -1782,7 +1782,7 @@
           var rd = row.rider_id ? rMap[row.rider_id] : null;
           var mc = mMap[row.merchant_id];
           var isAdd = row.entry_type === "cod_collected";
-          var bTxt = row.entry_type === "cod_collected" ? "COD Collected" : row.entry_type === "company_merchant_payout" ? "Company → Restaurant" : row.entry_type === "merchant_direct_settle" ? "Direct to Restaurant" : row.entry_type === "delivery_auto_settle" ? "Auto Delivery Settle" : row.entry_type === "overdue_delivery_deduct" ? "Overdue Deduct" : "Rider Clear / Razorpay";
+          var bTxt = row.entry_type === "cod_collected" ? "COD Collected" : row.entry_type === "company_merchant_payout" ? "Company → Restaurant" : row.entry_type === "merchant_direct_settle" ? "Direct to Restaurant" : row.entry_type === "delivery_auto_settle" ? "Auto Delivery Settle" : row.entry_type === "overdue_delivery_deduct" ? "Overdue Deduct" : "Rider Clear / Online";
           var bCls = isAdd ? "bg-amber-500/15 text-amber-300" : row.entry_type === "company_merchant_payout" ? "bg-purple-500/20 text-purple-300" : row.entry_type === "merchant_direct_settle" ? "bg-sky-500/15 text-sky-300" : "bg-emerald-500/15 text-emerald-300";
           return '<tr>' +
             '<td class="px-3 py-2 font-mono text-slate-400">' + (idx + 1) + '</td>' +
@@ -2425,8 +2425,8 @@
           '</div>' +
         '</section>' +
              '<section class="surface-card rounded-3xl border border-emerald-500/25 bg-slate-900/80 p-5 space-y-3">' +
-          '<h2 class="txt-main text-lg font-bold text-white">🛡️ Verified Razorpay Payments Ledger (' + (state.adminPayments || []).length + ')</h2>' +
-          ((state.adminPayments || []).length === 0 ? '<div class="rounded-2xl border border-dashed border-slate-800 p-6 text-center text-xs txt-sub text-slate-500">No verified Razorpay payments yet.</div>' :
+          '<h2 class="txt-main text-lg font-bold text-white">🛡️ Verified Online Payments Ledger (' + (state.adminPayments || []).length + ')</h2>' +
+          ((state.adminPayments || []).length === 0 ? '<div class="rounded-2xl border border-dashed border-slate-800 p-6 text-center text-xs txt-sub text-slate-500">No verified online payments yet.</div>' :
             '<div class="overflow-x-auto"><table class="w-full min-w-[600px] text-left text-xs"><thead><tr class="border-b border-slate-800 text-[11px] uppercase txt-sub text-slate-400"><th class="pb-2 pr-3">Captain</th><th class="pb-2 pr-3">Label</th><th class="pb-2 pr-3">Amount</th><th class="pb-2 pr-3">Payment ID</th><th class="pb-2">Paid At (IST)</th></tr></thead><tbody class="divide-y divide-slate-800/70">' +
               state.adminPayments.map(function (pay) {
                 var cap = state.adminOwners.find(function (x) { return x.id === pay.user_id; });
@@ -5519,7 +5519,7 @@
           '<div class="surface-card rounded-3xl border border-emerald-500/25 bg-slate-900 p-5 space-y-3">' +
             '<div class="flex items-center justify-between"><h2 class="txt-main text-base font-black text-white">🛡️ Verified Payment History</h2><button id="btn-wpay-ref" type="button" class="text-xs font-bold text-emerald-400">Refresh</button></div>' +
             '<div class="flex flex-wrap gap-1.5">' + [{ id: "all", l: "All" }, { id: "donation", l: "Donations" }, { id: "subscription_99", l: "Subscriptions" }, { id: "commission_clearance", l: "2% Cash Clearance" }].map(function (f) { return '<button type="button" data-wpfilt="' + f.id + '" class="rounded-xl px-3 py-1.5 text-xs font-bold ' + (state.capPayFilter === f.id ? 'bg-emerald-500 text-slate-950' : 'border border-slate-800 bg-slate-950 text-slate-400') + '">' + f.l + '</button>'; }).join("") + '</div>' +
-            (list.length === 0 ? '<p class="py-8 text-center text-xs text-slate-500">No verified Razorpay payments yet.</p>' :
+            (list.length === 0 ? '<p class="py-8 text-center text-xs text-slate-500">No verified online payments yet.</p>' :
               list.map(function (it) {
                 return '<div class="surface-base rounded-2xl border border-slate-800 bg-slate-950 p-4 space-y-1.5">' +
                   '<div class="flex justify-between"><span class="rounded-full bg-emerald-500/15 px-2.5 py-0.5 text-[10px] font-black text-emerald-300">' + esc(it.display_label) + '</span><span class="font-mono text-lg font-black text-white">₹' + Number(it.amount_inr).toFixed(2) + '</span></div>' +
@@ -5553,7 +5553,7 @@
           '<span class="inline-flex rounded-full border border-rose-400/35 bg-rose-500/15 px-3 py-1 text-[10px] font-black uppercase text-rose-300">❤️ Support CRWO Community</span>' +
           '<h2 class="text-lg font-black text-white">Donate to Keep CRWO 0% Commission</h2>' +
           '<div class="grid grid-cols-4 gap-2">' + ["11", "21", "51", "101"].map(function (c) { return '<button type="button" data-wdon="' + c + '" class="rounded-xl border py-2 text-xs font-black ' + (state.capDonateAmt === c ? 'border-emerald-400 bg-emerald-500 text-slate-950' : 'border-slate-700 bg-slate-950 text-slate-200') + '">₹' + c + '</button>'; }).join("") + '</div>' +
-          '<div class="flex gap-2"><input id="inp-wdon-amt" type="number" min="1" value="' + esc(state.capDonateAmt) + '" class="flex-1 rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm font-bold text-white"/><button id="btn-wdon-pay" type="button" class="rounded-xl bg-emerald-500 px-5 py-2.5 text-xs font-black text-slate-950">Donate Now via Razorpay</button></div>' +
+          '<div class="flex gap-2"><input id="inp-wdon-amt" type="number" min="1" value="' + esc(state.capDonateAmt) + '" class="flex-1 rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm font-bold text-white"/><button id="btn-wdon-pay" type="button" class="rounded-xl bg-emerald-500 px-5 py-2.5 text-xs font-black text-slate-950">Donate Now</button></div>' +
         '</div>' +
         (bEnabled ? (
           '<div class="surface-card rounded-3xl border ' + (pType === "commission_2pct" && mDue > 99 ? 'border-red-500/45 bg-red-950/25' : 'border-emerald-500/30 bg-slate-900') + ' p-5 space-y-3">' +
@@ -5589,7 +5589,7 @@
       var sess = await sb.auth.getSession();
       var token = sess.data && sess.data.session ? sess.data.session.access_token : "";
       if (!token) { toast("Please sign in again."); return; }
-      toast("Opening Razorpay...");
+      toast("Opening Checkout...");
       var lRes = await fetch(CONFIG.RAZORPAY_API_BASE + "/api/razorpay/create-payment-link", {
         method: "POST",
         headers: { "Content-Type": "application/json", Authorization: "Bearer " + token },
@@ -5599,7 +5599,7 @@
       if (!lRes.ok || !lJson.shortUrl) { toast(lJson.error || "Payment link failed."); return; }
       window.location.href = lJson.shortUrl;
     } catch (e) {
-      toast(e && e.message ? e.message : "Razorpay error");
+      toast(e && e.message ? e.message : "Payment error");
     }
   }
 
@@ -6511,7 +6511,7 @@
           var rd = row.rider_id ? rMap[row.rider_id] : null;
           var mc = mMap[row.merchant_id];
           var isAdd = row.entry_type === "cod_collected";
-          var bTxt = row.entry_type === "cod_collected" ? "COD Collected" : row.entry_type === "company_merchant_payout" ? "Company → Kirana" : row.entry_type === "merchant_direct_settle" ? "Direct to Store" : row.entry_type === "delivery_auto_settle" ? "Auto Delivery Settle" : row.entry_type === "overdue_delivery_deduct" ? "Overdue Deduct" : "Rider Clear / Razorpay";
+          var bTxt = row.entry_type === "cod_collected" ? "COD Collected" : row.entry_type === "company_merchant_payout" ? "Company → Kirana" : row.entry_type === "merchant_direct_settle" ? "Direct to Store" : row.entry_type === "delivery_auto_settle" ? "Auto Delivery Settle" : row.entry_type === "overdue_delivery_deduct" ? "Overdue Deduct" : "Rider Clear / Online";
           var bCls = isAdd ? "bg-red-500/20 text-red-300" : row.entry_type === "company_merchant_payout" ? "bg-purple-500/20 text-purple-300" : row.entry_type === "merchant_direct_settle" ? "bg-sky-500/15 text-sky-300" : "bg-emerald-500/15 text-emerald-300";
           return '<tr>' +
             '<td class="px-3 py-2 font-mono text-slate-400">' + (idx + 1) + '</td>' +

@@ -165,7 +165,7 @@ export async function finalizeCashfreeOrderPayment(
         entry_type: "admin_manual_clear",
         amount: Number(claimedOrder.amount_inr),
         utr_no: paymentRef,
-        note: "Deposited via Cashfree by Rider",
+        note: "Deposited Online by Rider",
         created_by: claimedOrder.user_id,
       });
     }

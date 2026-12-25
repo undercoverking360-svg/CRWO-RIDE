@@ -158,7 +158,7 @@ async function launchApkRazorpay(
     }
 
     billingState.showClearModal = false;
-    toast("Opening Razorpay Payment Page...");
+    toast("Opening Secure Checkout...");
     // Direct anchor click opens immediately in Android system browser without WebView popup delay
     const linkEl = document.createElement("a");
     linkEl.href = lJson.shortUrl;
@@ -191,7 +191,7 @@ async function launchApkRazorpay(
       }
     }, 10000);
   } catch (err: any) {
-    toast(err?.message || "Razorpay error");
+    toast(err?.message || "Payment error");
   } finally {
     billingState.payBusy = false;
     render();
@@ -211,7 +211,7 @@ export function renderBillingTabHtml(tab: BillingTab, p: any, rides: any[]): str
           <div class="flex items-center justify-between">
             <div>
               <h2 class="text-sm font-black text-white">🛡️ Verified Payment History</h2>
-              <p class="text-[11px] text-slate-400">HMAC-SHA256 verified Razorpay transactions</p>
+              <p class="text-[11px] text-slate-400">Secure server-verified online transactions</p>
             </div>
             <button id="btn-apk-pay-ref" type="button" class="text-xs font-bold text-emerald-400">Refresh</button>
           </div>
@@ -298,7 +298,7 @@ export function renderBillingTabHtml(tab: BillingTab, p: any, rides: any[]): str
         <div class="flex items-center gap-2">
           <input id="inp-apk-don" type="number" min="1" value="${esc(billingState.donateAmt)}" class="min-w-0 flex-1 rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm font-bold text-white"/>
           <button id="btn-apk-don-pay" type="button" ${billingState.payBusy ? "disabled" : ""} class="shrink-0 whitespace-nowrap inline-flex items-center justify-center gap-1.5 rounded-xl bg-emerald-500 px-3 py-2.5 text-[11px] font-black text-slate-950 disabled:opacity-60">
-            ${billingState.payBusy ? `${PAY_SPINNER_HTML}<span>Opening...</span>` : "Donate via Razorpay"}
+            ${billingState.payBusy ? `${PAY_SPINNER_HTML}<span>Opening...</span>` : "Donate Now"}
           </button>
         </div>
       </div>
@@ -328,7 +328,7 @@ export function renderBillingTabHtml(tab: BillingTab, p: any, rides: any[]): str
               <p class="text-xs font-black text-white">Monthly Subscription (₹99/mo)</p>
               <p class="text-[11px] text-slate-300">Best for regular Captains earning ₹5,000+/mo — stays fixed at ₹99!</p>
               <button id="btn-apk-plan-99" type="button" ${billingState.payBusy ? "disabled" : ""} class="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-500 py-2 text-xs font-black text-slate-950 disabled:opacity-60">
-                ${billingState.payBusy ? `${PAY_SPINNER_HTML}<span>Opening Razorpay...</span>` : subAct ? "Extend +30 Days (₹99)" : "Pay & Activate ₹99/mo"}
+                ${billingState.payBusy ? `${PAY_SPINNER_HTML}<span>Opening Checkout...</span>` : subAct ? "Extend +30 Days (₹99)" : "Pay & Activate ₹99/mo"}
               </button>
             </div>
             <div class="rounded-2xl border p-3 space-y-2 ${planType === "commission_2pct" ? "border-emerald-500 bg-emerald-500/10" : "border-slate-800 bg-slate-950"}">
@@ -375,7 +375,7 @@ export function renderBillingTabHtml(tab: BillingTab, p: any, rides: any[]): str
             <p class="text-xs text-slate-300">Due: <strong class="text-amber-300">₹${due.toFixed(2)}</strong>. Enter partial or full amount (min ₹1):</p>
             <input id="inp-apk-clr" type="number" step="0.01" min="1" max="${due}" value="${esc(billingState.clearInput)}" class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 font-mono text-sm font-bold text-white"/>
             <button id="btn-apk-clr-pay" type="button" ${billingState.payBusy ? "disabled" : ""} class="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-500 py-2.5 text-xs font-black text-slate-950 disabled:opacity-60">
-              ${billingState.payBusy ? `${PAY_SPINNER_HTML}<span>Opening Razorpay...</span>` : "Pay via Razorpay"}
+              ${billingState.payBusy ? `${PAY_SPINNER_HTML}<span>Opening Checkout...</span>` : "Pay Online"}
             </button>
           </div>
         </div>`

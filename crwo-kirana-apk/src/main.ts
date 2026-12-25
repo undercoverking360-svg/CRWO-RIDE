@@ -282,7 +282,7 @@ function computeMerchantFloatingStats() {
       totalSettled += amt;
       const utrStr = String(r.utr_no || "").toLowerCase();
       const noteStr = String(r.note || "").toLowerCase();
-      if (utrStr.startsWith("pay_") || noteStr.includes("razorpay") || r.entry_type === "razorpay_deposit") {
+      if (utrStr.startsWith("pay_") || utrStr.startsWith("cf_") || noteStr.includes("razorpay") || noteStr.includes("cashfree") || r.entry_type === "razorpay_deposit") {
         byMedium.razorpay += amt;
       } else if (r.entry_type === "merchant_direct_settle") {
         byMedium.direct += amt;
@@ -1350,7 +1350,7 @@ function renderWalletTab(): string {
                         <p class="mt-0.5 font-mono text-base font-black text-emerald-400">-₹${fs.totalSettled.toFixed(0)}</p>
                       </div>
                       <div class="rounded-2xl border border-slate-800 bg-slate-900 p-3">
-                        <p class="text-[10px] text-slate-400">Razorpay Online</p>
+                        <p class="text-[10px] text-slate-400">Online Payment</p>
                         <p class="mt-0.5 font-mono text-sm font-black text-sky-300">₹${fs.byMedium.razorpay.toFixed(0)}</p>
                       </div>
                       <div class="rounded-2xl border border-slate-800 bg-slate-900 p-3">
@@ -1387,7 +1387,7 @@ function renderWalletTab(): string {
                         : `<div class="rounded-2xl bg-emerald-500/10 px-3 py-2.5 text-center text-xs font-black text-emerald-300">✓ No rider is currently holding pending COD cash (₹0).</div>`
                     }
 
-                    <p class="text-[10px] leading-relaxed text-slate-400">Auto-updates in realtime whenever pending COD is settled via Company, Admin, Rider Razorpay, or Direct Cash — automatically counting down to ₹0.</p>
+                    <p class="text-[10px] leading-relaxed text-slate-400">Auto-updates in realtime whenever pending COD is settled via Company, Admin, Rider Online, or Direct Cash — automatically counting down to ₹0.</p>
 
                     <div class="flex items-center gap-2">
                       <button id="m-rt-sync" type="button" ${state.rtSyncing ? "disabled" : ""} class="flex-1 rounded-2xl border border-slate-700 bg-slate-900 py-2.5 text-xs font-black text-white disabled:opacity-50">${state.rtSyncing ? "Syncing..." : "↻ Sync Now"}</button>
