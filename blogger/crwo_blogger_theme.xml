@@ -5952,15 +5952,15 @@ var brandCls = r === '/ride' ? 'bg-blue-600 text-white shadow-blue-600/35' : r =
       var pids = [customerId, riderId].filter(function (x) { return x && x !== myUid; });
       var pmap = {};
       if (pids.length > 0) {
-        var pr = await _sb.from("profiles").select("id,full_name,phone").in("id", pids);
-        (pr.data || []).forEach(function (u) { pmap[u.id] = { full_name: u.full_name || "", phone: u.phone || "" }; });
+        var pr = await _sb.from("profiles").select("id,full_name,phone,show_phone").in("id", pids);
+        (pr.data || []).forEach(function (u) { pmap[u.id] = { full_name: u.full_name || "", phone: u.phone || "", show_phone: Boolean(u.show_phone) }; });
       }
-      if (customerId && customerId !== myUid) peers.push({ id: customerId, role: "customer", label: "Customer", name: (pmap[customerId] && pmap[customerId].full_name) || "Customer", phone: (pmap[customerId] && pmap[customerId].phone) || "" });
-      if (riderId && riderId !== myUid) peers.push({ id: riderId, role: "rider", label: "Rider", name: (pmap[riderId] && pmap[riderId].full_name) || "Rider", phone: (pmap[riderId] && pmap[riderId].phone) || "" });
+      if (customerId && customerId !== myUid) peers.push({ id: customerId, role: "customer", label: "Customer", name: (pmap[customerId] && pmap[customerId].full_name) || "Customer", phone: (pmap[customerId] && pmap[customerId].phone) || "", showPhone: Boolean(pmap[customerId] && pmap[customerId].show_phone) });
+      if (riderId && riderId !== myUid) peers.push({ id: riderId, role: "rider", label: "Rider", name: (pmap[riderId] && pmap[riderId].full_name) || "Rider", phone: (pmap[riderId] && pmap[riderId].phone) || "", showPhone: Boolean(pmap[riderId] && pmap[riderId].show_phone) });
       if (merchantId && merchantId !== myUid) {
-        var mr = await _sb.from("merchants").select("shop_name,owner_name,phone").eq("id", merchantId).maybeSingle();
+        var mr = await _sb.from("merchants").select("shop_name,owner_name,phone,show_phone").eq("id", merchantId).maybeSingle();
         var isKir = orderType === "grocery" || orderType === "kirana";
-        peers.push({ id: merchantId, role: isKir ? "kirana" : "restaurant", label: isKir ? "Kirana Store" : "Restaurant", name: (mr.data && (mr.data.shop_name || mr.data.owner_name)) || (isKir ? "Kirana Store" : "Restaurant"), phone: (mr.data && mr.data.phone) || "" });
+        peers.push({ id: merchantId, role: isKir ? "kirana" : "restaurant", label: isKir ? "Kirana Store" : "Restaurant", name: (mr.data && (mr.data.shop_name || mr.data.owner_name)) || (isKir ? "Kirana Store" : "Restaurant"), phone: (mr.data && mr.data.phone) || "", showPhone: Boolean(mr.data && mr.data.show_phone) });
       }
       _dcCachedKey = key;
       _dcCachedPeers = peers;
@@ -6024,7 +6024,8 @@ var brandCls = r === '/ride' ? 'bg-blue-600 text-white shadow-blue-600/35' : r =
         calleeRole: p.role,
         peerName: p.name || p.label,
         peerRole: p.role,
-        peerPhone: p.phone || "",
+        peerPhone: p.showPhone ? (p.phone || "") : "",
+        peerShowPhone: Boolean(p.showPhone),
         mode: "outgoing"
       });
     }
@@ -6038,9 +6039,10 @@ var brandCls = r === '/ride' ? 'bg-blue-600 text-white shadow-blue-600/35' : r =
         '<div class="flex items-center justify-between"><h3 class="text-sm font-black text-emerald-300">📞 Direct Web Call</h3><button id="dc-pkx" type="button" class="text-xs font-bold text-slate-400">Close</button></div>' +
         '<p class="text-[11px] text-slate-300">Call directly without creating a Help Support ticket:</p>' +
         '<div class="space-y-2">' + peers.map(function (p, i) {
-          return '<button type="button" data-dcpi="' + i + '" class="w-full flex items-center justify-between rounded-2xl border border-emerald-500/40 bg-emerald-500/10 px-3.5 py-2.5 text-left">' +
-            '<div class="min-w-0"><p class="text-xs font-black text-white truncate">' + esc(p.name || p.label) + '</p><p class="text-[10px] font-bold uppercase text-emerald-300">' + esc(p.label) + ' • 🔒 Number Hidden' + '</p></div>' +
-            '<span class="rounded-full bg-emerald-500 px-2.5 py-1 text-[10px] font-black text-slate-950">Call</span></button>';
+          return '<div class="w-full flex items-center justify-between gap-2 rounded-2xl border border-emerald-500/40 bg-emerald-500/10 px-3 py-2.5">' +
+            '<div class="min-w-0"><p class="text-xs font-black text-white truncate">' + esc(p.name || p.label) + '</p><p class="text-[10px] font-bold uppercase text-emerald-300">' + esc(p.label) + ' • ' + (p.showPhone && p.phone ? esc(p.phone) : '🔒 Hidden') + '</p></div>' +
+            '<div class="flex shrink-0 gap-1.5"><button type="button" data-dcpi="' + i + '" class="rounded-full bg-emerald-500 px-2.5 py-1 text-[10px] font-black text-slate-950">Web Call</button>' +
+            (p.showPhone && p.phone ? '<a href="tel:' + esc(p.phone) + '" data-crwo-allow-tel="1" class="rounded-full bg-sky-500 px-2.5 py-1 text-[10px] font-black text-white">Ph Call</a>' : '') + '</div></div>';
         }).join("") + '</div>' +
       '</div>';
     document.body.appendChild(pk);
@@ -6092,13 +6094,48 @@ var brandCls = r === '/ride' ? 'bg-blue-600 text-white shadow-blue-600/35' : r =
         startDirectVoiceCall({
           orderType: ao.order_type, orderId: ao.order_id,
           calleeId: exact.id, calleeRole: exact.role,
-          peerName: exact.name || exact.label, peerRole: exact.role, peerPhone: exact.phone || "",
+          peerName: exact.name || exact.label, peerRole: exact.role, peerPhone: exact.showPhone ? (exact.phone || "") : "", peerShowPhone: Boolean(exact.showPhone),
           mode: "outgoing"
         });
       } else {
         openDirectCallPickerWeb(ao);
       }
     }, true);
+  }
+
+  function syncPrivacyToggleWeb() {
+    var s = _getState ? _getState() : null;
+    if (!s || !s.profile || s.route === "/admin" || s.route === "/support" || s.route === "/") {
+      var old0 = document.getElementById("crwo-web-priv-card"); if (old0) old0.remove();
+      return;
+    }
+    var h = Array.from(document.querySelectorAll("h1,h2,h3,h4")).find(function (el) {
+      return /profile|saved address|owner profile|restaurant profile|shop profile|my account/i.test((el.textContent || "").trim());
+    });
+    if (!h) { var old1 = document.getElementById("crwo-web-priv-card"); if (old1) old1.remove(); return; }
+    var sp = Boolean(s.profile.show_phone);
+    var c = document.getElementById("crwo-web-priv-card");
+    if (c && c.getAttribute("data-sp") === (sp ? "1" : "0")) return;
+    if (c) c.remove();
+    c = document.createElement("div");
+    c.id = "crwo-web-priv-card";
+    c.setAttribute("data-sp", sp ? "1" : "0");
+    c.style.cssText = "margin:10px 0;padding:12px 14px;border-radius:16px;border:1px solid rgba(16,185,129,.45);background:rgba(15,23,42,.92);display:flex;align-items:center;justify-content:space-between;gap:12px;color:#f8fafc;font-size:12px;";
+    c.innerHTML = '<div style="min-width:0;"><div style="font-weight:900;color:#6ee7b7;">' + (sp ? '📱 Phone Number Visible' : '🔒 Phone Number Hidden (Private)') + '</div><div style="font-size:10px;color:#cbd5e1;margin-top:2px;">' + (sp ? 'ON — Other party sees Ph Call next to Web Call.' : 'OFF (Default) — Only private Web Call allowed.') + '</div></div><button id="crwo-web-priv-btn" type="button" style="flex-shrink:0;padding:6px 14px;border-radius:9999px;border:none;font-size:11px;font-weight:900;cursor:pointer;background:' + (sp ? '#059669' : '#334155') + ';color:#fff;">' + (sp ? 'ON' : 'OFF') + '</button>';
+    var host = h.closest("section,form,div");
+    if (host && host.parentElement) host.parentElement.insertBefore(c, host);
+    else document.body.appendChild(c);
+    var btn = document.getElementById("crwo-web-priv-btn");
+    if (btn) btn.onclick = async function () {
+      var next = !Boolean(s.profile.show_phone);
+      try {
+        await _sb.from("profiles").update({ show_phone: next }).eq("id", s.profile.id);
+        if (s.profile.role === "merchant") await _sb.from("merchants").update({ show_phone: next }).eq("id", s.profile.id);
+        s.profile.show_phone = next;
+        _dcShowToast(next ? "📱 Phone number visible (Ph Call enabled)" : "🔒 Phone number hidden (Web Call only)");
+        syncPrivacyToggleWeb();
+      } catch (e) { _dcShowToast("Failed to update setting"); }
+    };
   }
 
   function renderCornerAlertBtn() {
@@ -6119,8 +6156,10 @@ var brandCls = r === '/ride' ? 'bg-blue-600 text-white shadow-blue-600/35' : r =
       if (existing) existing.remove();
       return;
     }
-    var hp = (ao.peers && ao.peers.some(function (p) { return p.id && p.id !== s.profile.id; })) ? "1" : "0";
-    if (existing && existing.getAttribute("data-oid") === String(ao.order_id) && existing.getAttribute("data-hp") === hp) return;
+    var _po = (ao.peers || []).filter(function (p) { return p.id && p.id !== s.profile.id; });
+    var hp = _po.length > 0 ? "1" : "0";
+    var _sph = (_po.length === 1 && _po[0].showPhone && _po[0].phone) ? _po[0].phone : "";
+    if (existing && existing.getAttribute("data-oid") === String(ao.order_id) && existing.getAttribute("data-hp") === hp && existing.getAttribute("data-ph") === (_sph ? "1" : "0")) return;
     if (existing) existing.remove();
 
     var hdr = document.querySelector("header");
@@ -6129,6 +6168,7 @@ var brandCls = r === '/ride' ? 'bg-blue-600 text-white shadow-blue-600/35' : r =
     bar.id = "crwo-care-live-bar";
     bar.setAttribute("data-oid", String(ao.order_id));
     bar.setAttribute("data-hp", hp);
+    bar.setAttribute("data-ph", _sph ? "1" : "0");
     bar.style.cssText = "display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%;padding:4px 10px;background:linear-gradient(90deg,rgba(80,7,36,.96),rgba(15,23,42,.96));border-top:1px solid rgba(244,114,182,.45);font-size:11px;color:#fdf2f8;";
     bar.innerHTML =
       '<div style="display:flex;align-items:center;gap:5px;min-width:0;overflow:hidden;">' +
@@ -6140,6 +6180,7 @@ var brandCls = r === '/ride' ? 'bg-blue-600 text-white shadow-blue-600/35' : r =
         '<button id="crwo-direct-call-btn" type="button" style="display:inline-flex;align-items:center;gap:4px;height:24px;padding:0 10px;border-radius:9999px;border:1px solid rgba(110,231,183,.85);background:#059669;color:#fff;font-size:10px;font-weight:900;cursor:pointer;white-space:nowrap;opacity:' + (hp === "1" ? "1" : "0.65") + ';">' +
           '<span>📞</span><span>Web Call</span>' +
         '</button>' +
+        (_sph ? '<a href="tel:' + esc(_sph) + '" data-crwo-allow-tel="1" style="display:inline-flex;align-items:center;gap:3px;height:24px;padding:0 9px;border-radius:9999px;border:1px solid rgba(56,189,248,.85);background:#0284c7;color:#fff;font-size:10px;font-weight:900;text-decoration:none;white-space:nowrap;"><span>📱</span><span>Ph Call</span></a>' : '') +
         '<button id="crwo-care-hdr-btn" type="button" style="display:inline-flex;align-items:center;gap:4px;height:24px;padding:0 9px;border-radius:9999px;border:1px solid rgba(254,240,138,.8);background:#dc2626;color:#fff;font-size:10px;font-weight:900;cursor:pointer;white-space:nowrap;">' +
           '<svg viewBox="0 0 24 22" width="12" height="11"><path d="M12 1L23 21H1L12 1z" fill="#fef08a" stroke="#7f1d1d" stroke-width="1.4" stroke-linejoin="round"/><rect x="11" y="7" width="2" height="7" rx="1" fill="#7f1d1d"/><circle cx="12" cy="17.2" r="1.4" fill="#7f1d1d"/></svg>' +
           '<span>Help</span>' +
@@ -6224,6 +6265,7 @@ var brandCls = r === '/ride' ? 'bg-blue-600 text-white shadow-blue-600/35' : r =
     var peerName = opts.peerName || "CRWO User";
     var peerRole = opts.peerRole || "";
     var peerPhone = opts.peerPhone || "";
+    var peerShowPhone = Boolean(opts.peerShowPhone);
     var FALLBACK_ICE = [
       { urls: "stun:stun.l.google.com:19302" },
       { urls: "stun:stun.cloudflare.com:3478" },
@@ -6329,11 +6371,11 @@ var brandCls = r === '/ride' ? 'bg-blue-600 text-white shadow-blue-600/35' : r =
         '<div class="w-full max-w-xs rounded-[32px] border border-emerald-500/45 bg-gradient-to-b from-[#042117] via-slate-950 to-black p-7 text-center text-white shadow-2xl space-y-4">' +
           '<div class="space-y-1"><span class="inline-block rounded-full bg-emerald-500/20 border border-emerald-400/45 px-3 py-0.5 text-[10px] font-black uppercase text-emerald-300">' + esc(_dcBadge(opts.orderType)) + '</span><p id="wvc-st" class="text-xs font-bold text-amber-200">' + esc(statusText) + '</p><p id="wvc-ql" class="text-[10px] font-bold text-slate-400"></p></div>' +
           '<div class="mx-auto flex h-24 w-24 items-center justify-center rounded-full bg-gradient-to-br from-emerald-500 to-teal-500 text-3xl font-black text-slate-950 shadow-xl ' + (showAnswer ? 'animate-pulse' : '') + '">' + ini + '</div>' +
-          '<div><h3 class="text-xl font-black">' + esc(peerName) + '</h3>' + (rl ? '<p class="text-[11px] font-bold uppercase text-emerald-300 mt-0.5">' + esc(rl) + '</p>' : '') + '<p class="text-[10px] font-bold text-slate-500 mt-0.5">🔒 Number Hidden • Private Call</p>' + '</div>' +
+          '<div><h3 class="text-xl font-black">' + esc(peerName) + '</h3>' + (rl ? '<p class="text-[11px] font-bold uppercase text-emerald-300 mt-0.5">' + esc(rl) + '</p>' : '') + (peerShowPhone && peerPhone ? '<p class="font-mono text-xs text-emerald-300 mt-0.5">' + esc(peerPhone) + '</p>' : '<p class="text-[10px] font-bold text-slate-500 mt-0.5">🔒 Number Hidden • Private Call</p>') + '</div>' +
           '<button id="wvc-unblock" type="button" class="hidden mx-auto rounded-full bg-amber-400 px-4 py-1.5 text-[11px] font-black text-slate-950 animate-pulse">🔊 Tap to Enable Sound</button>' +
           (showAnswer
             ? '<div class="grid grid-cols-2 gap-4 pt-1"><button id="wvc-dec" type="button" class="flex flex-col items-center gap-1.5"><span class="flex h-14 w-14 items-center justify-center rounded-full bg-red-600 text-xl font-black">✕</span><span class="text-[10px] font-bold text-red-300">Decline</span></button><button id="wvc-ans" type="button" class="flex flex-col items-center gap-1.5"><span class="flex h-14 w-14 items-center justify-center rounded-full bg-emerald-500 text-xl font-black text-slate-950 animate-bounce">📞</span><span class="text-[10px] font-bold text-emerald-300">Answer</span></button></div>'
-            : '<div class="flex justify-center gap-5 pt-1"><button id="wvc-mute" type="button" class="flex h-12 w-12 items-center justify-center rounded-full border border-slate-700 bg-slate-900 text-lg">' + (muted ? '🔇' : '🎤') + '</button>' + '<button id="cj-end" type="button" class="flex h-14 w-14 items-center justify-center rounded-full bg-red-600 text-xl font-black">✕</button></div>') +
+            : '<div class="flex justify-center gap-5 pt-1"><button id="wvc-mute" type="button" class="flex h-12 w-12 items-center justify-center rounded-full border border-slate-700 bg-slate-900 text-lg">' + (muted ? '🔇' : '🎤') + '</button>' + (peerShowPhone && peerPhone ? '<a href="tel:' + esc(peerPhone) + '" data-crwo-allow-tel="1" class="flex h-12 w-12 items-center justify-center rounded-full border border-emerald-500/45 bg-emerald-500/15 text-lg" title="Ph Call">📱</a>' : '') + '<button id="cj-end" type="button" class="flex h-14 w-14 items-center justify-center rounded-full bg-red-600 text-xl font-black">✕</button></div>') +
           '<p id="wvc-err" class="hidden text-[11px] text-amber-300"></p>' +
         '</div>';
       var endB = document.getElementById("cj-end"); if (endB) endB.onclick = function () { cleanup(true, "ended"); };
@@ -6515,11 +6557,25 @@ var brandCls = r === '/ride' ? 'bg-blue-600 text-white shadow-blue-600/35' : r =
     var age = Date.now() - new Date(row.created_at || 0).getTime();
     if (age > 55000) { _dcSeenIds[row.id] = true; return; }
     _dcSeenIds[row.id] = true;
-    startDirectVoiceCall({
-      room: row.room, callId: row.id, orderType: row.order_type || "ride", orderId: row.order_id || null,
-      peerName: row.caller_name || "CRWO User", peerRole: row.caller_role || "", peerPhone: row.caller_phone || "",
-      mode: "incoming"
-    });
+    (async function () {
+      var showP = false;
+      try {
+        var cr = String(row.caller_role || "").toLowerCase();
+        if (cr === "restaurant" || cr === "kirana") {
+          var mr = await _sb.from("merchants").select("show_phone").eq("id", row.caller_id).maybeSingle();
+          showP = Boolean(mr.data && mr.data.show_phone);
+        } else {
+          var pr = await _sb.from("profiles").select("show_phone").eq("id", row.caller_id).maybeSingle();
+          showP = Boolean(pr.data && pr.data.show_phone);
+        }
+      } catch (e) {}
+      startDirectVoiceCall({
+        room: row.room, callId: row.id, orderType: row.order_type || "ride", orderId: row.order_id || null,
+        peerName: row.caller_name || "CRWO User", peerRole: row.caller_role || "",
+        peerPhone: showP ? (row.caller_phone || "") : "", peerShowPhone: showP,
+        mode: "incoming"
+      });
+    })();
   }
 
   function ensureDirectCallListener() {
@@ -7468,6 +7524,7 @@ var brandCls = r === '/ride' ? 'bg-blue-600 text-white shadow-blue-600/35' : r =
     setInterval(function () {
       renderCornerAlertBtn();
       maskTelLinksWeb();
+      syncPrivacyToggleWeb();
       ensureDirectCallListener();
       var s = _getState ? _getState() : null;
       if (s && s.route === "/admin") injectAdminSupportPanel();

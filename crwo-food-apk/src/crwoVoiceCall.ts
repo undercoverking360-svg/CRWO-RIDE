@@ -15,6 +15,7 @@ export interface VoiceCallParams {
   peerName: string;
   peerRole?: string;
   peerPhone?: string;
+  peerShowPhone?: boolean;
   mode: "outgoing" | "incoming";
   offer?: RTCSessionDescriptionInit;
 }
@@ -244,7 +245,7 @@ function renderActiveCallUi(params: VoiceCallParams, statusText: string, showAns
       <div>
         <h3 class="text-xl font-black">${esc(params.peerName || "CRWO User")}</h3>
         ${roleTxt ? `<p class="text-[11px] font-bold uppercase tracking-wide text-emerald-300 mt-0.5">${esc(roleTxt)}</p>` : ""}
-        <p class="mt-0.5 text-[10px] font-bold text-slate-500">🔒 Number Hidden • Private Call</p>
+        ${params.peerShowPhone && params.peerPhone ? `<p class="mt-0.5 font-mono text-xs text-emerald-300">${esc(params.peerPhone)}</p>` : `<p class="mt-0.5 text-[10px] font-bold text-slate-500">🔒 Number Hidden • Private Call</p>`}
       </div>
       <button id="crwo-vc-unblock" type="button" class="hidden mx-auto rounded-full bg-amber-400 px-4 py-1.5 text-[11px] font-black text-slate-950 animate-pulse">🔊 Tap to Enable Sound</button>
       ${showAnswer ? `
@@ -255,6 +256,7 @@ function renderActiveCallUi(params: VoiceCallParams, statusText: string, showAns
 ` : `
         <div class="flex items-center justify-center gap-5 pt-1">
           <button id="crwo-vc-mute" type="button" class="flex flex-col items-center gap-1"><span class="flex h-12 w-12 items-center justify-center rounded-full border border-slate-700 bg-slate-900 text-lg">${muted ? "🔇" : "🎤"}</span><span class="text-[10px] text-slate-300">${muted ? "Unmute" : "Mute"}</span></button>
+          ${params.peerShowPhone && params.peerPhone ? `<a href="tel:${esc(params.peerPhone)}" data-crwo-allow-tel="1" class="flex flex-col items-center gap-1"><span class="flex h-12 w-12 items-center justify-center rounded-full border border-emerald-500/45 bg-emerald-500/15 text-lg">📱</span><span class="text-[10px] font-bold text-emerald-300">Ph Call</span></a>` : ""}
           <button id="crwo-vc-end" type="button" class="flex flex-col items-center gap-1"><span class="flex h-14 w-14 items-center justify-center rounded-full bg-red-600 text-xl font-black shadow-lg">✕</span><span class="text-[10px] font-bold text-red-300">End</span></button>
         </div>`}
       <p id="crwo-vc-err" class="hidden text-[11px] font-semibold text-amber-300"></p>
@@ -635,19 +637,33 @@ function handleIncomingDirectRow(sb: SupabaseClient, myId: string, myName: strin
   const ageMs = Date.now() - new Date(row.created_at || 0).getTime();
   if (ageMs > 55000) { seenCallIds.add(row.id); return; }
   seenCallIds.add(row.id);
-  void startCrwoVoiceCall({
-    sb,
-    room: row.room,
-    callId: row.id,
-    orderType: row.order_type || "ride",
-    orderId: row.order_id || null,
-    myId,
-    myName: myName || "CRWO User",
-    peerName: row.caller_name || "CRWO User",
-    peerRole: row.caller_role || "",
-    peerPhone: row.caller_phone || "",
-    mode: "incoming",
-  });
+  void (async () => {
+    let showP = false;
+    try {
+      const cr = String(row.caller_role || "").toLowerCase();
+      if (cr === "restaurant" || cr === "kirana") {
+        const mr = await sb.from("merchants").select("show_phone").eq("id", row.caller_id).maybeSingle();
+        showP = Boolean(mr.data?.show_phone);
+      } else {
+        const pr = await sb.from("profiles").select("show_phone").eq("id", row.caller_id).maybeSingle();
+        showP = Boolean(pr.data?.show_phone);
+      }
+    } catch {}
+    await startCrwoVoiceCall({
+      sb,
+      room: row.room,
+      callId: row.id,
+      orderType: row.order_type || "ride",
+      orderId: row.order_id || null,
+      myId,
+      myName: myName || "CRWO User",
+      peerName: row.caller_name || "CRWO User",
+      peerRole: row.caller_role || "",
+      peerPhone: showP ? (row.caller_phone || "") : "",
+      peerShowPhone: showP,
+      mode: "incoming",
+    });
+  })();
 }
 
 export function startDirectCallListener(sb: SupabaseClient, myId: string, myName: string): void {

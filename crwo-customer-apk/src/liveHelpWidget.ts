@@ -12,6 +12,7 @@ interface PeerInfo {
   label: string;
   name: string;
   phone: string;
+  showPhone?: boolean;
 }
 
 interface ActiveOrderRef {
@@ -31,6 +32,7 @@ let opt: LiveHelpOptions | null = null;
 let myUid = "";
 let myName = "";
 let myPhone = "";
+let myShowPhone = false;
 let liveOrder: ActiveOrderRef | null = null;
 let cachedPeerKey = "";
 let cachedPeers: PeerInfo[] = [];
@@ -110,13 +112,59 @@ function attachPrivateCallInterceptor() {
         calleeRole: exact.role,
         peerName: exact.name || exact.label,
         peerRole: exact.role,
-        peerPhone: exact.phone || "",
+        peerPhone: exact.showPhone ? (exact.phone || "") : "",
+        peerShowPhone: Boolean(exact.showPhone),
         mode: "outgoing",
       });
     } else {
       openDirectCallPicker(liveOrder);
     }
   }, true);
+}
+
+
+function syncPrivacyToggleCard() {
+  if (!opt || !myUid) {
+    document.getElementById("crwo-lhw-priv-card")?.remove();
+    return;
+  }
+  const heading = Array.from(document.querySelectorAll("h1,h2,h3,h4")).find((el) =>
+    /profile|saved address|owner profile|restaurant profile|shop profile|my account|account details/i.test((el.textContent || "").trim())
+  );
+  if (!heading) {
+    document.getElementById("crwo-lhw-priv-card")?.remove();
+    return;
+  }
+  let card = document.getElementById("crwo-lhw-priv-card");
+  if (card && card.dataset.sp === (myShowPhone ? "1" : "0")) return;
+  card?.remove();
+  card = document.createElement("div");
+  card.id = "crwo-lhw-priv-card";
+  card.dataset.sp = myShowPhone ? "1" : "0";
+  card.style.cssText = "margin:10px 0;padding:12px 14px;border-radius:16px;border:1px solid rgba(16,185,129,.45);background:rgba(15,23,42,.92);display:flex;align-items:center;justify-content:space-between;gap:12px;color:#f8fafc;font-size:12px;";
+  card.innerHTML = `<div style="min-width:0;">
+    <div style="font-weight:900;color:#6ee7b7;">${myShowPhone ? "📱 Phone Number Visible" : "🔒 Phone Number Hidden (Private)"}</div>
+    <div style="font-size:10px;color:#cbd5e1;margin-top:2px;">${myShowPhone ? "ON — Other party sees Ph Call next to Web Call." : "OFF (Default) — Only private Web Call allowed."}</div>
+  </div>
+  <button id="crwo-lhw-priv-btn" type="button" style="flex-shrink:0;padding:6px 14px;border-radius:9999px;border:none;font-size:11px;font-weight:900;cursor:pointer;background:${myShowPhone ? "#059669" : "#334155"};color:#ffffff;">${myShowPhone ? "ON" : "OFF"}</button>`;
+  const host = heading.closest("section,form,div");
+  if (host && host.parentElement) host.parentElement.insertBefore(card, host);
+  else document.body.appendChild(card);
+
+  document.getElementById("crwo-lhw-priv-btn")?.addEventListener("click", async () => {
+    const next = !myShowPhone;
+    try {
+      await opt!.sb.from("profiles").update({ show_phone: next }).eq("id", myUid);
+      if (opt!.appRole === "restaurant" || opt!.appRole === "kirana") {
+        await opt!.sb.from("merchants").update({ show_phone: next }).eq("id", myUid);
+      }
+      myShowPhone = next;
+      showMiniToast(next ? "📱 Phone number visible (Ph Call enabled)" : "🔒 Phone number hidden (Web Call only)");
+      syncPrivacyToggleCard();
+    } catch {
+      showMiniToast("Failed to update privacy setting");
+    }
+  });
 }
 
 function injectStyles() {
@@ -132,6 +180,7 @@ function injectStyles() {
     #crwo-lhw-actions{display:flex;align-items:center;gap:6px;flex-shrink:0;}
     #crwo-lhw-call-btn{display:inline-flex;align-items:center;gap:4px;height:24px;padding:0 10px;border-radius:9999px;border:1px solid rgba(110,231,183,.85);background:#059669;color:#ffffff;font-size:10px;font-weight:900;cursor:pointer;flex-shrink:0;white-space:nowrap;}
     #crwo-lhw-call-btn:active{transform:scale(.95)}
+    #crwo-lhw-ph-btn{display:inline-flex;align-items:center;gap:3px;height:24px;padding:0 9px;border-radius:9999px;border:1px solid rgba(56,189,248,.85);background:#0284c7;color:#ffffff;font-size:10px;font-weight:900;text-decoration:none;flex-shrink:0;white-space:nowrap;}
     #crwo-lhw-hdr-btn{display:inline-flex;align-items:center;gap:4px;height:24px;padding:0 9px;border-radius:9999px;border:1px solid rgba(254,240,138,.75);background:#dc2626;color:#ffffff;font-size:10px;font-weight:900;cursor:pointer;flex-shrink:0;white-space:nowrap;animation:crwoTriGlow 2s infinite ease-in-out;}
     #crwo-lhw-hdr-btn:active{transform:scale(.95)}
   `;
@@ -165,7 +214,8 @@ function openDirectCallPicker(order: ActiveOrderRef) {
       calleeRole: p.role,
       peerName: p.name || p.label,
       peerRole: p.role,
-      peerPhone: p.phone || "",
+      peerPhone: p.showPhone ? (p.phone || "") : "",
+      peerShowPhone: Boolean(p.showPhone),
       mode: "outgoing",
     });
   };
@@ -184,10 +234,13 @@ function openDirectCallPicker(order: ActiveOrderRef) {
     </div>
     <p class="text-[11px] text-slate-300">Call directly without creating a Help Support ticket:</p>
     <div class="space-y-2">
-      ${peers.map((p, idx) => `<button type="button" data-pidx="${idx}" class="w-full flex items-center justify-between rounded-2xl border border-emerald-500/40 bg-emerald-500/10 px-3.5 py-2.5 text-left">
-        <div class="min-w-0"><p class="text-xs font-black text-white truncate">${esc(p.name || p.label)}</p><p class="text-[10px] font-bold uppercase text-emerald-300">${esc(p.label)} • 🔒 Number Hidden</p></div>
-        <span class="rounded-full bg-emerald-500 px-2.5 py-1 text-[10px] font-black text-slate-950">Call</span>
-      </button>`).join("")}
+      ${peers.map((p, idx) => `<div class="w-full flex items-center justify-between gap-2 rounded-2xl border border-emerald-500/40 bg-emerald-500/10 px-3 py-2.5">
+        <div class="min-w-0"><p class="text-xs font-black text-white truncate">${esc(p.name || p.label)}</p><p class="text-[10px] font-bold uppercase text-emerald-300">${esc(p.label)} • ${p.showPhone && p.phone ? esc(p.phone) : "🔒 Hidden"}</p></div>
+        <div class="flex shrink-0 gap-1.5">
+          <button type="button" data-pidx="${idx}" class="rounded-full bg-emerald-500 px-2.5 py-1 text-[10px] font-black text-slate-950">Web Call</button>
+          ${p.showPhone && p.phone ? `<a href="tel:${esc(p.phone)}" data-crwo-allow-tel="1" class="rounded-full bg-sky-500 px-2.5 py-1 text-[10px] font-black text-white">Ph Call</a>` : ""}
+        </div>
+      </div>`).join("")}
     </div>
   </div>`;
   document.body.appendChild(pk);
@@ -206,9 +259,11 @@ function syncHeaderBar() {
     removeBar();
     return;
   }
-  const hasPeerFlag = liveOrder.peers.some((p) => p.id && p.id !== myUid) ? "1" : "0";
+  const peersOut = liveOrder.peers.filter((p) => p.id && p.id !== myUid);
+  const hasPeerFlag = peersOut.length > 0 ? "1" : "0";
+  const singlePh = peersOut.length === 1 && peersOut[0].showPhone && peersOut[0].phone ? peersOut[0].phone : "";
   const existing = document.getElementById("crwo-lhw-bar") as HTMLDivElement | null;
-  if (existing && existing.dataset.oid === liveOrder.id && existing.dataset.st === liveOrder.status && existing.dataset.hp === hasPeerFlag) return;
+  if (existing && existing.dataset.oid === liveOrder.id && existing.dataset.st === liveOrder.status && existing.dataset.hp === hasPeerFlag && existing.dataset.ph === (singlePh ? "1" : "0")) return;
   removeBar();
 
   const header = document.querySelector("header");
@@ -217,6 +272,7 @@ function syncHeaderBar() {
   bar.dataset.oid = liveOrder.id;
   bar.dataset.st = liveOrder.status;
   bar.dataset.hp = hasPeerFlag;
+  bar.dataset.ph = singlePh ? "1" : "0";
 
   const left = document.createElement("div");
   left.style.cssText = "display:flex;align-items:center;gap:5px;min-width:0;overflow:hidden;";
@@ -248,6 +304,14 @@ function syncHeaderBar() {
   };
 
   actions.appendChild(callBtn);
+  if (singlePh) {
+    const phBtn = document.createElement("a");
+    phBtn.id = "crwo-lhw-ph-btn";
+    phBtn.href = `tel:${singlePh}`;
+    phBtn.dataset.crwoAllowTel = "1";
+    phBtn.innerHTML = `<span>📱</span><span>Ph Call</span>`;
+    actions.appendChild(phBtn);
+  }
   actions.appendChild(btn);
   bar.appendChild(left);
   bar.appendChild(actions);
@@ -283,19 +347,19 @@ async function resolvePeers(orderType: string, orderId: string, customerId?: str
   const peers: PeerInfo[] = [];
   try {
     const profIds = [customerId, riderId].filter((x): x is string => Boolean(x && x !== myUid));
-    const profMap: Record<string, { full_name: string; phone: string }> = {};
+    const profMap: Record<string, { full_name: string; phone: string; show_phone: boolean }> = {};
     if (profIds.length > 0) {
-      const pr = await sb.from("profiles").select("id,full_name,phone").in("id", profIds);
-      (pr.data || []).forEach((u: any) => { profMap[u.id] = { full_name: u.full_name || "", phone: u.phone || "" }; });
+      const pr = await sb.from("profiles").select("id,full_name,phone,show_phone").in("id", profIds);
+      (pr.data || []).forEach((u: any) => { profMap[u.id] = { full_name: u.full_name || "", phone: u.phone || "", show_phone: Boolean(u.show_phone) }; });
     }
     if (customerId && customerId !== myUid) {
-      peers.push({ id: customerId, role: "customer", label: "Customer", name: profMap[customerId]?.full_name || "Customer", phone: profMap[customerId]?.phone || "" });
+      peers.push({ id: customerId, role: "customer", label: "Customer", name: profMap[customerId]?.full_name || "Customer", phone: profMap[customerId]?.phone || "", showPhone: Boolean(profMap[customerId]?.show_phone) });
     }
     if (riderId && riderId !== myUid) {
-      peers.push({ id: riderId, role: "rider", label: "Rider", name: profMap[riderId]?.full_name || "Rider", phone: profMap[riderId]?.phone || "" });
+      peers.push({ id: riderId, role: "rider", label: "Rider", name: profMap[riderId]?.full_name || "Rider", phone: profMap[riderId]?.phone || "", showPhone: Boolean(profMap[riderId]?.show_phone) });
     }
     if (merchantId && merchantId !== myUid) {
-      const mr = await sb.from("merchants").select("shop_name,owner_name,phone").eq("id", merchantId).maybeSingle();
+      const mr = await sb.from("merchants").select("shop_name,owner_name,phone,show_phone").eq("id", merchantId).maybeSingle();
       const isKir = orderType === "grocery" || orderType === "kirana";
       peers.push({
         id: merchantId,
@@ -303,6 +367,7 @@ async function resolvePeers(orderType: string, orderId: string, customerId?: str
         label: isKir ? "Kirana Store" : "Restaurant",
         name: mr.data?.shop_name || mr.data?.owner_name || (isKir ? "Kirana Store" : "Restaurant"),
         phone: mr.data?.phone || "",
+        showPhone: Boolean(mr.data?.show_phone),
       });
     }
     cachedPeerKey = key;
@@ -500,9 +565,14 @@ async function syncUser() {
     if (myUid) {
       myName = u?.user_metadata?.full_name || opt.appRole;
       try {
-        const pr = await opt.sb.from("profiles").select("full_name,phone").eq("id", myUid).maybeSingle();
+        const pr = await opt.sb.from("profiles").select("full_name,phone,show_phone").eq("id", myUid).maybeSingle();
         if (pr.data?.full_name) myName = pr.data.full_name;
         if (pr.data?.phone) myPhone = pr.data.phone;
+        myShowPhone = Boolean(pr.data?.show_phone);
+        if (opt.appRole === "restaurant" || opt.appRole === "kirana") {
+          const mr = await opt.sb.from("merchants").select("show_phone").eq("id", myUid).maybeSingle();
+          if (mr.data) myShowPhone = Boolean(mr.data.show_phone);
+        }
       } catch {}
       // Start root direct_calls incoming listener (NO Help ticket needed!)
       startDirectCallListener(opt.sb, myUid, myName);
@@ -527,6 +597,6 @@ export function startLiveHelpWidget(options: LiveHelpOptions): void {
   attachPrivateCallInterceptor();
   void syncUser();
   options.sb.auth.onAuthStateChange(() => { void syncUser(); });
-  window.setInterval(() => { syncHeaderBar(); maskTelLinksForPrivacy(); }, 1000);
+  window.setInterval(() => { syncHeaderBar(); maskTelLinksForPrivacy(); syncPrivacyToggleCard(); }, 1000);
   window.setInterval(() => { void detectLiveOrder(); }, 5000);
 }
