@@ -85,6 +85,7 @@ const st = {
   foodProfMap: {} as Record<string, any>,
   foodOrders: [] as any[],
   foodAutoscan: [] as any[],
+  foodFloatLedger: [] as any[],
   foodSub: "overview" as "overview" | "billing" | "orders" | "autoscan" | "payout" | "queries",
   foodScanQ: "",
   foodScanFilter: "all",
@@ -98,6 +99,7 @@ const st = {
   groProfMap: {} as Record<string, any>,
   groOrders: [] as any[],
   groAutoscan: [] as any[],
+  groFloatLedger: [] as any[],
   groSub: "overview" as "overview" | "billing" | "orders" | "autoscan" | "payout" | "queries",
   groScanQ: "",
   groScanFilter: "all",
@@ -298,7 +300,7 @@ async function loadAllData() {
   try {
     const [
       rOwners, rCust, rKyc, rRides, rParcels, rMsgs, rPays, rApps, rTick,
-      rFs, rGs, rFm, rGm, rFo, rGo, rFScan, rGScan, rRate, rPRate, rSReps, rCSet, rCTk,
+      rFs, rGs, rFm, rGm, rFo, rGo, rFScan, rGScan, rRate, rPRate, rSReps, rCSet, rCTk, rFFl, rGFl,
     ] = await Promise.all([
       sb.from("profiles").select("*").eq("role", "rider").order("created_at", { ascending: false }),
       sb.from("profiles").select("id", { count: "exact", head: true }).eq("role", "customer"),
@@ -322,6 +324,8 @@ async function loadAllData() {
       sb.from("support_representatives").select("*").order("floating_tickets", { ascending: false }),
       sb.from("support_settlements").select("*").order("created_at", { ascending: false }).limit(150),
       sb.from("live_support_tickets").select("*").eq("status", "closed").order("closed_at", { ascending: false }).limit(300),
+      sb.from("food_floating_cash_ledger").select("*").neq("order_type", "grocery").order("created_at", { ascending: false }).limit(300),
+      sb.from("food_floating_cash_ledger").select("*").eq("order_type", "grocery").order("created_at", { ascending: false }).limit(300),
     ]);
     st.owners = rOwners.data || [];
     st.custCount = rCust.count || 0;
@@ -349,6 +353,8 @@ async function loadAllData() {
     st.supportReps = rSReps?.data || [];
     st.careSettlements = rCSet?.data || [];
     st.careTickets = rCTk?.data || [];
+    st.foodFloatLedger = (!rFFl?.error && Array.isArray(rFFl?.data)) ? rFFl.data : [];
+    st.groFloatLedger = (!rGFl?.error && Array.isArray(rGFl?.data)) ? rGFl.data : [];
     if (!st.cwRepId && st.supportReps[0]) st.cwRepId = st.supportReps[0].id;
 
     // Resolve party profiles for Order Ledgers (customers + riders + merchants)
@@ -404,6 +410,7 @@ function ensureRealtime() {
     .on("postgres_changes", { event: "*", schema: "public", table: "payment_history" }, triggerReload)
     .on("postgres_changes", { event: "*", schema: "public", table: "support_representatives" }, triggerReload)
     .on("postgres_changes", { event: "*", schema: "public", table: "support_settlements" }, triggerReload)
+    .on("postgres_changes", { event: "*", schema: "public", table: "food_floating_cash_ledger" }, triggerReload)
     .subscribe();
 }
 
@@ -477,6 +484,18 @@ function renderQueryCards(rows: any[], accent: string): string {
         <div class="rounded-xl bg-slate-950 p-2"><p class="text-amber-300 uppercase font-bold text-[8px]">Store</p><p class="font-bold text-white truncate">${esc(q.restaurant_name || "—")}</p>${q.restaurant_phone ? `<a href="tel:${esc(q.restaurant_phone)}" class="text-sky-400">${esc(q.restaurant_phone)}</a>` : ""}</div>
       </div>` : ""}
       <p class="rounded-xl bg-slate-950 p-2.5 text-slate-200">${esc(q.message)}</p>
+      ${(() => {
+        if (!q.ride_id) return "";
+        const rd = st.rides.find((x) => x.id === q.ride_id) || st.parcels.find((x) => x.id === q.ride_id);
+        if (!rd) return "";
+        const rc = st.partyProfMap[rd.customer_id] || {};
+        const rr = st.partyProfMap[rd.rider_id] || {};
+        return `<div class="rounded-xl border border-amber-500/30 bg-amber-950/20 p-2.5 text-[10px] space-y-0.5">
+          <p class="font-bold text-amber-300">Linked Order #${esc(String(rd.id).slice(0, 8))} · ₹${Number(rd.fare_amount || 0).toFixed(0)} (${Number(rd.distance_km || 0).toFixed(1)} km)</p>
+          <p class="truncate text-slate-300">${esc(rd.pickup_address || "")} → ${esc(rd.drop_address || "")}</p>
+          <p class="text-slate-200">Cust: <b>${esc(rc.full_name || "—")}</b> (${esc(rc.phone || "—")}) · Rider: <b>${esc(rr.full_name || "Unassigned")}</b> (${esc(rr.phone || "—")})</p>
+        </div>`;
+      })()}
       ${q.reopen_note ? `<p class="rounded-xl border border-red-500/35 bg-red-950/35 p-2 text-[11px] font-bold text-red-200">↺ Reopen Reason: ${esc(q.reopen_note)}</p>` : ""}
       ${q.image_url ? `<button type="button" data-docurl="${esc(q.image_url)}" data-doctitle="Query Proof" class="rounded-lg bg-sky-500/20 px-2.5 py-1 text-[10px] font-bold text-sky-300">📷 View Proof Image</button>` : ""}
       ${q.admin_reply ? `<p class="rounded-xl border border-emerald-500/35 bg-emerald-950/30 p-2 text-[11px] text-emerald-200"><b>Admin Reply:</b> ${esc(q.admin_reply)}</p>` : ""}
@@ -525,32 +544,33 @@ function renderRideParcelTab(): string {
         ? `<div class="rounded-2xl border border-dashed border-slate-800 bg-slate-900 p-8 text-center text-xs text-slate-400">No ${st.kycTab} KYC applications.</div>`
         : kycRows.map((k) => {
             const own = st.owners.find((o) => o.id === k.rider_id) || {};
-            const docs: Array<[string, string]> = [];
-            const pushDoc = (lbl: string, p?: string | null) => { if (p) docs.push([lbl, p]); };
-            pushDoc("Aadhaar F", k.aadhaar_front_path);
-            pushDoc("Aadhaar B", k.aadhaar_back_path);
-            pushDoc("PAN F", k.pan_front_path);
-            pushDoc("PAN B", k.pan_back_path);
-            pushDoc("RC F", k.rc_front_path);
-            pushDoc("RC B", k.rc_back_path);
-            pushDoc("DL F", k.dl_front_path || k.dl_doc_path);
-            pushDoc("DL B", k.dl_back_path);
-            pushDoc("Selfie", k.selfie_path || k.photo_path);
-            pushDoc("Insurance", k.insurance_path);
-            pushDoc("UPI QR", k.upi_qr_path);
+            const docGroups = [
+              { l: "Aadhaar", n: k.aadhaar_number, p: k.aadhaar_doc_path || [k.aadhaar_front_path, k.aadhaar_back_path].filter(Boolean).join("|") },
+              { l: "PAN", n: k.pan_number, p: k.pan_doc_path || [k.pan_front_path, k.pan_back_path].filter(Boolean).join("|") },
+              { l: "RC", n: k.rc_number, p: k.rc_doc_path || [k.rc_front_path, k.rc_back_path].filter(Boolean).join("|") },
+              { l: "DL", n: k.dl_number, p: k.dl_doc_path || [k.dl_front_path, k.dl_back_path].filter(Boolean).join("|") },
+              { l: "Insurance", n: k.insurance_number, p: k.insurance_doc_path || k.insurance_path || "" },
+              { l: "PUC", n: k.puc_number, p: k.puc_doc_path || "" },
+              { l: "Selfie", n: k.selfie_path || k.photo_path ? "Uploaded" : "", p: k.selfie_path || k.photo_path || "" },
+            ];
             return `<div class="rounded-2xl border ${k.kyc_status === "approved" ? "border-emerald-500/40" : k.kyc_status === "rejected" ? "border-red-500/40" : "border-amber-500/45"} bg-slate-900 p-4 space-y-2.5 text-xs">
               <div class="flex items-start justify-between gap-2">
                 <div class="min-w-0">
                   <p class="text-sm font-black text-white">${esc(k.full_name || own.full_name || "Captain")}</p>
-                  <p class="text-[11px] text-slate-300">Father: ${esc(k.father_name || "—")} · DOB: ${esc(k.dob || "—")}</p>
+                  <p class="text-[11px] text-slate-300">Father: ${esc(k.father_name || "—")} · DOB: ${esc(k.dob ? fmtDT(k.dob) : "—")}</p>
                   <p class="text-[11px] text-slate-400">${esc(k.phone || own.phone || "—")} · ${esc(String(k.vehicle_type || own.vehicle_type || "").toUpperCase())} ${esc(k.vehicle_number || own.vehicle_number || "")}</p>
-                  <p class="font-mono text-[10px] text-amber-300">AAD: ${esc(k.aadhaar_number || "—")} · PAN: ${esc(k.pan_number || "—")}</p>
                   <p class="text-[10px] text-slate-500">Submitted: ${esc(fmtDT(k.submitted_at))}</p>
                 </div>
                 <span class="shrink-0 rounded-full px-2.5 py-0.5 text-[9px] font-black uppercase ${k.kyc_status === "approved" ? "bg-emerald-500/20 text-emerald-300" : k.kyc_status === "rejected" ? "bg-red-500/20 text-red-300" : "bg-amber-400/20 text-amber-300"}">${esc(k.kyc_status)}</span>
               </div>
               ${k.rejection_reason ? `<p class="rounded-xl bg-red-950/35 border border-red-500/35 px-2.5 py-1.5 text-[10px] text-red-200">Reason: ${esc(k.rejection_reason)}</p>` : ""}
-              <div class="flex flex-wrap gap-1.5">${docs.map(([lbl, path]) => `<button type="button" data-kdoc="${esc(path)}" data-doctitle="${esc((k.full_name || own.full_name || "Rider") + " - " + lbl)}" class="rounded-lg bg-sky-500/15 border border-sky-500/35 px-2.5 py-1 text-[10px] font-bold text-sky-300">${esc(lbl)}</button>`).join("") || `<span class="text-[10px] text-slate-500">No docs uploaded</span>`}</div>
+              <div class="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
+                ${docGroups.map((d) => {
+                  const parts = String(d.p || "").split("|").filter(Boolean);
+                  if (!parts.length && !d.n) return `<div class="rounded-xl border border-slate-800 bg-slate-950 p-2 text-[10px] text-slate-500"><b>${d.l}</b><br/>Pending</div>`;
+                  return `<div class="rounded-xl border border-emerald-500/25 bg-slate-950 p-2 text-[10px] space-y-1"><b class="text-white">${d.l}</b>${d.n ? `<p class="truncate font-mono text-[9px] text-amber-300">${esc(d.n)}</p>` : ""}<div class="flex flex-wrap gap-1">${parts.map((pi, idx) => { const lbl2 = parts.length > 1 ? (idx === 0 ? "Front" : "Back") : "View"; return `<button type="button" data-kdoc="${esc(pi)}" data-doctitle="${esc((k.full_name || own.full_name || "Rider") + " - " + d.l + (parts.length > 1 ? " (" + lbl2 + ")" : ""))}" class="rounded bg-sky-500/20 border border-sky-500/35 px-2 py-0.5 text-[9px] font-bold text-sky-300">${lbl2}</button>`; }).join("") || `<span class="text-slate-500">No file</span>`}</div></div>`;
+                }).join("")}
+              </div>
               <div class="grid grid-cols-2 gap-2">
                 ${k.kyc_status !== "rejected" ? `<button type="button" data-krej="${esc(k.id)}" data-krejrider="${esc(k.rider_id)}" class="rounded-xl border border-red-500/45 bg-red-950/35 py-2 font-black text-red-300">✕ Reject</button>` : `<span class="flex items-center justify-center rounded-xl border border-red-500/30 py-2 text-[10px] font-bold text-red-400">Rejected</span>`}
                 ${k.kyc_status !== "approved" ? `<button type="button" data-kapp="${esc(k.rider_id)}" data-kycid="${esc(k.id)}" class="rounded-xl bg-emerald-500 py-2 font-black text-slate-950">✓ Approve KYC</button>` : `<span class="flex items-center justify-center rounded-xl border border-emerald-500/35 py-2 text-[10px] font-black text-emerald-300">Approved ✓</span>`}
@@ -803,10 +823,17 @@ function renderCommerceTab(kind: "food" | "grocery"): string {
                 <p class="truncate text-[10px] text-slate-300">${esc(m.owner_name || "")} · ${esc(m.phone || "")} · ${esc(m.city_village || "City not set")}</p>
                 <p class="truncate text-[10px] ${accent}">UPI: ${esc(m.upi_id || "—")} · ${m.open_time && m.close_time ? `${esc(m.open_time)}–${esc(m.close_time)}` : "24h"}</p>
                 <p class="text-[10px] text-slate-400">COD Due: <b class="text-red-300">₹${Math.max(0, dueByMerc[m.id] || 0).toFixed(0)}</b> · Paid: <b class="text-emerald-400">₹${totPaid.toFixed(0)}</b>${m.gstin ? ` · GST: ${esc(m.gstin)}` : ""}</p>
+                ${m.bank_account_no || m.bank_ifsc || m.fssai_fci_cert ? `<p class="truncate font-mono text-[9px] text-slate-300">${m.bank_account_no ? `A/C: ${esc(m.bank_account_no)}` : ""}${m.bank_ifsc ? ` · IFSC: ${esc(m.bank_ifsc)}` : ""}${m.fssai_fci_cert ? ` · FSSAI: ${esc(m.fssai_fci_cert)}` : ""}</p>` : ""}
+                ${m.pan_number || m.aadhaar_number ? `<p class="truncate font-mono text-[9px] text-amber-300">${m.pan_number ? `PAN: ${esc(m.pan_number)}` : ""}${m.aadhaar_number ? ` · AAD: ${esc(m.aadhaar_number)}` : ""}</p>` : ""}
               </div>
             </div>
             <button type="button" data-mappr="${esc(m.id)}" data-mcur="${m.is_approved ? "1" : "0"}" data-mkind="${kind}" class="shrink-0 rounded-xl px-3 py-1.5 text-[10px] font-black ${m.is_approved ? "bg-emerald-500/20 text-emerald-300" : "bg-emerald-500 text-slate-950"}">${m.is_approved ? "Approved ✓" : "Approve"}</button>
           </div>
+          ${m.pan_doc_path || m.aadhaar_doc_path || m.fssai_doc_path ? `<div class="flex flex-wrap gap-1.5 pt-1 border-t border-slate-800/70">
+            ${m.pan_doc_path ? `<button type="button" data-docurl="${esc(m.pan_doc_path)}" data-doctitle="${esc(m.shop_name + " - PAN Doc")}" class="rounded-lg bg-amber-400/15 border border-amber-400/35 px-2.5 py-1 text-[9px] font-bold text-amber-300">📄 PAN Doc</button>` : ""}
+            ${m.aadhaar_doc_path ? `<button type="button" data-docurl="${esc(m.aadhaar_doc_path)}" data-doctitle="${esc(m.shop_name + " - Aadhaar Doc")}" class="rounded-lg bg-sky-500/15 border border-sky-500/35 px-2.5 py-1 text-[9px] font-bold text-sky-300">📄 Aadhaar Doc</button>` : ""}
+            ${m.fssai_doc_path ? `<button type="button" data-docurl="${esc(m.fssai_doc_path)}" data-doctitle="${esc(m.shop_name + " - FSSAI / GST Doc")}" class="rounded-lg bg-emerald-500/15 border border-emerald-500/35 px-2.5 py-1 text-[9px] font-bold text-emerald-300">📄 FSSAI / GST</button>` : ""}
+          </div>` : ""}
         </div>`;
       }).join("") || `<p class="py-6 text-center text-xs text-slate-500">No ${label.toLowerCase()} partners yet.</p>`
     }</div>`;
@@ -945,7 +972,19 @@ function renderCommerceTab(kind: "food" | "grocery"): string {
             ${r.rider_id && !isU ? `<button type="button" data-fablk="${esc(r.rider_id)}" data-facod="0" data-faid="0" class="rounded-xl border border-emerald-500/40 bg-emerald-500/15 px-2.5 py-2 text-[10px] font-black text-emerald-300">Unblock Rider</button>` : ""}
           </div>
         </div>`;
-      }).join("");
+      }).join("") + (() => {
+        const fl = isG ? st.groFloatLedger : st.foodFloatLedger;
+        if (!fl.length) return "";
+        return `<div class="rounded-2xl border ${border} bg-slate-900 p-3 space-y-2 mt-2">
+          <h4 class="text-[11px] font-black uppercase ${accent}">📒 ${label} COD Floating Cash Ledger (${fl.length})</h4>
+          <div class="max-h-64 overflow-y-auto space-y-1.5">
+            ${fl.slice(0, 80).map((row: any, i: number) => `<div class="rounded-xl bg-slate-950 p-2.5 text-[10px] space-y-0.5">
+              <div class="flex justify-between gap-2"><span class="font-mono font-bold text-white">#${i + 1} · ${esc(row.order_code || String(row.order_id || "").slice(0, 8))}</span><span class="rounded px-1.5 py-0.5 text-[8px] font-black ${String(row.payment_status || row.status) === "paid" ? "bg-emerald-500/20 text-emerald-300" : "bg-red-500/20 text-red-300"}">${esc(String(row.payment_status || row.status || "entry").toUpperCase())}</span></div>
+              <p class="text-slate-300">₹${Number(row.amount || row.cod_net_amount || row.remaining_due || 0).toFixed(0)} · ${esc(row.collected_by || row.entry_type || "—")}${row.utr_no ? ` · UTR: ${esc(row.utr_no)}` : ""} · ${esc(fmtDT(row.created_at))}</p>
+            </div>`).join("")}
+          </div>
+        </div>`;
+      })();
   } else if (sub === "payout") {
     body = `<form id="adm-copay-form" data-kind="${kind}" class="rounded-2xl border border-emerald-500/45 bg-slate-900 p-4 space-y-2.5 text-xs">
       <h3 class="text-sm font-black text-emerald-300">Weekly Company → ${label} Payout (FIFO Auto-Clear)</h3>
