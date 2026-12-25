@@ -94,6 +94,153 @@
     .blog-hidden { display: none !important; width: 0; height: 0; overflow: hidden; }
   /*]]>*/
   </style>
+<style>
+/* ===== CRWO EXECUTIVE HIGH-CONTRAST LIGHT MODE ===== */
+html.light,
+html.light body {
+  background: #f1f5f9 !important;
+  color: #0f172a !important;
+  color-scheme: light !important;
+}
+html.light header,
+html.light nav {
+  background: rgba(255, 255, 255, 0.96) !important;
+  border-color: #cbd5e1 !important;
+}
+html.light .surface-base,
+html.light [class~="bg-slate-950"],
+html.light [class*="bg-slate-950/"] {
+  background-color: #ffffff !important;
+  background-image: none !important;
+  border-color: #cbd5e1 !important;
+}
+html.light .surface-card,
+html.light [class~="bg-slate-900"],
+html.light [class*="bg-slate-900/"] {
+  background-color: #ffffff !important;
+  background-image: none !important;
+  border-color: #cbd5e1 !important;
+  box-shadow: 0 2px 10px rgba(15, 23, 42, 0.05) !important;
+}
+html.light [class~="bg-slate-800"],
+html.light [class*="bg-slate-800/"] {
+  background-color: #e2e8f0 !important;
+  border-color: #cbd5e1 !important;
+}
+/* Override dark Tailwind gradients so hero cards turn crisp & bright in Light Mode */
+html.light [class*="bg-gradient-to-"] {
+  background-image: linear-gradient(135deg, #fffbeb 0%, #ffffff 55%, #ecfdf5 100%) !important;
+  border-color: #cbd5e1 !important;
+  box-shadow: 0 4px 16px rgba(15, 23, 42, 0.07) !important;
+}
+html.light [class*="from-red-"],
+html.light [class*="via-red-"] {
+  background-image: linear-gradient(135deg, #fef2f2 0%, #ffffff 60%, #fff7ed 100%) !important;
+}
+html.light [class*="from-emerald-"] {
+  background-image: linear-gradient(135deg, #ecfdf5 0%, #ffffff 60%, #f0f9ff 100%) !important;
+}
+html.light [class*="from-rose-"] {
+  background-image: linear-gradient(135deg, #fff1f2 0%, #ffffff 65%, #f8fafc 100%) !important;
+}
+html.light [class*="bg-emerald-950"] { background-color: #ecfdf5 !important; border-color: #6ee7b7 !important; }
+html.light [class*="bg-amber-950"] { background-color: #fffbeb !important; border-color: #fcd34d !important; }
+html.light [class*="bg-red-950"] { background-color: #fef2f2 !important; border-color: #fca5a5 !important; }
+html.light [class*="bg-sky-950"] { background-color: #f0f9ff !important; border-color: #7dd3fc !important; }
+html.light [class*="bg-orange-950"] { background-color: #fff7ed !important; border-color: #fdba74 !important; }
+html.light [class*="bg-purple-950"] { background-color: #faf5ff !important; border-color: #d8b4fe !important; }
+html.light [class*="bg-rose-950"] { background-color: #fff1f2 !important; border-color: #fda4af !important; }
+html.light [class*="border-slate-800"],
+html.light [class*="border-slate-700"] { border-color: #cbd5e1 !important; }
+html.light [class*="divide-slate-800"] > :not([hidden]) ~ :not([hidden]) { border-color: #e2e8f0 !important; }
+
+/* High-contrast readable text colors in Light Mode */
+html.light .text-white,
+html.light .text-slate-50,
+html.light .text-slate-100,
+html.light .text-slate-200 { color: #0f172a !important; }
+html.light .text-slate-300,
+html.light .text-slate-400 { color: #334155 !important; }
+html.light .text-slate-500 { color: #475569 !important; }
+html.light .text-emerald-100,
+html.light .text-emerald-200,
+html.light .text-emerald-300,
+html.light .text-emerald-400 { color: #047857 !important; }
+html.light .text-amber-100,
+html.light .text-amber-200,
+html.light .text-amber-300,
+html.light .text-amber-400 { color: #92400e !important; }
+html.light .text-sky-100,
+html.light .text-sky-200,
+html.light .text-sky-300,
+html.light .text-sky-400 { color: #0369a1 !important; }
+html.light .text-red-100,
+html.light .text-red-200,
+html.light .text-red-300,
+html.light .text-red-400 { color: #b91c1c !important; }
+html.light .text-rose-200,
+html.light .text-rose-300,
+html.light .text-rose-400 { color: #be123c !important; }
+html.light .text-orange-200,
+html.light .text-orange-300,
+html.light .text-orange-400 { color: #c2410c !important; }
+html.light .text-purple-200,
+html.light .text-purple-300,
+html.light .text-purple-400 { color: #6d28d9 !important; }
+
+/* Preserve crisp solid-color button text in Light Mode */
+html.light [class~="bg-red-600"],
+html.light [class~="bg-red-600"] *,
+html.light [class~="bg-red-500"],
+html.light [class~="bg-red-500"] *,
+html.light [class~="bg-rose-500"],
+html.light [class~="bg-rose-500"] *,
+html.light [class~="bg-emerald-600"],
+html.light [class~="bg-emerald-600"] *,
+html.light [class~="bg-sky-600"],
+html.light [class~="bg-sky-600"] * {
+  color: #ffffff !important;
+  background-image: none !important;
+}
+html.light [class~="bg-emerald-500"],
+html.light [class~="bg-emerald-500"] *,
+html.light [class~="bg-amber-400"],
+html.light [class~="bg-amber-400"] *,
+html.light [class~="bg-amber-500"],
+html.light [class~="bg-amber-500"] *,
+html.light [class~="bg-sky-400"],
+html.light [class~="bg-sky-400"] *,
+html.light [class~="bg-sky-500"],
+html.light [class~="bg-sky-500"] * {
+  color: #020617 !important;
+  background-image: none !important;
+}
+html.light input,
+html.light select,
+html.light textarea {
+  background: #ffffff !important;
+  color: #0f172a !important;
+  border-color: #cbd5e1 !important;
+}
+html.light input::placeholder,
+html.light textarea::placeholder {
+  color: #64748b !important;
+}
+html.light thead tr,
+html.light th {
+  background-color: #f8fafc !important;
+  color: #334155 !important;
+}
+html.light tbody tr:hover {
+  background-color: #f1f5f9 !important;
+}
+/* Dark modal/overlay backdrops remain dark */
+html.light [class*="bg-slate-950/8"],
+html.light [class*="bg-slate-950/9"],
+html.light [class*="bg-black/"] {
+  background-color: rgba(15, 23, 42, 0.72) !important;
+}
+</style>
 </head>
 <body class='bg-slate-950 text-slate-100'>
 
@@ -639,7 +786,7 @@
     custHistory: [],
     custFavs: [],
     capTab: "radar",
-    capHistory: [],
+    capHistory: [], capHistFilter: "all", capFloat: { food: 0, grocery: 0 },
     capPayments: [],
     capPayFilter: "all",
     capDonateAmt: "51",
@@ -1699,26 +1846,55 @@
               return '<div class="flex h-full flex-col items-center justify-end gap-1"><span class="font-mono text-[10px] text-emerald-300">' + (d.a > 0 ? '₹' + d.a : '0') + '</span><div class="w-full rounded-t-lg ' + (d.a > 0 ? 'bg-emerald-500' : 'bg-slate-800') + '" style="height:' + pct + '%"></div><span class="text-[10px] text-slate-400">' + d.l + '</span></div>';
             }).join("") +
           '</div></div>' +
+          '<div class="grid gap-3 sm:grid-cols-2">' +
+            '<div class="surface-card rounded-2xl border border-amber-500/40 bg-slate-900 p-4 flex items-center justify-between"><div><p class="text-[10px] font-black uppercase text-amber-300">🍔 Food Floating Cash</p><p class="font-mono text-2xl font-black text-white">₹' + Number((state.capFloat && state.capFloat.food) || 0).toFixed(0) + '</p><p class="text-[10px] text-slate-400">Pending COD to settle</p></div><span class="rounded-full px-2.5 py-1 text-[10px] font-black ' + (((state.capFloat && state.capFloat.food) || 0) > 0 ? 'bg-amber-400 text-slate-950' : 'bg-emerald-500/20 text-emerald-300') + '">' + (((state.capFloat && state.capFloat.food) || 0) > 0 ? 'PENDING' : '₹0 CLEAR') + '</span></div>' +
+            '<div class="surface-card rounded-2xl border border-red-500/40 bg-slate-900 p-4 flex items-center justify-between"><div><p class="text-[10px] font-black uppercase text-red-300">🛒 Kirana Floating Cash</p><p class="font-mono text-2xl font-black text-white">₹' + Number((state.capFloat && state.capFloat.grocery) || 0).toFixed(0) + '</p><p class="text-[10px] text-slate-400">Pending COD to settle</p></div><span class="rounded-full px-2.5 py-1 text-[10px] font-black ' + (((state.capFloat && state.capFloat.grocery) || 0) > 0 ? 'bg-red-500 text-white' : 'bg-emerald-500/20 text-emerald-300') + '">' + (((state.capFloat && state.capFloat.grocery) || 0) > 0 ? 'PENDING' : '₹0 CLEAR') + '</span></div>' +
+          '</div>' +
           '<div class="surface-card flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-emerald-500/25 bg-slate-900 p-4"><div><p class="txt-sub text-[10px] font-bold uppercase text-slate-400">Direct UPI ID</p><p class="txt-em font-mono text-sm font-bold text-emerald-300">' + esc(p.upi_id || "Not set") + '</p></div>' + (p.upi_id ? '<button id="btn-copy-upi" type="button" class="rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3 py-1.5 text-xs font-bold text-emerald-300">Copy UPI</button>' : '') + '</div>' +
         '</div>'
       );
     }
 
     if (state.capTab === "history") {
+      var hf = state.capHistFilter || "all";
+      var cntB = state.capHistory.filter(function (x) { return !x._isParcel && !x._isComm; }).length;
+      var cntP = state.capHistory.filter(function (x) { return Boolean(x._isParcel); }).length;
+      var cntK = state.capHistory.filter(function (x) { return Boolean(x._isGrocery); }).length;
+      var cntF = state.capHistory.filter(function (x) { return Boolean(x._isComm) && !x._isGrocery; }).length;
+      var hList = state.capHistory.filter(function (x) {
+        if (hf === "bike") return !x._isParcel && !x._isComm;
+        if (hf === "parcel") return Boolean(x._isParcel);
+        if (hf === "kirana") return Boolean(x._isGrocery);
+        if (hf === "food") return Boolean(x._isComm) && !x._isGrocery;
+        return true;
+      });
+      var hBtns = [
+        ["bike", "🏍️ Bike", cntB, "bg-emerald-500 text-slate-950"],
+        ["parcel", "📦 Parcel", cntP, "bg-amber-400 text-slate-950"],
+        ["kirana", "🛒 Kirana", cntK, "bg-red-600 text-white"],
+        ["food", "🍔 Food", cntF, "bg-rose-500 text-white"]
+      ].map(function (b) {
+        var act = hf === b[0];
+        return '<button type="button" data-chfilt="' + b[0] + '" class="rounded-2xl border py-2.5 px-2 text-center text-[11px] font-black transition ' + (act ? b[3] + ' border-transparent shadow' : 'border-slate-700 bg-slate-950 text-slate-300') + '">' + b[1] + ' <span class="font-mono">(' + b[2] + ')</span></button>';
+      }).join("");
       return (
         '<div class="mx-auto w-full max-w-2xl px-4 py-6 space-y-4">' + capTabs +
+          '<div class="grid grid-cols-2 sm:grid-cols-4 gap-2">' + hBtns + '</div>' +
           '<div class="surface-card rounded-3xl border border-slate-800 bg-slate-900 p-4 space-y-3">' +
-            '<div class="flex items-center justify-between"><h2 class="txt-main text-sm font-bold text-white">Captain Ride History (' + state.capHistory.length + ')</h2><button id="btn-caphist-ref" type="button" class="text-xs font-bold text-emerald-400">Refresh</button></div>' +
-            (state.capHistory.length === 0 ? '<p class="py-8 text-center text-xs txt-sub text-slate-500">No rides yet.</p>' :
-              state.capHistory.map(function (hr) {
+            '<div class="flex items-center justify-between"><h2 class="txt-main text-sm font-bold text-white">Order History (' + hList.length + ')</h2><div class="flex gap-2">' + (hf !== "all" ? '<button type="button" data-chfilt="all" class="text-xs font-bold text-slate-400">Show All</button>' : '') + '<button id="btn-caphist-ref" type="button" class="text-xs font-bold text-emerald-400">Refresh</button></div></div>' +
+            (hList.length === 0 ? '<p class="py-8 text-center text-xs txt-sub text-slate-500">No orders in this category yet.</p>' :
+              hList.map(function (hr) {
                 var isD = hr.status === "completed";
-                var isP = Boolean(hr._isParcel) || String(hr.vehicle_type || "").toUpperCase() === "PARCEL";
-                var vTag = isP ? "PARCEL" : String(hr.vehicle_type || "RIDE").toUpperCase();
+                var isP = Boolean(hr._isParcel);
+                var isG = Boolean(hr._isGrocery);
+                var isF = Boolean(hr._isComm) && !isG;
+                var vTag = isP ? "PARCEL" : isG ? "KIRANA" : isF ? "FOOD" : String(hr.vehicle_type || "RIDE").toUpperCase();
+                var bCls = isG ? (isD ? 'bg-red-500/20 text-red-300' : 'bg-slate-800 text-slate-300') : isF ? (isD ? 'bg-rose-500/20 text-rose-300' : 'bg-slate-800 text-slate-300') : isP ? (isD ? 'bg-amber-500/20 text-amber-300' : 'bg-red-500/15 text-red-300') : (isD ? 'bg-emerald-500/15 text-emerald-300' : 'bg-red-500/15 text-red-300');
                 return '<div class="surface-base rounded-2xl border border-slate-800 bg-slate-950 p-3.5 space-y-1.5">' +
-                  '<div class="flex items-center justify-between"><span class="rounded-full px-2 py-0.5 text-[10px] font-bold uppercase ' + (isP ? (isD ? 'bg-amber-500/20 text-amber-300' : 'bg-red-500/15 text-red-300') : (isD ? 'bg-emerald-500/15 text-emerald-300' : 'bg-red-500/15 text-red-300')) + '">' + esc(hr.status) + ' · ' + esc(vTag) + '</span><span class="txt-em font-mono text-sm font-black text-emerald-400">+₹' + esc(hr.fare_amount) + ' <span class="text-[10px] text-slate-500">(₹0 Comm.)</span></span></div>' +
-                  '<p class="txt-sub text-xs text-slate-400 truncate">● ' + esc(hr.pickup_address) + '</p>' +
-                  '<p class="txt-main text-xs text-white truncate">● ' + esc(hr.drop_address) + '</p>' +
-                  '<div class="flex flex-wrap items-center justify-between gap-3 pt-2.5 border-t border-slate-800/80 text-[11px] txt-sub text-slate-400"><span class="min-w-0 flex-1 leading-snug pr-1">' + fmtDate(hr.created_at) + ' · Total: ' + Number(hr.distance_km).toFixed(1) + ' km</span><button type="button" data-qride="' + esc(hr.id) + '" class="shrink-0 whitespace-nowrap rounded-lg border border-amber-500/30 bg-amber-500/10 px-2.5 py-1.5 font-bold text-amber-300">Help / Query</button></div>' +
+                  '<div class="flex items-center justify-between"><span class="rounded-full px-2 py-0.5 text-[10px] font-bold uppercase ' + bCls + '">' + esc(hr.status) + ' · ' + esc(vTag) + '</span><span class="txt-em font-mono text-sm font-black text-emerald-400">+₹' + Number(hr.fare_amount || 0).toFixed(0) + ' <span class="text-[10px] text-slate-500">(₹0 Comm.)</span></span></div>' +
+                  '<p class="txt-sub text-xs text-slate-400 truncate">● ' + esc(hr.pickup_address || "Store / Pickup") + '</p>' +
+                  '<p class="txt-main text-xs text-white truncate">● ' + esc(hr.drop_address || "Customer Drop") + '</p>' +
+                  '<div class="flex flex-wrap items-center justify-between gap-3 pt-2.5 border-t border-slate-800/80 text-[11px] txt-sub text-slate-400"><span class="min-w-0 flex-1 leading-snug pr-1">' + fmtDate(hr.created_at) + ' · ' + Number(hr.distance_km || 0).toFixed(1) + ' km</span><button type="button" data-qride="' + esc(hr.id) + '" class="shrink-0 whitespace-nowrap rounded-lg border border-amber-500/30 bg-amber-500/10 px-2.5 py-1.5 font-bold text-amber-300">Help / Query</button></div>' +
                 '</div>';
               }).join("")) +
           '</div>' +
@@ -1754,7 +1930,7 @@
               ].map(function (m) {
                 return '<label class="flex cursor-pointer items-center justify-between rounded-2xl border border-slate-800 bg-slate-950 px-3.5 py-3">' +
                   '<span class="font-bold text-white">' + m.lbl + '</span>' +
-                  '<input type="checkbox" data-wmode="' + m.k + '"' + (m.on ? ' checked="checked"' : '') + ' class="h-5 w-5 accent-emerald-500"/>' +
+                  '<span class="relative inline-flex h-7 w-12 shrink-0 items-center rounded-full transition-colors ' + (m.on ? 'bg-emerald-500' : 'bg-slate-700') + '"><input type="checkbox" data-wmode="' + m.k + '"' + (m.on ? ' checked="checked"' : '') + ' class="sr-only"/><span class="inline-block h-5 w-5 transform rounded-full bg-white shadow transition-transform ' + (m.on ? 'translate-x-6' : 'translate-x-1') + '"></span></span>' +
                 '</label>';
               }).join("") +
             '</div>' +
@@ -5390,7 +5566,26 @@
     var st = await sb.from("rides").select("*").eq("rider_id", state.profile.id).in("status", ["completed", "cancelled"]).order("created_at", { ascending: false }).limit(500);
     var pSt = await sb.from("parcel_orders").select("*").eq("rider_id", state.profile.id).in("status", ["delivered", "cancelled"]).order("created_at", { ascending: false }).limit(100);
     var pMappedR = (pSt.data || []).map(function (x) { return Object.assign({}, x, { vehicle_type: "PARCEL", status: x.status === "delivered" ? "completed" : x.status, _isParcel: true }); });
-    state.capHistory = (st.data || []).concat(pMappedR).sort(function (a, b) { return new Date(b.created_at) - new Date(a.created_at); });
+    var cSt = await sb.from("commerce_orders").select("*").eq("rider_id", state.profile.id).in("status", ["delivered", "completed", "cancelled"]).order("created_at", { ascending: false }).limit(150);
+    var cMappedR = (cSt.data || []).map(function (x) {
+      var isG = x.order_type === "grocery";
+      return Object.assign({}, x, {
+        vehicle_type: isG ? "KIRANA" : "FOOD",
+        status: (x.status === "delivered" || x.status === "completed") ? "completed" : x.status,
+        fare_amount: Number(x.delivery_fee || 0) + Number(x.pickup_fee || 0),
+        _isComm: true,
+        _isGrocery: isG
+      });
+    });
+    var flRes = await sb.from("food_floating_cash_ledger").select("entry_type,amount,order_type").eq("rider_id", state.profile.id).limit(500);
+    var flFood = 0, flGro = 0;
+    (flRes.data || []).forEach(function (r) {
+      if (r.entry_type === "company_merchant_payout") return;
+      var d = r.entry_type === "cod_collected" ? Number(r.amount || 0) : -Number(r.amount || 0);
+      if (r.order_type === "grocery") flGro += d; else flFood += d;
+    });
+    state.capFloat = { food: Math.max(0, flFood), grocery: Math.max(0, flGro) };
+    state.capHistory = (st.data || []).concat(pMappedR).concat(cMappedR).sort(function (a, b) { return new Date(b.created_at) - new Date(a.created_at); });
     var doneList = state.capHistory.filter(function (x) { return x.status === "completed"; });
     state.captainStats = { rides: doneList.length, earned: doneList.reduce(function (a, b) { return a + Number(b.fare_amount || 0); }, 0) };
     var act = await sb.from("rides").select("*").eq("rider_id", state.profile.id).in("status", ["accepted", "arrived", "started"]).limit(1).maybeSingle();
