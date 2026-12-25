@@ -3490,22 +3490,19 @@ var brandCls = r === '/ride' ? 'bg-blue-600 text-white shadow-blue-600/35' : r =
   }
 
   function renderCornerAlertBtn() {
-    // Remove old floating button if ever present
     var oldFloat = document.getElementById("crwo-care-corner-btn");
     if (oldFloat) oldFloat.remove();
-
-    var existing = document.getElementById("crwo-care-hdr-btn");
+    var existing = document.getElementById("crwo-care-live-bar");
     var s = _getState ? _getState() : null;
     if (!s || !s.profile || s.route === "/support" || s.route === "/admin" || s.route === "/") {
       if (existing) existing.remove();
       return;
     }
-    if (Date.now() - _lastLivePollAt > 8000) {
+    if (Date.now() - _lastLivePollAt > 4000) {
       _lastLivePollAt = Date.now();
       pollLiveOrderFromDb().then(renderCornerAlertBtn);
     }
     var ao = getActiveOrderFromState() || _polledLiveOrder;
-    // STRICT: Hidden completely if NO order is live!
     if (!ao) {
       if (existing) existing.remove();
       return;
@@ -3515,18 +3512,24 @@ var brandCls = r === '/ride' ? 'bg-blue-600 text-white shadow-blue-600/35' : r =
 
     var hdr = document.querySelector("header");
     if (!hdr) return;
-    var anchor = document.getElementById("btn-dl-apps") || hdr.querySelector("div.flex.items-center:last-child");
-    var btn = document.createElement("button");
-    btn.id = "crwo-care-hdr-btn";
-    btn.type = "button";
-    btn.setAttribute("data-oid", String(ao.order_id));
-    btn.title = "Live Order Help (" + String(ao.order_code || ao.order_type).toUpperCase() + ")";
-    btn.innerHTML = '<svg viewBox="0 0 24 22" width="13" height="12"><path d="M12 1L23 21H1L12 1z" fill="#dc2626" stroke="#fef08a" stroke-width="1.6" stroke-linejoin="round"/><rect x="11" y="7" width="2" height="7" rx="1" fill="#fff"/><circle cx="12" cy="17.2" r="1.4" fill="#fef08a"/></svg><span>Help</span>';
-    btn.onclick = function () {
+    var bar = document.createElement("div");
+    bar.id = "crwo-care-live-bar";
+    bar.setAttribute("data-oid", String(ao.order_id));
+    bar.style.cssText = "display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%;padding:4px 12px;background:linear-gradient(90deg,rgba(80,7,36,.96),rgba(15,23,42,.96));border-top:1px solid rgba(244,114,182,.45);font-size:11px;color:#fdf2f8;";
+    bar.innerHTML =
+      '<div style="display:flex;align-items:center;gap:6px;min-width:0;overflow:hidden;">' +
+        '<span style="width:7px;height:7px;border-radius:9999px;background:#34d399;flex-shrink:0;"></span>' +
+        '<span style="font-weight:900;white-space:nowrap;color:#fbcfe8;">LIVE ' + esc(String(ao.order_type).toUpperCase()) + '</span>' +
+        '<span style="font-family:monospace;font-size:10px;color:#cbd5e1;white-space:nowrap;">' + esc(String(ao.order_code || "").toUpperCase()) + '</span>' +
+      '</div>' +
+      '<button id="crwo-care-hdr-btn" type="button" style="display:inline-flex;align-items:center;gap:4px;height:24px;padding:0 10px;border-radius:9999px;border:1px solid rgba(254,240,138,.8);background:#dc2626;color:#fff;font-size:10px;font-weight:900;cursor:pointer;white-space:nowrap;">' +
+        '<svg viewBox="0 0 24 22" width="12" height="11"><path d="M12 1L23 21H1L12 1z" fill="#fef08a" stroke="#7f1d1d" stroke-width="1.4" stroke-linejoin="round"/><rect x="11" y="7" width="2" height="7" rx="1" fill="#7f1d1d"/><circle cx="12" cy="17.2" r="1.4" fill="#7f1d1d"/></svg>' +
+        '<span>Help Support</span>' +
+      '</button>';
+    bar.querySelector("#crwo-care-hdr-btn").onclick = function () {
       window.__crwoOpenSupport(ao.order_type, ao.order_id, ao.requester_role);
     };
-    if (anchor && anchor.parentNode) anchor.parentNode.insertBefore(btn, anchor);
-    else hdr.appendChild(btn);
+    hdr.appendChild(bar);
   }
 
   async function openOrderPickerFallback() {
