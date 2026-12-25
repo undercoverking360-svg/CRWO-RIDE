@@ -124,6 +124,102 @@
 (function () {
   "use strict";
 
+  // ===== CASHFREE HOSTED CHECKOUT & VERIFIER ON APPROVED ride.crwo.in =====
+  (function () {
+    try {
+      var qp = new URLSearchParams(window.location.search || "");
+      var cfSession = qp.get("cf_session");
+      var cfVerify = qp.get("cf_verify");
+      if (!cfSession && !cfVerify) return;
+
+      function mountCard(html) {
+        document.body.style.cssText = "margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#020617;color:#f8fafc;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;padding:16px;";
+        document.body.innerHTML = html;
+      }
+
+      if (cfSession) {
+        var cfOrder = qp.get("cf_order") || "";
+        var cfAmt = qp.get("cf_amt") || "";
+        var cfMode = qp.get("cf_mode") === "sandbox" ? "sandbox" : "production";
+        var cfLabel = qp.get("cf_label") || "CRWO Secure Payment";
+        var safeLbl = String(cfLabel).replace(/[&<>"']/g, function (c) { return ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c] || c; });
+        var safeOrd = String(cfOrder).replace(/[&<>"']/g, "");
+        var safeAmt = String(cfAmt).replace(/[^0-9.]/g, "");
+        mountCard(
+          '<div style="width:100%;max-width:420px;background:#0f172a;border:1px solid rgba(16,185,129,0.5);border-radius:24px;padding:28px 22px;text-align:center;box-shadow:0 20px 60px rgba(0,0,0,0.6);">' +
+            '<div style="width:52px;height:52px;border-radius:50%;background:#10b981;color:#020617;font-size:26px;font-weight:900;display:inline-flex;align-items:center;justify-content:center;margin-bottom:12px;">&#9889;</div>' +
+            '<h1 style="margin:0;font-size:20px;font-weight:900;color:#fff;">CRWO Secure Payment</h1>' +
+            '<p style="margin:6px 0 14px;font-size:12px;color:#94a3b8;">' + safeLbl + '</p>' +
+            (safeAmt ? '<div style="font-size:34px;font-weight:900;color:#34d399;font-family:ui-monospace,monospace;margin:6px 0;">&#8377;' + safeAmt + '</div>' : '') +
+            '<p style="font-size:10px;color:#64748b;font-family:ui-monospace,monospace;margin:0 0 18px;word-break:break-all;">Order: ' + safeOrd + '</p>' +
+            '<p id="cf-st" style="font-size:12px;color:#cbd5e1;margin:0 0 14px;">Opening Cashfree Checkout...</p>' +
+            '<button id="cf-btn" type="button" style="display:none;width:100%;border:0;border-radius:14px;background:#10b981;color:#020617;font-weight:900;font-size:14px;padding:13px 18px;cursor:pointer;">Pay Securely with Cashfree</button>' +
+            '<p style="margin:14px 0 0;font-size:10px;color:#64748b;">Secured by Cashfree Payments &#8226; ride.crwo.in</p>' +
+          '</div>'
+        );
+        function launchCf() {
+          var stEl = document.getElementById("cf-st");
+          var btEl = document.getElementById("cf-btn");
+          try {
+            if (typeof window.Cashfree !== "function") throw new Error("Cashfree SDK loading...");
+            var cf = window.Cashfree({ mode: cfMode });
+            cf.checkout({ paymentSessionId: cfSession, redirectTarget: "_self" }).then(function (res) {
+              if (res && res.error) {
+                if (stEl) { stEl.style.color = "#fca5a5"; stEl.textContent = res.error.message || "Payment cancelled or failed. Tap below to retry."; }
+                if (btEl) btEl.style.display = "block";
+              }
+            });
+          } catch (e) {
+            if (stEl) { stEl.style.color = "#fca5a5"; stEl.textContent = (e && e.message) || "Could not launch Cashfree checkout."; }
+            if (btEl) btEl.style.display = "block";
+          }
+        }
+        var btnEl = document.getElementById("cf-btn");
+        if (btnEl) btnEl.onclick = launchCf;
+        var sdk = document.createElement("script");
+        sdk.src = "https://sdk.cashfree.com/js/v3/cashfree.js";
+        sdk.onload = function () { setTimeout(launchCf, 150); };
+        sdk.onerror = function () {
+          var stEl = document.getElementById("cf-st");
+          if (stEl) { stEl.style.color = "#fca5a5"; stEl.textContent = "Failed to load Cashfree SDK. Check internet & refresh."; }
+        };
+        document.head.appendChild(sdk);
+        window.__CRWO_CF_MODE__ = true;
+        return;
+      }
+
+      if (cfVerify) {
+        var retTo = qp.get("returnTo") || "";
+        var safeRet = /^https:\/\/(ride\.crwo\.in|crwo-ride\.vercel\.app)/i.test(retTo) ? retTo : "https://ride.crwo.in/";
+        mountCard(
+          '<div style="width:100%;max-width:420px;background:#0f172a;border:1px solid rgba(16,185,129,0.5);border-radius:24px;padding:28px 22px;text-align:center;">' +
+            '<h1 id="cfv-t" style="margin:0 0 8px;font-size:20px;font-weight:900;color:#34d399;">Verifying Payment...</h1>' +
+            '<p id="cfv-m" style="margin:0 0 18px;font-size:13px;color:#cbd5e1;line-height:1.5;">Confirming securely with Cashfree servers...</p>' +
+            '<a id="cfv-a" href="' + safeRet + '" style="display:inline-block;background:#10b981;color:#020617;font-weight:900;font-size:13px;padding:12px 20px;border-radius:12px;text-decoration:none;">Return to CRWO</a>' +
+          '</div>'
+        );
+        fetch("https://crwo-ride.vercel.app/api/razorpay/payment-link-callback?order_id=" + encodeURIComponent(cfVerify) + "&format=json")
+          .then(function (r) { return r.json(); })
+          .then(function (d) {
+            var tEl = document.getElementById("cfv-t");
+            var mEl = document.getElementById("cfv-m");
+            if (tEl) { tEl.style.color = d.ok ? "#34d399" : "#f87171"; tEl.textContent = d.title || (d.ok ? "Payment Verified!" : "Payment Pending"); }
+            if (mEl) mEl.textContent = d.message || "";
+          })
+          .catch(function () {
+            var tEl = document.getElementById("cfv-t");
+            var mEl = document.getElementById("cfv-m");
+            if (tEl) { tEl.style.color = "#fcd34d"; tEl.textContent = "Verification Pending"; }
+            if (mEl) mEl.textContent = "If amount was debited, it will auto-sync to your CRWO Wallet in a few seconds.";
+          });
+        window.__CRWO_CF_MODE__ = true;
+        return;
+      }
+    } catch (e) {}
+  })();
+  if (window.__CRWO_CF_MODE__) return;
+
+
   // ===================== PUBLIC CLIENT CONFIG =====================
   // Note: Only public publishable key (RLS-protected) & public webhook URL.
   var CONFIG = {

@@ -92,7 +92,7 @@ export async function POST(req: Request) {
     const originUrl = new URL(req.url).origin;
     const returnToRaw = String(body.returnTo || "");
     const returnTo = encodeURIComponent(returnToRaw);
-    const returnUrl = `${originUrl}/api/razorpay/payment-link-callback?order_id=${encodeURIComponent(orderId)}&returnTo=${returnTo}`;
+    const returnUrl = `https://ride.crwo.in/?cf_verify=${encodeURIComponent(orderId)}&returnTo=${returnTo}`;
     const notifyUrl = `${originUrl}/api/cashfree/webhook`;
 
     const orderNote =
@@ -159,7 +159,7 @@ export async function POST(req: Request) {
       return json({ error: "Failed to persist server payment order intent." }, 500);
     }
 
-    const checkoutUrl = `${originUrl}/pay?session=${encodeURIComponent(ordJson.payment_session_id)}&order_id=${encodeURIComponent(storedId)}&amt=${encodeURIComponent(finalAmountInr.toFixed(2))}&mode=${mode}&label=${encodeURIComponent(orderNote)}&returnTo=${returnTo}`;
+    const checkoutUrl = `https://ride.crwo.in/?cf_session=${encodeURIComponent(ordJson.payment_session_id)}&cf_order=${encodeURIComponent(storedId)}&cf_amt=${encodeURIComponent(finalAmountInr.toFixed(2))}&cf_mode=${mode}&cf_label=${encodeURIComponent(orderNote)}&returnTo=${returnTo}`;
 
     return json({
       paymentLinkId: storedId,

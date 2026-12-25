@@ -1,11 +1,15 @@
 import { NextResponse } from "next/server";
-import { getSupabaseAdmin } from "@/lib/razorpayServer";
+import { getCorsHeaders, getSupabaseAdmin } from "@/lib/razorpayServer";
 import {
   fetchCashfreeOrderStatus,
   finalizeCashfreeOrderPayment,
 } from "@/lib/cashfreeServer";
 
 export const preferredRegion = ["bom1"];
+
+export async function OPTIONS(req: Request) {
+  return new NextResponse(null, { status: 204, headers: getCorsHeaders(req) });
+}
 
 function htmlPage(title: string, message: string, returnTo?: string, ok = true) {
   const safeUrl =
@@ -40,8 +44,15 @@ function htmlPage(title: string, message: string, returnTo?: string, ok = true) 
 }
 
 export async function GET(req: Request) {
+  const url = new URL(req.url);
+  const asJson = url.searchParams.get("format") === "json";
+  const cors = getCorsHeaders(req);
+  const reply = (ok: boolean, title: string, message: string, returnTo = "", extra: Record<string, unknown> = {}) =>
+    asJson
+      ? NextResponse.json({ ok, title, message, ...extra }, { status: ok ? 200 : 400, headers: cors })
+      : htmlPage(title, message, returnTo, ok);
+
   try {
-    const url = new URL(req.url);
     const orderId = (
       url.searchParams.get("order_id") ||
       url.searchParams.get("link_id") ||
@@ -50,25 +61,27 @@ export async function GET(req: Request) {
     const returnTo = url.searchParams.get("returnTo") ?? "";
 
     if (!orderId) {
-      return htmlPage("Missing Reference", "Payment order reference ID was missing.", returnTo, false);
+      return reply(false, "Missing Reference", "Payment order reference ID was missing.", returnTo);
     }
 
     const verify = await fetchCashfreeOrderStatus(orderId);
     if (!verify.ok) {
-      return htmlPage(
+      return reply(
+        false,
         "Verification Pending",
         "Could not confirm payment status with Cashfree right now. If money was debited, it will auto-sync shortly.",
         returnTo,
-        false
+        { status: verify.status }
       );
     }
 
     if (verify.status !== "PAID") {
-      return htmlPage(
+      return reply(
+        false,
         "Payment Not Completed",
         `Current Cashfree status: ${verify.status || "PENDING"}. No amount was credited yet.`,
         returnTo,
-        false
+        { status: verify.status }
       );
     }
 
@@ -81,21 +94,22 @@ export async function GET(req: Request) {
     );
 
     if (!fin.ok) {
-      return htmlPage("Order Error", fin.error || "Could not finalize payment.", returnTo, false);
+      return reply(false, "Order Error", fin.error || "Could not finalize payment.", returnTo);
     }
 
-    return htmlPage(
+    return reply(
+      true,
       "✅ Payment Verified!",
       `Your CRWO payment (${verify.paymentRef}) has been verified via Cashfree and updated in real time.`,
       returnTo,
-      true
+      { status: "PAID", paymentRef: verify.paymentRef, alreadyPaid: Boolean(fin.alreadyPaid) }
     );
   } catch (err) {
-    return htmlPage(
+    return reply(
+      false,
       "Verification Error",
       err instanceof Error ? err.message : "Could not verify payment.",
-      "",
-      false
+      ""
     );
   }
 }
