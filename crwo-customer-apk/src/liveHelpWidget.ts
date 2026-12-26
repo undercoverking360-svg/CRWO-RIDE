@@ -123,33 +123,59 @@ function attachPrivateCallInterceptor() {
 }
 
 
+function findPrivacyHostElement(): HTMLElement | null {
+  const headings = Array.from(document.querySelectorAll("h1,h2,h3,h4")).filter(
+    (el) => !el.closest('[role="dialog"], .fixed, #crwo-lhw-modal, #modal')
+  ) as HTMLElement[];
+  const heading =
+    headings.find((el) =>
+      /^(captain profile|my profile|customer profile|owner profile|restaurant profile|shop profile|kirana store profile|my account|account details)\b/i.test(
+        (el.textContent || "").trim()
+      )
+    ) ||
+    headings.find((el) =>
+      /\b(profile|saved address|owner profile|restaurant profile|shop profile|my account|account details)\b/i.test(
+        (el.textContent || "").trim()
+      )
+    );
+  if (!heading) return null;
+  let host: HTMLElement | null = (heading.closest(".surface-card,form,section") || heading.closest("div")) as HTMLElement | null;
+  let guard = 0;
+  while (host && host.parentElement && guard++ < 6) {
+    const pEl = host.parentElement;
+    if (pEl === document.body || pEl.tagName === "MAIN") break;
+    const cs = window.getComputedStyle(pEl);
+    const isHorizFlex = (cs.display === "flex" || cs.display === "inline-flex") && cs.flexDirection.startsWith("row");
+    const isGrid = cs.display === "grid" || cs.display === "inline-grid";
+    if (isHorizFlex || isGrid) host = pEl;
+    else break;
+  }
+  return host && host.parentElement ? host : null;
+}
+
 function syncPrivacyToggleCard() {
   if (!opt || !myUid) {
     document.getElementById("crwo-lhw-priv-card")?.remove();
     return;
   }
-  const heading = Array.from(document.querySelectorAll("h1,h2,h3,h4")).find((el) =>
-    /profile|saved address|owner profile|restaurant profile|shop profile|my account|account details/i.test((el.textContent || "").trim())
-  );
-  if (!heading) {
+  const host = findPrivacyHostElement();
+  if (!host || !host.parentElement) {
     document.getElementById("crwo-lhw-priv-card")?.remove();
     return;
   }
   let card = document.getElementById("crwo-lhw-priv-card");
-  if (card && card.dataset.sp === (myShowPhone ? "1" : "0")) return;
+  if (card && card.dataset.sp === (myShowPhone ? "1" : "0") && card.nextElementSibling === host) return;
   card?.remove();
   card = document.createElement("div");
   card.id = "crwo-lhw-priv-card";
   card.dataset.sp = myShowPhone ? "1" : "0";
-  card.style.cssText = "margin:10px 0;padding:12px 14px;border-radius:16px;border:1px solid rgba(16,185,129,.45);background:rgba(15,23,42,.92);display:flex;align-items:center;justify-content:space-between;gap:12px;color:#f8fafc;font-size:12px;";
-  card.innerHTML = `<div style="min-width:0;">
+  card.style.cssText = "width:100%;box-sizing:border-box;flex:0 0 auto;margin:10px 0;padding:12px 14px;border-radius:16px;border:1px solid rgba(16,185,129,.45);background:rgba(15,23,42,.92);display:flex;align-items:center;justify-content:space-between;gap:12px;color:#f8fafc;font-size:12px;";
+  card.innerHTML = `<div style="min-width:0;flex:1;">
     <div style="font-weight:900;color:#6ee7b7;">${myShowPhone ? "📱 Phone Number Visible" : "🔒 Phone Number Hidden (Private)"}</div>
     <div style="font-size:10px;color:#cbd5e1;margin-top:2px;">${myShowPhone ? "ON — Other party sees Ph Call next to Web Call." : "OFF (Default) — Only private Web Call allowed."}</div>
   </div>
   <button id="crwo-lhw-priv-btn" type="button" style="flex-shrink:0;padding:6px 14px;border-radius:9999px;border:none;font-size:11px;font-weight:900;cursor:pointer;background:${myShowPhone ? "#059669" : "#334155"};color:#ffffff;">${myShowPhone ? "ON" : "OFF"}</button>`;
-  const host = heading.closest("section,form,div");
-  if (host && host.parentElement) host.parentElement.insertBefore(card, host);
-  else document.body.appendChild(card);
+  host.parentElement.insertBefore(card, host);
 
   document.getElementById("crwo-lhw-priv-btn")?.addEventListener("click", async () => {
     const next = !myShowPhone;
@@ -670,6 +696,7 @@ export function startLiveHelpWidget(options: LiveHelpOptions): void {
   started = true;
   injectStyles();
   attachPrivateCallInterceptor();
+  (window as any).__crwoSyncPrivCard = syncPrivacyToggleCard;
   void syncUser();
   options.sb.auth.onAuthStateChange(() => { void syncUser(); });
   if (!(window as any).crwoLhwPageHide) { (window as any).crwoLhwPageHide = true; window.addEventListener("pagehide", () => { if (ticket && ticket.status === "searching") void cancelSearchingTicketNow(ticket.id); }); }

@@ -3738,22 +3738,37 @@ var brandCls = r === '/ride' ? 'bg-blue-600 text-white shadow-blue-600/35' : r =
       var old0 = document.getElementById("crwo-web-priv-card"); if (old0) old0.remove();
       return;
     }
-    var h = Array.from(document.querySelectorAll("h1,h2,h3,h4")).find(function (el) {
-      return /profile|saved address|owner profile|restaurant profile|shop profile|my account/i.test((el.textContent || "").trim());
+    var hs = Array.from(document.querySelectorAll("h1,h2,h3,h4")).filter(function (el) {
+      return !el.closest('[role="dialog"], .fixed, #crwo-care-modal');
+    });
+    var h = hs.find(function (el) {
+      return /^(captain profile|my profile|customer profile|owner profile|restaurant profile|shop profile|kirana store profile|my account|account details)\b/i.test((el.textContent || "").trim());
+    }) || hs.find(function (el) {
+      return /\b(profile|saved address|owner profile|restaurant profile|shop profile|my account)\b/i.test((el.textContent || "").trim());
     });
     if (!h) { var old1 = document.getElementById("crwo-web-priv-card"); if (old1) old1.remove(); return; }
+    var host = h.closest(".surface-card,form,section") || h.closest("div");
+    var guard = 0;
+    while (host && host.parentElement && guard++ < 6) {
+      var pEl = host.parentElement;
+      if (pEl === document.body || pEl.tagName === "MAIN") break;
+      var cs = window.getComputedStyle(pEl);
+      var isHorizFlex = (cs.display === "flex" || cs.display === "inline-flex") && cs.flexDirection.indexOf("row") === 0;
+      var isGrid = cs.display === "grid" || cs.display === "inline-grid";
+      if (isHorizFlex || isGrid) host = pEl;
+      else break;
+    }
+    if (!host || !host.parentElement) { var old2 = document.getElementById("crwo-web-priv-card"); if (old2) old2.remove(); return; }
     var sp = Boolean(s.profile.show_phone);
     var c = document.getElementById("crwo-web-priv-card");
-    if (c && c.getAttribute("data-sp") === (sp ? "1" : "0")) return;
+    if (c && c.getAttribute("data-sp") === (sp ? "1" : "0") && c.nextElementSibling === host) return;
     if (c) c.remove();
     c = document.createElement("div");
     c.id = "crwo-web-priv-card";
     c.setAttribute("data-sp", sp ? "1" : "0");
-    c.style.cssText = "margin:10px 0;padding:12px 14px;border-radius:16px;border:1px solid rgba(16,185,129,.45);background:rgba(15,23,42,.92);display:flex;align-items:center;justify-content:space-between;gap:12px;color:#f8fafc;font-size:12px;";
-    c.innerHTML = '<div style="min-width:0;"><div style="font-weight:900;color:#6ee7b7;">' + (sp ? '📱 Phone Number Visible' : '🔒 Phone Number Hidden (Private)') + '</div><div style="font-size:10px;color:#cbd5e1;margin-top:2px;">' + (sp ? 'ON — Other party sees Ph Call next to Web Call.' : 'OFF (Default) — Only private Web Call allowed.') + '</div></div><button id="crwo-web-priv-btn" type="button" style="flex-shrink:0;padding:6px 14px;border-radius:9999px;border:none;font-size:11px;font-weight:900;cursor:pointer;background:' + (sp ? '#059669' : '#334155') + ';color:#fff;">' + (sp ? 'ON' : 'OFF') + '</button>';
-    var host = h.closest("section,form,div");
-    if (host && host.parentElement) host.parentElement.insertBefore(c, host);
-    else document.body.appendChild(c);
+    c.style.cssText = "width:100%;box-sizing:border-box;flex:0 0 auto;margin:10px 0;padding:12px 14px;border-radius:16px;border:1px solid rgba(16,185,129,.45);background:rgba(15,23,42,.92);display:flex;align-items:center;justify-content:space-between;gap:12px;color:#f8fafc;font-size:12px;";
+    c.innerHTML = '<div style="min-width:0;flex:1;"><div style="font-weight:900;color:#6ee7b7;">' + (sp ? '📱 Phone Number Visible' : '🔒 Phone Number Hidden (Private)') + '</div><div style="font-size:10px;color:#cbd5e1;margin-top:2px;">' + (sp ? 'ON — Other party sees Ph Call next to Web Call.' : 'OFF (Default) — Only private Web Call allowed.') + '</div></div><button id="crwo-web-priv-btn" type="button" style="flex-shrink:0;padding:6px 14px;border-radius:9999px;border:none;font-size:11px;font-weight:900;cursor:pointer;background:' + (sp ? '#059669' : '#334155') + ';color:#fff;">' + (sp ? 'ON' : 'OFF') + '</button>';
+    host.parentElement.insertBefore(c, host);
     var btn = document.getElementById("crwo-web-priv-btn");
     if (btn) btn.onclick = async function () {
       var next = !Boolean(s.profile.show_phone);

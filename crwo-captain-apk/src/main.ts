@@ -1276,7 +1276,7 @@ function profileHtml(): string {
   const hasPuc = Boolean(k.puc_doc_path);
   const pendingCount = [!hasDl, !hasIns, !hasPuc].filter(Boolean).length;
   return `
-    <div class="mx-auto max-w-xl px-3 py-4 space-y-4">
+    <div class="mx-auto max-w-xl px-3 py-4 space-y-4 overflow-x-hidden">
       <div class="surface-card rounded-3xl border border-emerald-500/35 bg-slate-900 p-5 flex items-center gap-4">
         ${
           p.avatar_url
@@ -1487,6 +1487,7 @@ function render() {
 
   root.innerHTML = `${headerHtml()}<main class="crwo-main">${body}</main>${bottomNavHtml()}`;
   bindEvents();
+  try { (window as any).__crwoSyncPrivCard?.(); } catch {}
 }
 
 // ===================== ACTIONS & REALTIME =====================
@@ -2120,8 +2121,9 @@ async function onLoggedIn() {
       return;
     }
     if (state.profile?.is_online || riderParcelState.active) {
+      const prevTab = state.tab;
       await loadIncomingRides();
-      render();
+      if (state.tab !== "profile" || prevTab !== state.tab) render();
     }
   }, 25000);
 
